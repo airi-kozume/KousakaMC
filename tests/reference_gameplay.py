@@ -4,10 +4,12 @@ Run: python3 tests/reference_gameplay.py /path/to/server.jar
 Only the temporary loopback reference instance accepts synthetic identities.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import math
 from pathlib import Path
 import socket
+import statistics
 import struct
 import subprocess
 import tempfile
@@ -48,6 +50,7 @@ class ReferencePlayer:
         self.explosions = []
         self.trace_entity = None
         self.hurt_motion = []
+        self.movement_samples = []
         self.head_turns = []
         self.body_looks = []
         self.position = None
@@ -187,6 +190,7 @@ class ReferencePlayer:
             self.entity_positions[eid] = coords
             if eid == self.trace_entity:
                 self.hurt_motion.append(("move", coords))
+                self.movement_samples.append((time.monotonic(), packet, coords))
             if eid in self.mobs:
                 kind, _, meta = self.mobs[eid]
                 self.mobs[eid] = kind, coords, meta
@@ -841,7 +845,24 @@ def track_target(keeper, victim, mob, species):
     raise AssertionError((species, matched, keeper.head_turns, keeper.hurt_motion))
 
 
-def mob_encounter(port, keeper, species):
+def walking_cadence(peers, mob):
+    # Read both sockets continuously. Draining a backlog would distort the intervals.
+    def sample(peer):
+        peer.trace_entity = mob
+        peer.wait(lambda: len(peer.movement_samples) >= 9)
+
+    with ThreadPoolExecutor(max_workers=2) as threads:
+        list(threads.map(sample, peers))
+    for peer in peers:
+        samples = peer.movement_samples
+        intervals = [round((b[0] - a[0]) * 1000) for a, b in zip(samples, samples[1:])]
+        print("Walk packet IDs", [hex(p) for _, p, _ in samples],
+              "intervals ms", intervals, "positions", [pos for _, _, pos in samples], flush=True)
+        assert all(p in (0x1f, 0x21) for _, p, _ in samples[1:])
+        assert 80 <= statistics.median(intervals) <= 230, intervals
+
+
+def mob_encounter(port, keeper, species, sample_walk=False):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -855,6 +876,9 @@ def mob_encounter(port, keeper, species):
         x, z = keeper.position
         keeper.move(x+.5, 4, z+.5)
         victim.move(x+(4.5 if species == 50 else 9.5), 4, z+.5)
+        if sample_walk:
+            victim.pump(.2)
+            victim.move(x+16.5, 4, z+.5)
         keeper.pump(3.2)
         keeper.select(383, damage=species)
         keeper.use((x+2,3,z), 1, 383, species)
@@ -862,6 +886,9 @@ def mob_encounter(port, keeper, species):
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if sample_walk:
+            walking_cadence((keeper, victim), mob)
+            return
         if species in (52,54,59):
             track_target(keeper,victim,mob,species)
             return
@@ -974,6 +1001,7 @@ def main():
     mode.add_argument("--world-entry", action="store_true")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
+    mode.add_argument("--walk-cadence", action="store_true")
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
@@ -992,7 +1020,7 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
-            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter else 1}\n"
+            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence else 1}\n"
             f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
@@ -1012,6 +1040,8 @@ def main():
                         pumpkin_golems(port,player)
                     elif options.livestock_loot:
                         livestock_loot(port, player)
+                    elif options.walk_cadence:
+                        mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
                         mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter])
                     elif options.give:

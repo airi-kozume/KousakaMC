@@ -76,8 +76,8 @@ async fn skeleton_shoots_a_survival_player_and_burns_in_daylight() -> Result<()>
         a.chat("/time set 15500").await?;
         a.fence().await?;
         tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.travel([16.5, 4., 8.5], false).await?;
         a.use_face(11, 3, 8, 1).await?;
-        a.travel([18.5, 4., 8.5], false).await?;
         let m = a.mob().await?;
         assert_eq!((m.kind, b.mob().await?.id), (51, m.id));
         let o = a.object(60, m.id).await?;
@@ -128,7 +128,9 @@ async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> 
         b.field(m.id, 16, -1).await?;
         a.field(m.id, 16, -1).await?;
         tokio::time::sleep(Duration::from_millis(750)).await;
-        a.travel([9.5, 4., 8.5], false).await?;
+        a.fence().await?;
+        let creeper = a.movement[&m.id].map(|n| f64::from(n) / 32.);
+        a.travel(creeper, false).await?;
         b.field(m.id, 16, 1).await?;
         let blast = b.blast().await?;
         assert_eq!(a.blast().await?, blast);
@@ -776,6 +778,110 @@ async fn airborne_spider_finishes_the_same_jump_after_restart() -> Result<()> {
         for peer in [&mut b, &mut c] {
             let landed = peer.mob_position(resumed.id, |p| p[1] == 128).await?;
             assert!(landed[2] < start[2] - 2 * 32, "landed at {landed:?}");
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+/// Sample the socket as the mob approaches. Each position must be reconstructible
+/// from the particular spawn and relative packets delivered to this viewer.
+async fn walk_samples(p: &mut Peer, mob: i32, axis: usize, direction: i32) -> Result<()> {
+    let mut last = p.movement[&mob];
+    let mut times = Vec::new();
+    let mut trail = Vec::new();
+    while times.len() < 9 {
+        let (packet, id, pos) = p.next_movement().await?;
+        if id != mob || (pos[axis] - last[axis]) * direction <= 0 {
+            if id == mob {
+                last = pos;
+            }
+            continue;
+        }
+        let distance = last[axis].abs_diff(pos[axis]);
+        assert!(matches!(packet, 0x1f | 0x21), "walking packet {packet:#x}");
+        assert!(distance <= 24 && pos[1] == 128, "walk {last:?} -> {pos:?}");
+        last = pos;
+        times.push(std::time::Instant::now());
+        trail.push(pos);
+    }
+    let mut gaps: Vec<_> = times
+        .windows(2)
+        .map(|t| (t[1] - t[0]).as_millis())
+        .collect();
+    eprintln!("Walk entity {mob} route {trail:?}, intervals ms {gaps:?}");
+    gaps.sort_unstable();
+    assert!(
+        (70..=250).contains(&gaps[gaps.len() / 2]),
+        "cadence {gaps:?}"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_walking_zombie_advances_in_small_relative_steps_for_both_players() -> Result<()> {
+    timeout(Duration::from_secs(12), async {
+        let dir = tempfile::tempdir()?;
+        night_pursuit(dir.path(), "Zombie")?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        let mob = a.mob().await?;
+        assert_eq!(b.mob().await?.id, mob.id);
+        a.travel([13.5, 4., -5.5], false).await?;
+        tokio::try_join!(
+            walk_samples(&mut a, mob.id, 2, -1),
+            walk_samples(&mut b, mob.id, 2, -1)
+        )?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn three_viewers_track_a_pig_across_a_chunk_edge_and_resume_at_its_saved_position()
+-> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        a.travel([14.5, 4., 8.5], false).await?;
+        a.select(383, 90).await?;
+        a.use_face(15, 3, 8, 1).await?;
+        let pig = a.mob().await?;
+        assert_eq!(b.mob().await?.id, pig.id);
+        a.travel([7.5, 4., 8.5], false).await?;
+        a.select(296, 0).await?;
+        tokio::try_join!(
+            walk_samples(&mut a, pig.id, 0, -1),
+            walk_samples(&mut b, pig.id, 0, -1)
+        )?;
+        let mut c = Peer::join(game.addr, "Newcomer").await?;
+        let later = c.mob().await?;
+        assert_eq!(later.id, pig.id);
+        assert!(later.pos[0] < pig.pos[0] - 32);
+        a.travel([19.5, 4., 8.5], false).await?;
+        tokio::try_join!(
+            walk_samples(&mut a, pig.id, 0, 1),
+            walk_samples(&mut b, pig.id, 0, 1),
+            walk_samples(&mut c, pig.id, 0, 1)
+        )?;
+        let arrived = |p: [i32; 3]| p[0] >= 567 && p[1] == 128;
+        let (p, q, r) = tokio::try_join!(
+            a.mob_position(pig.id, arrived),
+            b.mob_position(pig.id, arrived),
+            c.mob_position(pig.id, arrived)
+        )?;
+        assert!(p[0].abs_diff(q[0]) <= 1 && p[0].abs_diff(r[0]) <= 1);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
+        let mut c = Peer::join(game.addr, "Newcomer").await?;
+        for peer in [&mut a, &mut c] {
+            let saved = peer.mob().await?;
+            assert_eq!(saved.kind, 90);
+            assert!(saved.pos[0].abs_diff(p[0]) <= 2 && saved.pos[1] == p[1]);
         }
         game.stop().await
     })

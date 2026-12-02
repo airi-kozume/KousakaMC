@@ -122,8 +122,8 @@ async fn a_sheep_hit_near_a_wall_resumes_its_arc_after_restart() -> Result<()> {
         for p in [&mut a, &mut b] {
             assert_eq!(p.at(17, 5, 8).id, 1);
             let mut reached_wall = false;
+            let mut pos = p.movement[&sheep.id];
             loop {
-                let pos = p.mob_position(sheep.id, |_| true).await?;
                 if (7 * 32..10 * 32).contains(&pos[2]) {
                     assert!(pos[0] <= max_x, "inside the wall: {pos:?}");
                     reached_wall |= pos[0] == max_x;
@@ -131,7 +131,7 @@ async fn a_sheep_hit_near_a_wall_resumes_its_arc_after_restart() -> Result<()> {
                 if reached_wall && pos[1] == 128 {
                     break;
                 }
-                p.movement.remove(&sheep.id);
+                pos = p.mob_position(sheep.id, |next| next != pos).await?;
             }
         }
         game.stop().await

@@ -41,7 +41,7 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
 
-Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–18, 1C, 1D, 20, 22, 23, 26, 28, 32, 33, 35, 3C, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
+Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–18, 1C, 1D, 1F–23, 26, 28, 32, 33, 35, 3C, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
 
 Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.
 
@@ -55,7 +55,7 @@ Crafting tables advertise type 1, the title Crafting and nine slots in 64. The i
 
 The server handles attacks in 07, emits 08 for health/food/saturation, and exchanges 09 for a dead Survival player's respawn. Nearby clients receive entity status 26 for hurt and death. Food use begins with 0F face 255 and may be cancelled with 0E status 5. Eating completion is reported through status 9 on the eating player.
 
-Packet 18 spawns a pig with entity ID, type 90, three fixed-point coordinates, body yaw, pitch, head yaw and terminated metadata. The black-box reference returned entries 0 (flags byte), 1 (air short 300), 8 (effect color int), 12 (age int) and 16 (saddle byte). Moving pigs use 22, hurt and death use 26, and departing entities use 1D.
+Packet 18 spawns a pig with entity ID, type 90, three fixed-point coordinates, body yaw, pitch, head yaw and terminated metadata. The black-box reference returned entries 0 (flags byte), 1 (air short 300), 8 (effect color int), 12 (age int) and 16 (saddle byte). Walking pigs use 1F or 21. Larger corrections use 22, hurt and death use 26, and departing entities use 1D.
 
 The original server sends eye height as Java's float `1.62F` promoted to a double. At saved feet Y=4 the 0D stance is 5.620000004768372. Using the double literal 1.62 puts the genuine client's reconstructed feet below the floor. A fresh reference flat-world player began at feet 5.620000004768372 before settling onto Y=4.
 
@@ -70,7 +70,9 @@ Packet 1C carries an i32 entity ID followed by three signed big-endian i16 veloc
 | Packet | Protocol 29 observations |
 | --- | --- |
 | 17 object spawn | i32 entity, byte kind, three i32 coordinates in 1/32 blocks, i32 owner. A positive owner is followed by three signed i16 motion components. The reference gave type 60 for the skeleton arrow, 63 for the ghast fireball and 64 for the blaze fireball. Both clients saw the shooter's entity ID. |
+| 1F relative move, 21 relative move and look | An i32 entity ID precedes three signed byte deltas in units of 1/32 block. Packet 21 adds body yaw and pitch. Two original-server viewers received these packets about every 150 ms from a walking zombie. Each viewer accumulates deltas from its own last fixed-point position. |
 | 20 entity look | i32 entity followed by body yaw and pitch, one byte each. A full turn is 256 angle units. This packet can change pitch while the entity stays in place. |
+| 22 entity teleport | An i32 entity ID, three absolute fixed-point i32 coordinates and two angle bytes establish a new baseline. KousakaMC uses this when any displacement falls outside −128 through 127 fixed-point units. |
 | 23 entity head look | i32 entity followed by one absolute head yaw byte. Two reference clients received this separately as a target circled a spider, cave spider or zombie. A newly tracking client gets the current head angle in 18. |
 | 28 entity metadata | i32 entity followed by indexed metadata and 7F. Byte 0 bit 0 signals fire. Creeper byte 16 changes from −1 to 1 while swelling. |
 | 3C explosion | Three f64 coordinates, f32 strength, i32 count and three signed byte offsets per record. The next packet starts immediately after the offsets. A close creeper produced strength 3 and hundreds of records in the flat reference world. |

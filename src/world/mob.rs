@@ -70,7 +70,7 @@ pub struct Mob {
     opponent: String,
 }
 impl Mob {
-    fn from_tag(tag: &Tags) -> Option<Self> {
+    pub(super) fn from_tag(tag: &Tags) -> Option<Self> {
         let Value::String(name) = tag.get("id")? else {
             return None;
         };
@@ -242,18 +242,6 @@ impl Mob {
         p.push(127);
         p
     }
-    pub fn movement(&self, moved: bool) -> Vec<u8> {
-        let (pos, angles) = self.fixed();
-        let mut out = vec![if moved { 0x22 } else { 0x20 }];
-        out.extend(self.id.to_be_bytes());
-        if moved {
-            for n in pos {
-                out.extend(n.to_be_bytes());
-            }
-        }
-        out.extend(angles);
-        out
-    }
 }
 fn mob_list(col: &Column) -> impl Iterator<Item = (usize, &Tags, Mob)> {
     let values = match col.extra.get("Entities") {
@@ -349,10 +337,9 @@ impl World {
         let mut chunk = self.columns[&key].clone();
         let id = self.mob_id();
         let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
-        chunk
-            .level
-            .entities()?
-            .push(Value::Compound(tag(pos, id, species)));
+        let entity = tag(pos, id, species);
+        let newborn = Mob::from_tag(&entity).context("new egg creature")?;
+        chunk.level.entities()?.push(Value::Compound(entity));
         let mut edited = state.clone();
         if !self.creative {
             let egg = edited.slots[slot].as_mut().unwrap();
@@ -370,7 +357,7 @@ impl World {
             },
         )?;
         self.columns.insert(key, chunk);
-        self.mob_columns.insert(key);
+        self.record_birth(key, newborn);
         *state = edited;
         Ok(true)
     }
@@ -381,6 +368,21 @@ impl World {
     }
     pub fn has_mobs(&self, view: &View) -> bool {
         self.mob_columns.iter().any(|k| view.contains_key(k))
+    }
+    pub(super) fn record_birth(&mut self, key: Coord, mob: Mob) {
+        self.mob_columns.insert(key);
+        for (&viewer, &((x, z), radius)) in &self.subscriptions {
+            if (key.0 - x).abs() <= radius && (key.1 - z).abs() <= radius {
+                let pending = self.mob_births.entry(viewer).or_default();
+                // A stalled viewer can always initialize additional entities from the current snapshot.
+                if pending.len() < 256 {
+                    pending.insert(mob.id, mob.clone());
+                }
+            }
+        }
+    }
+    pub fn take_mob_births(&mut self, viewer: i32) -> HashMap<i32, Mob> {
+        self.mob_births.remove(&viewer).unwrap_or_default()
     }
     pub fn mobs(&self, view: &View, mut eyes: HashMap<i32, [f64; 3]>) -> Vec<Mob> {
         let mut visible: Vec<Mob> = self
@@ -832,7 +834,7 @@ impl World {
             .find(|s| s.0 == pool[usize::from(random[1]) % pool.len()])
             .unwrap();
         let mut staged = BTreeMap::new();
-        let mut made = 0;
+        let mut births = Vec::new();
         for pair in random[2..].as_chunks::<2>().0 {
             let x = anchor[0].floor() as i32 + (i32::from(pair[0]) % 113) - 56;
             let z = anchor[2].floor() as i32 + (i32::from(pair[1]) % 113) - 56;
@@ -887,19 +889,19 @@ impl World {
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());
-            chunk
-                .level
-                .entities()?
-                .push(Value::Compound(tag(pos, id, species)));
-            made += 1;
-            if made >= budget {
+            let entity = tag(pos, id, species);
+            births.push((key, Mob::from_tag(&entity).context("new surface creature")?));
+            chunk.level.entities()?.push(Value::Compound(entity));
+            if births.len() >= budget {
                 break;
             }
         }
         if !staged.is_empty() {
             self.save_batch(staged.values())?;
-            self.mob_columns.extend(staged.keys().copied());
             self.columns.extend(staged);
+            for (key, mob) in births {
+                self.record_birth(key, mob);
+            }
         }
         Ok(())
     }

@@ -216,22 +216,24 @@ impl Game {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Projectile tick: {e}"),
         }
-        if furnace_ticks == 0 {
-            return;
-        }
         let day = self.age.load(std::sync::atomic::Ordering::Relaxed);
-        if let Err(e) = world.populate(
-            &positions,
-            day,
-            clock,
-            self.spawn_animals,
-            self.spawn_monsters,
-        ) {
+        if furnace_ticks > 0
+            && let Err(e) = world.populate(
+                &positions,
+                day,
+                clock,
+                self.spawn_animals,
+                self.spawn_monsters,
+            )
+        {
             eprintln!("Natural spawning: {e}");
         }
-        match world.step_mobs(furnace_ticks, &positions, clock, day) {
+        match world.step_mobs(ticks.max(0) as u32, &positions, clock, day) {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Mob tick: {e}"),
+        }
+        if furnace_ticks == 0 {
+            return;
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
@@ -682,7 +684,7 @@ async fn play_loop(
                     if sleeping && let Some((next,anchor,packet))=game.wake(id,false).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
-                    let entities=mobs.update(game,view).await?;
+                    let entities=mobs.update(game,view,id).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
                     if !game.creative {
                         let packet=survival.tick(inventory,selected,id);

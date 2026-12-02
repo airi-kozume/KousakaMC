@@ -4,7 +4,7 @@ use crate::{
     inventory::{Item, PlayerState},
     play::Pose,
 };
-use anyhow::Result;
+use anyhow::{Context, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
@@ -512,8 +512,9 @@ impl World {
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();
         let mut drops = Vec::new();
-        let mob_column = effects.new_mob.as_ref().map(|(key, _)| *key);
+        let mut birth = None;
         if let Some((key, tag)) = effects.new_mob {
+            birth = Some((key, super::mob::Mob::from_tag(&tag).context("new golem")?));
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());
@@ -623,8 +624,8 @@ impl World {
         }
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
-        if let Some(key) = mob_column {
-            self.mob_columns.insert(key);
+        if let Some((key, mob)) = birth {
+            self.record_birth(key, mob);
         }
         if let Some((key, index)) = effects.remove_entity {
             self.entity_removed(key, index);

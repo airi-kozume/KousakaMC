@@ -1,7 +1,7 @@
 //! Simulation that creates native entities and saves them with their parent.
 use super::{BlockPos, Coord, Mob, SPECIES, Tags, World, combat::column, tag};
 use crate::{inventory::Item, world::Chunk};
-use anyhow::Result;
+use anyhow::{Context, Result};
 use fastnbt::Value;
 use std::collections::BTreeMap;
 
@@ -46,6 +46,7 @@ impl World {
     pub(super) fn split_slime(&mut self, mob: &Mob, key: Coord, parent: Chunk) -> Result<()> {
         let mut staged = BTreeMap::from([(key, parent)]);
         let size = mob.variant / 2;
+        let mut births = Vec::new();
         let species = SPECIES.iter().find(|s| s.0 == mob.kind).unwrap();
         for n in 0..2 + random()? % 3 {
             let spread = f64::from(mob.variant) * 0.125;
@@ -61,6 +62,7 @@ impl World {
             let mut child = tag(pos, self.mob_id(), species);
             child.insert("Size".into(), Value::Int(i32::from(size) - 1));
             child.insert("Health".into(), Value::Short(i16::from(size).pow(2)));
+            births.push((dest, Mob::from_tag(&child).context("new slime")?));
             staged
                 .entry(dest)
                 .or_insert_with(|| self.columns[&dest].clone())
@@ -71,6 +73,9 @@ impl World {
         self.save_batch(staged.values())?;
         self.mob_columns.extend(staged.keys().copied());
         self.columns.extend(staged);
+        for (key, mob) in births {
+            self.record_birth(key, mob);
+        }
         Ok(())
     }
     pub(super) fn tick_chicken(

@@ -23,6 +23,8 @@ Melee recoil, short panic runs for livestock, the push from a zombie hit, and lo
 
 Regular and cave spiders now lunge toward a moving target. Tracked mobs turn their heads as the target moves, including during a jump. Multiplayer checks cover changing sides, a late observer, contact damage and a clean restart in midair. A genuine client sidestepped a naturally spawned spider and took a hit. Next spider work includes wall climbing, obstacle navigation and measuring how often a spider chooses to jump at each distance. [Encounter evidence](COMPATIBILITY.md#spider-lunges-and-moving-targets)
 
+The Windows player confirmed moving heads and gap-closing spider jumps. Ordinary mob movement now advances on the 20 Hz world clock. A genuine client and independent TCP observers verified the shorter steps. Continue with obstacle traversal and species-specific acceleration and turning on varied terrain. [Walking comparison](COMPATIBILITY.md#walking-cadence)
+
 ## Completed checkpoints
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.

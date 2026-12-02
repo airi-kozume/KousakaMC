@@ -185,18 +185,19 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
         assert_eq!((observed.id, observed.pos), (pig.id, pig.pos));
         b.select(296, 0).await?;
         for peer in [&mut a, &mut b] {
-            peer.east_of(pig.id, 16 * 32).await?;
+            // Stop at wheat across the seam so both restart snapshots have a stationary baseline.
+            peer.east_of(pig.id, 536).await?;
         }
-        b.select(3, 0).await?;
         a.select(276, 0).await?;
         game.stop().await?;
         let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
-        let mut a = Peer::join(game.addr, "Breeder").await?;
         let mut b = Peer::join(game.addr, "Farmer").await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
         let pig = a.mob().await?;
         let watched = b.mob().await?;
         assert_eq!((pig.id, pig.pos), (watched.id, watched.pos));
         assert!(pig.pos[0] >= 512);
+        b.socket.write_all(&[0x10, 0, 1]).await?;
         a.attack(pig.id).await?;
         for peer in [&mut a, &mut b] {
             peer.status(pig.id, 2).await?;

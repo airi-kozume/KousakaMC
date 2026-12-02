@@ -11,7 +11,7 @@ mod mining;
 mod mob;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
-pub(crate) use mob::{MobEvents, MobPlayer};
+pub(crate) use mob::{Mob, MobEvents, MobPlayer};
 mod sign;
 mod storage;
 mod switch;
@@ -273,6 +273,7 @@ pub struct World {
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     mob_targets: HashMap<i32, i32>,
+    mob_births: HashMap<i32, HashMap<i32, mob::Mob>>,
     next_passive: i64,
     next_hostile: i64,
     resident: VecDeque<Coord>,
@@ -376,6 +377,7 @@ impl World {
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             mob_targets: HashMap::new(),
+            mob_births: HashMap::new(),
             next_passive: 0,
             next_hostile: 0,
             resident: VecDeque::new(),
@@ -540,6 +542,7 @@ impl World {
 
     pub fn leave_view(&mut self, player: i32) {
         self.subscriptions.remove(&player);
+        self.mob_births.remove(&player);
     }
     pub fn view(
         &mut self,

@@ -1,4 +1,5 @@
 use super::*;
+use anyhow::Context;
 use std::{collections::HashMap, io::Read};
 pub(super) fn utf(out: &mut Vec<u8>, text: &str) {
     out.extend((text.encode_utf16().count() as u16).to_be_bytes());
@@ -185,16 +186,20 @@ impl Peer {
         Ok(peer)
     }
     pub(super) async fn packet(&mut self, expected: u8) -> Result<()> {
+        self.packet_one_of(&[expected]).await?;
+        Ok(())
+    }
+    async fn packet_one_of(&mut self, expected: &[u8]) -> Result<u8> {
         loop {
             let id = self.socket.read_u8().await?;
             if std::env::var_os("KOUSAKA_QA_TRACE").is_some() {
                 eprintln!(
-                    "{} received {id:#04x}, waiting for {expected:#04x}",
+                    "{} received {id:#04x}, waiting for {expected:02x?}",
                     self.name
                 );
             }
-            if id == expected {
-                return Ok(());
+            if expected.contains(&id) {
+                return Ok(id);
             }
             match id {
                 0x82 => {
@@ -269,7 +274,9 @@ impl Peer {
                     }
                 }
                 5 => skip(&mut self.socket, 10).await?,
-                0x22 => self.read_movement().await?,
+                0x1f | 0x21 | 0x22 => {
+                    self.read_movement(id).await?;
+                }
                 0x23 => self.read_head().await?,
                 0x20 => {
                     let id = self.socket.read_i32().await?;
@@ -844,8 +851,7 @@ impl Peer {
             {
                 return Ok(pos);
             }
-            self.packet(0x22).await?;
-            self.read_movement().await?;
+            self.next_movement().await?;
         }
     }
     async fn read_look(&mut self, id: i32) -> Result<()> {
@@ -872,21 +878,35 @@ impl Peer {
             self.read_head().await?;
         }
     }
-    async fn read_movement(&mut self) -> Result<()> {
+    pub(super) async fn next_movement(&mut self) -> Result<(u8, i32, [i32; 3])> {
+        let packet = self.packet_one_of(&[0x1f, 0x21, 0x22]).await?;
+        self.read_movement(packet).await
+    }
+    async fn read_movement(&mut self, packet: u8) -> Result<(u8, i32, [i32; 3])> {
         let id = self.socket.read_i32().await?;
-        let pos = [
-            self.socket.read_i32().await?,
-            self.socket.read_i32().await?,
-            self.socket.read_i32().await?,
-        ];
-        self.read_look(id).await?;
+        let mut pos = [0; 3];
+        if packet == 0x22 {
+            for n in &mut pos {
+                *n = self.socket.read_i32().await?;
+            }
+        } else {
+            pos = *self
+                .movement
+                .get(&id)
+                .context("relative movement before spawn")?;
+            for n in &mut pos {
+                *n += i32::from(self.socket.read_i8().await?);
+            }
+        }
+        if packet != 0x1f {
+            self.read_look(id).await?;
+        }
         self.movement.insert(id, pos);
-        Ok(())
+        Ok((packet, id, pos))
     }
     pub(super) async fn east_of(&mut self, id: i32, x: i32) -> Result<()> {
         while !self.movement.get(&id).is_some_and(|p| p[0] >= x) {
-            self.packet(0x22).await?;
-            self.read_movement().await?;
+            self.next_movement().await?;
         }
         Ok(())
     }
