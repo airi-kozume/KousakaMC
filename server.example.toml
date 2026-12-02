@@ -1,0 +1,10 @@
+# Copy to server.toml. An explicit path can also be passed to the binary.
+bind = "127.0.0.1:25565"
+motd = "KousakaMC"
+max_players = 20
+world = "world"
+# Names are compared without ASCII case after Ely.by verifies the session.
+# An empty whitelist admits all verified names except those banned here.
+whitelist = []
+banned_players = []
+banned_ips = []
