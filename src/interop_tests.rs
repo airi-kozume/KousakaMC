@@ -907,6 +907,7 @@ async fn a_lamp_relights_the_neighboring_chunk_and_resumes_four_tick_switch_off(
         a.use_face(13, 3, 9, 1).await?;
         for p in [&mut a, &mut b] {
             p.expect_change(lamp, 123, 0).await?;
+            assert!(matches!(p.change_at([13, 4, 9], 69).await?, 5 | 6));
         }
         b.use_face(13, 4, 9, 1).await?;
         for p in [&mut a, &mut b] {
