@@ -20,7 +20,7 @@ pub(super) fn toss(look: [f32; 2]) -> Result<[f64; 3]> {
     ])
 }
 
-fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
+pub(in crate::world) fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
     match id {
         0
         | 6

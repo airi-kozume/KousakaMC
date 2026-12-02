@@ -109,6 +109,7 @@ pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
 
 #[derive(Clone)]
 pub struct PlayerState {
+    pub bed_spawn: Option<crate::world::BlockPos>,
     pub life: crate::play::Life,
     pub slots: Vec<Option<Item>>,
     pub cursor: Option<Item>,
@@ -120,6 +121,7 @@ impl PlayerState {
             slots: vec![None; 45],
             cursor: None,
             bench: vec![None; 9],
+            bed_spawn: None,
             life: Default::default(),
         }
     }
@@ -137,6 +139,7 @@ impl PlayerState {
             slots,
             cursor: None,
             bench: vec![None; 9],
+            bed_spawn: None,
             life: Default::default(),
         }
     }
@@ -210,6 +213,7 @@ impl PlayerState {
             slots,
             cursor: None,
             bench: vec![None; 9],
+            bed_spawn: None,
             life: Default::default(),
         })
     }

@@ -2,9 +2,11 @@
 bind = "127.0.0.1:25565"
 motd = "KousakaMC"
 max_players = 20
-# Radius in chunk columns, from 1 to 6.
-view_distance = 2
+# Radius in chunk columns, from 1 to 15. The historical default is 10.
+view_distance = 10
 world = "world"
+spawn_animals = true
+spawn_monsters = true
 # Names are compared without ASCII case after Ely.by verifies the session.
 # An empty whitelist admits all verified names except those banned here.
 whitelist = []

@@ -1,4 +1,5 @@
 mod action;
+mod bed;
 mod life;
 use action::{Action, action};
 pub use life::Life;
@@ -29,6 +30,8 @@ pub struct Pose {
     pub pos: [f64; 3],
     pub look: [f32; 2],
 }
+// The 1.2.5 client subtracts its single-precision eye height when reconstructing feet.
+const EYE_HEIGHT: f64 = 1.62_f32 as f64;
 impl Pose {
     fn column(&self) -> Coord {
         (
@@ -39,7 +42,7 @@ impl Pose {
     fn correction(&self) -> Vec<u8> {
         let [x, y, z] = self.pos;
         let mut out = vec![0x0d];
-        for v in [x, y + 1.62, y, z] {
+        for v in [x, y + EYE_HEIGHT, y, z] {
             out.extend(v.to_be_bytes());
         }
         for v in self.look {
@@ -65,6 +68,7 @@ impl Pose {
     }
 }
 struct Avatar {
+    bed: Option<bed::Sleeper>,
     name: String,
     pose: Pose,
     moved: bool,
@@ -109,23 +113,29 @@ pub struct Game {
     events: broadcast::Sender<Event>,
     origin: [i32; 3],
     distance: i32,
+    pub spawn_animals: bool,
+    pub spawn_monsters: bool,
     operators: Vec<String>,
     pub creative: bool,
     pub level_type: &'static str,
     containers: broadcast::Sender<(BlockPos, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
+    ticks: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
 }
 impl Game {
-    pub fn new(world: World, distance: i32, operators: Vec<String>) -> Self {
+    pub fn new(world: World, cfg: &crate::config::Config) -> Self {
         Self {
             origin: world.spawn,
             creative: world.creative,
             level_type: world.level_type(),
-            distance,
+            distance: cfg.view_distance,
+            spawn_animals: cfg.spawn_animals,
+            spawn_monsters: cfg.spawn_monsters,
             containers: broadcast::channel(256).0,
             age: world.time().into(),
-            operators,
+            ticks: 0.into(),
+            operators: cfg.operators.clone(),
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
             avatars: Mutex::default(),
@@ -190,8 +200,18 @@ impl Game {
         if furnace_ticks == 0 {
             return;
         }
-        if let Err(e) = world.step_pigs(furnace_ticks, &positions, clock) {
-            eprintln!("Pig tick: {e}");
+        let day = self.age.load(std::sync::atomic::Ordering::Relaxed);
+        if let Err(e) = world.populate(
+            &positions,
+            day,
+            clock,
+            self.spawn_animals,
+            self.spawn_monsters,
+        ) {
+            eprintln!("Natural spawning: {e}");
+        }
+        if let Err(e) = world.step_mobs(furnace_ticks, &positions, clock) {
+            eprintln!("Mob tick: {e}");
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
@@ -216,16 +236,17 @@ impl Game {
     }
 
     pub fn tick(&self, age: i64) {
+        self.ticks.store(age, std::sync::atomic::Ordering::Relaxed);
         let mut avatars = self.avatars.lock().unwrap();
         let previous = self.age.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let players: Vec<_> = avatars
             .iter()
-            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand, a.alive))
+            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand, a.alive, a.bed))
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive) in &players {
+            for (id, pose, moved, name, hand, alive, bed) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -235,6 +256,9 @@ impl Game {
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
                     packet.extend(Avatar::spawn(*id, name, pose, *hand));
+                    if let Some(sleeper) = bed {
+                        packet.extend(sleeper.packet(*id));
+                    }
                 } else if visible && *moved {
                     packet.push(0x22);
                     packet.extend(id.to_be_bytes());
@@ -275,7 +299,7 @@ impl Game {
         p: BlockPos,
         face: Option<u8>,
         mined: Option<(u16, u8)>,
-    ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Container>)> {
+    ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Container>, bool)> {
         let world = self.world.clone();
         let Builder {
             name,
@@ -302,18 +326,23 @@ impl Game {
                 yaw: pose.look[0],
                 in_reach: pose.reaches(p),
             };
-            let mut updates = if world.pig_egg(&action, &pose, &name, &mut inv, selected)? {
-                Default::default()
-            } else {
-                let context = (!creative).then_some(SurvivalEdit {
-                    name: &name,
-                    pose: &pose,
-                    selected,
-                    inventory: &mut inv,
-                    mined,
-                });
-                world.interact(action, context)?
-            };
+            let bed = face.is_some()
+                && action.in_reach
+                && world.load(p.column())?
+                && world.block(p).0 == 26;
+            let mut updates =
+                if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
+                    Default::default()
+                } else {
+                    let context = (!creative).then_some(SurvivalEdit {
+                        name: &name,
+                        pose: &pose,
+                        selected,
+                        inventory: &mut inv,
+                        mined,
+                    });
+                    world.interact(action, context)?
+                };
             if inv.slots[selected] != old {
                 updates
                     .correction
@@ -330,7 +359,10 @@ impl Game {
                     data: packet.into(),
                 });
             }
-            Ok::<_, anyhow::Error>(((updates.correction, updates.sign, updates.container), inv))
+            Ok::<_, anyhow::Error>((
+                (updates.correction, updates.sign, updates.container, bed),
+                inv,
+            ))
         })
         .await??;
         *inventory = edited;
@@ -383,6 +415,8 @@ impl Drop for Presence<'_> {
                 });
             }
         }
+        drop(avatars);
+        self.game.world.lock().unwrap().leave_view(self.id);
     }
 }
 
@@ -401,7 +435,11 @@ pub async fn run(
             let mut world = state.world.lock().unwrap();
             let [x, y, z] = state.origin;
             let spawn = Pose {
-                pos: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
+                pos: [
+                    f64::from(x) + 0.5,
+                    f64::from(y) + EYE_HEIGHT,
+                    f64::from(z) + 0.5,
+                ],
                 look: [0.; 2],
             };
             let (mut pose, mut inventory) = world
@@ -441,15 +479,17 @@ pub async fn run(
                     .load(std::sync::atomic::Ordering::Relaxed)
                     .to_be_bytes(),
             );
-            let (view, chunks) = match world.view(pose.column(), state.distance, &View::new())? {
-                Some(v) => v,
-                None => {
-                    pose = spawn;
-                    world
-                        .view(spawn.column(), state.distance, &View::new())?
-                        .expect("validated spawn")
-                }
-            };
+            let (view, chunks) =
+                match world.view(id, pose.column(), state.distance, &View::new())? {
+                    Some(v) => v,
+                    None => {
+                        pose = spawn;
+                        world
+                            .view(id, spawn.column(), state.distance, &View::new())?
+                            .expect("validated spawn")
+                    }
+                };
+            world.clear_spawn(&mut pose)?;
             init.extend(chunks);
             init.extend(pose.correction());
             init.extend(inventory.packets());
@@ -467,10 +507,14 @@ pub async fn run(
                         &avatar.pose,
                         avatar.hand,
                     ));
+                    if let Some(b) = avatar.bed {
+                        init.extend(b.packet(*other));
+                    }
                     seen.insert(*other);
                 }
             }
             let avatar = Avatar {
+                bed: None,
                 name: username,
                 pose,
                 moved: false,
@@ -501,6 +545,10 @@ pub async fn run(
     )
     .await;
     let world = game.world.clone();
+    if let Some((next, anchor, _)) = game.wake(id, true).await? {
+        pose = next;
+        inventory.bed_spawn = anchor;
+    }
     let key = name.to_ascii_lowercase();
     tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
@@ -513,7 +561,7 @@ pub async fn run(
 
 #[allow(clippy::too_many_arguments)]
 async fn play_loop(
-    game: &Game,
+    game: &Arc<Game>,
     id: i32,
     name: &str,
     input: &mut (impl AsyncRead + Unpin),
@@ -530,6 +578,7 @@ async fn play_loop(
     let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
     let mut mobs = mob::MobView::default();
+    let mut sleeping = false;
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
@@ -569,10 +618,16 @@ async fn play_loop(
                     }
                 }
                 Some(hit)=damage.recv()=>{
+                    if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
+                        *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
+                    }
                     let packet=survival.damage(game,id,name,*pose,inventory,hit).await?;
                     if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                 }
                 _=pickups.tick()=>{
+                    if sleeping && let Some((next,anchor,packet))=game.wake(id,false).await? {
+                        *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
+                    }
                     let entities=mobs.update(game,view).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
                     if !game.creative {
@@ -616,7 +671,23 @@ async fn play_loop(
         {
             continue;
         }
+        if sleeping
+            && !matches!(
+                incoming,
+                Action::Exit | Action::Echo(_) | Action::Chat(_) | Action::LeaveBed
+            )
+        {
+            continue;
+        }
         match incoming {
+            Action::LeaveBed if sleeping => {
+                if let Some((next, anchor, packet)) = game.wake(id, true).await? {
+                    *pose = next;
+                    inventory.bed_spawn = anchor;
+                    sleeping = false;
+                    send(out, &packet).await?;
+                }
+            }
             Action::Exit => break,
             Action::Echo(v) => {
                 ensure!(pending == Some(v), "Unexpected keepalive");
@@ -672,7 +743,7 @@ async fn play_loop(
                             world
                                 .lock()
                                 .unwrap()
-                                .view(candidate.column(), distance, &old)
+                                .view(id, candidate.column(), distance, &old)
                         })
                         .await??;
                         let Some((next, packets)) = updated else {
@@ -871,7 +942,7 @@ async fn play_loop(
                         mined = Some(start.block);
                     }
                 }
-                let (correction, _, _) = game
+                let (correction, _, _, _) = game
                     .build(
                         Builder {
                             name,
@@ -893,7 +964,7 @@ async fn play_loop(
                 survival.eat(inventory, selected);
             }
             Action::Place(p, face) if face < 6 => {
-                let (correction, sign, chest) = game
+                let (correction, sign, chest, bed) = game
                     .build(
                         Builder {
                             name,
@@ -907,6 +978,14 @@ async fn play_loop(
                     )
                     .await?;
                 game.equip(id, inventory.slots[selected].as_ref());
+                if bed {
+                    let (next, packet) = game.use_bed(id, p, *pose).await?;
+                    if let Some(next) = next {
+                        *pose = next;
+                        sleeping = true;
+                    }
+                    send(out, &packet).await?;
+                }
                 if let Some(container) = chest {
                     ground::release_grid(game, *pose, name, inventory).await?;
                     window_id = window_id % 100 + 1;

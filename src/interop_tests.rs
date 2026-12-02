@@ -37,7 +37,19 @@ impl Running {
         operators: &[&str],
         mode: Option<crate::config::Mode>,
     ) -> Result<Self> {
+        Self::settings(world, operators, mode, 2, false).await
+    }
+    async fn settings(
+        world: &Path,
+        operators: &[&str],
+        mode: Option<crate::config::Mode>,
+        radius: i32,
+        population: bool,
+    ) -> Result<Self> {
         let mut cfg: Config = toml::from_str(include_str!("../server.example.toml"))?;
+        cfg.spawn_monsters = population;
+        cfg.spawn_animals = population;
+        cfg.view_distance = radius;
         cfg.game_mode = mode;
         cfg.operators = operators.iter().map(|name| name.to_string()).collect();
         cfg.world = world.to_owned();
@@ -58,6 +70,7 @@ impl Running {
 
 mod courtyard;
 mod items;
+mod morning;
 mod peer;
 mod survival;
 use peer::*;

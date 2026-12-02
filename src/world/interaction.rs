@@ -105,7 +105,7 @@ impl World {
                 if clicked == 26 {
                     let other_face = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
                     if let Some(other) = p.adjacent(other_face)
-                        && self.block(other) == (26, meta ^ 8)
+                        && matches!(self.block(other),(26,m) if m & !4 == (meta ^ 8) & !4)
                     {
                         changes.push(Change::new(other, 0, 0));
                     }
@@ -339,7 +339,7 @@ impl World {
                     changes.push(Change::new(q, 0, 0));
                     let direction = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
                     if let Some(other) = q.adjacent(direction)
-                        && self.planned(changes, other) == (26, meta ^ 8)
+                        && matches!(self.planned(changes,other),(26,m) if m & !4 == (meta ^ 8) & !4)
                     {
                         changes.push(Change::new(other, 0, 0));
                     }
@@ -561,6 +561,9 @@ impl World {
         for (key, index, pos, item) in drops {
             self.register_drop(key, index, pos, item, 10, [0.; 3]);
         }
+        for change in changes {
+            self.pristine.remove(&change.pos.column());
+        }
         self.lit.extend(refreshed);
         self.revision += 1;
         Ok(Updates {
@@ -591,5 +594,49 @@ pub(super) fn mount_face(meta: u8) -> Option<u8> {
         4 => Some(2),
         5 | 6 => Some(1),
         _ => None,
+    }
+}
+
+impl World {
+    pub fn bed_head(&mut self, p: BlockPos) -> Result<Option<(BlockPos, u8)>> {
+        if !self.load(p.column())? {
+            return Ok(None);
+        }
+        let (id, m) = self.block(p);
+        if id != 26 {
+            return Ok(None);
+        }
+        let dir = [3, 4, 2, 5][usize::from(m & 3)];
+        let Some(other) = p.adjacent(dir ^ u8::from(m & 8 != 0)) else {
+            return Ok(None);
+        };
+        if !self.load(other.column())? || !matches!(self.block(other),(26,n) if n & !4 == (m^8)&!4)
+        {
+            return Ok(None);
+        }
+        Ok(Some((if m & 8 != 0 { p } else { other }, m & 3)))
+    }
+    pub fn occupy_bed(&mut self, p: BlockPos, occupied: bool) -> Result<Updates> {
+        let (id, m) = self.block(p);
+        if id != 26 || m & 8 == 0 || (m & 4 != 0) == occupied {
+            return Ok(Updates::default());
+        }
+        self.commit_blocks(&[Change::new(p, 26, m ^ 4)], Effects::default())
+    }
+    pub fn bed_exit(&mut self, p: BlockPos) -> Result<Option<[f64; 3]>> {
+        for x in p.x - 1..=p.x + 1 {
+            for z in p.z - 1..=p.z + 1 {
+                let q = BlockPos { x, y: p.y, z };
+                if self.load(q.column())?
+                    && q.adjacent(0)
+                        .is_some_and(|v| supports_door(self.block(v).0))
+                    && self.block(q).0 == 0
+                    && q.adjacent(1).is_some_and(|v| self.block(v).0 == 0)
+                {
+                    return Ok(Some([x as f64 + 0.5, f64::from(p.y) + 0.1, z as f64 + 0.5]));
+                }
+            }
+        }
+        Ok(None)
     }
 }

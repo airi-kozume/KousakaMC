@@ -8,7 +8,7 @@ use ground::GroundItem;
 mod interaction;
 mod light;
 mod mining;
-mod pig;
+mod mob;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
 mod sign;
@@ -267,9 +267,13 @@ pub struct World {
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
-    pig_columns: HashSet<Coord>,
+    mob_columns: HashSet<Coord>,
+    next_passive: i64,
+    next_hostile: i64,
     resident: VecDeque<Coord>,
     lit: HashSet<Coord>,
+    pristine: HashSet<Coord>,
+    subscriptions: HashMap<i32, (Coord, i32)>,
     dirty_timers: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
@@ -362,9 +366,13 @@ impl World {
             columns: HashMap::new(),
             ground: HashMap::new(),
             next_drop_id: -2,
-            pig_columns: HashSet::new(),
+            mob_columns: HashSet::new(),
+            next_passive: 0,
+            next_hostile: 0,
             resident: VecDeque::new(),
             lit: HashSet::new(),
+            pristine: Default::default(),
+            subscriptions: Default::default(),
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
@@ -457,6 +465,17 @@ impl World {
         let mut chunk = if let Some(bytes) = data {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
             chunk.level.validate()?;
+            // Occupancy belongs to connected players. A crash can leave the native bit set.
+            for section in &mut chunk.level.sections {
+                for (i, id) in section.blocks.iter().enumerate() {
+                    if *id == 26 {
+                        let m = nibble(&section.data, i);
+                        if m & 12 == 12 {
+                            set_nibble(&mut section.data, i, m & !4);
+                        }
+                    }
+                }
+            }
             ensure!(
                 (chunk.level.x, chunk.level.z) == key,
                 "inconsistent chunk coordinates"
@@ -464,6 +483,7 @@ impl World {
 
             chunk
         } else if self.flat {
+            self.pristine.insert(key);
             let mut level = Column::flat();
             level.x = key.0;
             level.z = key.1;
@@ -474,8 +494,20 @@ impl World {
         } else {
             return Ok(false);
         };
-        if self.resident.len() == 256
-            && let Some(old) = self.resident.pop_front()
+        let capacity = 256
+            + self
+                .subscriptions
+                .values()
+                .map(|(_, r)| (2 * r + 1).pow(2) as usize)
+                .sum::<usize>();
+        while self.resident.len() >= capacity
+            && let Some(i) = self.resident.iter().position(|&(x, z)| {
+                !self
+                    .subscriptions
+                    .values()
+                    .any(|&((cx, cz), r)| (cx - x).abs() <= r && (cz - z).abs() <= r)
+            })
+            && let Some(old) = self.resident.remove(i)
         {
             if self.dirty_timers.contains(&old) {
                 self.save_batch([&self.columns[&old]])?;
@@ -483,20 +515,25 @@ impl World {
             }
             self.columns.remove(&old);
             self.ground.remove(&old);
-            self.pig_columns.remove(&old);
+            self.mob_columns.remove(&old);
             self.lit.remove(&old);
+            self.pristine.remove(&old);
         }
         if !self.ground.contains_key(&key) {
             self.index_ground(key, &chunk.level)?;
         }
-        self.index_pigs(key, &mut chunk.level)?;
+        self.index_mobs(key, &mut chunk.level)?;
         self.resident.push_back(key);
         self.columns.insert(key, chunk);
         Ok(true)
     }
 
+    pub fn leave_view(&mut self, player: i32) {
+        self.subscriptions.remove(&player);
+    }
     pub fn view(
         &mut self,
+        player: i32,
         center: Coord,
         distance: i32,
         previous: &View,
@@ -504,6 +541,7 @@ impl World {
         if !self.load(center)? {
             return Ok(None);
         }
+        self.subscriptions.insert(player, (center, distance));
         let mut new = View::new();
         let mut packet = Vec::new();
         let allocation = |out: &mut Vec<u8>, (x, z): Coord, load: bool| {
@@ -533,6 +571,42 @@ impl World {
             }
         }
         Ok(Some((new, packet)))
+    }
+    /// Lift an overlapping player to the first clear standing space above their saved feet.
+    pub fn clear_spawn(&mut self, pose: &mut crate::play::Pose) -> Result<()> {
+        let [x, mut y, z] = pose.pos;
+        while y < 256. {
+            let mut floor = y;
+            for cx in (x - 0.3 + 1e-7).floor() as i32..=(x + 0.3 - 1e-7).floor() as i32 {
+                for cz in (z - 0.3 + 1e-7).floor() as i32..=(z + 0.3 - 1e-7).floor() as i32 {
+                    self.load((cx.div_euclid(16), cz.div_euclid(16)))?;
+                    for cy in y.floor() as i32..=((y + 1.8 - 1e-7).floor() as i32).min(255) {
+                        let (id, m) = self.block(BlockPos {
+                            x: cx,
+                            y: cy as u8,
+                            z: cz,
+                        });
+                        // Thin doors and mounted blocks do not occupy a whole voxel.
+                        if matches!(id, 64 | 71 | 96 | 101 | 102 | 106) {
+                            continue;
+                        }
+                        if let Some((bottom, top)) = ground::motion::extent(id, m)
+                            && top > bottom
+                            && y < cy as f64 + top - 1e-7
+                            && y + 1.8 > cy as f64 + bottom + 1e-7
+                        {
+                            floor = floor.max(cy as f64 + top);
+                        }
+                    }
+                }
+            }
+            if floor == y {
+                break;
+            }
+            y = floor;
+        }
+        pose.pos[1] = y;
+        Ok(())
     }
     pub fn contains(&self, p: BlockPos) -> bool {
         self.columns.contains_key(&p.column())
@@ -565,6 +639,14 @@ impl World {
         let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
         let mut inv = crate::inventory::PlayerState::restore(record.inventory)?;
         inv.cursor = record.cursor;
+        inv.bed_spawn = match (record.spawn_x, record.spawn_y, record.spawn_z) {
+            (Some(x), Some(y), Some(z))
+                if x.unsigned_abs() < 30_000_000 && z.unsigned_abs() < 30_000_000 =>
+            {
+                u8::try_from(y).ok().map(|y| BlockPos { x, y, z })
+            }
+            _ => None,
+        };
         inv.life = record.life;
         inv.life.validate()?;
         inv.restore_bench(record.workbench)?;
@@ -598,6 +680,9 @@ impl World {
         inventory: &crate::inventory::PlayerState,
     ) -> Result<Vec<u8>> {
         let record = PlayerRecord {
+            spawn_x: inventory.bed_spawn.map(|p| p.x),
+            spawn_y: inventory.bed_spawn.map(|p| i32::from(p.y)),
+            spawn_z: inventory.bed_spawn.map(|p| p.z),
             life: inventory.life,
             pos: pose.pos,
             rotation: pose.look,
@@ -615,6 +700,12 @@ impl World {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct PlayerRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spawn_x: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spawn_y: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spawn_z: Option<i32>,
     #[serde(flatten)]
     life: crate::play::Life,
     pos: [f64; 3],

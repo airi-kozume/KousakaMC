@@ -229,6 +229,18 @@ impl World {
 
     pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
         if !self.lit.contains(&key) {
+            if self.pristine.contains(&key) {
+                let mut clear = true;
+                for x in key.0 - 1..=key.0 + 1 {
+                    for z in key.1 - 1..=key.1 + 1 {
+                        clear &= self.load((x, z))? && self.pristine.contains(&(x, z));
+                    }
+                }
+                if clear {
+                    self.lit.insert(key);
+                    return Ok(());
+                }
+            }
             let grid = self.light_grid(key, 1, &BTreeMap::new())?;
             grid.apply(&mut self.columns.get_mut(&key).unwrap().level);
             self.lit.insert(key);

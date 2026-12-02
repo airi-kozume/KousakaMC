@@ -10,23 +10,23 @@ impl MobView {
     pub async fn update(&mut self, game: &Game, view: &View) -> Result<Vec<u8>> {
         if self.seen.is_empty()
             && let Ok(world) = game.world.try_lock()
-            && !world.has_pigs(view)
+            && !world.has_mobs(view)
         {
             return Ok(vec![]);
         }
         let world = game.world.clone();
         let view = view.clone();
-        let pigs = tokio::task::spawn_blocking(move || world.lock().unwrap().pigs(&view)).await?;
+        let mobs = tokio::task::spawn_blocking(move || world.lock().unwrap().mobs(&view)).await?;
         let mut next = HashMap::new();
         let mut out = Vec::new();
-        for pig in pigs {
-            let current = pig.fixed();
-            match self.seen.get(&pig.id) {
-                None => out.extend(pig.spawn()),
-                Some(old) if old != &current => out.extend(pig.movement()),
+        for mob in mobs {
+            let current = mob.fixed();
+            match self.seen.get(&mob.id) {
+                None => out.extend(mob.spawn()),
+                Some(old) if old != &current => out.extend(mob.movement()),
                 _ => {}
             }
-            next.insert(pig.id, current);
+            next.insert(mob.id, current);
         }
         for id in self.seen.keys().filter(|id| !next.contains_key(id)) {
             out.push(0x1d);
@@ -41,7 +41,7 @@ pub(super) async fn attack(game: &Game, pose: Pose, id: i32, held: i16) -> Resul
     let events = game.events.clone();
     tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
-        if let Some((key, status)) = w.hurt_pig(id, pose, melee_damage(held))? {
+        if let Some((key, status)) = w.hurt_mob(id, pose, melee_damage(held))? {
             let mut out = vec![0x26];
             out.extend(id.to_be_bytes());
             out.push(status);

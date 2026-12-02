@@ -1,5 +1,5 @@
 //! Numeric protocol entities backed by native Item entries in the chunk Entities list.
-mod motion;
+pub(super) mod motion;
 
 use super::{Chunk, Column, Coord, Tags, View, World};
 use crate::{

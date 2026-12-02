@@ -1,4 +1,4 @@
-//! Native Pig entities, their protocol-29 metadata, grazing and wheat attraction.
+//! Protocol-29 creatures backed by the Anvil Entities list.
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
     inventory::{Item, PlayerState},
@@ -8,19 +8,61 @@ use anyhow::{Context, Result};
 use fastnbt::Value;
 use std::collections::BTreeMap;
 
-#[derive(Clone, Copy)]
-pub struct Pig {
+// Numeric spawn-egg damage, native entity name and initial health.
+const SPECIES: &[(u8, &str, i16)] = &[
+    (50, "Creeper", 20),
+    (51, "Skeleton", 20),
+    (52, "Spider", 16),
+    (54, "Zombie", 20),
+    (55, "Slime", 1),
+    (56, "Ghast", 10),
+    (57, "PigZombie", 20),
+    (58, "Enderman", 40),
+    (59, "CaveSpider", 12),
+    (60, "Silverfish", 8),
+    (61, "Blaze", 20),
+    (62, "LavaSlime", 1),
+    (90, "Pig", 10),
+    (91, "Sheep", 8),
+    (92, "Cow", 10),
+    (93, "Chicken", 4),
+    (94, "Squid", 10),
+    (95, "Wolf", 8),
+    (96, "MushroomCow", 10),
+    (98, "Ozelot", 10),
+    (120, "Villager", 20),
+];
+#[derive(Clone)]
+pub struct Mob {
     pub id: i32,
+    pub kind: u8,
+    variant: u8,
+    flags: u8,
+    owner: String,
+    health: i32,
     pub pos: [f64; 3],
     yaw: f32,
     age: i32,
     saddle: bool,
 }
-impl Pig {
+impl Mob {
     fn from_tag(tag: &Tags) -> Option<Self> {
-        if !matches!(tag.get("id"),Some(Value::String(i)) if i=="Pig") {
+        let Value::String(name) = tag.get("id")? else {
             return None;
-        }
+        };
+        let &(kind, _, hp) = SPECIES.iter().find(|s| s.1 == name)?;
+        let num = |k: &str| tag.get(k).and_then(Value::as_i64).unwrap_or(0);
+        let owner = match tag.get("Owner") {
+            Some(Value::String(s)) => s.clone(),
+            _ => String::new(),
+        };
+        let variant = match kind {
+            55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
+            91 => num("Color") as u8 & 15 | if num("Sheared") != 0 { 16 } else { 0 },
+            98 => num("CatType") as u8,
+            120 => num("Profession") as u8,
+            _ => 0,
+        };
         let id = tag.get("KousakaRuntimeId")?.as_i64()? as i32;
         let Some(Value::List(coords)) = tag.get("Pos") else {
             return None;
@@ -43,6 +85,16 @@ impl Pig {
         };
         Some(Self {
             id,
+            kind,
+            variant,
+            flags: u8::from(num("Sitting") != 0)
+                | (u8::from(num("Angry") != 0) * 2)
+                | (u8::from(!owner.is_empty()) * 4),
+            owner,
+            health: tag
+                .get("Health")
+                .and_then(Value::as_i64)
+                .unwrap_or(i64::from(hp)) as i32,
             pos: [*x, *y, *z],
             yaw,
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
@@ -58,7 +110,7 @@ impl Pig {
     pub fn spawn(&self) -> Vec<u8> {
         let mut out = vec![0x18];
         out.extend(self.id.to_be_bytes());
-        out.push(90);
+        out.push(self.kind);
         let (pos, yaw) = self.fixed();
         for n in pos {
             out.extend(n.to_be_bytes());
@@ -68,9 +120,40 @@ impl Pig {
         out.extend(300i16.to_be_bytes());
         out.push(72);
         out.extend(0i32.to_be_bytes());
-        out.push(76);
-        out.extend(self.age.to_be_bytes());
-        out.extend([16, u8::from(self.saddle), 127]);
+        if matches!(self.kind, 90..=93 | 95 | 96 | 98 | 120) {
+            out.push(76);
+            out.extend(self.age.to_be_bytes());
+        }
+        match self.kind {
+            50 => out.extend([16, 255, 17, 0]),
+            52 | 56 | 59 | 61 => out.extend([16, 0]),
+            55 | 62 | 91 => out.extend([16, self.variant]),
+            58 => out.extend([16, 0, 17, 0]),
+            90 => out.extend([16, u8::from(self.saddle)]),
+            95 | 98 => {
+                out.extend([16, self.flags, 145]);
+                crate::protocol::put_string(&mut out, &self.owner);
+                if self.kind == 95 {
+                    out.push(82);
+                    out.extend(
+                        (if self.owner.is_empty() {
+                            0
+                        } else {
+                            self.health
+                        })
+                        .to_be_bytes(),
+                    );
+                } else {
+                    out.extend([18, self.variant]);
+                }
+            }
+            120 => {
+                out.push(80);
+                out.extend(i32::from(self.variant).to_be_bytes());
+            }
+            _ => {}
+        }
+        out.push(127);
         out
     }
     pub fn movement(&self) -> Vec<u8> {
@@ -84,24 +167,24 @@ impl Pig {
         out
     }
 }
-fn pig_list(col: &Column) -> impl Iterator<Item = (usize, &Tags, Pig)> {
+fn mob_list(col: &Column) -> impl Iterator<Item = (usize, &Tags, Mob)> {
     let values = match col.extra.get("Entities") {
         Some(Value::List(items)) => items.as_slice(),
         _ => &[],
     };
     values.iter().enumerate().filter_map(|(i, v)| {
         let Value::Compound(t) = v else { return None };
-        Some((i, t, Pig::from_tag(t)?))
+        Some((i, t, Mob::from_tag(t)?))
     })
 }
-fn tag(pos: [f64; 3], id: i32) -> Tags {
-    Tags::from([
-        ("id".into(), Value::String("Pig".into())),
+fn tag(pos: [f64; 3], id: i32, species: &(u8, &str, i16)) -> Tags {
+    let mut t = Tags::from([
+        ("id".into(), Value::String(species.1.into())),
         ("KousakaRuntimeId".into(), Value::Int(id)),
         ("Pos".into(), Value::List(pos.map(Value::Double).to_vec())),
         ("Rotation".into(), Value::List(vec![Value::Float(0.); 2])),
         ("Motion".into(), Value::List(vec![Value::Double(0.); 3])),
-        ("Health".into(), Value::Short(10)),
+        ("Health".into(), Value::Short(species.2)),
         ("Age".into(), Value::Int(0)),
         ("Saddle".into(), Value::Byte(0)),
         ("HurtTime".into(), Value::Short(0)),
@@ -111,23 +194,29 @@ fn tag(pos: [f64; 3], id: i32) -> Tags {
         ("FallDistance".into(), Value::Float(0.)),
         ("Fire".into(), Value::Short(-1)),
         ("Air".into(), Value::Short(300)),
-    ])
+    ]);
+    if matches!(species.0, 55 | 62) {
+        let size = 1i8 << (getrandom::u32().unwrap_or(0) % 3);
+        t.insert("Size".into(), Value::Int(i32::from(size) - 1));
+        t.insert("Health".into(), Value::Short(i16::from(size).pow(2)));
+    }
+    t
 }
 impl World {
-    pub(super) fn index_pigs(&mut self, key: Coord, col: &mut Column) -> Result<()> {
+    pub(super) fn index_mobs(&mut self, key: Coord, col: &mut Column) -> Result<()> {
         if let Some(Value::List(entities)) = col.extra.get_mut("Entities") {
             for value in entities {
                 if let Value::Compound(t) = value
-                    && matches!(t.get("id"),Some(Value::String(id)) if id=="Pig")
+                    && matches!(t.get("id"),Some(Value::String(id)) if SPECIES.iter().any(|s|s.1==id))
                 {
                     t.insert("KousakaRuntimeId".into(), Value::Int(self.entity_id()));
-                    self.pig_columns.insert(key);
+                    self.mob_columns.insert(key);
                 }
             }
         }
         Ok(())
     }
-    pub fn pig_egg(
+    pub fn spawn_egg(
         &mut self,
         action: &Interaction,
         pose: &Pose,
@@ -138,7 +227,10 @@ impl World {
         let Some(item) = state.slots[slot].as_ref() else {
             return Ok(false);
         };
-        if (item.id, item.damage) != (383, 90) || !action.in_reach {
+        let Some(species) = SPECIES.iter().find(|s| i16::from(s.0) == item.damage) else {
+            return Ok(false);
+        };
+        if item.id != 383 || !action.in_reach {
             return Ok(false);
         }
         let Some(p) = action.face.and_then(|f| action.target.adjacent(f)) else {
@@ -158,7 +250,10 @@ impl World {
         let mut chunk = self.columns[&key].clone();
         let id = self.entity_id();
         let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
-        chunk.level.entities()?.push(Value::Compound(tag(pos, id)));
+        chunk
+            .level
+            .entities()?
+            .push(Value::Compound(tag(pos, id, species)));
         let mut edited = state.clone();
         if !self.creative {
             let egg = edited.slots[slot].as_mut().unwrap();
@@ -176,37 +271,37 @@ impl World {
             },
         )?;
         self.columns.insert(key, chunk);
-        self.pig_columns.insert(key);
+        self.mob_columns.insert(key);
         *state = edited;
         Ok(true)
     }
-    pub(super) fn loaded_pigs(&self) -> impl Iterator<Item = Pig> + '_ {
-        self.pig_columns
+    pub(crate) fn loaded_mobs(&self) -> impl Iterator<Item = Mob> + '_ {
+        self.mob_columns
             .iter()
-            .flat_map(|k| pig_list(&self.columns[k].level).map(|(_, _, p)| p))
+            .flat_map(|k| mob_list(&self.columns[k].level).map(|(_, _, p)| p))
     }
-    pub fn has_pigs(&self, view: &View) -> bool {
-        self.pig_columns.iter().any(|k| view.contains_key(k))
+    pub fn has_mobs(&self, view: &View) -> bool {
+        self.mob_columns.iter().any(|k| view.contains_key(k))
     }
-    pub fn pigs(&self, view: &View) -> Vec<Pig> {
-        self.pig_columns
+    pub fn mobs(&self, view: &View) -> Vec<Mob> {
+        self.mob_columns
             .iter()
             .filter(|k| view.contains_key(k))
-            .flat_map(|key| pig_list(&self.columns[key].level).map(|(_, _, p)| p))
+            .flat_map(|key| mob_list(&self.columns[key].level).map(|(_, _, p)| p))
             .collect()
     }
-    fn locate_pig(&self, id: i32) -> Option<(Coord, usize, Pig)> {
-        self.pig_columns.iter().find_map(|key| {
-            pig_list(&self.columns[key].level)
+    fn locate_mob(&self, id: i32) -> Option<(Coord, usize, Mob)> {
+        self.mob_columns.iter().find_map(|key| {
+            mob_list(&self.columns[key].level)
                 .find(|(_, _, p)| p.id == id)
-                .map(|(index, _, pig)| (*key, index, pig))
+                .map(|(index, _, mob)| (*key, index, mob))
         })
     }
-    pub fn hurt_pig(&mut self, id: i32, pose: Pose, damage: i16) -> Result<Option<(Coord, u8)>> {
-        let Some((key, index, pig)) = self.locate_pig(id) else {
+    pub fn hurt_mob(&mut self, id: i32, pose: Pose, damage: i16) -> Result<Option<(Coord, u8)>> {
+        let Some((key, index, mob)) = self.locate_mob(id) else {
             return Ok(None);
         };
-        if pig
+        if mob
             .pos
             .iter()
             .zip(pose.pos)
@@ -232,10 +327,10 @@ impl World {
             2
         } else {
             entities.remove(index);
-            if pig.age >= 0 {
+            if mob.kind == 90 && mob.age >= 0 {
                 let count =
                     getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))? % 3;
-                let mut pos = pig.pos;
+                let mut pos = mob.pos;
                 pos[1] += 0.25;
                 for _ in 0..count {
                     let item = Item::new(319, 1, 0);
@@ -251,47 +346,47 @@ impl World {
             for (i, pos, item) in drops {
                 self.register_drop(key, i, pos, item, 10, [0.; 3]);
             }
-            if pig_list(&chunk.level).next().is_none() {
-                self.pig_columns.remove(&key);
+            if mob_list(&chunk.level).next().is_none() {
+                self.mob_columns.remove(&key);
             }
         }
         self.columns.insert(key, chunk);
         self.revision += 1;
         Ok(Some((key, status)))
     }
-    pub fn step_pigs(&mut self, ticks: u32, players: &[([f64; 3], i16)], clock: i64) -> Result<()> {
+    pub fn step_mobs(&mut self, ticks: u32, players: &[([f64; 3], i16)], clock: i64) -> Result<()> {
         if players.is_empty() {
             return Ok(());
         }
-        let pigs: Vec<_> = self.loaded_pigs().collect();
-        for pig in pigs {
-            let Some((key, index, _)) = self.locate_pig(pig.id) else {
+        let mobs: Vec<_> = self.loaded_mobs().collect();
+        for mob in mobs {
+            let Some((key, index, _)) = self.locate_mob(mob.id) else {
                 continue;
             };
             if !players
                 .iter()
-                .any(|(p, _)| (pig.pos[0] - p[0]).abs() < 40. && (pig.pos[2] - p[2]).abs() < 40.)
+                .any(|(p, _)| (mob.pos[0] - p[0]).abs() < 40. && (mob.pos[2] - p[2]).abs() < 40.)
             {
                 continue;
             }
             self.load(key)?;
-            let mut next = pig.pos;
+            let mut next = mob.pos;
             let nearest = players
                 .iter()
-                .filter(|(_, id)| *id == 296)
+                .filter(|(_, id)| *id == 296 && matches!(mob.kind, 90..=93 | 96))
                 .map(|(p, _)| (p, (p[0] - next[0]).hypot(p[2] - next[2])))
                 .filter(|(p, d)| *d < 10. && (p[1] - next[1]).abs() < 3.)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
-            let phase = clock / 100 + i64::from(pig.id);
+            let phase = clock / 100 + i64::from(mob.id);
             let direction = match nearest {
                 Some((p, d)) if d > 1.75 => Some(((p[0] - next[0]) / d, (p[2] - next[2]) / d)),
-                None if phase.rem_euclid(4) == 0 => {
+                None if phase.rem_euclid(4) == 0 && !matches!(mob.kind, 55 | 56 | 62 | 94) => {
                     let a = (phase as f64 * 2.4).rem_euclid(std::f64::consts::TAU);
                     Some((a.cos(), a.sin()))
                 }
                 _ => None,
             };
-            let mut yaw = pig.yaw;
+            let mut yaw = mob.yaw;
             if let Some((dx, dz)) = direction {
                 let distance = 0.06 * f64::from(ticks.min(10));
                 let x = next[0] + dx * distance;
@@ -328,7 +423,7 @@ impl World {
                 .and_then(Value::as_i64)
                 .unwrap_or(0)
                 .max(0);
-            if next == pig.pos && hurt == 0 {
+            if next == mob.pos && hurt == 0 {
                 continue;
             }
             t.insert(
@@ -350,7 +445,7 @@ impl World {
                 ]);
                 let src = &mut staged.get_mut(&key).unwrap().level;
                 src.entities()?.remove(index);
-                let empty = pig_list(src).next().is_none();
+                let empty = mob_list(src).next().is_none();
                 staged
                     .get_mut(&dest)
                     .context("destination column")?
@@ -361,10 +456,122 @@ impl World {
                 self.columns.extend(staged);
                 self.entity_removed(key, index);
                 if empty {
-                    self.pig_columns.remove(&key);
+                    self.mob_columns.remove(&key);
                 }
-                self.pig_columns.insert(dest);
+                self.mob_columns.insert(dest);
             }
+        }
+        Ok(())
+    }
+}
+
+impl World {
+    /// Surface groups in loaded Overworld plains, outside the player and world spawn exclusions.
+    pub fn populate(
+        &mut self,
+        players: &[([f64; 3], i16)],
+        day: i64,
+        clock: i64,
+        animals: bool,
+        monsters: bool,
+    ) -> Result<()> {
+        if players.is_empty() {
+            return Ok(());
+        }
+        let night = (12542..23460).contains(&day.rem_euclid(24000));
+        let (limit, pool): (usize, &[u8]) = if night && monsters && clock >= self.next_hostile {
+            self.next_hostile = clock + 20;
+            (32, &[50, 51, 52, 54])
+        } else if !night && animals && clock >= self.next_passive {
+            self.next_passive = clock + 400;
+            (10, &[90, 91, 92, 93])
+        } else {
+            return Ok(());
+        };
+        let count = self
+            .loaded_mobs()
+            .filter(|m| (m.kind < 90) == night)
+            .count();
+        let budget = (limit * players.len()).saturating_sub(count).min(4);
+        if budget == 0 {
+            return Ok(());
+        }
+        let mut random = [0u8; 64];
+        getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("random source unavailable"))?;
+        let anchor = players[usize::from(random[0]) % players.len()].0;
+        let species = SPECIES
+            .iter()
+            .find(|s| s.0 == pool[usize::from(random[1]) % pool.len()])
+            .unwrap();
+        let mut staged = BTreeMap::new();
+        let mut made = 0;
+        for pair in random[2..].as_chunks::<2>().0 {
+            let x = anchor[0].floor() as i32 + (i32::from(pair[0]) % 113) - 56;
+            let z = anchor[2].floor() as i32 + (i32::from(pair[1]) % 113) - 56;
+            let key = (x.div_euclid(16), z.div_euclid(16));
+            if !self
+                .subscriptions
+                .values()
+                .any(|&((cx, cz), r)| (key.0 - cx).abs() <= r && (key.1 - cz).abs() <= r)
+            {
+                continue;
+            }
+            if !self.load(key)? {
+                continue;
+            }
+            let col = &self.columns[&key].level;
+            let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
+            if col.biomes[horiz] != 1 {
+                continue;
+            }
+            let y = col.height_map[horiz];
+            if !(1..=252).contains(&y) {
+                continue;
+            }
+            let pos = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+            let near = |a: [f64; 3]| {
+                pos.iter().zip(a).map(|(v, w)| (v - w).powi(2)).sum::<f64>() < 24. * 24.
+            };
+            if near(self.spawn.map(f64::from)) || players.iter().any(|p| near(p.0)) {
+                continue;
+            }
+            let feet = BlockPos { x, y: y as u8, z };
+            let floor = self.block(feet.adjacent(0).unwrap()).0;
+            if self.block(feet).0 != 0
+                || self.block(feet.adjacent(1).unwrap()).0 != 0
+                || if night {
+                    opacity(floor) != 15
+                } else {
+                    floor != 2
+                }
+            {
+                continue;
+            }
+            let light = col
+                .sections
+                .iter()
+                .find(|s| s.y == feet.section())
+                .map_or(0, |s| super::nibble(&s.block_light, feet.index()));
+            if night && light > 7 {
+                continue;
+            }
+            let id = self.entity_id();
+            let chunk = staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone());
+            chunk
+                .level
+                .entities()?
+                .push(Value::Compound(tag(pos, id, species)));
+            made += 1;
+            if made >= budget {
+                break;
+            }
+        }
+        if !staged.is_empty() {
+            self.save_batch(staged.values())?;
+            self.mob_columns.extend(staged.keys().copied());
+            self.columns.extend(staged);
         }
         Ok(())
     }

@@ -45,6 +45,12 @@ class ReferencePlayer:
         self.respawns = []
         self.mobs = {}
         self.position = None
+        self.mob_fields = {}
+        self.corrections = []
+        self.beds = []
+        self.animations = []
+        self.chats = []
+        self.time = 0
         self.send(b"\x02" + string(f"{name};localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
         self.send(b"\x01" + struct.pack(">i", 29) + string(name) + bytes(13))
@@ -84,12 +90,14 @@ class ReferencePlayer:
         return None
 
     def metadata(self):
+        self.last_types = {}
         fields = {}
         while True:
             header, = self.unpack(">B")
             if header == 127:
                 return fields
             kind, slot = header >> 5, header & 31
+            self.last_types[slot] = kind
             if kind == 4:
                 fields[slot] = self.text()
             elif kind == 5:
@@ -99,7 +107,7 @@ class ReferencePlayer:
 
     def packet(self):
         packet, = self.unpack(">B")
-        sizes = {4: 8, 5: 10, 6: 12, 18: 5, 26: 18, 28: 10,
+        sizes = {5: 10, 6: 12, 26: 18, 28: 10,
                  29: 4, 30: 4, 32: 6, 35: 5,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
@@ -113,7 +121,13 @@ class ReferencePlayer:
             self.text()
             self.read(11)
         elif packet == 3:
-            self.text()
+            self.chats.append(self.text())
+        elif packet == 4:
+            self.time, = self.unpack(">q")
+        elif packet == 17:
+            self.beds.append(self.unpack(">iBiBi"))
+        elif packet == 18:
+            self.animations.append(self.unpack(">iB"))
         elif packet == 8:
             self.health = self.unpack(">hhf")
         elif packet == 9:
@@ -128,6 +142,7 @@ class ReferencePlayer:
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
+            self.mob_fields[kind] = dict(self.last_types)
         elif packet in (31, 33, 34):
             eid, = self.unpack(">i")
             if packet == 34:
@@ -147,6 +162,7 @@ class ReferencePlayer:
             self.metadata()
         elif packet == 13:
             x, stance, y, z, yaw, pitch, ground = self.unpack(">ddddffB")
+            self.corrections.append((x, stance, y, z))
             self.position = (math.floor(x), math.floor(z))
             self.send(b"\x0d" + struct.pack(">ddddffB", x, y, stance, z, 0, 0, ground))
             if self.heartbeat is None:
@@ -607,11 +623,50 @@ def sample_pig_loot(port, player, trials):
         observer.close()
 
 
+def world_entry(player):
+    player.wait(lambda: player.position is not None)
+    x,z = player.position
+    _,eye,feet,_ = player.corrections[-1]
+    assert eye-feet == struct.unpack(">f",struct.pack(">f",1.62))[0]
+    player.wait(lambda:(x//16,z//16) in player.columns)
+    player.pump(.5)
+    foot,head=(x+1,4,z),(x+1,4,z+1)
+    player.select(355)
+    player.use((x+1,3,z),1,355)
+    player.expect({foot:(26,0),head:(26,8)})
+    player.use(foot,1,355)
+    player.wait(lambda:"You can only sleep at night" in player.chats)
+    player.send(b"\x03"+string("/time set 15000"))
+    player.wait(lambda:15000<=player.time<16000)
+    player.use(foot,1,355)
+    player.wait(lambda:(player.entity,0,*head) in player.beds)
+    player.wait(lambda:(player.entity,3) in player.animations and player.time>=24000,seconds=10)
+    print(f"Fresh flat spawn feet {feet}, eye {eye}; entered bed at {head} and woke at dawn",flush=True)
+    for kind in (50,51,52,54,55,56,57,58,59,60,61,62,90,91,92,93,94,95,96,98,120):
+        player.select(383,damage=kind)
+        old=set(player.mobs)
+        player.use((x-1,3,z),1,383,kind)
+        player.wait(lambda:any(i not in old and m[0]==kind for i,m in player.mobs.items()))
+        print(f"Spawn egg {kind}, metadata types {player.mob_fields[kind]}",flush=True)
+
+def population(player):
+    player.wait(lambda: player.position is not None)
+    x,z=player.position
+    player.wait(lambda:any(90<=m[0]<=93 for m in player.mobs.values()),seconds=90)
+    animals={m[0] for m in player.mobs.values() if 90<=m[0]<=93}
+    player.send(b"\x03"+string("/time set 15500"))
+    player.wait(lambda: any(m[0] in (50,51,52,54) for m in player.mobs.values()),seconds=90)
+    monsters={m[0] for m in player.mobs.values() if m[0] in (50,51,52,54)}
+    print(f"Natural flat Overworld population near {x},{z}: animals {animals}, night monsters {monsters}",flush=True)
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("jar", type=Path)
     args.add_argument("--pig-samples",type=int,default=0,
                       help="run an independent two-player adult pig loot sample in a fresh world")
+    mode=args.add_mutually_exclusive_group()
+    mode.add_argument("--world-entry",action="store_true")
+    mode.add_argument("--population",action="store_true")
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
@@ -625,8 +680,8 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
-            "level-seed=12529\ngamemode=1\nview-distance=3\nspawn-animals=true\n"
-            "spawn-monsters=false\nspawn-npcs=false\n")
+            f"level-seed=12529\ngamemode=1\nview-distance={6 if options.population else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(options.population).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -640,7 +695,11 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.pig_samples:
+                    if options.world_entry:
+                        world_entry(player)
+                    elif options.population:
+                        population(player)
+                    elif options.pig_samples:
                         sample_pig_loot(port,player,options.pig_samples)
                     else:
                         scenario(player)

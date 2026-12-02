@@ -161,6 +161,11 @@ impl Survival {
         }
         out
     }
+    pub fn can_take_damage(&self, game: &Game, state: &PlayerState) -> bool {
+        !game.creative
+            && state.life.health > 0
+            && self.hurt_until.is_none_or(|t| t <= Instant::now())
+    }
     pub async fn damage(
         &mut self,
         game: &Game,
@@ -170,10 +175,7 @@ impl Survival {
         state: &mut PlayerState,
         amount: i16,
     ) -> Result<Vec<u8>> {
-        if game.creative
-            || state.life.health == 0
-            || self.hurt_until.is_some_and(|t| t > Instant::now())
-        {
+        if !self.can_take_damage(game, state) {
             return Ok(vec![]);
         }
         self.hurt_until = Some(Instant::now() + Duration::from_millis(500));
@@ -256,21 +258,32 @@ impl Game {
         old: &super::View,
     ) -> Result<(Pose, super::View, Vec<u8>)> {
         let [x, y, z] = self.origin;
-        let spawn = Pose {
+        let mut spawn = Pose {
             pos: [x as f64 + 0.5, y as f64, z as f64 + 0.5],
             look: [0.; 2],
         };
-        let next = PlayerState::empty();
+        let mut next = PlayerState::empty();
+        next.bed_spawn = state.bed_spawn;
         let world = self.world.clone();
         let key = name.to_ascii_lowercase();
         let radius = self.distance;
-        let (next, view, chunks) = tokio::task::spawn_blocking(move || {
+        let (next, spawn, view, chunks) = tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
+            if let Some(b) = next.bed_spawn {
+                if world.bed_head(b)?.is_some()
+                    && let Some(pos) = world.bed_exit(b)?
+                {
+                    spawn.pos = pos;
+                } else {
+                    next.bed_spawn = None;
+                }
+            }
             let (view, chunks) = world
-                .view(spawn.column(), radius, &Default::default())?
+                .view(actor, spawn.column(), radius, &Default::default())?
                 .ok_or_else(|| anyhow::anyhow!("missing spawn"))?;
+            world.clear_spawn(&mut spawn)?;
             world.save_player(&key, &spawn, &next)?;
-            Ok::<_, anyhow::Error>((next, view, chunks))
+            Ok::<_, anyhow::Error>((next, spawn, view, chunks))
         })
         .await??;
         let mut out = vec![9];

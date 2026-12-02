@@ -24,6 +24,10 @@ pub struct Config {
     pub motd: String,
     #[serde(default = "default_distance")]
     pub view_distance: i32,
+    #[serde(default = "enabled")]
+    pub spawn_animals: bool,
+    #[serde(default = "enabled")]
+    pub spawn_monsters: bool,
     pub max_players: u8,
     pub world: PathBuf,
     pub game_mode: Option<Mode>,
@@ -37,8 +41,11 @@ pub struct Config {
     pub banned_ips: Vec<IpAddr>,
 }
 
+fn enabled() -> bool {
+    true
+}
 fn default_distance() -> i32 {
-    2
+    10
 }
 impl Config {
     pub fn load(path: Option<PathBuf>) -> Result<Self> {
@@ -61,8 +68,8 @@ impl Config {
             "invalid MOTD"
         );
         ensure!(
-            (1..=6).contains(&config.view_distance),
-            "view_distance must be 1..6"
+            (1..=15).contains(&config.view_distance),
+            "view_distance must be 1..15"
         );
         Ok(config)
     }

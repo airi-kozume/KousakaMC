@@ -18,6 +18,7 @@ pub(super) enum Action {
     Acknowledge(u8, i16, bool),
     Sign(BlockPos, [String; 4]),
     Respawn,
+    LeaveBed,
     Close(u8),
     Exit,
     Ignore,
@@ -91,6 +92,14 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             read_item(r).await?;
             Action::Place(pos, face)
         }
+        0x13 => {
+            let _entity = r.read_i32().await?;
+            if r.read_u8().await? == 3 {
+                Action::LeaveBed
+            } else {
+                Action::Ignore
+            }
+        }
         0x10 => Action::Select(r.read_i16().await?),
         0x6b => {
             let slot = r.read_i16().await?;
@@ -131,7 +140,7 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         }
         _ => {
             let n = match id {
-                0x12 | 0x13 => 5,
+                0x12 => 5,
 
                 0xca => 4,
                 0x6c => 2,

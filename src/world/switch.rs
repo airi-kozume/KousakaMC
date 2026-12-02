@@ -59,13 +59,13 @@ impl Column {
 impl World {
     pub fn switch_ticks(&mut self, elapsed: i32, players: &[[f64; 3]]) -> Result<Updates> {
         let players = players.iter().map(|&p| (p, 0.3, 1.8, true));
-        let pigs = self.loaded_pigs().map(|p| (p.pos, 0.45, 0.9, true));
+        let mobs = self.loaded_mobs().map(|p| (p.pos, 0.45, 0.9, true));
         let items = self.ground.values().flatten().map(|i| {
             let [x, y, z] = i.pos;
             ([x, y - 0.125, z], 0.125, 0.25, false)
         });
         let mut occupied = BTreeSet::new();
-        for ([x, y, z], half, height, living) in players.chain(pigs).chain(items) {
+        for ([x, y, z], half, height, living) in players.chain(mobs).chain(items) {
             for cy in
                 ((y - 0.25).floor() as i32 + 1).max(0)..=((y + height).ceil() as i32 - 1).min(255)
             {

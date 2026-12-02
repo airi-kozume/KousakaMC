@@ -13,9 +13,11 @@
 
 ## Current priorities
 
-The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. Recent visual and gameplay changes still need a genuine client retest. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)
+The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. The player confirmed wooden doors, smelting, crafting, persistent edits and the clock in a live Windows session. A genuine graphical client reproduced and verified the floor correction on a copy of the house. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)
 
 Continue with historical entity behavior, redstone networks, terrain and dimension generation. Expand the reference and multiplayer scenarios for each mechanic. Preserve the signed challenge, initial lighting, paired door, inventory conservation and clean restart regressions.
+
+Surface population, all 21 eggs, multiplayer sleep and a wider terrain horizon now have gameplay regressions. The next creature checks use dedicated Survival worlds, beginning with hostile targeting, pursuit, damage and observer-visible health events. Preserve the Creative house for client acceptance.
 
 ## Completed checkpoints
 
@@ -39,7 +41,7 @@ Three-by-three personal crafting-table windows, selected tool recipes and mining
 
 Two-player reference and three-client regression runs cover basic unarmored player combat, regeneration, death, dropped inventory and Overworld respawn. The suite also exercises timed eating, cancellation and fall damage. Remaining work includes armor, critical hits, movement and collision, AI, environmental damage and the full food and loot tables.
 
-The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. Continue with additional species, pathfinding, environmental interactions and natural spawning.
+The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. All period eggs now have spawning coverage. Pathfinding and environmental interactions remain open.
 
 Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Vertical routing, repeaters, pistons and historical update-order quirks remain open.
 

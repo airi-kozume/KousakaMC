@@ -27,6 +27,8 @@ struct DropSpawn {
 }
 pub(super) struct Peer {
     drops: Vec<DropSpawn>,
+    beds: Vec<(i32, [i32; 3])>,
+    animations: Vec<(i32, u8)>,
     changes: Vec<([i32; 3], u8, u8)>,
     collections: Vec<(i32, i32)>,
     statuses: Vec<(i32, u8)>,
@@ -44,6 +46,7 @@ pub(super) struct Peer {
     pub(super) movement: HashMap<i32, [i32; 3]>,
     pub(super) drop_velocity: HashMap<i32, [i8; 3]>,
     pub(super) pos: [f64; 3],
+    pub(super) entry_y: f64,
 }
 impl Peer {
     pub(super) async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
@@ -107,7 +110,11 @@ impl Peer {
         let stance = s.read_f64().await?;
         let y = s.read_f64().await?;
         let z = s.read_f64().await?;
-        assert!((stance - y - 1.62).abs() < 0.001);
+        assert_eq!(
+            stance,
+            y + f64::from(1.62_f32),
+            "client eye height must leave the feet on the floor"
+        );
         skip(&mut s, 9).await?;
         let mut hotbar = -1;
         let mut hotbar_damage = 0;
@@ -120,8 +127,10 @@ impl Peer {
                 (hotbar, hotbar_damage) = item.map_or((-1, 0), |s| (s.0, s.2));
             }
         }
-        Ok(Self {
+        let mut peer = Self {
             drops: vec![],
+            beds: vec![],
+            animations: vec![],
             changes: vec![],
             collections: vec![],
             statuses: vec![],
@@ -138,8 +147,14 @@ impl Peer {
             pigs: vec![],
             movement: HashMap::new(),
             drop_velocity: HashMap::new(),
-            pos: [x, y, z],
-        })
+            pos: [x, stance - f64::from(1.62_f32), z],
+            entry_y: y,
+        };
+        peer.step(peer.pos, false).await?;
+        if (y - 5.62).abs() < 0.00001 && peer.at(x.floor() as i32, 4, z.floor() as i32).id == 0 {
+            peer.step([x, 4., z], true).await?;
+        }
+        Ok(peer)
     }
     pub(super) async fn packet(&mut self, expected: u8) -> Result<()> {
         loop {
@@ -191,6 +206,13 @@ impl Peer {
                 }
                 0x26 => self
                     .statuses
+                    .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
+                0x11 => {
+                    let b = self.read_bed().await?;
+                    self.beds.push(b);
+                }
+                0x12 => self
+                    .animations
                     .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
                 0x0d => skip(&mut self.socket, 41).await?,
                 0x67 => {
@@ -398,7 +420,7 @@ impl Peer {
     pub(super) async fn step(&mut self, pos: [f64; 3], grounded: bool) -> Result<()> {
         let [x, y, z] = pos;
         let mut p = vec![13];
-        for f in [x, y, y + 1.62, z] {
+        for f in [x, y, y + f64::from(1.62_f32), z] {
             p.extend(f.to_be_bytes());
         }
         p.extend([0; 8]);
@@ -642,6 +664,10 @@ impl Peer {
                 0 => i32::from(self.socket.read_i8().await?),
                 1 => i32::from(self.socket.read_i16().await?),
                 2 => self.socket.read_i32().await?,
+                4 => {
+                    let value = text(&mut self.socket).await?;
+                    value.len() as i32
+                }
                 t => anyhow::bail!("unexpected mob metadata type {t}"),
             };
             meta.insert(header & 31, val);
@@ -690,5 +716,42 @@ impl Peer {
             .collect();
         found.sort_by_key(|d| d.0);
         Ok(found)
+    }
+}
+
+impl Peer {
+    async fn read_bed(&mut self) -> Result<(i32, [i32; 3])> {
+        let id = self.socket.read_i32().await?;
+        assert_eq!(self.socket.read_u8().await?, 0);
+        Ok((
+            id,
+            [
+                self.socket.read_i32().await?,
+                i32::from(self.socket.read_u8().await?),
+                self.socket.read_i32().await?,
+            ],
+        ))
+    }
+    pub(super) async fn sleeping_at(&mut self, id: i32, p: [i32; 3]) -> Result<()> {
+        loop {
+            if let Some(i) = self.beds.iter().position(|v| *v == (id, p)) {
+                self.beds.remove(i);
+                return Ok(());
+            }
+            self.packet(0x11).await?;
+            let b = self.read_bed().await?;
+            self.beds.push(b);
+        }
+    }
+    pub(super) async fn woke(&mut self, id: i32) -> Result<()> {
+        loop {
+            if let Some(i) = self.animations.iter().position(|v| *v == (id, 3)) {
+                self.animations.remove(i);
+                return Ok(());
+            }
+            self.packet(0x12).await?;
+            self.animations
+                .push((self.socket.read_i32().await?, self.socket.read_u8().await?));
+        }
     }
 }
