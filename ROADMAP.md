@@ -11,11 +11,13 @@
 | 6. Administration | Console, roles, bans, whitelist, settings, save and shutdown | Exercise every privilege boundary and restart with the same moderation records. |
 | 7. Extensions | Evaluate scripting, WebAssembly and administrative APIs | Select a design only after profiling and compatibility tests for the core. |
 
-The first play area will be a bounded Creative overworld. Each milestone must build on Linux, with a later Windows release test and a Vista client compatibility run. See [the compatibility matrix](COMPATIBILITY.md) for current evidence.
+## Current priorities
 
-## First playable checkpoint
+The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. Recent visual and gameplay changes still need a genuine client retest. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)
 
-The live Windows-to-WSL login and single-column Creative spawn have been exercised. The two-peer suite now covers building, chat, saving and restart on both server platforms. The next playable increment is view-distance-based chunk streaming and unloading, followed by differential tests for inventory transactions, block orientation and neighboring light updates. Preserve the glass-building and signed-challenge regressions while expanding the world. [Compatibility evidence](COMPATIBILITY.md)
+Continue with historical entity behavior, redstone networks, terrain and dimension generation. Expand the reference and multiplayer scenarios for each mechanic. Preserve the signed challenge, initial lighting, paired door, inventory conservation and clean restart regressions.
+
+## Completed checkpoints
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.
 

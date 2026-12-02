@@ -4,7 +4,7 @@ A Tokio task owns each client’s socket and handshake deadline. The protocol mo
 
 The provider interface accepts a name and connection challenge and returns a verification decision. The transport owns TLS, request construction, response limits and timeout. Admission owns the local name registry. A disconnect releases the slot.
 
-The first world uses historical NBT and Anvil storage. Serialize mutations and save before publishing block updates. Keep disk operations off the async network workers. Initially constrain movement and interaction to the generated play area. Extend simulation and chunk subscriptions as the playable milestone grows.
+The Overworld reads historical level.dat and Anvil columns, streams a square view around each player and generates missing columns for flat worlds. A dedicated blocking worker advances tile timers and furnace state while socket tasks handle authenticated player input.
 
 Valence separates protocol, world and game logic into Rust crates. Pumpkin similarly distinguishes network and world subsystems. Their modern packet and gameplay models target different releases. KousakaMC uses small internal modules and general-purpose Rust libraries. [Valence](https://github.com/valence-rs/valence) · [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin)
 
@@ -18,6 +18,8 @@ Valence separates protocol, world and game logic into Rust crates. Pumpkin simil
 | `play` and `inventory` | Decode client actions, maintain per-player slot state and position, publish time, entity and block updates. |
 | `world` | Read/write gzip NBT and Anvil regions, format chunk arrays, serialize edits and save player records. |
 
-A world mutex serializes edits on blocking workers. Each accepted edit produces a new chunk, copies the region into a temporary file, writes and syncs it, then atomically replaces the region. The in-memory chunk and outgoing block update follow a successful save. Copying the region per edit is suitable for the small play area and will need redesign before scaling. A process lock excludes a second KousakaMC writer. Shut down other software before opening a copy of its world.
+A world mutex serializes edits on blocking workers. Single-region edits replace a synced temporary region image. Multi-region edits, shared-container transfers and item pickups stage the participating regions and player data together. A directory rename publishes the transaction. On restart, pending images take precedence and installation resumes. A process lock excludes other KousakaMC writers. Region copying limits throughput on large saves.
 
-New players subscribe while the world snapshot and avatar list are consistent. Pending movement is broadcast once per tick. Each client has its own write deadline and bounded event backlog. Ctrl+C closes admission, signals active sessions to save pose and slots, and drains the connection tasks. The tick clock starts at zero on each process launch. Time persistence, full player files and streaming across columns remain future work.
+A player's view records the world revision used to send each column. New subscriptions take their snapshot under the same lock used to publish changes. Peers receive allocations, chunk arrays, signs and later block changes. Lighting calculations include neighboring geometry across column and region boundaries. Each client has a bounded event backlog and a write deadline.
+
+The shared clock ticks at 20 Hz. A separate monotonic tick count drives simulation, so an operator changing world time does not advance a furnace. Furnaces batch work in ten-tick increments. The session tracks inventory predictions and per-player workbench input, while shared containers and native Item entities live in the world. Dropped inventory and player ownership commit together. Time is saved in level.dat. A clean stop closes admission, drains player sessions and finishes pending simulation work.

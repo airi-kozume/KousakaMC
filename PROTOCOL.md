@@ -33,15 +33,15 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | IDs (hex) | Current play behavior |
 | --- | --- |
 | 00, 01, 02, 03, FE, FF | Keepalive, login, handshake, chat, ping and disconnect have handlers in their corresponding connection phases. |
-| 07, 09 | Entity-use fields are consumed. A respawn request from a living Creative player receives a position correction. Combat and the death-to-respawn lifecycle remain open. |
+| 07, 09 | Entity-use carries a sender, target and action. A respawn request from a living Creative player receives a position correction. Survival attacks are resolved against nearby players and dead players can respawn. |
 | 0A–0D | Ground, position and look variants are consumed. Position and orientation update the session. Historical physics and vehicles remain open. |
-| 0E–10 | Creative digging, item use on a face and hotbar selection. Some items have dedicated placement rules. |
+| 0E–10 | Creative digging, Survival mining, dropping, food use, face interactions and hotbar selection. Some items have dedicated placement rules. |
 | 12, 13 | Swing and entity-action fields are consumed. |
-| 65, 66, 6A–6C | Container close, click, acknowledgment, Creative set-slot and window-button layouts. Creative slot updates work. Ordinary window transactions are tracked as a separate gameplay milestone. |
+| 65, 66, 6A–6C | Container close, click, acknowledgment, Creative set-slot and window-button layouts. Creative slot updates work. Ordinary clicks and acknowledgments handle the player grid, table, chest and furnace. |
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
 
-Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 06, 0D, 14, 1D, 22, 32, 33, 35, 67, 6A, 82, CA and FF. Remaining families include mobs, vehicles, block events, explosions, effects, equipment, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
+Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 14–16, 1D, 22, 26, 32, 33, 35, 64–6A, 82, CA and FF. Remaining families include mobs, vehicles, block events, explosions, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
 
 Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.
 

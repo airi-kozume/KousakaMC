@@ -20,7 +20,15 @@ async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
     Ok(())
 }
 
+struct DropSpawn {
+    stack: (i16, i8, i16),
+    id: i32,
+    pos: [i32; 3],
+}
 pub(super) struct Peer {
+    drops: Vec<DropSpawn>,
+    collections: Vec<(i32, i32)>,
+    statuses: Vec<(i32, u8)>,
     name: String,
     pub(super) entity: i32,
     pub(super) socket: TcpStream,
@@ -107,6 +115,9 @@ impl Peer {
             }
         }
         Ok(Self {
+            drops: vec![],
+            collections: vec![],
+            statuses: vec![],
             name: name.to_owned(),
             entity,
             socket: s,
@@ -163,14 +174,21 @@ impl Peer {
                         self.socket.read_f32().await?,
                     ));
                 }
-                0x26 => skip(&mut self.socket, 5).await?,
+                0x26 => self
+                    .statuses
+                    .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
                 0x0d => skip(&mut self.socket, 41).await?,
                 0x67 => {
                     skip(&mut self.socket, 3).await?;
                     read_stack(&mut self.socket).await?;
                 }
-                0x15 => skip(&mut self.socket, 24).await?,
-                0x16 => skip(&mut self.socket, 8).await?,
+                0x15 => {
+                    let drop = self.read_drop().await?;
+                    self.drops.push(drop);
+                }
+                0x16 => self
+                    .collections
+                    .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
                 0x69 => skip(&mut self.socket, 5).await?,
                 4 => skip(&mut self.socket, 8).await?,
                 0x14 => {
@@ -487,30 +505,42 @@ impl Peer {
 }
 
 impl Peer {
-    pub(super) async fn spawned_item(&mut self, stack: (i16, i8, i16)) -> Result<(i32, [i32; 3])> {
-        self.packet(0x15).await?;
-        let eid = self.socket.read_i32().await?;
-        let seen = (
+    async fn read_drop(&mut self) -> Result<DropSpawn> {
+        let id = self.socket.read_i32().await?;
+        let stack = (
             self.socket.read_i16().await?,
             self.socket.read_i8().await?,
             self.socket.read_i16().await?,
         );
-        assert_eq!(seen, stack);
         let pos = [
             self.socket.read_i32().await?,
             self.socket.read_i32().await?,
             self.socket.read_i32().await?,
         ];
         skip(&mut self.socket, 3).await?;
-        Ok((eid, pos))
+        Ok(DropSpawn { id, stack, pos })
+    }
+    pub(super) async fn spawned_item(&mut self, stack: (i16, i8, i16)) -> Result<(i32, [i32; 3])> {
+        loop {
+            if let Some(i) = self.drops.iter().position(|v| v.stack == stack) {
+                let found = self.drops.remove(i);
+                return Ok((found.id, found.pos));
+            }
+            self.packet(0x15).await?;
+            let found = self.read_drop().await?;
+            self.drops.push(found);
+        }
     }
     pub(super) async fn collected(&mut self, item: i32, actor: i32) -> Result<()> {
-        self.packet(0x16).await?;
-        assert_eq!(
-            (self.socket.read_i32().await?, self.socket.read_i32().await?),
-            (item, actor)
-        );
-        Ok(())
+        loop {
+            if let Some(i) = self.collections.iter().position(|v| *v == (item, actor)) {
+                self.collections.remove(i);
+                return Ok(());
+            }
+            self.packet(0x16).await?;
+            self.collections
+                .push((self.socket.read_i32().await?, self.socket.read_i32().await?));
+        }
     }
 }
 
@@ -535,12 +565,13 @@ impl Peer {
     }
     pub(super) async fn status(&mut self, target: i32, expected: u8) -> Result<()> {
         loop {
-            self.packet(0x26).await?;
-            let eid = self.socket.read_i32().await?;
-            let status = self.socket.read_u8().await?;
-            if eid == target && status == expected {
+            if let Some(i) = self.statuses.iter().position(|v| *v == (target, expected)) {
+                self.statuses.remove(i);
                 return Ok(());
             }
+            self.packet(0x26).await?;
+            self.statuses
+                .push((self.socket.read_i32().await?, self.socket.read_u8().await?));
         }
     }
 }
