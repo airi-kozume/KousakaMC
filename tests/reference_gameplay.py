@@ -356,6 +356,21 @@ def scenario(player):
     player.expect({(x+1,4,row): (55,15), (x,4,row): (0,0), (x-1,4,row): (55,0), wire_door: (71,1)})
     print("flat dust line 15,14,13 opened an iron door; removing the middle segment closed it", flush=True)
 
+    player.dig(wire_door)
+    player.expect({wire_door:(0,0)})
+    player.select(123)
+    player.use((x-2,3,row),1,123)
+    player.expect({wire_door:(123,0)})
+    for _ in range(3):
+        player.select(331)
+        player.use((x,3,row),1,331)
+        player.expect({wire_door:(124,0)})
+        player.dig((x,4,row))
+        player.expect({(x,4,row):(0,0)})
+        cut = time.monotonic()
+        player.expect({wire_door:(123,0)})
+        print(f"Redstone lamp 123 -> 124 -> 123, extinguished {time.monotonic()-cut:.3f}s after observed cut",flush=True)
+
     furnace = (x - 2, 4, z)
     player.select(61)
     player.use((x - 2, 3, z), 1, 61)

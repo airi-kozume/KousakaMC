@@ -16,7 +16,7 @@ fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
         _ => None,
     };
     let id = u8::try_from(int("i")?).ok()?;
-    if !matches!(id, 70 | 72 | 77) {
+    if !matches!(id, 70 | 72 | 77 | 124) {
         return None;
     }
     Some((
@@ -30,6 +30,9 @@ fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
     ))
 }
 impl Column {
+    pub(super) fn has_lamp_tick(&self, pos: BlockPos) -> bool {
+        matches!(self.extra.get("TileTicks"), Some(Value::List(v)) if v.iter().filter_map(entry).any(|(p,id,_)|p==pos && id==124))
+    }
     pub(super) fn set_switch_tick(&mut self, pos: BlockPos, schedule: Option<(u8, i32)>) {
         if schedule.is_none() && !self.extra.contains_key("TileTicks") {
             return;
@@ -106,6 +109,22 @@ impl World {
         }
         for (p, id, remaining) in timers {
             let (block, meta) = self.block(p);
+            if id == 124 {
+                let powered = super::wire::receives_signal(&|q| self.block(q), p);
+                let next = remaining.saturating_sub(elapsed);
+                if block == 124 && !powered && next <= 0 {
+                    changes.push(Change::new(p, 123, 0));
+                } else {
+                    let pending = (block == 124 && !powered).then_some((id, next));
+                    self.columns
+                        .get_mut(&p.column())
+                        .unwrap()
+                        .level
+                        .set_switch_tick(p, pending);
+                    self.dirty_timers.insert(p.column());
+                }
+                continue;
+            }
             let active = block == id as u16
                 && if id == 77 {
                     meta & 8 != 0
@@ -128,7 +147,8 @@ impl World {
             return Ok(Updates::default());
         }
         self.update_wires(&mut changes)?;
-        self.update_power(&mut changes);
-        self.commit_blocks(&changes, Default::default())
+        let mut effects = Default::default();
+        self.update_power(&mut changes, &mut effects);
+        self.commit_blocks(&changes, effects)
     }
 }

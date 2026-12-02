@@ -38,6 +38,7 @@ pub struct SurvivalEdit<'a> {
 }
 #[derive(Default)]
 pub(super) struct Effects<'a> {
+    lamp_timers: Vec<(BlockPos, bool)>,
     tile: Option<(BlockPos, Tags)>,
     drop: Option<(BlockPos, Item)>,
     player: Option<(&'a str, Vec<u8>)>,
@@ -287,8 +288,8 @@ impl World {
         }
         self.update_attachments(&mut changes);
         self.update_wires(&mut changes)?;
-        self.update_power(&mut changes);
         let mut effects = Effects::default();
+        self.update_power(&mut changes, &mut effects);
         if let Some(s) = survival {
             let tool = s.inventory.slots[s.selected].as_ref().map_or(0, |i| i.id);
             if placed {
@@ -347,7 +348,7 @@ impl World {
         }
     }
 
-    pub(super) fn update_power(&self, changes: &mut Vec<Change>) {
+    pub(super) fn update_power(&self, changes: &mut Vec<Change>, effects: &mut Effects<'_>) {
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);
@@ -364,6 +365,29 @@ impl World {
                 }
             } else if door(u16::from(c.id)) && old == 0 && c.meta & 8 == 0 {
                 candidates.push(c.pos);
+            }
+        }
+        let mut lamps = BTreeSet::new();
+        for c in changes.iter() {
+            if matches!(c.id, 123 | 124) {
+                lamps.insert(c.pos);
+            }
+            for side in (0..6).filter_map(|f| c.pos.adjacent(f)) {
+                for p in std::iter::once(side).chain((0..6).filter_map(|f| side.adjacent(f))) {
+                    if matches!(self.block(p).0, 123 | 124) {
+                        lamps.insert(p);
+                    }
+                }
+            }
+        }
+        for p in lamps {
+            let read = |q| self.planned(changes, q);
+            let id = read(p).0;
+            let powered = super::wire::receives_signal(&read, p);
+            if id == 123 && powered {
+                changes.push(Change::new(p, 124, 0));
+            } else if id == 124 {
+                effects.lamp_timers.push((p, !powered));
             }
         }
         for p in candidates {
@@ -464,6 +488,9 @@ impl World {
                 next.level
                     .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));
             }
+            if old_id == 124 && id != 124 {
+                next.level.set_switch_tick(pos, None);
+            }
             if id == 54 {
                 next.level.new_container(pos, "Chest");
             } else if matches!(id, 61 | 62) && next.level.tile(pos).is_none() {
@@ -477,6 +504,17 @@ impl World {
                 next.level.remove_tile_entity(pos);
             }
             packets.entry(key).or_default().extend(pos.packet(id, meta));
+        }
+        for (p, schedule) in effects.lamp_timers {
+            let key = p.column();
+            let col = staged.get(&key).unwrap_or(&self.columns[&key]);
+            if col.level.has_lamp_tick(p) != schedule {
+                staged
+                    .entry(key)
+                    .or_insert_with(|| self.columns[&key].clone())
+                    .level
+                    .set_switch_tick(p, schedule.then_some((124, 4)));
+            }
         }
         if let Some((pos, item)) = effects.drop {
             let key = pos.column();

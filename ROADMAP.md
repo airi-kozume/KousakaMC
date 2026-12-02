@@ -48,3 +48,5 @@ Seeded courtyard runs now combine 144 two-player edits with three clean restarts
 Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, burning, stack merging and death-drop spread.
 
 Wooden plates detect Item entities. Both pressure plate materials detect pigs and players. The sensor uses the entity bounding box, and persists the release check and the adjacent door.
+
+A powered redstone lamp lights the neighboring chunk. Its four-tick switch-off delay uses the native schedule, survives a restart and is cancelled when the circuit is repaired in time.

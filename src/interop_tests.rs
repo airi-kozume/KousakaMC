@@ -871,3 +871,67 @@ async fn cutting_and_repairing_a_powered_wire_across_a_chunk_seam() -> Result<()
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_lamp_relights_the_neighboring_chunk_and_resumes_four_tick_switch_off() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Lamplighter").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        a.travel([15.5, 4., 8.5], false).await?;
+        b.travel([17.5, 4., 8.5], false).await?;
+        let lamp = [15, 4, 9];
+        a.select(123, 0).await?;
+        a.use_face(15, 3, 9, 1).await?;
+        a.select(331, 0).await?;
+        a.use_face(14, 3, 9, 1).await?;
+        a.select(69, 0).await?;
+        a.use_face(13, 3, 9, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(lamp, 123, 0).await?;
+        }
+        b.use_face(13, 4, 9, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(lamp, 124, 0).await?;
+            while p.at(16, 4, 9).light != 14 {
+                p.refresh().await?;
+            }
+        }
+        let guest = Peer::join(game.addr, "Surveyor").await?;
+        assert_eq!(
+            (guest.at(15, 4, 9).light, guest.at(16, 4, 9).light),
+            (15, 14)
+        );
+        a.dig(14, 4, 9).await?;
+        b.expect_change([14, 4, 9], 0, 0).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Lamplighter").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        for p in [&mut a, &mut b] {
+            if p.at(15, 4, 9).id == 124 {
+                p.expect_change(lamp, 123, 0).await?;
+            }
+            while p.at(16, 4, 9).light != 0 {
+                p.refresh().await?;
+            }
+        }
+        // Restore, interrupt and restore the wire before the scheduled off tick.
+        a.select(331, 0).await?;
+        a.use_face(14, 3, 9, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(lamp, 124, 0).await?;
+        }
+        a.dig(14, 4, 9).await?;
+        a.use_face(14, 3, 9, 1).await?;
+        b.expect_change([14, 4, 9], 0, 0).await?;
+        b.expect_change([14, 4, 9], 55, 0).await?;
+        b.expect_change([14, 4, 9], 55, 15).await?;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let guest = Peer::join(game.addr, "Surveyor").await?;
+        assert_eq!((guest.at(15, 4, 9).id, guest.at(16, 4, 9).light), (124, 14));
+        game.stop().await
+    })
+    .await?
+}
