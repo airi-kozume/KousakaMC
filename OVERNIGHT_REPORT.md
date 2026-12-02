@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## Spider flight
+
+Gameplay revision `bbdeee2` went live at 13:40 Eastern. The Windows player passed ordinary flat-ground movement on the previous build and reported choppy spider jumps. The new build sends regular and cave spiders’ changing velocity alongside their airborne positions. A viewer arriving mid-jump also receives the saved velocity. A genuine 1.2.5 client recorded a regular spider from the side on the previous build, this build and the original 1.2.5 dedicated server. The updated spider showed a full rise and descent close to the reference. [Three-way playback](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-spider-flight/jump-comparison.webp) · [Packet and gameplay evidence](COMPATIBILITY.md#spider-flight-in-a-genuine-client)
+
+All 65 tests passed on Linux debug, Linux release and native Windows release. The wire suite checks rising, falling and settling velocities for both spider species and initialization after a midair restart. A Windows test also exposed a livestock knockback check that assumed the animal remained exactly east of the player after spawning. The player now lines up with the observed animal and checks the horizontal impulse magnitude as well as its direction. Eight extended multiplayer scenarios passed.
+
+For a live check, join Easy Survival at **127.0.0.1:25566** from Windows and strafe past a spider at night on open ground. Creative is at **127.0.0.1:25565**. After a clean stop, both worlds’ regions, player records and configurations matched their backups across deployment. Both running executables matched the tested release with SHA-256 `4c0ae6c482236096a474f768707f55432615a4989d5cdb6acf99d76d8e1c01f4`. Windows reached both services and the private LAN Creative endpoint **192.168.68.68:25565**. Both services rejected an unjoined Ely.by session. Wall climbing and uneven-ground jumps remain open. [World backups](/home/peridot/kousaka-backups/pre-spider-flight-T3Dy9E31)
+
 ## Smoother mob movement
 
 Gameplay revision `9a2d654` went live at 13:25 Eastern on December 2. The Windows player confirmed the previous head-tracking and spider-lunge fixes, then reported that walking mobs appeared to jump between positions. Mobs now walk on the game’s 50 ms tick. Each viewer receives relative steps at roughly 150 ms intervals, the cadence two independent clients measured on the original 1.2.5 server.
