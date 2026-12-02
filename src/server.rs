@@ -22,18 +22,23 @@ use tokio::{
 
 pub struct Server<P> {
     pub cfg: Config,
+    game: Arc<crate::play::Game>,
     provider: P,
     names: Mutex<HashSet<String>>,
     next_id: AtomicI32,
 }
 impl<P> Server<P> {
-    pub fn new(cfg: Config, provider: P) -> Self {
-        Self {
+    pub fn new(cfg: Config, provider: P) -> Result<Self> {
+        let game = Arc::new(crate::play::Game::new(crate::world::World::open(
+            &cfg.world,
+        )?));
+        Ok(Self {
+            game,
             cfg,
             provider,
             names: Mutex::default(),
             next_id: AtomicI32::new(1),
-        }
+        })
     }
 
     fn admit(&self, name: &str, ip: IpAddr) -> Result<Admission<'_>, &'static str> {
@@ -68,21 +73,39 @@ impl Drop for Admission<'_> {
     }
 }
 
-pub async fn serve<P: Provider>(listener: TcpListener, state: Arc<Server<P>>) -> Result<()> {
+pub async fn serve<P: Provider>(
+    listener: TcpListener,
+    state: Arc<Server<P>>,
+    stop: impl Future<Output = ()>,
+) -> Result<()> {
     let limit = Arc::new(Semaphore::new(usize::from(state.cfg.max_players) + 32));
+    let mut clients = tokio::task::JoinSet::new();
+    let mut clock = tokio::time::interval(Duration::from_millis(50));
+    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut age = 0i64;
+    tokio::pin!(stop);
     loop {
-        let (stream, addr) = listener.accept().await?;
+        let (stream, addr) = tokio::select! {
+            _=&mut stop=>break,
+            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);continue;}
+            Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
+            res=listener.accept()=>res?,
+        };
         let Ok(permit) = limit.clone().try_acquire_owned() else {
             continue;
         };
         let state = state.clone();
-        tokio::spawn(async move {
+        clients.spawn(async move {
             let _permit = permit;
             if let Err(e) = connection(stream, addr.ip(), state).await {
                 eprintln!("Connection from {} closed: {e}", addr.ip());
             }
         });
     }
+    drop(listener);
+    state.game.stop.send_replace(true);
+    while clients.join_next().await.is_some() {}
+    Ok(())
 }
 
 async fn connection<P: Provider>(
@@ -129,7 +152,9 @@ async fn connection<P: Provider>(
             Err(_) => anyhow::bail!("Ely.by session service unavailable"),
         }
     };
-    let name = match timeout(Duration::from_secs(30), negotiation).await {
+    let mut stop = state.game.stop.subscribe();
+    let negotiation_result = tokio::select! { _=stop.wait_for(|done|*done)=>return Ok(()), result=timeout(Duration::from_secs(30),negotiation)=>result };
+    let name = match negotiation_result {
         Ok(Ok(Some(name))) => name,
         Ok(Ok(None)) => return Ok(()),
         Ok(Err(e)) => {
@@ -148,7 +173,11 @@ async fn connection<P: Provider>(
     let entity = state.next_id.fetch_add(1, Ordering::Relaxed);
     send(&mut output, &login(entity, state.cfg.max_players)).await?;
     eprintln!("Verified {name} joined as entity {entity}");
-    send(&mut output, &message(0xff, "Login complete")).await
+    let result = crate::play::run(&state.game, entity, &name, &mut input, &mut output).await;
+    if result.is_err() {
+        let _ = send(&mut output, &message(0xff, "Play session ended")).await;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -158,8 +187,7 @@ mod tests {
     impl Provider for Session {
         async fn verify(&self, name: &str, challenge: &str) -> Result<bool> {
             assert_eq!(name, "Probe");
-            assert_eq!(challenge.len(), 16);
-            assert!(challenge.bytes().all(|c| c.is_ascii_hexdigit()));
+            assert!(i64::from_str_radix(challenge, 16).is_ok());
             Ok(self.0)
         }
     }
@@ -167,10 +195,20 @@ mod tests {
     async fn endpoint(accept: bool) -> (std::net::SocketAddr, tokio::task::JoinHandle<Result<()>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
-        let cfg = toml::from_str(include_str!("../server.example.toml")).unwrap();
+        let mut cfg: Config = toml::from_str(include_str!("../server.example.toml")).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        cfg.world = dir.path().join("world");
         (
             addr,
-            tokio::spawn(serve(listener, Arc::new(Server::new(cfg, Session(accept))))),
+            tokio::spawn(async move {
+                let _dir = dir;
+                serve(
+                    listener,
+                    Arc::new(Server::new(cfg, Session(accept))?),
+                    std::future::pending(),
+                )
+                .await
+            }),
         )
     }
 
@@ -188,7 +226,7 @@ mod tests {
             bytes.extend([0; 13]);
             send(&mut client, &bytes).await.unwrap();
             assert_eq!(client.read_u8().await.unwrap(), 2);
-            let challenge = string(&mut client, 16).await.unwrap();
+            let challenge = string(&mut client, 17).await.unwrap();
             assert_ne!(challenge, "-");
             assert_eq!(
                 client.read_u8().await.unwrap(),
@@ -208,7 +246,7 @@ mod tests {
         let mut c = TcpStream::connect(addr).await.unwrap();
         send(&mut c, &message(2, "Probe;host:1")).await.unwrap();
         assert_eq!(c.read_u8().await.unwrap(), 2);
-        string(&mut c, 16).await.unwrap();
+        string(&mut c, 17).await.unwrap();
         send(&mut c, &[1, 0, 0, 0, 30]).await.unwrap();
         assert_eq!(c.read_u8().await.unwrap(), 255);
         assert!(string(&mut c, 100).await.unwrap().contains("protocol 29"));

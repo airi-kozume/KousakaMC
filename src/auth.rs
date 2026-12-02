@@ -10,7 +10,12 @@ pub trait Provider: Send + Sync + 'static {
 pub fn challenge() -> Result<String> {
     let mut bytes = [0; 8];
     getrandom::fill(&mut bytes).map_err(|_| anyhow::anyhow!("OS random source unavailable"))?;
-    Ok(format!("{:016x}", u64::from_be_bytes(bytes)))
+    Ok(server_id(i64::from_be_bytes(bytes)))
+}
+
+fn server_id(value: i64) -> String {
+    let sign = if value.is_negative() { "-" } else { "" };
+    format!("{sign}{:x}", value.unsigned_abs())
 }
 
 pub struct Ely {
@@ -64,6 +69,15 @@ mod tests {
         io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
         net::TcpListener,
     };
+
+    #[test]
+    fn server_ids_are_canonical_signed_java_longs() {
+        for n in [i64::MIN, -1, 0, 1, 0x123456789abcdef, i64::MAX] {
+            assert_eq!(i64::from_str_radix(&server_id(n), 16).unwrap(), n);
+        }
+        assert_eq!(server_id(-42), "-2a");
+        assert_eq!(server_id(7), "7");
+    }
 
     #[tokio::test]
     async fn legacy_http_contract() {

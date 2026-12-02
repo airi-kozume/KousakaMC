@@ -7,8 +7,11 @@ pub async fn string(r: &mut (impl AsyncRead + Unpin), max: usize) -> Result<Stri
     let mut bytes = vec![0; len * 2];
     r.read_exact(&mut bytes).await?;
     let units = bytes
-        .chunks_exact(2)
-        .map(|b| u16::from_be_bytes([b[0], b[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .copied()
+        .map(u16::from_be_bytes)
         .collect::<Vec<_>>();
     Ok(String::from_utf16(&units)?)
 }

@@ -1,0 +1,140 @@
+use anyhow::{Result, ensure};
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+#[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq)]
+pub struct Item {
+    pub id: i16,
+    #[serde(rename = "Count")]
+    pub count: i8,
+    #[serde(rename = "Damage")]
+    pub damage: i16,
+    // Compressed legacy item tag, retained opaquely for the owning player's slot.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tag: Option<fastnbt::ByteArray>,
+}
+fn tagged(id: i16) -> bool {
+    matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359)
+}
+pub async fn read_item(r: &mut (impl AsyncRead + Unpin)) -> Result<Option<Item>> {
+    let id = r.read_i16().await?;
+    if id == -1 {
+        return Ok(None);
+    }
+    ensure!(
+        matches!(id,1..=124|256..=385|2256..=2266),
+        "Unknown 1.2.5 item ID"
+    );
+    let count = r.read_i8().await?;
+    let damage = r.read_i16().await?;
+    let tag = if tagged(id) {
+        let len = r.read_i16().await?;
+        ensure!(len >= -1, "Invalid item tag length");
+        if len >= 0 {
+            let mut buf = vec![0; len as usize];
+            r.read_exact(&mut buf).await?;
+            Some(fastnbt::ByteArray::new(
+                buf.into_iter().map(|b| b as i8).collect(),
+            ))
+        } else {
+            None
+        }
+    } else {
+        None
+    };
+    Ok(Some(Item {
+        id,
+        count,
+        damage,
+        tag,
+    }))
+}
+
+impl Item {
+    pub fn block(&self) -> Option<(u8, u8)> {
+        if !(1..=124).contains(&self.id) || self.count <= 0 {
+            return None;
+        }
+        Some((self.id as u8, self.damage as u8 & 15))
+    }
+}
+
+pub fn slot_packet(slot: i16, item: Option<&Item>) -> Vec<u8> {
+    let mut out = vec![0x67, 0];
+    out.extend(slot.to_be_bytes());
+    if let Some(item) = item {
+        out.extend(item.id.to_be_bytes());
+        out.push(item.count as u8);
+        out.extend(item.damage.to_be_bytes());
+        if tagged(item.id) {
+            if let Some(tag) = &item.tag {
+                out.extend((tag.len() as i16).to_be_bytes());
+                out.extend(tag.iter().map(|&b| b as u8));
+            } else {
+                out.extend((-1i16).to_be_bytes());
+            }
+        }
+    } else {
+        out.extend((-1i16).to_be_bytes());
+    }
+    out
+}
+
+pub struct Inventory {
+    pub slots: Vec<Option<Item>>,
+}
+impl Inventory {
+    pub fn starter() -> Self {
+        let mut slots = vec![None; 45];
+        for (i, id) in [1, 2, 3, 4, 5].into_iter().enumerate() {
+            slots[36 + i] = Some(Item {
+                id,
+                count: 64,
+                damage: 0,
+                tag: None,
+            });
+        }
+        Self { slots }
+    }
+    pub fn packets(&self) -> Vec<u8> {
+        self.slots
+            .iter()
+            .enumerate()
+            .flat_map(|(i, item)| slot_packet(i as i16, item.as_ref()))
+            .collect()
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct SavedSlot {
+    #[serde(rename = "Slot")]
+    index: u8,
+    #[serde(flatten)]
+    item: Item,
+}
+impl Inventory {
+    pub fn records(&self) -> Vec<SavedSlot> {
+        self.slots
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| {
+                slot.clone().map(|item| SavedSlot {
+                    index: i as u8,
+                    item,
+                })
+            })
+            .collect()
+    }
+    pub fn restore(slots: Option<Vec<SavedSlot>>) -> Result<Self> {
+        let Some(records) = slots else {
+            return Ok(Self::starter());
+        };
+        ensure!(records.len() <= 45, "invalid saved inventory");
+        let mut slots = vec![None; 45];
+        for record in records {
+            let index = usize::from(record.index);
+            ensure!(index < 45 && slots[index].is_none(), "invalid saved slot");
+            slots[index] = Some(record.item);
+        }
+        Ok(Self { slots })
+    }
+}

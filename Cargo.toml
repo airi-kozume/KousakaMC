@@ -15,3 +15,6 @@ flate2 = "1"
 fastnbt = "2"
 fastanvil = { version = "0.32", default-features = false }
 tempfile = "3"
+
+[dev-dependencies]
+tokio = { version = "1", features = ["test-util"] }
