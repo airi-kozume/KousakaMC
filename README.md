@@ -60,3 +60,7 @@ On a private Windows LAN where the shell cannot install a persistent port-proxy 
 ```powershell
 py tools/wsl_lan_relay.py 192.168.1.40/24
 ```
+
+## Local console and operators
+
+Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list` and `/help`. Add verified names to `operators` in server.toml and restart to grant the other commands in chat. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.

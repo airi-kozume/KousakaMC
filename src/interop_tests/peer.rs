@@ -24,6 +24,7 @@ pub(super) struct Peer {
     pub(super) socket: TcpStream,
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
+    pub(super) initial_time: i64,
     pub(super) hotbar: i16,
     pub(super) pos: [f64; 3],
 }
@@ -48,11 +49,12 @@ impl Peer {
         skip(&mut s, 12).await?;
         assert_eq!(s.read_u8().await?, 0xca);
         skip(&mut s, 4).await?;
+        let mut initial_time = None;
         let mut signs = HashMap::new();
         let mut chunks = HashMap::new();
         loop {
             match s.read_u8().await? {
-                4 => skip(&mut s, 8).await?,
+                4 => initial_time = Some(s.read_i64().await?),
                 0x32 => skip(&mut s, 9).await?,
                 0x33 => {
                     let (key, col) = Column::read(&mut s).await?;
@@ -89,6 +91,7 @@ impl Peer {
             socket: s,
             signs,
             chunks,
+            initial_time: initial_time.expect("login time packet"),
             hotbar,
             pos: [x, y, z],
         })
@@ -285,6 +288,13 @@ impl Peer {
         self.pos = pos;
         Ok(())
     }
+    pub(super) async fn chat(&mut self, line: &str) -> Result<()> {
+        let mut p = vec![3];
+        utf(&mut p, line);
+        self.socket.write_all(&p).await?;
+        Ok(())
+    }
+
     pub(super) async fn fence(&mut self) -> Result<()> {
         // A server chat echo orders prior movement and streaming on this connection.
         let mut p = vec![3];

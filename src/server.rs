@@ -32,6 +32,7 @@ impl<P> Server<P> {
         let game = Arc::new(crate::play::Game::new(
             crate::world::World::open(&cfg.world)?,
             cfg.view_distance,
+            cfg.operators.clone(),
         ));
         Ok(Self {
             game,
@@ -40,6 +41,12 @@ impl<P> Server<P> {
             names: Mutex::default(),
             next_id: AtomicI32::new(1),
         })
+    }
+
+    pub fn console(&self, line: &str) {
+        for reply in self.game.command(None, line.trim_start_matches('/')) {
+            eprintln!("{reply}");
+        }
     }
 
     fn admit(&self, name: &str, ip: IpAddr) -> Result<Admission<'_>, &'static str> {
@@ -93,10 +100,12 @@ pub async fn serve<P: Provider>(
         }
     });
     let mut age = 0i64;
+    let mut requested = state.game.stop.subscribe();
     tokio::pin!(stop);
     loop {
         let (stream, addr) = tokio::select! {
             _=&mut stop=>break,
+            _=requested.wait_for(|v|*v)=>break,
             _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);if age%10==0 {let _=heat.try_send(age);}continue;}
             Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
             res=listener.accept()=>res?,
@@ -118,7 +127,8 @@ pub async fn serve<P: Provider>(
     let _ = heat.send(age).await;
     drop(heat);
     worker.await?;
-    Ok(())
+    let game = state.game.clone();
+    tokio::task::spawn_blocking(move || game.save_time()).await?
 }
 
 async fn connection<P: Provider>(

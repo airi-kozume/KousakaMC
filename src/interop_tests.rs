@@ -27,7 +27,11 @@ struct Running {
 }
 impl Running {
     async fn start(world: &Path) -> Result<Self> {
+        Self::with_operators(world, &[]).await
+    }
+    async fn with_operators(world: &Path, operators: &[&str]) -> Result<Self> {
         let mut cfg: Config = toml::from_str(include_str!("../server.example.toml"))?;
+        cfg.operators = operators.iter().map(|name| name.to_string()).collect();
         cfg.world = world.to_owned();
         let state = Arc::new(Server::new(cfg, Joined)?);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -521,6 +525,49 @@ async fn two_players_fire_a_furnace_and_resume_smelting_after_restart() -> Resul
                 break;
             }
         }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn local_operator_controls_time_and_disconnects_a_saved_player() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::with_operators(dir.path(), &["foreman"]).await?;
+        let mut guest = Peer::join(game.addr, "Builder").await?;
+        let mut op = Peer::join(game.addr, "Foreman").await?;
+        guest.select(20, 0).await?;
+        for cmd in ["/kick Foreman", "/time set 11000", "/stop"] {
+            guest.chat(cmd).await?;
+            guest.packet(3).await?;
+            assert_eq!(text(&mut guest.socket).await?, "Permission denied");
+        }
+        op.chat("/list").await?;
+        op.packet(3).await?;
+        assert_eq!(text(&mut op.socket).await?, "2 player(s) online");
+        op.packet(3).await?;
+        assert_eq!(text(&mut op.socket).await?, "Builder, Foreman");
+        op.chat("/time set 12000").await?;
+        loop {
+            guest.packet(4).await?;
+            if guest.socket.read_i64().await? == 12000 {
+                break;
+            }
+        }
+        op.chat("/say Closing time").await?;
+        guest.packet(3).await?;
+        assert_eq!(text(&mut guest.socket).await?, "[Foreman] Closing time");
+        op.chat("/kick BUILDER Test complete").await?;
+        guest.packet(0xff).await?;
+        assert_eq!(text(&mut guest.socket).await?, "Test complete");
+        assert_eq!(guest.socket.read(&mut [0]).await?, 0);
+        op.chat("/stop").await?;
+        game.task.await??;
+        let game = Running::start(dir.path()).await?;
+        let guest = Peer::join(game.addr, "Builder").await?;
+        assert_eq!(guest.hotbar, 20);
+        assert!((12000..12100).contains(&guest.initial_time));
         game.stop().await
     })
     .await?

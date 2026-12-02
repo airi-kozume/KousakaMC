@@ -10,3 +10,5 @@ world = "world"
 whitelist = []
 banned_players = []
 banned_ips = []
+# Local operator names may issue time, say, kick and stop commands.
+operators = []

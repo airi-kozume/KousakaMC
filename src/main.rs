@@ -19,6 +19,20 @@ async fn main() -> Result<()> {
     let addr = listener.local_addr()?;
     let state = Arc::new(server::Server::new(cfg, auth::Ely::new()?)?);
     eprintln!("KousakaMC protocol 29 listening on {addr} with Ely.by authentication");
+    let console = Arc::downgrade(&state);
+    std::thread::spawn(move || {
+        use std::io::BufRead;
+        for line in std::io::stdin()
+            .lock()
+            .lines()
+            .map_while(std::result::Result::ok)
+        {
+            let Some(server) = console.upgrade() else {
+                break;
+            };
+            server.console(line.trim());
+        }
+    });
     server::serve(listener, state, async {
         let _ = tokio::signal::ctrl_c().await;
     })

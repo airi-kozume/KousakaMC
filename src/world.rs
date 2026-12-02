@@ -261,6 +261,7 @@ pub struct World {
     lit: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
+    level: Value,
     pub revision: u64,
     pub spawn: [i32; 3],
     _lock: File,
@@ -346,6 +347,7 @@ impl World {
             lit: HashSet::new(),
             dir: dir.to_owned(),
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
+            level,
             revision: 0,
             spawn,
             _lock: lock,
@@ -357,14 +359,39 @@ impl World {
         );
         if fresh {
             world.save_batch([&world.columns[&(cx, cz)]])?;
-            let mut tmp = NamedTempFile::new_in(dir)?;
-            let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
-            gz.write_all(&fastnbt::to_bytes(&level)?)?;
-            gz.finish()?;
-            tmp.as_file().sync_all()?;
-            tmp.persist(level_path)?;
+            world.save_level()?;
         }
         Ok(world)
+    }
+
+    fn save_level(&self) -> Result<()> {
+        let mut tmp = NamedTempFile::new_in(&self.dir)?;
+        let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
+        gz.write_all(&fastnbt::to_bytes(&self.level)?)?;
+        gz.finish()?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(self.dir.join("level.dat"))?;
+        storage::sync_dir(&self.dir)
+    }
+    pub fn time(&self) -> i64 {
+        match &self.level {
+            Value::Compound(root) => match root.get("Data") {
+                Some(Value::Compound(data)) => match data.get("Time") {
+                    Some(Value::Long(time)) => *time,
+                    _ => 0,
+                },
+                _ => unreachable!("validated level data"),
+            },
+            _ => unreachable!("validated level root"),
+        }
+    }
+    pub fn save_time(&mut self, time: i64) -> Result<()> {
+        if let Value::Compound(root) = &mut self.level
+            && let Some(Value::Compound(data)) = root.get_mut("Data")
+        {
+            data.insert("Time".into(), Value::Long(time));
+        }
+        self.save_level()
     }
 
     fn region(&self, (cx, cz): Coord) -> PathBuf {

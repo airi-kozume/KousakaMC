@@ -11,7 +11,7 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
-fn sync_dir(dir: &Path) -> Result<()> {
+pub(super) fn sync_dir(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         File::open(dir)?.sync_all()?;

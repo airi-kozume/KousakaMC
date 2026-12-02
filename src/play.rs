@@ -1,3 +1,4 @@
+mod admin;
 mod window;
 use crate::{
     inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
@@ -61,6 +62,7 @@ struct Avatar {
     name: String,
     pose: Pose,
     moved: bool,
+    kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     hand: (i16, i16),
 }
@@ -99,17 +101,19 @@ pub struct Game {
     events: broadcast::Sender<Event>,
     origin: [i32; 3],
     distance: i32,
+    operators: Vec<String>,
     containers: broadcast::Sender<(BlockPos, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
 }
 impl Game {
-    pub fn new(world: World, distance: i32) -> Self {
+    pub fn new(world: World, distance: i32, operators: Vec<String>) -> Self {
         Self {
             origin: world.spawn,
             distance,
             containers: broadcast::channel(256).0,
-            age: 0.into(),
+            age: world.time().into(),
+            operators,
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
             avatars: Mutex::default(),
@@ -168,7 +172,7 @@ impl Game {
 
     pub fn tick(&self, age: i64) {
         let mut avatars = self.avatars.lock().unwrap();
-        self.age.store(age, std::sync::atomic::Ordering::Relaxed);
+        let previous = self.age.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let players: Vec<_> = avatars
             .iter()
             .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand))
@@ -206,7 +210,7 @@ impl Game {
         }
         if age % 20 == 0 && !avatars.is_empty() {
             let mut packet = vec![4];
-            packet.extend(age.to_be_bytes());
+            packet.extend(previous.wrapping_add(1).to_be_bytes());
             self.publish(None, packet);
         }
     }
@@ -469,6 +473,7 @@ pub async fn run(
                 name: username,
                 pose,
                 moved: false,
+                kick: tokio::sync::watch::channel(None).0,
                 seen,
                 hand: hand(inventory.slots[36].as_ref()),
             };
@@ -511,6 +516,7 @@ async fn play_loop(
     view: &mut View,
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
+    let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
     let mut selected = 36;
     let mut window: Option<ContainerWindow> = None;
     let mut window_id = 0u8;
@@ -534,6 +540,9 @@ async fn play_loop(
         let incoming = loop {
             tokio::select! {
                 _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(());}
+                reason = async { kicked.wait_for(|v|v.is_some()).await.map(|r|r.as_ref().unwrap().clone()) } => {
+                    send(out,&message(0xff,&reason?)).await?; return Ok(());
+                }
                 v=&mut read => break v?,
                 event=containers.recv()=>{
                     if let Some(w)=&window{
@@ -569,7 +578,13 @@ async fn play_loop(
             }
             Action::Chat(s) => {
                 if !s.is_empty() && !s.chars().any(char::is_control) {
-                    game.publish(None, message(3, &format!("<{name}> {s}")));
+                    if let Some(command) = s.strip_prefix('/') {
+                        for line in game.command(Some(name), command) {
+                            send(out, &message(3, &line)).await?;
+                        }
+                    } else {
+                        game.publish(None, message(3, &format!("<{name}> {s}")));
+                    }
                 }
             }
             Action::Move(pos, look) if pos.is_some() || look.is_some() => {
