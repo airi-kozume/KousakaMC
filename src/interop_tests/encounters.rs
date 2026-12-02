@@ -551,3 +551,112 @@ async fn enderman_escapes_water_and_pursues_a_player_who_looks_at_it() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn imported_dragon_flies_and_magma_cube_hops_into_contact() -> Result<()> {
+    use fastnbt::Value;
+    for (name, kind, fields) in [
+        ("EnderDragon", 63, vec![("Health", Value::Short(200))]),
+        ("LavaSlime", 62, vec![("Size", Value::Int(1))]),
+    ] {
+        timeout(Duration::from_secs(17), async {
+            let dir = tempfile::tempdir()?;
+            let y = if kind == 63 { 8. } else { 4. };
+            seed_entities(dir.path(), vec![native_mob(name, [14.5, y, 8.5], &fields)])?;
+            let game =
+                Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Walker").await?;
+            let mut b = Peer::join(game.addr, "Observer").await?;
+            b.travel([-5.5, 4., 8.5], false).await?;
+            b.fence().await?;
+            let m = a.mob().await?;
+            assert_eq!((m.kind, b.mob().await?.id), (kind, m.id));
+            if kind == 63 {
+                assert_eq!(m.meta[&16], 200);
+                for p in [&mut a, &mut b] {
+                    p.mob_position(m.id, |v| v[0] < 14 * 32 && v[1] < 8 * 32)
+                        .await?;
+                }
+            } else {
+                assert_eq!(m.meta[&16], 2);
+                for p in [&mut a, &mut b] {
+                    p.mob_position(m.id, |v| v[1] > 4 * 32).await?;
+                }
+            }
+            assert!(a.health().await?.0 < 20);
+            b.status(a.entity, 2).await?;
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut c = Peer::join(game.addr, "Visitor").await?;
+            assert_eq!(c.mob().await?.kind, kind);
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cooked_chicken_and_empty_drops_from_a_sheared_sheep_and_chick() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let hp = ("Health", Value::Short(1));
+        seed_entities(
+            dir.path(),
+            vec![
+                native_mob(
+                    "Chicken",
+                    [10.5, 4., 7.5],
+                    &[hp.clone(), ("Fire", Value::Short(100))],
+                ),
+                native_mob(
+                    "Sheep",
+                    [11.5, 4., 9.5],
+                    &[
+                        hp.clone(),
+                        ("Sheared", Value::Byte(1)),
+                        ("Color", Value::Byte(5)),
+                    ],
+                ),
+                native_mob(
+                    "Chicken",
+                    [10.5, 4., 11.5],
+                    &[hp, ("Age", Value::Int(-1200))],
+                ),
+            ],
+        )?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        let mut mobs = Vec::new();
+        for _ in 0..3 {
+            mobs.push(a.mob().await?);
+            b.mob().await?;
+        }
+        let adult = mobs
+            .iter()
+            .find(|m| m.kind == 93 && m.meta[&12] == 0)
+            .unwrap();
+        a.attack(adult.id).await?;
+        assert_eq!(
+            a.spawned_item((366, 1, 0)).await?.0,
+            b.spawned_item((366, 1, 0)).await?.0
+        );
+        for m in mobs.iter().filter(|m| m.id != adult.id) {
+            if m.kind == 91 {
+                assert_eq!(m.meta[&16], 21);
+            }
+            a.attack(m.id).await?;
+            b.status(m.id, 3).await?;
+        }
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        for peer in [&mut a, &mut b] {
+            for item in [35, 365] {
+                assert!(peer.observed_drops(item).await?.is_empty());
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
