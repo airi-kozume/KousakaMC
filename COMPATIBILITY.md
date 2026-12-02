@@ -188,6 +188,8 @@ The Windows player also confirmed that leaves decay after removing the tree, whe
 
 ## Respawn camera
 
+The Windows player confirmed five correct respawns in five deaths on the deployed server. The underground camera shake did not recur in those attempts.
+
 The previous build unloaded the ground under the returning player and streamed the entire view before sending the new camera position. A genuine 1.2.5 client on a slowed loopback connection reproduced the fall from the generated hilltop at Y 111 to below Y 0. The old server could also accept movement from the previous life or send repeated position corrections while the new view was loading.
 
 The server now retains shared columns and stages a missing landing column before respawning. The position packet follows the respawn packet immediately. Movement resumes when the client echoes the destination. The original 1.2.5 server also sent 09 immediately followed by 0D and left the camera alone while the player waited on the death screen. Reproduce the original observation with `python3 tests/reference_gameplay.py /path/to/server.jar --respawn`.

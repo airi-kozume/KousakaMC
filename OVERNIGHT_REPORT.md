@@ -2,6 +2,8 @@
 
 ## December 2, respawn camera
 
+After deployment, the Windows player reported five deaths and five correct respawns on the live server.
+
 Revision `269f449` went live at 15:32 Eastern. The previous build removed the landing terrain before releasing the respawn camera. On a disposable generated world, a genuine client fell through the hill from Y 111 to below Y 0. After the fix, the same client went from the death screen to standing on the hill in two replays over a slowed connection. One replay required a new landing column. Both held feet Y 111 through a seven-second observation. These measurements used an isolated session provider with the production respawn code.
 
 Two original-server replays established that the respawn and position packets are consecutive. Three network players exercised a distant death, a delayed position acknowledgment, duplicate input, walking and a clean restart. The saved-bed replay also checks packet order. All 78 tests passed on Linux debug, Linux release and native Windows release. Eight additional multiplayer construction and restart scenarios passed. The Windows player independently confirmed wheat growth, planting, farming and tree leaf decay on the live world. [Verification details](COMPATIBILITY.md#respawn-camera) · [Static client view after respawn](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-respawn/respawn-on-hill.jpg)

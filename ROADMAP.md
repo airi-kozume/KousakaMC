@@ -13,7 +13,7 @@
 
 ## Current priorities
 
-Preserve the same-dimension respawn transition as terrain streaming and dimensions expand. Two genuine-client replays covered a landing inside the current view and one outside it. The Windows player confirmed natural wheat growth and leaf decay in the live Overworld. [Respawn verification](COMPATIBILITY.md#respawn-camera)
+Preserve the same-dimension respawn transition as terrain streaming and dimensions expand. The Windows player confirmed five correct respawns in five deaths on the live server. Two isolated genuine-client replays covered landings inside and outside the current view. The player also confirmed natural wheat growth and leaf decay in the live Overworld. [Respawn verification](COMPATIBILITY.md#respawn-camera)
 
 Village farms and wells now match the surveyed block elevations. Wheat farming, leaf harvesting and decay, water landings, drowning and light-dependent natural spawning have multiplayer regressions. The original 1.2.5 server reproduced farming, drowning cadence and daytime spawns inside a dark enclosure. Continue with biome-specific populations, spawn rates through twilight, fluid flow, sapling growth and other period crops. [Survival and village evidence](COMPATIBILITY.md#villages-farming-water-and-mob-light)
 
