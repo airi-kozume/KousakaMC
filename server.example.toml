@@ -5,6 +5,9 @@ max_players = 20
 # Radius in chunk columns, from 1 to 15. The historical default is 10.
 view_distance = 10
 world = "world"
+# New saves default to flat. Set overworld for seeded terrain and structures.
+# world_generator = "overworld"
+# world_seed = 12613
 spawn_animals = true
 spawn_monsters = true
 # Names are compared without ASCII case after Ely.by verifies the session.

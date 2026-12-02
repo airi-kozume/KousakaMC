@@ -1,0 +1,410 @@
+//! Kousaka terrain revision 1. Every feature has a world-space origin. A
+//! column evaluates just the origins whose footprints could intersect it.
+mod structures;
+use super::{BlockPos, Column, Coord, Section, Tags, array};
+use fastnbt::{IntArray, Value};
+
+const SEA: i32 = 62;
+
+#[derive(Clone, Copy)]
+pub(super) struct Terrain {
+    pub seed: i64,
+}
+
+fn mix(mut n: u64) -> u64 {
+    n ^= n >> 30;
+    n = n.wrapping_mul(0xbf58476d1ce4e5b9);
+    n ^= n >> 27;
+    n = n.wrapping_mul(0x94d049bb133111eb);
+    n ^ (n >> 31)
+}
+struct Draw(u64);
+impl Draw {
+    fn next(&mut self, limit: i32) -> i32 {
+        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
+        (mix(self.0) % limit as u64) as i32
+    }
+}
+fn smooth(t: f64) -> f64 {
+    t * t * (3. - 2. * t)
+}
+fn blend(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+impl Terrain {
+    fn hash(self, x: i32, z: i32, salt: u64) -> u64 {
+        mix((self.seed as u64)
+            ^ (x as u64).wrapping_mul(0x517cc1b727220a95)
+            ^ (z as u64).wrapping_mul(0x9e3779b97f4a7c15)
+            ^ salt.wrapping_mul(0xd1b54a32d192ed03))
+    }
+    fn noise(self, x: i32, z: i32, scale: i32, salt: u64) -> f64 {
+        let (a, b) = (x.div_euclid(scale), z.div_euclid(scale));
+        let tx = smooth(x.rem_euclid(scale) as f64 / scale as f64);
+        let tz = smooth(z.rem_euclid(scale) as f64 / scale as f64);
+        let sample = |i, j| (self.hash(i, j, salt) >> 11) as f64 / (1u64 << 52) as f64 - 1.;
+        blend(
+            blend(sample(a, b), sample(a + 1, b), tx),
+            blend(sample(a, b + 1), sample(a + 1, b + 1), tx),
+            tz,
+        )
+    }
+    fn surface(self, x: i32, z: i32) -> (i32, i8) {
+        let land = self.noise(x, z, 192, 1);
+        let ridges = self.noise(x, z, 120, 2).max(0.);
+        let hill = ridges * (land + 0.6).clamp(0., 1.);
+        let h = (68.
+            + 26. * land
+            + 41. * hill
+            + (5. + 12. * hill) * self.noise(x, z, 49, 3)
+            + 2.8 * self.noise(x, z, 17, 4))
+        .round() as i32;
+        let biome = if h < SEA - 3 {
+            0
+        } else if hill > 0.46 {
+            3
+        } else if self.noise(x, z, 160, 5) > 0.43 {
+            2
+        } else if self.noise(x, z, 100, 6) > 0.12 {
+            4
+        } else {
+            1
+        };
+        (h, biome)
+    }
+    pub(super) fn spawn(self) -> [i32; 3] {
+        // Inspect finished terrain so an entrance, roof or tree cannot occupy the spawn.
+        for ring in 0i32.. {
+            for dz in -ring..=ring {
+                for dx in -ring..=ring {
+                    if dx.abs().max(dz.abs()) != ring {
+                        continue;
+                    }
+                    let (x, z) = (dx * 16 + 8, dz * 16 + 8);
+                    let (h, _) = self.surface(x, z);
+                    if h <= SEA {
+                        continue;
+                    }
+                    let c = self.column((dx, dz));
+                    for y in (SEA + 1..=h + 6).rev() {
+                        let read = |y| c.read(BlockPos { x, y: y as u8, z }).0;
+                        if matches!(read(y), 2 | 3 | 12 | 13)
+                            && read(y + 1) == 0
+                            && read(y + 2) == 0
+                        {
+                            return [x, y + 1, z];
+                        }
+                    }
+                }
+            }
+        }
+        unreachable!()
+    }
+    pub(super) fn column(self, key: Coord) -> Column {
+        let (ox, oz) = (key.0 * 16, key.1 * 16);
+        let mut c = Column {
+            x: key.0,
+            z: key.1,
+            sections: Vec::new(),
+            biomes: array(256, 1),
+            height_map: IntArray::new(vec![0; 256]),
+            extra: Tags::from([
+                ("LastUpdate".into(), Value::Long(0)),
+                ("TerrainPopulated".into(), Value::Byte(1)),
+                ("Entities".into(), Value::List(vec![])),
+                ("TileEntities".into(), Value::List(vec![])),
+            ]),
+        };
+        let villages = self.villages(key);
+        for z in oz..oz + 16 {
+            for x in ox..ox + 16 {
+                let (mut h, biome) = self.surface(x, z);
+                for village in &villages {
+                    h = village.grade(x, z, h);
+                }
+                let village_floor = villages.iter().any(|v| v.distance(x, z) <= 21);
+                let idx = ((z - oz) * 16 + x - ox) as usize;
+                c.biomes[idx] = biome;
+                let top = h.max(SEA);
+                c.height_map[idx] = top + 1;
+                while c.sections.len() <= top as usize / 16 {
+                    c.sections.push(Section::empty(c.sections.len() as i8));
+                }
+                let grain = self.hash(x, z, 7);
+                let sand = biome == 2 || h <= SEA + 1;
+                // Three winding, vertically undulating galleries. The upper gallery
+                // can break through hillsides; retain a bed beneath surface water.
+                let mut tunnels = [(0, 0); 3];
+                for (n, (axis, depth, scale, radius)) in
+                    [(17, 17, 41, 3.7), (23, 36, 53, 4.4), (29, 60, 62, 4.0)]
+                        .into_iter()
+                        .enumerate()
+                {
+                    let lateral =
+                        self.noise(x, z, scale, axis) * 24. + self.noise(x, z, 19, axis + 1) * 4.;
+                    let span = radius * radius - lateral * lateral;
+                    if span > 0. {
+                        let center = depth as f64 + self.noise(x, z, 42, axis + 2) * 11.;
+                        tunnels[n] = (
+                            (center - span.sqrt()).ceil() as i32,
+                            (center + span.sqrt()).floor() as i32,
+                        );
+                    }
+                }
+                for y in 0..=top {
+                    let id = if y > h {
+                        9
+                    } else if y == 0 || (y < 4 && (grain >> (y * 3)) & 3 >= y as u64) {
+                        7
+                    } else if ((!village_floor && h > SEA + 1) || y < h - 4)
+                        && y > 4
+                        && tunnels.iter().any(|&(lo, hi)| (lo..=hi).contains(&y))
+                    {
+                        if y < 10 { 11 } else { 0 }
+                    } else if y == h {
+                        if sand { 12 } else { 2 }
+                    } else if y >= h - 3 {
+                        if sand { 12 } else { 3 }
+                    } else if sand && y >= h - 5 {
+                        24
+                    } else {
+                        1
+                    };
+                    c.sections[y as usize / 16].blocks[(y as usize % 16) * 256 + idx] = id;
+                }
+            }
+        }
+        self.veins(&mut c);
+        self.vegetation(&mut c, &villages);
+        self.mines(&mut c);
+        for village in villages {
+            village.build(&mut c);
+        }
+        c
+    }
+
+    fn veins(self, c: &mut Column) {
+        // Each walk starts in its owner chunk and stays within a one-chunk halo.
+        for cz in c.z - 1..=c.z + 1 {
+            for cx in c.x - 1..=c.x + 1 {
+                let mut r = Draw(self.hash(cx, cz, 44));
+                // (block, starts per chunk, vertical range, steps, radius)
+                for (id, starts, ceiling, steps, wide) in [
+                    (3, 8, 110, 9, 2),
+                    (13, 6, 90, 8, 2),
+                    (16, 20, 128, 15, 0),
+                    (15, 20, 64, 6, 0),
+                    (14, 2, 32, 5, 0),
+                    (73, 8, 16, 5, 0),
+                    (56, 1, 16, 5, 0),
+                    (21, 1, 32, 5, 0),
+                ] {
+                    for _ in 0..starts {
+                        let mut x = cx * 16 + r.next(16);
+                        let mut z = cz * 16 + r.next(16);
+                        let mut y = if id == 21 {
+                            r.next(16) + r.next(16)
+                        } else {
+                            r.next(ceiling)
+                        };
+                        for _ in 0..steps {
+                            if x + wide >= c.x * 16
+                                && x - wide < c.x * 16 + 16
+                                && z + wide >= c.z * 16
+                                && z - wide < c.z * 16 + 16
+                            {
+                                for dz in -wide..=wide {
+                                    for dx in -wide..=wide {
+                                        for dy in -wide..=wide {
+                                            if dx * dx + dy * dy + dz * dz > wide * wide {
+                                                continue;
+                                            }
+                                            let (px, py, pz) = (x + dx, y + dy, z + dz);
+                                            if py < 1 || py >= ceiling || !inside(c, px, pz) {
+                                                continue;
+                                            }
+                                            if let Some(section) =
+                                                c.sections.get_mut(py as usize / 16)
+                                            {
+                                                let i = (py as usize % 16) * 256
+                                                    + (pz.rem_euclid(16) * 16 + px.rem_euclid(16))
+                                                        as usize;
+                                                if section.blocks[i] == 1 {
+                                                    section.blocks[i] = id;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            x += r.next(3) - 1;
+                            z += r.next(3) - 1;
+                            y += r.next(3) - 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    fn vegetation(self, c: &mut Column, villages: &[structures::Village]) {
+        let (ox, oz) = (c.x * 16, c.z * 16);
+        for gz in (oz - 2).div_euclid(5)..=(oz + 17).div_euclid(5) {
+            for gx in (ox - 2).div_euclid(5)..=(ox + 17).div_euclid(5) {
+                let mut r = Draw(self.hash(gx, gz, 52));
+                let (x, z) = (gx * 5 + r.next(5), gz * 5 + r.next(5));
+                let (h, b) = self.surface(x, z);
+                if h <= SEA + 1 || b == 2 || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                    continue;
+                }
+                // Evaluate the same gallery mouth at a tree origin even when it lies across a seam.
+                let lateral = self.noise(x, z, 62, 29) * 24. + self.noise(x, z, 19, 30) * 4.;
+                let dh = h as f64 - (60. + self.noise(x, z, 42, 31) * 11.);
+                if lateral * lateral + dh * dh <= 16. {
+                    continue;
+                }
+                let tree = r.next(if b == 4 { 3 } else { 27 }) == 0;
+                if tree {
+                    let height = 4 + r.next(3);
+                    let wood = if b == 4 && r.next(5) == 0 { 2 } else { 0 };
+                    for dy in height - 2..=height + 1 {
+                        let w = if dy >= height { 1i32 } else { 2 };
+                        for dz in -w..=w {
+                            for dx in -w..=w {
+                                if dx.abs() == w
+                                    && dz.abs() == w
+                                    && (dy == height + 1 || r.next(3) == 0)
+                                {
+                                    continue;
+                                }
+                                let p = BlockPos {
+                                    x: x + dx,
+                                    y: (h + dy) as u8,
+                                    z: z + dz,
+                                };
+                                if inside(c, p.x, p.z) && c.read(p).0 == 0 {
+                                    c.set(p, 18, wood);
+                                }
+                            }
+                        }
+                    }
+                    for dy in 1..=height {
+                        put(c, x, h + dy, z, 17, wood);
+                    }
+                } else if inside(c, x, z) && c.read(BlockPos { x, y: h as u8, z }).0 == 2 {
+                    let (id, m) = match r.next(20) {
+                        0 => (37, 0),
+                        1 => (38, 0),
+                        _ => (31, 1),
+                    };
+                    put(c, x, h + 1, z, id, m);
+                }
+            }
+        }
+    }
+}
+fn inside(c: &Column, x: i32, z: i32) -> bool {
+    (x.div_euclid(16), z.div_euclid(16)) == (c.x, c.z)
+}
+fn put(c: &mut Column, x: i32, y: i32, z: i32, id: u8, m: u8) {
+    if inside(c, x, z) && (0..256).contains(&y) {
+        c.set(BlockPos { x, y: y as u8, z }, id, m);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    #[test]
+    fn seeded_strata_and_features() {
+        let terrain = Terrain { seed: 12613 };
+        let mut counts = BTreeMap::<u16, (usize, u8, u8)>::new();
+        for cz in -2..=2 {
+            for cx in -2..=2 {
+                let c = terrain.column((cx, cz));
+                for section in &c.sections {
+                    for (i, &id) in section.blocks.iter().enumerate() {
+                        let y = section.y as u8 * 16 + (i / 256) as u8;
+                        if y == 0 {
+                            assert_eq!(id, 7);
+                        }
+                        let row = counts.entry(id as u16).or_insert((0, 255, 0));
+                        row.0 += 1;
+                        row.1 = row.1.min(y);
+                        row.2 = row.2.max(y);
+                    }
+                }
+            }
+        }
+        for (id, cap) in [(16, 127), (15, 63), (14, 31), (21, 31), (73, 15), (56, 15)] {
+            let (n, min, max) = counts[&id];
+            assert!(
+                n > 0 && min > 0 && max <= cap,
+                "ore {id} count {n}, Y {min}..{max}"
+            );
+        }
+        let spawn = terrain.spawn();
+        eprintln!("spawn {spawn:?}, ore counts {counts:?}");
+        let sampled = |seed| Terrain { seed }.column((-1, -2)).sections[1].blocks.clone();
+        assert_ne!(sampled(-1), sampled(12613));
+        assert_eq!(sampled(12613), sampled(12613));
+    }
+    #[test]
+    fn region_seams_survive_reversed_exploration_and_old_generators_reopen() -> anyhow::Result<()> {
+        use crate::{config::Generator, world::World};
+        use fastnbt::Value;
+        let a = tempfile::tempdir()?;
+        let b = tempfile::tempdir()?;
+        let keys = [(31, -33), (32, -33), (31, -32), (32, -32)];
+        let sample = |path: &std::path::Path, reversed: bool| -> anyhow::Result<Vec<_>> {
+            let mut world = World::open_generated(path, None, Generator::Overworld, Some(-783))?;
+            let mut visits = keys;
+            if reversed {
+                visits.reverse();
+            }
+            let mut view = Default::default();
+            for key in visits {
+                view = world.view(1, key, 1, &view)?.unwrap().0;
+            }
+            drop(world);
+            let mut world = World::open_generated(path, None, Generator::Flat, Some(19))?;
+            keys.iter()
+                .map(|&key| {
+                    assert!(world.load(key)?);
+                    let col = &world.columns[&key].level;
+                    Ok((col.packet()?, col.height_map.clone()))
+                })
+                .collect()
+        };
+        assert_eq!(sample(a.path(), false)?, sample(b.path(), true)?);
+        let flat = tempfile::tempdir()?;
+        drop(World::open(flat.path())?);
+        let mut flat = World::open_generated(flat.path(), None, Generator::Overworld, Some(-783))?;
+        assert_eq!(flat.level_type(), "flat");
+        assert!(flat.load((40, -41))?);
+        assert_eq!(
+            flat.block(BlockPos {
+                x: 640,
+                y: 3,
+                z: -656
+            })
+            .0,
+            2
+        );
+
+        // A historical default save has no Kousaka revision tag.
+        let mut imported = World::open(a.path())?;
+        if let Value::Compound(root) = &mut imported.level
+            && let Some(Value::Compound(data)) = root.get_mut("Data")
+        {
+            data.remove("KousakaTerrainVersion");
+        }
+        imported.save_level()?;
+        drop(imported);
+        let mut imported = World::open_generated(a.path(), None, Generator::Overworld, Some(-783))?;
+        assert!(imported.load(keys[0])?);
+        assert!(!imported.load((102, -190))?);
+        Ok(())
+    }
+}

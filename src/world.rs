@@ -15,6 +15,7 @@ pub(crate) use mob::{Mob, MobEvents, MobPlayer};
 mod sign;
 mod storage;
 mod switch;
+mod terrain;
 mod wire;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
@@ -283,15 +284,17 @@ pub struct World {
     dirty_timers: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
+    terrain: Option<terrain::Terrain>,
+    new_terrain: HashSet<Coord>,
     pub creative: bool,
     level: Value,
     pub revision: u64,
     pub spawn: [i32; 3],
     _lock: File,
 }
-fn new_level(creative: bool) -> Value {
+fn new_level(creative: bool, terrain: Option<terrain::Terrain>) -> Value {
     use Value::*;
-    Compound(Tags::from([(
+    let mut level = Compound(Tags::from([(
         "Data".into(),
         Compound(Tags::from([
             ("version".into(), Int(19133)),
@@ -308,7 +311,23 @@ fn new_level(creative: bool) -> Value {
             ("LastPlayed".into(), Long(0)),
             ("SizeOnDisk".into(), Long(0)),
         ])),
-    )]))
+    )]));
+    if let Some(terrain) = terrain
+        && let Compound(root) = &mut level
+        && let Some(Compound(data)) = root.get_mut("Data")
+    {
+        let [x, y, z] = terrain.spawn();
+        data.extend([
+            ("SpawnX".into(), Int(x)),
+            ("SpawnY".into(), Int(y)),
+            ("SpawnZ".into(), Int(z)),
+            ("generatorName".into(), String("default".into())),
+            ("RandomSeed".into(), Long(terrain.seed)),
+            ("MapFeatures".into(), Byte(1)),
+            ("KousakaTerrainVersion".into(), Int(1)),
+        ]);
+    }
+    level
 }
 
 impl World {
@@ -316,7 +335,16 @@ impl World {
     pub fn open(dir: &Path) -> Result<Self> {
         Self::open_mode(dir, None)
     }
+    #[cfg(test)]
     pub fn open_mode(dir: &Path, mode: Option<crate::config::Mode>) -> Result<Self> {
+        Self::open_generated(dir, mode, crate::config::Generator::Flat, None)
+    }
+    pub fn open_generated(
+        dir: &Path,
+        mode: Option<crate::config::Mode>,
+        generator: crate::config::Generator,
+        seed: Option<i64>,
+    ) -> Result<Self> {
         fs::create_dir_all(dir)?;
         let lock = File::options()
             .create(true)
@@ -334,7 +362,18 @@ impl World {
             );
         }
         let level = if fresh {
-            new_level(mode.is_none_or(|m| m.creative()))
+            let terrain = if generator == crate::config::Generator::Overworld {
+                let seed = match seed {
+                    Some(v) => v,
+                    None => getrandom::u64()
+                        .map_err(|_| anyhow::anyhow!("world seed unavailable"))?
+                        as i64,
+                };
+                Some(terrain::Terrain { seed })
+            } else {
+                None
+            };
+            new_level(mode.is_none_or(|m| m.creative()), terrain)
         } else {
             let mut data = Vec::new();
             GzDecoder::new(File::open(&level_path)?)
@@ -386,6 +425,19 @@ impl World {
             subscriptions: Default::default(),
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
+            new_terrain: Default::default(),
+            terrain: match data.get("KousakaTerrainVersion") {
+                None => None,
+                Some(Value::Int(1))
+                    if data.get("generatorName") == Some(&Value::String("default".into())) =>
+                {
+                    let Some(Value::Long(seed)) = data.get("RandomSeed") else {
+                        anyhow::bail!("generated Overworld seed missing")
+                    };
+                    Some(terrain::Terrain { seed: *seed })
+                }
+                _ => anyhow::bail!("unsupported Kousaka terrain version"),
+            },
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
             creative: mode.map_or_else(
                 || data.get("GameType") != Some(&Value::Int(0)),
@@ -408,7 +460,11 @@ impl World {
             data.insert("GameType".into(), Value::Int(i32::from(mode.creative())));
         }
         if fresh {
+            if world.terrain.is_some() {
+                world.ensure_light((cx, cz))?;
+            }
             world.save_batch([&world.columns[&(cx, cz)]])?;
+            world.new_terrain.remove(&(cx, cz));
             world.save_level()?;
         }
         Ok(world)
@@ -493,6 +549,12 @@ impl World {
             );
 
             chunk
+        } else if let Some(terrain) = self.terrain {
+            self.new_terrain.insert(key);
+            Chunk {
+                level: terrain.column(key),
+                extra: Tags::new(),
+            }
         } else if self.flat {
             self.pristine.insert(key);
             let mut level = Column::flat();
@@ -529,6 +591,7 @@ impl World {
             self.mob_columns.remove(&old);
             self.reacting_mobs.retain(|_, k| *k != old);
             self.lit.remove(&old);
+            self.new_terrain.remove(&old);
             self.pristine.remove(&old);
         }
         if !self.ground.contains_key(&key) {
@@ -581,6 +644,17 @@ impl World {
                     allocation(&mut packet, key, true);
                     packet.extend(self.columns[&key].level.packet()?);
                 }
+            }
+        }
+        let generated: Vec<_> = new
+            .keys()
+            .filter(|k| self.new_terrain.contains(k))
+            .copied()
+            .collect();
+        if !generated.is_empty() {
+            self.save_batch(generated.iter().map(|k| &self.columns[k]))?;
+            for key in generated {
+                self.new_terrain.remove(&key);
             }
         }
         Ok(Some((new, packet)))

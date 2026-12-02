@@ -8,6 +8,7 @@ from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import math
 from pathlib import Path
+import shutil
 import socket
 import statistics
 import struct
@@ -119,7 +120,7 @@ class ReferencePlayer:
         sizes = {5: 10, 6: 12, 26: 18,
                  29: 4, 30: 4,
                  43: 8, 50: 9, 54: 12, 61: 17,
-                 200: 5, 202: 4}
+                 132: 23, 200: 5, 202: 4}
         if packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
@@ -688,6 +689,69 @@ def world_entry(player):
         player.wait(lambda:any(i not in old and m[0]==kind for i,m in player.mobs.items()))
         print(f"Spawn egg {kind}, metadata types {player.mob_fields[kind]}",flush=True)
 
+def imported_terrain(port, player):
+    """Read the landmarks of an untouched Kousaka seed 12613 save in the original server."""
+    other = ReferencePlayer(port, "Surveyor")
+    landmarks = {(8,110,8):(2,0), (66,72,34):(64,1), (66,73,34):(64,8),
+                 (76,71,38):(13,0), (72,71,42):(9,0), (63,71,45):(9,0),
+                 (145,34,56):(16,0), (147,33,56):(66,0)}
+    try:
+        for observer in (player, other):
+            observer.wait(lambda: all((x//16,z//16) in observer.columns for x,_,z in landmarks), seconds=45)
+            for pos, block in landmarks.items():
+                assert observer.block(pos) == block, (pos, observer.block(pos), block)
+        print("Original 1.2.5 served the copied Kousaka hilltop, village door and well, farm, rails and coal to both clients.")
+    finally:
+        other.close()
+
+
+def terrain_sample(port, player):
+    """Compare immutable terrain sections as delivered to independent clients."""
+    from collections import defaultdict
+    player.wait(lambda: player.position is not None)
+    other = ReferencePlayer(port, "Surveyor")
+    try:
+        other.wait(lambda: other.position is not None)
+        # Both spawn within the reference server's spawn area.
+        player.wait(lambda: len(player.columns) >= 36, seconds=30)
+        other.wait(lambda: len(other.columns) >= 36, seconds=30)
+        shared = sorted(player.columns.keys() & other.columns.keys())
+        assert len(shared) >= 9, shared
+        ores = defaultdict(list)
+        biomes, water, surfaces = set(), set(), []
+        for key in shared:
+            mask, data = player.columns[key]
+            mask2, other_data = other.columns[key]
+            size = mask.bit_count() * 4096
+            assert mask == mask2, (key, mask, mask2)
+            # Grass, leaves and liquids can change while players receive their views.
+            if data[:size] != other_data[:size]:
+                changed = {(a,b) for a,b in zip(data[:size], other_data[:size]) if a != b}
+                assert all(a not in (7,14,15,16,21,56,73) and b not in (7,14,15,16,21,56,73) for a,b in changed), (key, changed)
+            assert data[-256:] == other_data[-256:]
+            biomes.update(data[-256:])
+            tops = [-1] * 256
+            for sy in range(16):
+                if not mask & (1 << sy):
+                    continue
+                base = (mask & ((1 << sy) - 1)).bit_count() * 4096
+                for i, block in enumerate(data[base:base+4096]):
+                    y = sy * 16 + i // 256
+                    if block in (14, 15, 16, 21, 56, 73, 74):
+                        ores[block].append(y)
+                    if block in (8, 9):
+                        water.add(y)
+                    if block in (1, 2, 3, 12, 13, 24):
+                        tops[i % 256] = y
+            surfaces.extend(tops)
+        assert {14, 15, 16, 21, 56, 73} <= ores.keys()
+        print("Reference seed 12529, shared columns", len(shared), "biomes", sorted(biomes),
+              "ground Y", (min(surfaces), max(surfaces)), "water max Y", max(water, default=None),
+              "ore ID: (count, min Y, max Y)", {k:(len(v),min(v),max(v)) for k,v in sorted(ores.items())})
+    finally:
+        other.close()
+
+
 def population(player):
     player.wait(lambda: player.position is not None)
     x,z=player.position
@@ -1011,6 +1075,9 @@ def main():
     mode.add_argument("--pig-samples", type=int, default=0,
                       help="run an independent two-player adult pig loot sample in a fresh world")
     mode.add_argument("--world-entry", action="store_true")
+    mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
+                      help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
+    mode.add_argument("--terrain", action="store_true")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
     mode.add_argument("--walk-cadence", action="store_true")
@@ -1027,13 +1094,15 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.terrain_import:
+            shutil.copytree(options.terrain_import, world / "world")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence else 1}\n"
-            f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
+            f"view-distance={12 if options.terrain_import else 6 if options.population else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
@@ -1048,7 +1117,11 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.pumpkin_golems:
+                    if options.terrain_import:
+                        imported_terrain(port, player)
+                    elif options.terrain:
+                        terrain_sample(port, player)
+                    elif options.pumpkin_golems:
                         pumpkin_golems(port,player)
                     elif options.livestock_loot:
                         livestock_loot(port, player)

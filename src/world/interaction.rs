@@ -284,7 +284,7 @@ impl World {
                 }
                 effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
             } else if face.is_none() {
-                if let Some(item) = super::mining::harvest(clicked, meta, tool) {
+                if let Some(item) = super::mining::harvest(clicked, meta, tool)? {
                     effects.drops.push((p, item));
                 }
                 if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
@@ -364,7 +364,7 @@ impl World {
             }
             rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
             if rng % 100 < 30
-                && let Some(item) = super::mining::harvest(id, meta, 278)
+                && let Some(item) = super::mining::harvest(id, meta, 278)?
             {
                 effects.drops.push((c.pos, item));
             }

@@ -17,6 +17,14 @@ impl Mode {
     }
 }
 
+#[derive(Clone, Copy, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Generator {
+    #[default]
+    Flat,
+    Overworld,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -30,6 +38,9 @@ pub struct Config {
     pub spawn_monsters: bool,
     pub max_players: u8,
     pub world: PathBuf,
+    #[serde(default)]
+    pub world_generator: Generator,
+    pub world_seed: Option<i64>,
     pub game_mode: Option<Mode>,
     #[serde(default)]
     pub whitelist: Vec<String>,

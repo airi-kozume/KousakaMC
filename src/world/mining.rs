@@ -57,9 +57,18 @@ fn can_harvest(id: u16, tool: i16) -> bool {
         _ => true,
     }
 }
-pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> Option<Item> {
+pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Item>> {
     if !can_harvest(id, tool) {
-        return None;
+        return Ok(None);
+    }
+    if matches!(id, 21 | 73 | 74) {
+        let roll =
+            getrandom::u32().map_err(|_| anyhow::anyhow!("ore loot randomness unavailable"))?;
+        return Ok(Some(if id == 21 {
+            Item::new(351, 4 + (roll % 5) as i8, 4)
+        } else {
+            Item::new(331, 4 + (roll % 2) as i8, 0)
+        }));
     }
     let (item, damage) = match id {
         2 | 60 | 110 => (3, 0),
@@ -76,13 +85,13 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> Option<Item> {
         75 | 76 => (76, 0),
         5 | 6 | 35 | 44 | 98 => (id, meta),
         17 => (17, meta & 3),
-        20 | 18 | 30..=32 | 51 | 79 | 89 | 102 | 92 => return None,
+        20 | 18 | 30..=32 | 51 | 79 | 89 | 102 | 92 => return Ok(None),
         3 | 4 | 12..=15 | 24 | 37..=42 | 53 | 67 | 85 | 88 | 107..=109 | 112..=114 | 123 | 124 => {
             (if id == 124 { 123 } else { id }, 0)
         }
-        _ => return None,
+        _ => return Ok(None),
     };
-    Some(Item::new(item as i16, 1, damage.into()))
+    Ok(Some(Item::new(item as i16, 1, damage.into())))
 }
 
 pub(super) fn wear_tool(slot: &mut Option<Item>) -> bool {

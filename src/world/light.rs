@@ -229,6 +229,18 @@ impl World {
 
     pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
         if !self.lit.contains(&key) {
+            if self.terrain.is_some() {
+                // Compute nine interiors together, with a full column of light sources on every edge.
+                let center = (key.0.div_euclid(3) * 3 + 1, key.1.div_euclid(3) * 3 + 1);
+                let grid = self.light_grid(center, 2, &BTreeMap::new())?;
+                for x in center.0 - 1..=center.0 + 1 {
+                    for z in center.1 - 1..=center.1 + 1 {
+                        grid.apply(&mut self.columns.get_mut(&(x, z)).unwrap().level);
+                        self.lit.insert((x, z));
+                    }
+                }
+                return Ok(());
+            }
             if self.pristine.contains(&key) {
                 let mut clear = true;
                 for x in key.0 - 1..=key.0 + 1 {

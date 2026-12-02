@@ -1,0 +1,11 @@
+# Independent Survival save. The generator and seed apply only at creation.
+bind = "127.0.0.1:25567"
+motd = "KousakaMC Overworld"
+max_players = 8
+world = "world-overworld"
+world_generator = "overworld"
+world_seed = 12613
+game_mode = "survival"
+view_distance = 10
+spawn_animals = true
+spawn_monsters = true

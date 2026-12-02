@@ -60,7 +60,7 @@ pub(super) struct Peer {
     pub(super) initial_time: i64,
     pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
-    hotbar_damage: i16,
+    pub(super) hotbar_damage: i16,
     pigs: Vec<PeerMob>,
     pub(super) movement: HashMap<i32, [i32; 3]>,
     pub(super) heads: HashMap<i32, u8>,
@@ -72,6 +72,9 @@ pub(super) struct Peer {
 }
 impl Peer {
     pub(super) async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
+        Self::join_world(addr, name, "flat").await
+    }
+    pub(super) async fn join_world(addr: SocketAddr, name: &str, level_type: &str) -> Result<Self> {
         let mut s = TcpStream::connect(addr).await?;
         let mut handshake = vec![2];
         utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
@@ -85,7 +88,7 @@ impl Peer {
         assert_eq!(s.read_u8().await?, 1);
         let entity = s.read_i32().await?;
         assert_eq!(text(&mut s).await?, "");
-        assert_eq!(text(&mut s).await?, "flat");
+        assert_eq!(text(&mut s).await?, level_type);
         let mode = s.read_i32().await?;
         skip(&mut s, 7).await?;
         assert_eq!(s.read_u8().await?, 6);

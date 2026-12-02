@@ -30,7 +30,12 @@ pub struct Server<P> {
 impl<P> Server<P> {
     pub fn new(cfg: Config, provider: P) -> Result<Self> {
         let game = Arc::new(crate::play::Game::new(
-            crate::world::World::open_mode(&cfg.world, cfg.game_mode)?,
+            crate::world::World::open_generated(
+                &cfg.world,
+                cfg.game_mode,
+                cfg.world_generator,
+                cfg.world_seed,
+            )?,
             &cfg,
         ));
         Ok(Self {

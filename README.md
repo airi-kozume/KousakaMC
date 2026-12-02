@@ -24,7 +24,7 @@ On Windows, use `Copy-Item server.example.toml server.toml` for the first comman
 
 The overworld streams 16×16 columns around each player and supports the historical 256-block build height. The default view radius is ten chunks in each direction. Set `view_distance = 15` for additional terrain around a client using Far render distance. Fog and render distance are client video settings. Open the Creative inventory to change the five starter stacks. Chat, other players, movement and basic block placement work across chunk boundaries. Some block types still need their historical placement rules and simulation.
 
-The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Flat worlds generate missing terrain on demand. Other historical generators can serve their existing columns. Full terrain generation, other dimensions and vanilla player-file migration are pending.
+The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Flat worlds generate missing terrain on demand. Other historical generators can serve their existing columns. New saves can also use the seeded Overworld generator. Existing saves retain their recorded generator. Other dimensions and vanilla player-file migration remain open.
 
 For test supplies, use `/give <player> <item ID> [count] [damage]`. For example, `/give Alex 383 2 92` tosses two cow eggs in front of Alex. Walk to the dropped items to collect them. Configure verified names in `give_players` for this command or in `operators` for the full local command set.
 
@@ -33,6 +33,12 @@ Configure the MOTD, player limit, whitelist, local player bans and IP bans in se
 ## Separate Survival world
 
 Use the dedicated Survival configuration to test mob behavior with independent player inventories, terrain, and Ely.by sessions. From the repository run `cargo run --locked --release -- server.survival-qa.toml` and connect on the Windows host at **127.0.0.1:25566**. The server saves in `world-survival-qa` under its working directory. The existing Creative server can keep running on port 25565. Newly generated terrain is flat grassland. For a repeatable night, the Survival server's local console accepts `time set 15500`. [Survival configuration](server.survival-qa.toml)
+
+## Generated Survival Overworld
+
+Run `cargo run --release --locked -- server.overworld.toml` and connect from Windows at **127.0.0.1:25567**. This profile creates a separate Survival world with seed 12613. From the hilltop spawn at X 8, Z 8, walk east and slightly south to the village crossroads at X 76, Z 38. Farther east, an abandoned mineshaft crosses X 147, Z 71 at feet Y 33. Use F3 for coordinates. [Overworld profile](server.overworld.toml)
+
+For a fresh save, set `world_generator = "overworld"` and choose a new directory for `world`. An optional signed 64-bit `world_seed` makes generation repeatable. Omitting it picks a seed at creation. The seed and Kousaka terrain revision live in `level.dat`. Explored columns are saved in native Anvil regions. Unmarked historical default saves continue to serve their existing terrain.
 
 ## Connect from Windows to WSL2 in NAT mode
 

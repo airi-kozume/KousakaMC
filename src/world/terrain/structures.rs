@@ -1,0 +1,202 @@
+//! Period structures assembled from original layouts in world coordinates.
+use super::{Column, Coord, Draw, SEA, Terrain, blend, put, smooth};
+use crate::world::BlockPos;
+
+#[derive(Clone, Copy)]
+pub(super) struct Village {
+    x: i32,
+    z: i32,
+    y: i32,
+    mirrors: bool,
+}
+impl Village {
+    pub(super) fn distance(self, x: i32, z: i32) -> i32 {
+        (x - self.x).abs().max((z - self.z).abs())
+    }
+    pub(super) fn grade(self, x: i32, z: i32, h: i32) -> i32 {
+        let t = ((self.distance(x, z) - 21) as f64 / 11.).clamp(0., 1.);
+        blend(self.y as f64, h as f64, smooth(t)).round() as i32
+    }
+    pub(super) fn build(self, c: &mut Column) {
+        let place = |c: &mut Column, u: i32, dy: i32, v: i32, id, m| {
+            let x = self.x + if self.mirrors { -u } else { u };
+            put(c, x, self.y + dy, self.z + v, id, m)
+        };
+        // Connect four plots to a gravel crossroads, with a covered well beside it.
+        for t in -21..=21 {
+            for w in -1..=1 {
+                place(c, t, 0, w, 13, 0);
+                place(c, w, 0, t, 13, 0);
+            }
+        }
+        for u in 3i32..=6 {
+            for v in 3i32..=6 {
+                let edge = u == 3 || u == 6 || v == 3 || v == 6;
+                place(c, u, 0, v, if edge { 4 } else { 9 }, 0);
+                place(c, u, -1, v, if edge { 4 } else { 9 }, 0);
+                if (u == 3 || u == 6) && (v == 3 || v == 6) {
+                    for y in 1..=3 {
+                        place(c, u, y, v, 85, 0);
+                    }
+                }
+                place(c, u, 4, v, 44, 3);
+            }
+        }
+        for (left, side) in [(-17, -1), (7, -1), (-14, 1)] {
+            // All three entrances face the main road.
+            let house = |c: &mut Column, u: i32, y, v: i32, id, m| {
+                place(c, left + u, y, side * (4 + v), id, m)
+            };
+            for u in 0..7 {
+                for v in 0..6 {
+                    house(c, u, 0, v, 4, 0);
+                    for y in 1..=3 {
+                        let edge = u == 0 || u == 6 || v == 0 || v == 5;
+                        let corner = (u == 0 || u == 6) && (v == 0 || v == 5);
+                        let block = if corner {
+                            17
+                        } else if !edge {
+                            0
+                        } else if y == 2 && ((u == 3 && v == 5) || ((u == 0 || u == 6) && v == 2)) {
+                            102
+                        } else {
+                            5
+                        };
+                        house(c, u, y, v, block, 0);
+                    }
+                }
+            }
+            // Stairs rise towards the ridge. Reflect their orientation along with the house.
+            for u in -1i32..=7 {
+                let dy = 4 + (3 - (u - 3).abs()).max(0);
+                for v in -1..=6 {
+                    if (0..=6).contains(&u) && (v == 0 || v == 5) {
+                        for y in 4..dy {
+                            house(c, u, y, v, 5, 0);
+                        }
+                    }
+                    let m = u8::from((u > 3) ^ self.mirrors);
+                    house(c, u, dy, v, if u == 3 { 5 } else { 53 }, m);
+                }
+            }
+            house(c, 3, 1, 0, 64, if side < 0 { 1 } else { 3 });
+            house(c, 3, 2, 0, 64, 8);
+            for v in -3..0 {
+                house(c, 3, 0, v, 13, 0);
+            }
+            house(c, 1, 1, 4, 58, 0);
+            house(c, 5, 1, 4, 50, 5);
+        }
+        // An irrigated village wheat plot with a log border.
+        for u in 9..=17 {
+            for v in 5..=12 {
+                if u == 9 || u == 17 || v == 5 || v == 12 {
+                    place(c, u, 0, v, 17, 0);
+                } else if u == 13 {
+                    place(c, u, 0, v, 9, 0);
+                } else {
+                    place(c, u, 0, v, 60, 7);
+                    place(c, u, 1, v, 59, 7);
+                }
+            }
+        }
+    }
+}
+
+impl Terrain {
+    pub(super) fn villages(self, key: Coord) -> Vec<Village> {
+        let (ox, oz) = (key.0 * 16, key.1 * 16);
+        let mut sites = Vec::new();
+        for gz in (oz - 35).div_euclid(256)..=(oz + 50).div_euclid(256) {
+            for gx in (ox - 35).div_euclid(256)..=(ox + 50).div_euclid(256) {
+                let mut r = Draw(self.hash(gx, gz, 67));
+                let (x, z) = (gx * 256 + 32 + r.next(192), gz * 256 + 32 + r.next(192));
+                if x < ox - 35 || x > ox + 50 || z < oz - 35 || z > oz + 50 {
+                    continue;
+                }
+                let (y, biome) = self.surface(x, z);
+                if y <= SEA + 1 || !matches!(biome, 1 | 2) {
+                    continue;
+                }
+                sites.push(Village {
+                    x,
+                    z,
+                    y,
+                    mirrors: r.next(2) == 0,
+                });
+            }
+        }
+        sites
+    }
+
+    pub(super) fn mines(self, c: &mut Column) {
+        let (ox, oz) = (c.x * 16, c.z * 16);
+        for gz in (oz - 40).div_euclid(176)..=(oz + 55).div_euclid(176) {
+            for gx in (ox - 40).div_euclid(176)..=(ox + 55).div_euclid(176) {
+                let mut r = Draw(self.hash(gx, gz, 71));
+                let (x, z) = (gx * 176 + 24 + r.next(128), gz * 176 + 24 + r.next(128));
+                let y = 14 + r.next(24);
+                let rotated = r.next(2) == 1;
+                let length = 26 + r.next(12);
+                for pz in oz..oz + 16 {
+                    for px in ox..ox + 16 {
+                        let (u, v) = if rotated {
+                            (pz - z, px - x)
+                        } else {
+                            (px - x, pz - z)
+                        };
+                        let cross = u.abs() <= 1 || (u - 18).abs() <= 1 || (u + 18).abs() <= 1;
+                        let along = (v.abs() <= 1 || (v - 12).abs() <= 1) && u.abs() <= length;
+                        let across = cross && (-14..=20).contains(&v);
+                        if !along && !across {
+                            continue;
+                        }
+                        let put = |c: &mut Column, dy, id, m| put(c, px, y + dy, pz, id, m);
+                        for dy in 1..=3 {
+                            put(c, dy, 0, 0);
+                        }
+                        let base = c
+                            .read(BlockPos {
+                                x: px,
+                                y: y as u8,
+                                z: pz,
+                            })
+                            .0;
+                        if matches!(base, 0 | 8..=11) {
+                            put(c, 0, 5, 0);
+                        }
+                        let (t, offset) = if along {
+                            (u, if v > 5 { v - 12 } else { v })
+                        } else {
+                            (
+                                v,
+                                if u > 9 {
+                                    u - 18
+                                } else if u < -9 {
+                                    u + 18
+                                } else {
+                                    u
+                                },
+                            )
+                        };
+                        if !(along && across) && t.rem_euclid(5) == 0 {
+                            put(c, 3, 5, 0);
+                            if offset != 0 {
+                                put(c, 1, 85, 0);
+                                put(c, 2, 85, 0);
+                            }
+                        }
+                        let choice = self.hash(px, pz, 73);
+                        if along && offset == 0 && choice % 9 < 6 {
+                            put(c, 1, 66, u8::from(!rotated));
+                        } else if offset != 0 && t.rem_euclid(5) != 0 && choice.is_multiple_of(31) {
+                            put(c, 3, 30, 0);
+                        } else if offset != 0 && t.rem_euclid(5) == 2 && choice.is_multiple_of(7) {
+                            put(c, 1, 50, 5);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

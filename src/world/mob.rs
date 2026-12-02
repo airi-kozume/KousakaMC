@@ -799,7 +799,7 @@ impl World {
 }
 
 impl World {
-    /// Surface groups in loaded Overworld plains, outside the player and world spawn exclusions.
+    /// Surface groups in eligible loaded Overworld biomes, outside the player and world spawn exclusions.
     pub fn populate(
         &mut self,
         players: &[MobPlayer],
@@ -854,7 +854,7 @@ impl World {
             }
             let col = &self.columns[&key].level;
             let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
-            if col.biomes[horiz] != 1 {
+            if !matches!(col.biomes[horiz], 1..=4) || (!night && col.biomes[horiz] == 2) {
                 continue;
             }
             let y = col.height_map[horiz];
