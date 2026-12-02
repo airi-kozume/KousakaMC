@@ -313,3 +313,39 @@ async fn bed_straddles_region_boundary_and_both_parts_break() -> Result<()> {
     a.expect_change([8, 4, 0], 0, 0).await?;
     game.stop().await
 }
+
+#[tokio::test]
+async fn sign_text_observed_and_loaded_from_tile_entity() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Author").await?;
+    let mut b = Peer::join(game.addr, "Reader").await?;
+    a.select(323, 0).await?;
+    a.use_face(9, 3, 8, 1).await?;
+    for p in [&mut a, &mut b] {
+        p.expect_change([9, 4, 8], 63, 8).await?;
+        p.refresh().await?;
+        p.packet(0x82).await?;
+        sign(&mut p.socket).await?;
+    }
+    let update = |words: [&str; 4]| {
+        let mut out = vec![0x82, 0, 0, 0, 9, 0, 4, 0, 0, 0, 8];
+        for word in words {
+            utf(&mut out, word);
+        }
+        out
+    };
+    let lines = ["Our house", "April 2012", "§aOpen", "Welcome!"];
+    a.socket.write_all(&update(lines)).await?;
+    for p in [&mut a, &mut b] {
+        p.packet(0x82).await?;
+        assert_eq!(sign(&mut p.socket).await?.1, lines);
+    }
+    b.socket.write_all(&update(["Changed", "", "", ""])).await?;
+    b.fence().await?;
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let p = Peer::join(game.addr, "Reader").await?;
+    assert_eq!(p.signs[&[9, 4, 8]], lines);
+    game.stop().await
+}

@@ -1,6 +1,7 @@
 //! A single playable Anvil column around the level spawn.
 mod interaction;
 mod light;
+mod sign;
 mod storage;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
@@ -159,6 +160,7 @@ impl Column {
         output.extend((compressed.len() as i32).to_be_bytes());
         output.extend(0i32.to_be_bytes());
         output.extend(compressed);
+        output.extend(self.signs());
         Ok(output)
     }
 

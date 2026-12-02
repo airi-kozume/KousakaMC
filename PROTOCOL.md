@@ -25,3 +25,20 @@ The online reference handshake returns a Java signed 64-bit integer rendered in 
 In play, the server sends 06 spawn, CA Creative abilities, 32 allocation, 33 chunk, 0D position and 67 slot updates. The client selects a hotbar index with 10 and sets Creative inventory slots with 6B. Placement uses 0F and a face. Digging uses 0E. The authoritative stack in the selected slot determines the placed block and metadata. Item stacks carry a signed short ID, byte count and short damage. Empty slots end at ID −1. A period-specific set of damageable items also carries a length-prefixed compressed tag.
 
 The server issues numbered keepalives and requires the matching echo. Chat, block updates and entity events may arrive while an inbound packet is incomplete. Keep its partial read alive until completion or timeout. A slow peer that falls behind the bounded broadcast queue disconnects and can reload the current world by rejoining.
+
+## Serverbound packet coverage
+
+The protocol-29 serverbound ID list and field boundaries were checked against ViaLegacy’s version-specific packet splitter. Unknown IDs close the stream. The following table distinguishes frame consumption from implemented gameplay.
+
+| IDs (hex) | Current play behavior |
+| --- | --- |
+| 00, 01, 02, 03, FE, FF | Keepalive, login, handshake, chat, ping and disconnect have handlers in their corresponding connection phases. |
+| 07, 09 | Entity-use fields are consumed. A respawn request from a living Creative player receives a position correction. Combat and the death-to-respawn lifecycle remain open. |
+| 0A–0D | Ground, position and look variants are consumed. Position and orientation update the session. Historical physics and vehicles remain open. |
+| 0E–10 | Creative digging, item use on a face and hotbar selection. Some items have dedicated placement rules. |
+| 12, 13 | Swing and entity-action fields are consumed. |
+| 65, 66, 6A–6C | Container close, click, acknowledgment, Creative set-slot and window-button layouts. Creative slot updates work. Ordinary window transactions are tracked as a separate gameplay milestone. |
+| 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
+| CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
+
+Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 06, 0D, 14, 1D, 22, 32, 33, 35, 67, 6A, 82, CA and FF. Remaining families include mobs, vehicles, block events, explosions, effects, equipment, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)

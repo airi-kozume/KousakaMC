@@ -22,6 +22,7 @@ async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
 
 pub(super) struct Peer {
     pub(super) socket: TcpStream,
+    pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
     pub(super) hotbar: i16,
     pub(super) pos: [f64; 3],
@@ -47,6 +48,7 @@ impl Peer {
         skip(&mut s, 12).await?;
         assert_eq!(s.read_u8().await?, 0xca);
         skip(&mut s, 4).await?;
+        let mut signs = HashMap::new();
         let mut chunks = HashMap::new();
         loop {
             match s.read_u8().await? {
@@ -55,6 +57,10 @@ impl Peer {
                 0x33 => {
                     let (key, col) = Column::read(&mut s).await?;
                     chunks.insert(key, col);
+                }
+                0x82 => {
+                    let (p, lines) = sign(&mut s).await?;
+                    signs.insert(p, lines);
                 }
                 13 => break,
                 id => anyhow::bail!("unexpected initial packet {id:#x}"),
@@ -81,6 +87,7 @@ impl Peer {
         }
         Ok(Self {
             socket: s,
+            signs,
             chunks,
             hotbar,
             pos: [x, y, z],
@@ -93,6 +100,10 @@ impl Peer {
                 return Ok(());
             }
             match id {
+                0x82 => {
+                    let (p, lines) = sign(&mut self.socket).await?;
+                    self.signs.insert(p, lines);
+                }
                 3 => {
                     text(&mut self.socket).await?;
                 }
@@ -274,4 +285,21 @@ impl Peer {
     pub(super) fn loaded(&self, key: (i32, i32)) -> bool {
         self.chunks.contains_key(&key)
     }
+}
+
+pub(super) async fn sign(s: &mut TcpStream) -> Result<([i32; 3], [String; 4])> {
+    let p = [
+        s.read_i32().await?,
+        s.read_i16().await?.into(),
+        s.read_i32().await?,
+    ];
+    Ok((
+        p,
+        [
+            text(s).await?,
+            text(s).await?,
+            text(s).await?,
+            text(s).await?,
+        ],
+    ))
 }

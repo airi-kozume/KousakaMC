@@ -167,7 +167,7 @@ impl Game {
         p: BlockPos,
         face: Option<u8>,
         block: (u8, u8),
-    ) -> Result<Option<Vec<u8>>> {
+    ) -> Result<(Vec<u8>, Option<BlockPos>)> {
         let world = self.world.clone();
         let channel = self.events.clone();
         tokio::task::spawn_blocking(move || {
@@ -181,7 +181,7 @@ impl Game {
                     data: packet.into(),
                 });
             }
-            Ok((!updates.correction.is_empty()).then_some(updates.correction))
+            Ok((updates.correction, updates.sign))
         })
         .await?
     }
@@ -196,6 +196,8 @@ enum Action {
     Select(i16),
     Creative(i16, Option<Item>),
     InventoryClick(u8, i16),
+    Sign(BlockPos, [String; 4]),
+    Respawn,
     Exit,
     Ignore,
 }
@@ -211,6 +213,23 @@ async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
     Ok(match id {
         0 => Action::Echo(r.read_i32().await?),
         3 => Action::Chat(string(r, 100).await?),
+        9 => {
+            r.read_exact(&mut [0; 8]).await?;
+            string(r, 16).await?;
+            Action::Respawn
+        }
+        0x82 => {
+            let x = r.read_i32().await?;
+            let y = u8::try_from(r.read_i16().await?)?;
+            let z = r.read_i32().await?;
+            let lines = [
+                string(r, 15).await?,
+                string(r, 15).await?,
+                string(r, 15).await?,
+                string(r, 15).await?,
+            ];
+            Action::Sign(BlockPos { x, y, z }, lines)
+        }
         0x0a..=0x0d => {
             let pos = if matches!(id, 0x0b | 0x0d) {
                 let x = r.read_f64().await?;
@@ -407,6 +426,7 @@ async fn play_loop(
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut selected = 36;
+    let mut pending_sign = None;
     let mut timer = time::interval_at(
         Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
@@ -509,25 +529,41 @@ async fn play_loop(
                 send(out, &reject).await?;
             }
             Action::Dig(0 | 2, p) => {
-                if let Some(v) = game.build(*pose, p, None, (0, 0)).await? {
-                    send(out, &v).await?;
+                let (correction, _) = game.build(*pose, p, None, (0, 0)).await?;
+                if !correction.is_empty() {
+                    send(out, &correction).await?;
                 }
             }
             Action::Place(p, face) if face < 6 => {
-                if let Some(v) = game
-                    .build(
-                        *pose,
-                        p,
-                        Some(face),
-                        inventory.slots[selected]
-                            .as_ref()
-                            .and_then(Item::block)
-                            .unwrap_or((0, 0)),
-                    )
-                    .await?
-                {
-                    send(out, &v).await?;
+                let held = inventory.slots[selected]
+                    .as_ref()
+                    .and_then(Item::block)
+                    .unwrap_or((0, 0));
+                let (correction, sign) = game.build(*pose, p, Some(face), held).await?;
+                pending_sign = sign;
+                if !correction.is_empty() {
+                    send(out, &correction).await?;
                 }
+            }
+            Action::Sign(p, lines) if pending_sign.take() == Some(p) && pose.reaches(p) => {
+                let world = game.world.clone();
+                let events = game.events.clone();
+                tokio::task::spawn_blocking(move || {
+                    let mut w = world.lock().unwrap();
+                    if let Some(packet) = w.write_sign(p, lines)? {
+                        let _ = events.send(Event {
+                            exclude: None,
+                            only: None,
+                            column: Some((p.column(), w.revision)),
+                            data: packet.into(),
+                        });
+                    }
+                    Ok::<_, anyhow::Error>(())
+                })
+                .await??;
+            }
+            Action::Respawn => {
+                send(out, &pose.correction()).await?;
             }
             _ => {}
         }

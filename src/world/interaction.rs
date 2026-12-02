@@ -22,6 +22,7 @@ fn door(id: u16) -> bool {
 pub struct Updates {
     pub changes: Vec<(Coord, Vec<u8>)>,
     pub correction: Vec<u8>,
+    pub sign: Option<BlockPos>,
 }
 impl World {
     fn correction(&self, positions: &[BlockPos]) -> Vec<u8> {
@@ -119,7 +120,16 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if id == 26 {
+                    if matches!(id, 63 | 68) {
+                        if side != 0 && supports_door(clicked) && self.block(target).0 == 0 {
+                            let (id, meta) = if side == 1 {
+                                (63, ((yaw.rem_euclid(360.) / 22.5 + 8.5).floor() as u8) % 16)
+                            } else {
+                                (68, side)
+                            };
+                            changes.push(Change::new(target, id, meta));
+                        }
+                    } else if id == 26 {
                         let facing = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8) % 4;
                         let head = target.adjacent([3, 4, 2, 5][usize::from(facing)]).unwrap();
                         correct.push(head);
@@ -178,6 +188,7 @@ impl World {
             return Ok(Updates {
                 changes: vec![],
                 correction: self.correction(&correct),
+                sign: None,
             });
         }
         self.update_attachments(&mut changes);
@@ -303,6 +314,10 @@ impl World {
                 lighting.insert(key);
             }
             next.level.set(pos, id, meta);
+            if matches!(id, 63 | 68) {
+                next.level.remove_tile_entity(pos);
+                next.level.add_sign(pos);
+            }
             if id == 0 {
                 next.level.remove_tile_entity(pos);
             }
@@ -338,6 +353,10 @@ impl World {
         Ok(Updates {
             changes: packets.into_iter().collect(),
             correction: vec![],
+            sign: changes
+                .iter()
+                .find(|c| matches!(c.id, 63 | 68))
+                .map(|c| c.pos),
         })
     }
 }
