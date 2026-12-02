@@ -40,3 +40,5 @@ Three-by-three personal crafting-table windows, selected tool recipes and mining
 Two-player reference and three-client regression runs cover basic unarmored player combat, regeneration, death, dropped inventory and Overworld respawn. The suite also exercises timed eating, cancellation and fall damage. Remaining work includes armor, critical hits, movement and collision, AI, environmental damage and the full food and loot tables.
 
 The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. Continue with additional species, pathfinding, environmental interactions and natural spawning.
+
+Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Vertical routing, repeaters, pistons and historical update-order quirks remain open.

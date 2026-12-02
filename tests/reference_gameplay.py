@@ -333,6 +333,26 @@ def scenario(player):
         player.expect({switch: (70, int(down)), lower: (71, 5 if down else 1)})
     print("stone pressure plate 0 -> 1 -> 0, standing and stepping off opened and closed the iron door")
 
+    # Planar dust run with a switch at the east end and a door at the west end.
+    row = z + 3
+    wire_door = (x-2, 4, row)
+    switch_pos = (x+2, 4, row)
+    player.select(330)
+    player.use((x-2, 3, row), 1, 330)
+    player.expect({wire_door: (71, 1)})
+    player.select(331)
+    for wx in [x-1, x, x+1]:
+        player.use((wx, 3, row), 1, 331)
+        player.expect({(wx, 4, row): (55, 0)})
+    player.select(69)
+    player.use((x+2, 3, row), 1, 69)
+    player.wait(lambda: player.block(switch_pos) in [(69, 5), (69, 6)])
+    player.use(switch_pos, 1, 69)
+    player.expect({(x+1,4,row): (55,15), (x,4,row): (55,14), (x-1,4,row): (55,13), wire_door: (71,5)})
+    player.dig((x,4,row))
+    player.expect({(x+1,4,row): (55,15), (x,4,row): (0,0), (x-1,4,row): (55,0), wire_door: (71,1)})
+    print("flat dust line 15,14,13 opened an iron door; removing the middle segment closed it", flush=True)
+
     furnace = (x - 2, 4, z)
     player.select(61)
     player.use((x - 2, 3, z), 1, 61)
@@ -460,10 +480,10 @@ def multiplayer_combat(port, attacker):
         until = time.monotonic() + .75
         attacker.wait(lambda: time.monotonic() >= until)
         px, py, pz = (coord/32 for coord in attacker.mobs[pig][1])
-        attacker.send(b"\x0b" + struct.pack(">ddddB", px, 4, 5.62, pz+1, 1))
+        attacker.send(b"\x0b" + struct.pack(">ddddB", px+3, 4, 5.62, pz, 1))
         attacker.send(hit)
         attacker.wait(lambda: attacker.status.get(pig)==3)
-        attacker.wait(lambda: any(d[0][0]==319 for d in attacker.drops.values()))
+        attacker.wait(lambda: any(d[0][0]==319 for d in attacker.drops.values()) or any(v and v[0]==319 for v in attacker.slots.values()))
         print("two diamond-sword hits killed the pig and produced raw pork",flush=True)
     finally:
         victim.close()

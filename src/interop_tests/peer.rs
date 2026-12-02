@@ -27,6 +27,7 @@ struct DropSpawn {
 }
 pub(super) struct Peer {
     drops: Vec<DropSpawn>,
+    changes: Vec<([i32; 3], u8, u8)>,
     collections: Vec<(i32, i32)>,
     statuses: Vec<(i32, u8)>,
     name: String,
@@ -120,6 +121,7 @@ impl Peer {
         }
         Ok(Self {
             drops: vec![],
+            changes: vec![],
             collections: vec![],
             statuses: vec![],
             name: name.to_owned(),
@@ -156,6 +158,10 @@ impl Peer {
                 }
                 3 => {
                     text(&mut self.socket).await?;
+                }
+                0x35 => {
+                    let c = self.read_change().await?;
+                    self.changes.push(c);
                 }
                 0x33 => {
                     let (key, col) = Column::read(&mut self.socket).await?;
@@ -232,14 +238,26 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn change_at(&mut self, p: [i32; 3], id: u8) -> Result<u8> {
-        self.packet(0x35).await?;
-        let actual = [
+        loop {
+            if let Some(i) = self.changes.iter().position(|v| v.0 == p && v.1 == id) {
+                return Ok(self.changes.remove(i).2);
+            }
+            self.packet(0x35).await?;
+            let c = self.read_change().await?;
+            self.changes.push(c);
+        }
+    }
+    async fn read_change(&mut self) -> Result<([i32; 3], u8, u8)> {
+        let p = [
             self.socket.read_i32().await?,
             i32::from(self.socket.read_u8().await?),
             self.socket.read_i32().await?,
         ];
-        assert_eq!((actual, self.socket.read_u8().await?), (p, id));
-        Ok(self.socket.read_u8().await?)
+        Ok((
+            p,
+            self.socket.read_u8().await?,
+            self.socket.read_u8().await?,
+        ))
     }
     pub(super) fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
         self.chunks[&(x.div_euclid(16), z.div_euclid(16))].at(x, y, z)

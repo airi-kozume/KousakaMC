@@ -14,6 +14,7 @@ pub use mining::{break_ticks, wear_in_combat};
 mod sign;
 mod storage;
 mod switch;
+mod wire;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
 use fastnbt::{ByteArray, IntArray, Value};

@@ -878,3 +878,68 @@ async fn workbench_players_craft_a_wooden_pick_and_mine_stone() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn cutting_and_repairing_a_powered_wire_across_a_chunk_seam() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Wireman").await?;
+        let mut b = Peer::join(game.addr, "Inspector").await?;
+        a.travel([16.5, 4., 8.5], false).await?;
+        b.travel([16.5, 4., 9.5], false).await?;
+        a.select(330, 0).await?;
+        a.use_face(14, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([14, 4, 8], 71, 1).await?;
+            p.expect_change([14, 5, 8], 71, 8).await?;
+        }
+        a.select(331, 0).await?;
+        for x in 15..=17 {
+            a.use_face(x, 3, 8, 1).await?;
+            for p in [&mut a, &mut b] {
+                p.expect_change([x, 4, 8], 55, 0).await?;
+            }
+        }
+        b.select(69, 0).await?;
+        b.use_face(18, 3, 8, 1).await?;
+        let mount = a.change_at([18, 4, 8], 69).await?;
+        b.expect_change([18, 4, 8], 69, mount).await?;
+        b.use_face(18, 4, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([18, 4, 8], 69, mount | 8).await?;
+            for x in 15..=17 {
+                p.expect_change([x, 4, 8], 55, (x - 2) as u8).await?;
+            }
+            p.expect_change([14, 4, 8], 71, 5).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Wireman").await?;
+        let mut b = Peer::join(game.addr, "Inspector").await?;
+        for p in [&a, &b] {
+            assert_eq!(p.at(14, 4, 8).meta, 5);
+            for x in 15..=17 {
+                assert_eq!(p.at(x, 4, 8).meta, (x - 2) as u8);
+            }
+        }
+        b.dig(16, 4, 8).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([16, 4, 8], 0, 0).await?;
+            p.expect_change([15, 4, 8], 55, 0).await?;
+            p.expect_change([14, 4, 8], 71, 1).await?;
+        }
+        a.select(331, 0).await?;
+        a.use_face(16, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([16, 4, 8], 55, 0).await?;
+            p.expect_change([16, 4, 8], 55, 14).await?;
+            p.expect_change([15, 4, 8], 55, 13).await?;
+            p.expect_change([14, 4, 8], 71, 5).await?;
+        }
+        let guest = Peer::join(game.addr, "LateGuest").await?;
+        assert_eq!((guest.at(14, 4, 8).meta, guest.at(16, 4, 8).meta), (5, 14));
+        game.stop().await
+    })
+    .await?
+}

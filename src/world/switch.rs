@@ -124,6 +124,7 @@ impl World {
         if changes.is_empty() {
             return Ok(Updates::default());
         }
+        self.update_wires(&mut changes)?;
         self.update_power(&mut changes);
         self.commit_blocks(&changes, Default::default())
     }

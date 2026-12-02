@@ -9,9 +9,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 pub(super) struct Change {
-    pos: BlockPos,
-    id: u8,
-    meta: u8,
+    pub(super) pos: BlockPos,
+    pub(super) id: u8,
+    pub(super) meta: u8,
 }
 impl Change {
     pub(super) fn new(pos: BlockPos, id: u8, meta: u8) -> Self {
@@ -199,7 +199,7 @@ impl World {
                                 [((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                             changes.push(Change::new(target, 54, meta));
                         }
-                    } else if matches!(id, 70 | 72) {
+                    } else if matches!(id, 55 | 70 | 72) {
                         if clicked != 0
                             && self.block(target).0 == 0
                             && target
@@ -286,6 +286,7 @@ impl World {
             });
         }
         self.update_attachments(&mut changes);
+        self.update_wires(&mut changes)?;
         self.update_power(&mut changes);
         let mut effects = Effects::default();
         if let Some(s) = survival {
@@ -310,7 +311,7 @@ impl World {
         self.commit_blocks(&changes, effects)
     }
 
-    fn planned(&self, changes: &[Change], p: BlockPos) -> (u16, u8) {
+    pub(super) fn planned(&self, changes: &[Change], p: BlockPos) -> (u16, u8) {
         changes
             .iter()
             .rev()
@@ -330,7 +331,7 @@ impl World {
                 };
                 let (id, meta) = self.planned(changes, q);
                 if matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
-                    || matches!(id, 70 | 72) && face == 1
+                    || matches!(id, 55 | 70 | 72) && face == 1
                 {
                     changes.push(Change::new(q, 0, 0));
                 } else if face == 1 && id == 26 {
@@ -350,9 +351,10 @@ impl World {
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);
-            if matches!(c.id, 69 | 70 | 72 | 77) || matches!(old, 69 | 70 | 72 | 77) {
+            if matches!(c.id, 55 | 69 | 70 | 72 | 77) || matches!(old, 55 | 69 | 70 | 72 | 77) {
                 candidates.extend((0..6).filter_map(|f| c.pos.adjacent(f)));
-                if let Some(mount) = if matches!(old, 70 | 72) || matches!(c.id, 70 | 72) {
+                if let Some(mount) = if matches!(old, 55 | 70 | 72) || matches!(c.id, 55 | 70 | 72)
+                {
                     Some(1)
                 } else {
                     mount_face(if c.id == 0 { meta } else { c.meta })
@@ -379,26 +381,10 @@ impl World {
             let Some(top) = base.adjacent(1) else {
                 continue;
             };
-            let power = [base, top].into_iter().any(|q| {
-                (0..6).filter_map(|f| q.adjacent(f)).any(|n| {
-                    let (id, m) = self.planned(changes, n);
-                    if switch_active(id, m) {
-                        return true;
-                    }
-                    supports_door(id)
-                        && (0..6).any(|f| {
-                            n.adjacent(f).is_some_and(|source| {
-                                let (id, m) = self.planned(changes, source);
-                                switch_active(id, m)
-                                    && (if matches!(id, 70 | 72) {
-                                        Some(1)
-                                    } else {
-                                        mount_face(m)
-                                    }) == Some(f)
-                            })
-                        })
-                })
-            });
+            let read = |p| self.planned(changes, p);
+            let power = [base, top]
+                .into_iter()
+                .any(|q| super::wire::receives_signal(&read, q));
             let (id, m) = self.planned(changes, base);
             if (m & 4 != 0) != power {
                 changes.push(Change::new(base, id as u8, m ^ 4));
@@ -551,15 +537,15 @@ impl World {
     }
 }
 
-fn switch_active(id: u16, meta: u8) -> bool {
+pub(super) fn switch_active(id: u16, meta: u8) -> bool {
     matches!(id, 69 | 77) && meta & 8 != 0 || matches!(id, 70 | 72) && meta & 1 != 0
 }
 
-fn supports_door(id: u16) -> bool {
+pub(super) fn supports_door(id: u16) -> bool {
     opacity(id) == 15 && !matches!(id, 44 | 53 | 60 | 67 | 85 | 108 | 109 | 114)
 }
 
-fn mount_face(meta: u8) -> Option<u8> {
+pub(super) fn mount_face(meta: u8) -> Option<u8> {
     match meta & 7 {
         1 => Some(5),
         2 => Some(4),
