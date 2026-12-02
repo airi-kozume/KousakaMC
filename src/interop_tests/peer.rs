@@ -124,6 +124,7 @@ impl Peer {
                     text(&mut self.socket).await?;
                     skip(&mut self.socket, 16).await?;
                 }
+                5 => skip(&mut self.socket, 10).await?,
                 0x22 => skip(&mut self.socket, 18).await?,
                 0x1d => skip(&mut self.socket, 4).await?,
                 _ => anyhow::bail!("unexpected packet {id:#x}"),
@@ -302,4 +303,65 @@ pub(super) async fn sign(s: &mut TcpStream) -> Result<([i32; 3], [String; 4])> {
             text(s).await?,
         ],
     ))
+}
+
+pub(super) type Stack = Option<(i16, i8, i16)>;
+async fn read_stack(s: &mut TcpStream) -> Result<Stack> {
+    let id = s.read_i16().await?;
+    if id < 0 {
+        return Ok(None);
+    }
+    let n = s.read_i8().await?;
+    let damage = s.read_i16().await?;
+    if matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359) {
+        let size = s.read_i16().await?;
+        if size > 0 {
+            skip(s, size as usize).await?;
+        }
+    }
+    Ok(Some((id, n, damage)))
+}
+impl Peer {
+    pub(super) async fn click(
+        &mut self,
+        window: u8,
+        slot: i16,
+        seq: i16,
+        predicted: Stack,
+        right: bool,
+    ) -> Result<(bool, Vec<Stack>, Stack)> {
+        let mut p = vec![0x66, window];
+        p.extend(slot.to_be_bytes());
+        p.push(u8::from(right));
+        p.extend(seq.to_be_bytes());
+        p.push(0);
+        if let Some((id, n, m)) = predicted {
+            p.extend(id.to_be_bytes());
+            p.push(n as u8);
+            p.extend(m.to_be_bytes());
+        } else {
+            p.extend((-1i16).to_be_bytes());
+        }
+        self.socket.write_all(&p).await?;
+        self.packet(0x6a).await?;
+        assert_eq!(self.socket.read_u8().await?, window);
+        assert_eq!(self.socket.read_i16().await?, seq);
+        let accepted = self.socket.read_u8().await? != 0;
+        self.packet(0x68).await?;
+        let contents = self.contents(window).await?;
+        self.packet(0x67).await?;
+        assert_eq!(self.socket.read_u8().await?, 255);
+        assert_eq!(self.socket.read_i16().await?, -1);
+        Ok((accepted, contents, read_stack(&mut self.socket).await?))
+    }
+    pub(super) async fn contents(&mut self, window: u8) -> Result<Vec<Stack>> {
+        assert_eq!(self.socket.read_u8().await?, window);
+        let len = self.socket.read_u16().await?;
+        assert!(len < 100);
+        let mut items = Vec::new();
+        for _ in 0..len {
+            items.push(read_stack(&mut self.socket).await?);
+        }
+        Ok(items)
+    }
 }

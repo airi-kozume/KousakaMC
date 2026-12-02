@@ -1,5 +1,5 @@
 use crate::{
-    inventory::{Inventory, Item, read_item, slot_packet},
+    inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
     protocol::{message, put_string, send, string},
     world::{BlockPos, Coord, View, World},
 };
@@ -60,16 +60,29 @@ struct Avatar {
     pose: Pose,
     moved: bool,
     seen: HashSet<i32>,
+    hand: (i16, i16),
 }
 impl Avatar {
-    fn spawn(id: i32, name: &str, pose: &Pose) -> Vec<u8> {
+    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16)) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
         pose.fixed(&mut out);
-        out.extend([0, 0]);
+        out.extend(hand.0.max(0).to_be_bytes());
+        out.extend(equipment(id, hand));
         out
     }
+}
+fn equipment(id: i32, hand: (i16, i16)) -> Vec<u8> {
+    let mut p = vec![5];
+    p.extend(id.to_be_bytes());
+    p.extend(0i16.to_be_bytes());
+    p.extend(hand.0.to_be_bytes());
+    p.extend(hand.1.to_be_bytes());
+    p
+}
+fn hand(item: Option<&Item>) -> (i16, i16) {
+    item.map_or((-1, 0), |v| (v.id, v.damage))
 }
 #[derive(Clone)]
 struct Event {
@@ -108,17 +121,37 @@ impl Game {
         });
     }
 
+    fn equip(&self, id: i32, item: Option<&Item>) {
+        let mut avatars = self.avatars.lock().unwrap();
+        let av = avatars.get_mut(&id).unwrap();
+        let value = hand(item);
+        if value == av.hand {
+            return;
+        }
+        av.hand = value;
+        let data: Arc<[u8]> = equipment(id, value).into();
+        for (&other, av) in avatars.iter() {
+            if av.seen.contains(&id) {
+                let _ = self.events.send(Event {
+                    exclude: None,
+                    only: Some(other),
+                    column: None,
+                    data: data.clone(),
+                });
+            }
+        }
+    }
     pub fn tick(&self, age: i64) {
         let mut avatars = self.avatars.lock().unwrap();
         self.age.store(age, std::sync::atomic::Ordering::Relaxed);
         let players: Vec<_> = avatars
             .iter()
-            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone()))
+            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand))
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name) in &players {
+            for (id, pose, moved, name, hand) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -126,7 +159,7 @@ impl Game {
                 let visible = (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose));
+                    packet.extend(Avatar::spawn(*id, name, pose, *hand));
                 } else if visible && *moved {
                     packet.push(0x22);
                     packet.extend(id.to_be_bytes());
@@ -195,7 +228,8 @@ enum Action {
     Place(BlockPos, u8),
     Select(i16),
     Creative(i16, Option<Item>),
-    InventoryClick(u8, i16),
+    InventoryClick(Click),
+    Acknowledge(u8, i16, bool),
     Sign(BlockPos, [String; 4]),
     Respawn,
     Exit,
@@ -268,13 +302,25 @@ async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         }
         0x66 => {
             let window = r.read_u8().await?;
-            r.read_i16().await?;
-            r.read_u8().await?;
+            let slot = r.read_i16().await?;
+            let right = r.read_u8().await?;
             let seq = r.read_i16().await?;
-            r.read_u8().await?;
-            read_item(r).await?;
-            Action::InventoryClick(window, seq)
+            let shift = r.read_u8().await? != 0;
+            let predicted = read_item(r).await?;
+            Action::InventoryClick(Click {
+                window,
+                slot,
+                right,
+                seq,
+                shift,
+                predicted,
+            })
         }
+        0x6a => Action::Acknowledge(
+            r.read_u8().await?,
+            r.read_i16().await?,
+            r.read_u8().await? != 0,
+        ),
         0xfa => {
             string(r, 20).await?;
             let len = r.read_i16().await?;
@@ -291,7 +337,7 @@ async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
                 7 => 9,
                 0x12 | 0x13 => 5,
                 0x65 => 1,
-                0x6a | 0xca => 4,
+                0xca => 4,
                 0x6c => 2,
                 _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
             };
@@ -371,12 +417,20 @@ pub async fn run(
             init.extend(chunks);
             init.extend(pose.correction());
             init.extend(inventory.packets());
+            if inventory.cursor.is_some() {
+                init.extend(inventory.cursor_packet());
+            }
             let mut avatars = state.avatars.lock().unwrap();
             let events = state.events.subscribe();
             let mut seen = HashSet::new();
             for (other, avatar) in avatars.iter() {
                 if view.contains_key(&avatar.pose.column()) {
-                    init.extend(Avatar::spawn(*other, &avatar.name, &avatar.pose));
+                    init.extend(Avatar::spawn(
+                        *other,
+                        &avatar.name,
+                        &avatar.pose,
+                        avatar.hand,
+                    ));
                     seen.insert(*other);
                 }
             }
@@ -385,6 +439,7 @@ pub async fn run(
                 pose,
                 moved: false,
                 seen,
+                hand: hand(inventory.slots[36].as_ref()),
             };
 
             avatars.insert(id, avatar);
@@ -427,6 +482,8 @@ async fn play_loop(
     let mut stop = game.stop.subscribe();
     let mut selected = 36;
     let mut pending_sign = None;
+    let mut rejected = None;
+    let mut last_click = None;
     let mut timer = time::interval_at(
         Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
@@ -516,17 +573,37 @@ async fn play_loop(
             Action::Select(s) => {
                 ensure!((0..9).contains(&s), "Invalid hotbar slot");
                 selected = 36 + s as usize;
+                game.equip(id, inventory.slots[selected].as_ref());
             }
             Action::Creative(s, item) if (1..45).contains(&s) => {
+                if item.as_ref().is_some_and(|i| !(1..=64).contains(&i.count)) {
+                    continue;
+                }
                 inventory.slots[s as usize] = item;
+                inventory.update_result();
+                game.equip(id, inventory.slots[selected].as_ref());
                 send(out, &slot_packet(s, inventory.slots[s as usize].as_ref())).await?;
             }
-            Action::InventoryClick(w, seq) => {
-                let mut reject = vec![0x6a, w];
-                reject.extend(seq.to_be_bytes());
-                reject.push(0);
-                reject.extend(inventory.packets());
-                send(out, &reject).await?;
+            Action::Acknowledge(w, seq, true) if rejected == Some((w, seq)) => {
+                rejected = None;
+            }
+            Action::InventoryClick(click) => {
+                if rejected.is_some() {
+                    continue;
+                }
+                let accepted =
+                    last_click != Some((click.window, click.seq)) && inventory.click(&click);
+                game.equip(id, inventory.slots[selected].as_ref());
+                last_click = Some((click.window, click.seq));
+                if !accepted {
+                    rejected = last_click;
+                }
+                let mut packet = vec![0x6a, click.window];
+                packet.extend(click.seq.to_be_bytes());
+                packet.push(u8::from(accepted));
+                packet.extend(window_items(0, &inventory.slots));
+                packet.extend(inventory.cursor_packet());
+                send(out, &packet).await?;
             }
             Action::Dig(0 | 2, p) => {
                 let (correction, _) = game.build(*pose, p, None, (0, 0)).await?;

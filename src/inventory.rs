@@ -1,4 +1,6 @@
+mod click;
 use anyhow::{Result, ensure};
+pub use click::Click;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 #[derive(Clone, serde::Serialize, serde::Deserialize, Debug, PartialEq)]
@@ -66,9 +68,7 @@ impl Item {
     }
 }
 
-pub fn slot_packet(slot: i16, item: Option<&Item>) -> Vec<u8> {
-    let mut out = vec![0x67, 0];
-    out.extend(slot.to_be_bytes());
+pub fn write_slot(out: &mut Vec<u8>, item: Option<&Item>) {
     if let Some(item) = item {
         out.extend(item.id.to_be_bytes());
         out.push(item.count as u8);
@@ -84,11 +84,30 @@ pub fn slot_packet(slot: i16, item: Option<&Item>) -> Vec<u8> {
     } else {
         out.extend((-1i16).to_be_bytes());
     }
+}
+pub fn window_slot(window: u8, slot: i16, item: Option<&Item>) -> Vec<u8> {
+    let mut out = vec![0x67, window];
+    out.extend(slot.to_be_bytes());
+    write_slot(&mut out, item);
+    out
+}
+pub fn slot_packet(slot: i16, item: Option<&Item>) -> Vec<u8> {
+    window_slot(0, slot, item)
+}
+
+pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
+    let mut out = vec![0x68, window];
+    out.extend((slots.len() as i16).to_be_bytes());
+    for item in slots {
+        write_slot(&mut out, item.as_ref());
+    }
     out
 }
 
+#[derive(Clone)]
 pub struct Inventory {
     pub slots: Vec<Option<Item>>,
+    pub cursor: Option<Item>,
 }
 impl Inventory {
     pub fn starter() -> Self {
@@ -101,7 +120,13 @@ impl Inventory {
                 tag: None,
             });
         }
-        Self { slots }
+        Self {
+            slots,
+            cursor: None,
+        }
+    }
+    pub fn cursor_packet(&self) -> Vec<u8> {
+        window_slot(255, -1, self.cursor.as_ref())
     }
     pub fn packets(&self) -> Vec<u8> {
         self.slots
@@ -143,6 +168,9 @@ impl Inventory {
             ensure!(index < 45 && slots[index].is_none(), "invalid saved slot");
             slots[index] = Some(record.item);
         }
-        Ok(Self { slots })
+        Ok(Self {
+            slots,
+            cursor: None,
+        })
     }
 }

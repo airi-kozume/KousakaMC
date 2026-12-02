@@ -349,3 +349,47 @@ async fn sign_text_observed_and_loaded_from_tile_entity() -> Result<()> {
     assert_eq!(p.signs[&[9, 4, 8]], lines);
     game.stop().await
 }
+
+#[tokio::test]
+async fn craft_species_planks_split_stack_and_correct_stale_click() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Crafter").await?;
+    let mut b = Peer::join(game.addr, "Witness").await?;
+    a.select(17, 2).await?;
+    let log = Some((17, 1, 2));
+    let output = Some((5, 4, 2));
+    assert_eq!(a.click(0, 36, 1, log, false).await?.2, log);
+    let (accepted, items, _) = a.click(0, 1, 2, None, false).await?;
+    assert!(accepted);
+    assert_eq!(items[0], output);
+    assert_eq!(a.click(0, 0, 3, output, false).await?.2, output);
+    let (accepted, items, cursor) = a.click(0, 36, 4, None, true).await?;
+    assert!(accepted);
+    assert_eq!(items[36], Some((5, 1, 2)));
+    assert_eq!(cursor, Some((5, 3, 2)));
+    let (accepted, _, cursor) = a.click(0, 36, 5, Some((4, 1, 0)), false).await?;
+    assert!(!accepted);
+    assert_eq!(cursor, Some((5, 3, 2)));
+    a.socket.write_all(&[0x6a, 0, 0, 5, 1]).await?;
+    assert!(a.click(0, 36, 6, Some((5, 1, 2)), false).await?.0);
+    timeout(Duration::from_secs(3), async {
+        loop {
+            b.packet(5).await?;
+            b.socket.read_i32().await?;
+            let slot = b.socket.read_i16().await?;
+            let id = b.socket.read_i16().await?;
+            let damage = b.socket.read_i16().await?;
+            if (slot, id, damage) == (0, 5, 2) {
+                break;
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    })
+    .await??;
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Crafter").await?;
+    assert_eq!(a.click(0, 36, 1, output, false).await?.2, output);
+    game.stop().await
+}

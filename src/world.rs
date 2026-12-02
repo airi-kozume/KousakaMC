@@ -481,12 +481,15 @@ impl World {
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT, "oversize player record");
         let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
+        let mut inv = crate::inventory::Inventory::restore(record.inventory)?;
+        inv.cursor = record.cursor;
+        inv.update_result();
         Ok(Some((
             crate::play::Pose {
                 pos: record.pos,
                 look: record.rotation,
             },
-            crate::inventory::Inventory::restore(record.inventory)?,
+            inv,
         )))
     }
 
@@ -503,6 +506,7 @@ impl World {
             rotation: pose.look,
             dimension: 0,
             inventory: Some(inventory.records()),
+            cursor: inventory.cursor.clone(),
         };
         let mut tmp = NamedTempFile::new_in(&dir)?;
         let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
@@ -522,6 +526,8 @@ struct PlayerRecord {
     dimension: i32,
     #[serde(default)]
     inventory: Option<Vec<crate::inventory::SavedSlot>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cursor: Option<crate::inventory::Item>,
 }
 
 #[cfg(test)]
