@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## Spider lunges and head tracking
+
+Gameplay revision `8cd8e5c` went live at 12:47 Eastern on December 2. On the Windows host, connect to **127.0.0.1:25566** for Easy Survival or **127.0.0.1:25565** for the Creative house. To try the change, approach a naturally spawned spider on open ground at night. Strafe sideways about four blocks away, then let it close the distance. Its head should follow you through the turn and its jump should carry it forward. Zombies also turn their heads as you change sides.
+
+Regular and cave spiders can now leap from the ground toward an attack target and damage it when they reach it. A genuine 1.2.5 client sidestepped a naturally spawned regular spider and lost health. A separate observer recorded two jumps and 19 changes of head angle. This graphical session used a disposable Survival world and its own session provider. Two protocol clients on the original server established the head-turn and flat-ground movement comparisons for both spiders and the zombie. Exact jump frequency and historical head-turn speed are still unmeasured. Wall climbing remains open. [Encounter details](COMPATIBILITY.md#spider-lunges-and-moving-targets) · [Client frames and packet traces](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-spider-pursuit)
+
+All 61 tests passed in Linux debug, Linux release and native Windows release. The new network tests check what the runner, an independent observer and a late joiner see, and cover a clean restart during a jump. Four seeds passed eight additional multiplayer construction scenarios.
+
+The Creative and Survival services stopped cleanly with zero connections. Both configurations, both worlds' regions and both sets of player records matched their backups after restart. Both running executables matched the tested Linux release with SHA-256 `250b402fbeb38bdc4a0b483fa7e1d6ca8738a9cfd6773c0c5bcb41ee78470add`. Native Windows probes reached both localhost services and reached Creative through the WSL address and **192.168.68.68:25565**. Both services rejected an unjoined Ely.by session. The private LAN endpoint was probed from the Windows host. [World backups](/home/peridot/kousaka-backups/pre-spider-pursuit-eNDdR2J6)
+
 ## Species AI deployment
 
 The December 2 mob build went live at 12:18 Eastern. Connect from the Windows host to **127.0.0.1:25566** for Easy Survival or **127.0.0.1:25565** for the Creative house. Windows reached both services, the WSL address and the private-LAN Creative endpoint **192.168.68.68:25565**. Both production services rejected an unjoined Ely.by session. The LAN endpoint check originated on the Windows host. A second physical LAN client and a fresh positive live Ely.by session remain owner acceptance checks.
