@@ -249,3 +249,158 @@ async fn mine_existing_ore_in_an_abandoned_shaft() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn shaft_loot_is_shared_and_stays_taken_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(35), async {
+        let dir = tempfile::tempdir()?;
+        let chest = [146, 33, 78];
+        {
+            let world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, z) in [("scout", 78.), ("porter", 79.)] {
+                world.save_player(
+                    name,
+                    &Pose {
+                        pos: [147.5, 33., z + 0.5],
+                        look: [0.; 2],
+                    },
+                    &PlayerState::empty(),
+                )?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Porter").await?;
+        let (wa, items) = a.open_container(chest, 0, 27).await?;
+        let (wb, seen) = b.open_container(chest, 0, 27).await?;
+        assert_eq!(items[..27], seen[..27]);
+        assert!((3..=5).contains(&items[..27].iter().flatten().count()));
+        let slot = items[..27].iter().position(Option::is_some).unwrap();
+        let stack = items[slot];
+        assert_eq!(a.click(wa, slot as i16, 1, stack, false).await?.2, stack);
+        assert!(a.click(wa, 54, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[slot].is_none() {
+                break;
+            }
+        }
+        a.socket.write_all(&[0x65, wa]).await?;
+        b.socket.write_all(&[0x65, wb]).await?;
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Porter").await?;
+        assert_eq!(a.hotbar, stack.unwrap().0);
+        let (_, remaining) = b.open_container(chest, 0, 27).await?;
+        for i in 0..27 {
+            assert_eq!(remaining[i], if i == slot { None } else { items[i] });
+        }
+        assert_eq!(a.click(0, 36, 1, stack, false).await?.2, stack);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn survival_miners_harvest_all_six_naturally_exposed_ores() -> Result<()> {
+    timeout(Duration::from_secs(90), async {
+        use std::collections::BTreeMap;
+        let dir = tempfile::tempdir()?;
+        let mut sites = BTreeMap::new();
+        {
+            let mut world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            // Find a vein accessible on foot from a cave. Only initial player
+            // positions and their iron picks are staged; the terrain stays intact.
+            'survey: for radius in 0i32..=10 {
+                for cz in -radius..=radius {
+                    for cx in -radius..=radius {
+                        if cx.abs().max(cz.abs()) != radius {
+                            continue;
+                        }
+                        world.load((cx, cz))?;
+                        for z in cz * 16 + 1..cz * 16 + 15 {
+                            for x in cx * 16 + 1..cx * 16 + 15 {
+                                let block = |x, y, z| world.block(BlockPos { x, y, z }).0;
+                                for y in 4..70u8 {
+                                    let ore = block(x, y, z);
+                                    if !matches!(ore, 14 | 15 | 16 | 21 | 56 | 73)
+                                        || sites.contains_key(&ore)
+                                    {
+                                        continue;
+                                    }
+                                    let mut feet = None;
+                                    for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                                        let (sx, sz) = (x + dx, z + dz);
+                                        for sy in [y, y - 1] {
+                                            if block(sx, sy, sz) == 0
+                                                && block(sx, sy + 1, sz) == 0
+                                                && matches!(
+                                                    block(sx, sy - 1, sz),
+                                                    1 | 3 | 13..=16 | 21 | 56 | 73
+                                                )
+                                            {
+                                                feet = Some([
+                                                    sx as f64 + 0.5,
+                                                    sy as f64,
+                                                    sz as f64 + 0.5,
+                                                ]);
+                                            }
+                                        }
+                                    }
+                                    if let Some(feet) = feet {
+                                        sites.insert(ore, (BlockPos { x, y, z }, feet));
+                                    }
+                                    if sites.len() == 6 {
+                                        break 'survey;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            assert_eq!(sites.len(), 6, "accessible ore IDs: {:?}", sites.keys());
+            for (&ore, &(_, pos)) in &sites {
+                let mut inv = PlayerState::empty();
+                inv.slots[36] = Some(Item::new(257, 1, 0));
+                world.save_player(&format!("miner{ore}"), &Pose { pos, look: [0.; 2] }, &inv)?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        for (ore, (p, _)) in sites {
+            let mut peer = join(&game, &format!("Miner{ore}")).await?;
+            assert_eq!(peer.at(p.x, p.y, p.z).id, ore);
+            peer.dig(p.x, p.y, p.z).await?;
+            tokio::time::sleep(Duration::from_millis(900)).await;
+            peer.dig_status(p.x, p.y, p.z, 2).await?;
+            peer.expect_change([p.x, p.y.into(), p.z], 0, 0).await?;
+            let (expected, range, meta) = match ore {
+                16 => (263, 1..=1, 0),
+                56 => (264, 1..=1, 0),
+                21 => (351, 4..=8, 4),
+                73 => (331, 4..=5, 0),
+                n => (n as i16, 1..=1, 0),
+            };
+            let (entity, stack) = peer.drop_of_kind(expected).await?;
+            assert!(range.contains(&stack.1));
+            assert_eq!(stack.2, meta);
+            peer.step([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5], true)
+                .await?;
+            peer.collected(entity, peer.entity).await?;
+            eprintln!("seed {SEED}, ore {ore} at {p:?} yielded {stack:?}");
+        }
+        game.stop().await
+    })
+    .await?
+}

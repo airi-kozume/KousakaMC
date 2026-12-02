@@ -694,13 +694,13 @@ def imported_terrain(port, player):
     other = ReferencePlayer(port, "Surveyor")
     landmarks = {(8,110,8):(2,0), (66,72,34):(64,1), (66,73,34):(64,8),
                  (76,71,38):(13,0), (72,71,42):(9,0), (63,71,45):(9,0),
-                 (145,34,56):(16,0), (147,33,56):(66,0)}
+                 (145,34,56):(16,0), (147,33,56):(66,0), (146,33,78):(54,5)}
     try:
         for observer in (player, other):
             observer.wait(lambda: all((x//16,z//16) in observer.columns for x,_,z in landmarks), seconds=45)
             for pos, block in landmarks.items():
                 assert observer.block(pos) == block, (pos, observer.block(pos), block)
-        print("Original 1.2.5 served the copied Kousaka hilltop, village door and well, farm, rails and coal to both clients.")
+        print("Original 1.2.5 served the copied Kousaka hilltop, village door and well, farm, rails, shaft chest and coal to both clients.")
     finally:
         other.close()
 

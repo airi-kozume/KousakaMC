@@ -73,7 +73,7 @@ impl Terrain {
         };
         (h, biome)
     }
-    pub(super) fn spawn(self) -> [i32; 3] {
+    pub(super) fn spawn(self) -> anyhow::Result<[i32; 3]> {
         // Inspect finished terrain so an entrance, roof or tree cannot occupy the spawn.
         for ring in 0i32.. {
             for dz in -ring..=ring {
@@ -86,14 +86,14 @@ impl Terrain {
                     if h <= SEA {
                         continue;
                     }
-                    let c = self.column((dx, dz));
+                    let c = self.column((dx, dz))?;
                     for y in (SEA + 1..=h + 6).rev() {
                         let read = |y| c.read(BlockPos { x, y: y as u8, z }).0;
                         if matches!(read(y), 2 | 3 | 12 | 13)
                             && read(y + 1) == 0
                             && read(y + 2) == 0
                         {
-                            return [x, y + 1, z];
+                            return Ok([x, y + 1, z]);
                         }
                     }
                 }
@@ -101,7 +101,7 @@ impl Terrain {
         }
         unreachable!()
     }
-    pub(super) fn column(self, key: Coord) -> Column {
+    pub(super) fn column(self, key: Coord) -> anyhow::Result<Column> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut c = Column {
             x: key.0,
@@ -177,11 +177,11 @@ impl Terrain {
         }
         self.veins(&mut c);
         self.vegetation(&mut c, &villages);
-        self.mines(&mut c);
+        self.mines(&mut c)?;
         for village in villages {
             village.build(&mut c);
         }
-        c
+        Ok(c)
     }
 
     fn veins(self, c: &mut Column) {
@@ -322,7 +322,7 @@ mod tests {
         let mut counts = BTreeMap::<u16, (usize, u8, u8)>::new();
         for cz in -2..=2 {
             for cx in -2..=2 {
-                let c = terrain.column((cx, cz));
+                let c = terrain.column((cx, cz)).unwrap();
                 for section in &c.sections {
                     for (i, &id) in section.blocks.iter().enumerate() {
                         let y = section.y as u8 * 16 + (i / 256) as u8;
@@ -344,9 +344,13 @@ mod tests {
                 "ore {id} count {n}, Y {min}..{max}"
             );
         }
-        let spawn = terrain.spawn();
+        let spawn = terrain.spawn().unwrap();
         eprintln!("spawn {spawn:?}, ore counts {counts:?}");
-        let sampled = |seed| Terrain { seed }.column((-1, -2)).sections[1].blocks.clone();
+        let sampled = |seed| {
+            Terrain { seed }.column((-1, -2)).unwrap().sections[1]
+                .blocks
+                .clone()
+        };
         assert_ne!(sampled(-1), sampled(12613));
         assert_eq!(sampled(12613), sampled(12613));
     }

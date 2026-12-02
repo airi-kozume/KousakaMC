@@ -639,6 +639,17 @@ impl Peer {
             self.drops.push(found);
         }
     }
+    pub(super) async fn drop_of_kind(&mut self, id: i16) -> Result<(i32, (i16, i8, i16))> {
+        loop {
+            if let Some(i) = self.drops.iter().position(|d| d.stack.0 == id) {
+                let d = self.drops.remove(i);
+                return Ok((d.id, d.stack));
+            }
+            self.packet(0x15).await?;
+            let d = self.read_drop().await?;
+            self.drops.push(d);
+        }
+    }
     pub(super) async fn collected(&mut self, item: i32, actor: i32) -> Result<()> {
         loop {
             if let Some(i) = self.collections.iter().position(|v| *v == (item, actor)) {

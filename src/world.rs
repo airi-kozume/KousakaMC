@@ -292,7 +292,7 @@ pub struct World {
     pub spawn: [i32; 3],
     _lock: File,
 }
-fn new_level(creative: bool, terrain: Option<terrain::Terrain>) -> Value {
+fn new_level(creative: bool, terrain: Option<terrain::Terrain>) -> Result<Value> {
     use Value::*;
     let mut level = Compound(Tags::from([(
         "Data".into(),
@@ -316,7 +316,7 @@ fn new_level(creative: bool, terrain: Option<terrain::Terrain>) -> Value {
         && let Compound(root) = &mut level
         && let Some(Compound(data)) = root.get_mut("Data")
     {
-        let [x, y, z] = terrain.spawn();
+        let [x, y, z] = terrain.spawn()?;
         data.extend([
             ("SpawnX".into(), Int(x)),
             ("SpawnY".into(), Int(y)),
@@ -327,7 +327,7 @@ fn new_level(creative: bool, terrain: Option<terrain::Terrain>) -> Value {
             ("KousakaTerrainVersion".into(), Int(1)),
         ]);
     }
-    level
+    Ok(level)
 }
 
 impl World {
@@ -373,7 +373,7 @@ impl World {
             } else {
                 None
             };
-            new_level(mode.is_none_or(|m| m.creative()), terrain)
+            new_level(mode.is_none_or(|m| m.creative()), terrain)?
         } else {
             let mut data = Vec::new();
             GzDecoder::new(File::open(&level_path)?)
@@ -552,7 +552,7 @@ impl World {
         } else if let Some(terrain) = self.terrain {
             self.new_terrain.insert(key);
             Chunk {
-                level: terrain.column(key),
+                level: terrain.column(key)?,
                 extra: Tags::new(),
             }
         } else if self.flat {

@@ -1,6 +1,10 @@
 //! Period structures assembled from original layouts in world coordinates.
 use super::{Column, Coord, Draw, SEA, Terrain, blend, put, smooth};
-use crate::world::BlockPos;
+use crate::{
+    inventory::Item,
+    world::{BlockPos, chest::write_contents},
+};
+use anyhow::Result;
 
 #[derive(Clone, Copy)]
 pub(super) struct Village {
@@ -103,6 +107,41 @@ impl Village {
     }
 }
 
+/// Stock a period stationary chest once, as part of creating its owning column.
+fn stock_chest(c: &mut Column, p: BlockPos, facing: u8, mut draws: Draw) -> Result<()> {
+    c.set(p, 54, facing);
+    c.new_container(p, "Chest");
+    let mut tag = c.tile(p).unwrap().clone();
+    let mut slots = vec![None; 27];
+    // Item families and stack sizes are drawn from a 1.2.5 shaft survey.
+    for _ in 0..3 + draws.next(3) {
+        let (id, min, max, damage) = match draws.next(18) {
+            0 => (264, 1, 2, 0),
+            1 => (266, 1, 3, 0),
+            2 | 3 => (331, 4, 6, 0),
+            4 | 5 => (351, 4, 9, 4),
+            6 => (361, 2, 4, 0),
+            7 => (362, 2, 4, 0),
+            8 | 9 => (66, 4, 8, 0),
+            10..=12 => (265, 1, 5, 0),
+            13 | 14 => (263, 3, 8, 0),
+            _ => (297, 1, 3, 0),
+        };
+        let mut slot = draws.next(27) as usize;
+        while slots[slot].is_some() {
+            slot = (slot + 1) % 27;
+        }
+        slots[slot] = Some(Item::new(
+            id,
+            (min + draws.next(max - min + 1)) as i8,
+            damage,
+        ));
+    }
+    write_contents(&mut tag, &slots)?;
+    c.put_tile(p, tag);
+    Ok(())
+}
+
 impl Terrain {
     pub(super) fn villages(self, key: Coord) -> Vec<Village> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
@@ -129,7 +168,7 @@ impl Terrain {
         sites
     }
 
-    pub(super) fn mines(self, c: &mut Column) {
+    pub(super) fn mines(self, c: &mut Column) -> Result<()> {
         let (ox, oz) = (c.x * 16, c.z * 16);
         for gz in (oz - 40).div_euclid(176)..=(oz + 55).div_euclid(176) {
             for gx in (ox - 40).div_euclid(176)..=(ox + 55).div_euclid(176) {
@@ -186,6 +225,27 @@ impl Terrain {
                                 put(c, 2, 85, 0);
                             }
                         }
+                        if (u, v) == (7, -1)
+                            || ((u, v) == (-13, 13) && self.hash(x, z, 81).is_multiple_of(2))
+                        {
+                            let facing = match (rotated, v < 0) {
+                                (true, true) => 5,
+                                (true, false) => 4,
+                                (false, true) => 3,
+                                (false, false) => 2,
+                            };
+                            stock_chest(
+                                c,
+                                BlockPos {
+                                    x: px,
+                                    y: (y + 1) as u8,
+                                    z: pz,
+                                },
+                                facing,
+                                Draw(self.hash(px, pz, 82)),
+                            )?;
+                            continue;
+                        }
                         let choice = self.hash(px, pz, 73);
                         if along && offset == 0 && choice % 9 < 6 {
                             put(c, 1, 66, u8::from(!rotated));
@@ -198,5 +258,6 @@ impl Terrain {
                 }
             }
         }
+        Ok(())
     }
 }

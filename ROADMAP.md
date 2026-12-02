@@ -13,7 +13,7 @@
 
 ## Current priorities
 
-A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, ravines, dungeons, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
+A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, ravines, dungeons, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
 
 
 The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. The player confirmed wooden doors, smelting, crafting, persistent edits and the clock in a live Windows session. A genuine graphical client reproduced and verified the floor correction on a copy of the house. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)

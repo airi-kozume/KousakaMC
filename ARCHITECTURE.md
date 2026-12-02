@@ -4,7 +4,7 @@ A Tokio task owns each client’s socket and handshake deadline. The protocol mo
 
 The provider interface accepts a name and connection challenge and returns a verification decision. The transport owns TLS, request construction, response limits and timeout. Admission owns the local name registry. A disconnect releases the slot.
 
-The Overworld reads historical level.dat and Anvil columns, streams a square view around each player and generates missing columns for flat worlds. A dedicated blocking worker advances tile timers and furnace state while socket tasks handle authenticated player input.
+The Overworld reads historical level.dat and Anvil columns, streams a square view around each player and generates missing columns for flat worlds and versioned Kousaka Overworld saves. A dedicated blocking worker advances tile timers and furnace state while socket tasks handle authenticated player input.
 
 Valence separates protocol, world and game logic into Rust crates. Pumpkin similarly distinguishes network and world subsystems. Their modern packet and gameplay models target different releases. KousakaMC uses small internal modules and general-purpose Rust libraries. [Valence](https://github.com/valence-rs/valence) · [Pumpkin](https://github.com/Pumpkin-MC/Pumpkin)
 
@@ -19,6 +19,8 @@ Valence separates protocol, world and game logic into Rust crates. Pumpkin simil
 | `world` | Read/write gzip NBT and Anvil regions, format chunk arrays, serialize edits and save player records. |
 
 A world mutex serializes edits on blocking workers. Single-region edits replace a synced temporary region image. Multi-region edits, shared-container transfers and item pickups stage the participating regions and player data together. A directory rename publishes the transaction. On restart, pending images take precedence and installation resumes. A process lock excludes other KousakaMC writers. Region copying limits throughput on large saves.
+
+World creation stores the signed seed and `KousakaTerrainVersion` in native `level.dat`. For each missing column, the generator evaluates its absolute coordinates and the nearby cells containing feature origins. Trees, ore walks, village grades and mine corridors therefore cross column boundaries independently of the direction of exploration. Disk columns take precedence. The server lights a group of nine generated columns against a surrounding one-column border and saves newly visited columns as a batch before sending the view. Structure loot is generated only when the owning column is first created. [Terrain generation](src/world/terrain.rs)
 
 A player's view records the world revision used to send each column. New subscriptions take their snapshot under the same lock used to publish changes. Peers receive allocations, chunk arrays, signs and later block changes. Lighting calculations include neighboring geometry across column and region boundaries. Online subscriptions pin terrain in memory. The cache retains an additional allowance for nearby or recently visited columns. Fresh generated flat neighborhoods reuse their known light arrays. Edits and imported columns use the lighting solver. Each client has a bounded event backlog and a write deadline.
 
