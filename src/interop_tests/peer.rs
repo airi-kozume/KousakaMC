@@ -21,6 +21,7 @@ async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
 }
 
 pub(super) struct Peer {
+    name: String,
     pub(super) socket: TcpStream,
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
@@ -88,6 +89,7 @@ impl Peer {
             }
         }
         Ok(Self {
+            name: name.to_owned(),
             socket: s,
             signs,
             chunks,
@@ -99,6 +101,12 @@ impl Peer {
     pub(super) async fn packet(&mut self, expected: u8) -> Result<()> {
         loop {
             let id = self.socket.read_u8().await?;
+            if std::env::var_os("KOUSAKA_QA_TRACE").is_some() {
+                eprintln!(
+                    "{} received {id:#04x}, waiting for {expected:#04x}",
+                    self.name
+                );
+            }
             if id == expected {
                 return Ok(());
             }
@@ -153,6 +161,7 @@ impl Peer {
     }
 
     pub(super) async fn expect_change(&mut self, p: [i32; 3], id: u8, meta: u8) -> Result<()> {
+        eprintln!("{} expects block ({id}, {meta}) at {p:?}", self.name);
         let actual = self.change_at(p, id).await?;
         assert_eq!(actual, meta, "metadata for {id} at {p:?}");
         Ok(())
@@ -177,6 +186,7 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn select(&mut self, id: i16, damage: i16) -> Result<()> {
+        eprintln!("{} creative select {id}:{damage}", self.name);
         let mut bytes = vec![0x6b, 0, 36];
         bytes.extend(id.to_be_bytes());
         bytes.push(1);
@@ -190,6 +200,10 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn use_face(&mut self, x: i32, y: u8, z: i32, face: u8) -> Result<()> {
+        eprintln!(
+            "{} use face {face} at {x},{y},{z}, held {}",
+            self.name, self.hotbar
+        );
         let mut packet = vec![15];
         packet.extend(x.to_be_bytes());
         packet.push(y);
@@ -354,6 +368,10 @@ impl Peer {
         predicted: Stack,
         right: bool,
     ) -> Result<(bool, Vec<Stack>, Stack)> {
+        eprintln!(
+            "{} click window {window} slot {slot} transaction {seq}, predicted {predicted:?}, right {right}",
+            self.name
+        );
         let mut p = vec![0x66, window];
         p.extend(slot.to_be_bytes());
         p.push(u8::from(right));
