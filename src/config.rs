@@ -5,6 +5,18 @@ use std::{
     path::{Path, PathBuf},
 };
 
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Survival,
+    Creative,
+}
+impl Mode {
+    pub fn creative(self) -> bool {
+        matches!(self, Self::Creative)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -14,6 +26,7 @@ pub struct Config {
     pub view_distance: i32,
     pub max_players: u8,
     pub world: PathBuf,
+    pub game_mode: Option<Mode>,
     #[serde(default)]
     pub whitelist: Vec<String>,
     #[serde(default)]

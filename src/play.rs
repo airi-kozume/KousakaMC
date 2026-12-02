@@ -4,7 +4,7 @@ mod window;
 use crate::{
     inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
     protocol::{message, put_string, send, string},
-    world::{BlockPos, Container, Coord, View, World},
+    world::{BlockPos, Container, Coord, Interaction, SurvivalEdit, View, World},
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -103,6 +103,8 @@ pub struct Game {
     origin: [i32; 3],
     distance: i32,
     operators: Vec<String>,
+    pub creative: bool,
+    pub level_type: &'static str,
     containers: broadcast::Sender<(BlockPos, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
@@ -111,6 +113,8 @@ impl Game {
     pub fn new(world: World, distance: i32, operators: Vec<String>) -> Self {
         Self {
             origin: world.spawn,
+            creative: world.creative,
+            level_type: world.level_type(),
             distance,
             containers: broadcast::channel(256).0,
             age: world.time().into(),
@@ -252,17 +256,50 @@ impl Game {
 
     async fn build(
         &self,
-        pose: Pose,
+        actor: Builder<'_>,
         p: BlockPos,
         face: Option<u8>,
-        block: (u8, u8),
+        mined: Option<(u16, u8)>,
     ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Container>)> {
         let world = self.world.clone();
+        let Builder {
+            name,
+            pose,
+            selected,
+            inventory,
+        } = actor;
+        let mut inv = inventory.clone();
+        let old = inv.slots[selected].clone();
+        let name = name.to_ascii_lowercase();
+        let creative = self.creative;
         let channel = self.events.clone();
         let containers = self.containers.clone();
-        tokio::task::spawn_blocking(move || {
+        let (result, edited) = tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
-            let updates = world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
+            let held = inv.slots[selected]
+                .as_ref()
+                .and_then(Item::block)
+                .unwrap_or((0, 0));
+            let action = Interaction {
+                target: p,
+                face,
+                held,
+                yaw: pose.look[0],
+                in_reach: pose.reaches(p),
+            };
+            let context = (!creative).then_some(SurvivalEdit {
+                name: &name,
+                pose: &pose,
+                selected,
+                inventory: &mut inv,
+                mined,
+            });
+            let mut updates = world.interact(action, context)?;
+            if inv.slots[selected] != old {
+                updates
+                    .correction
+                    .extend(slot_packet(selected as i16, inv.slots[selected].as_ref()));
+            }
             if !updates.changes.is_empty() {
                 let _ = containers.send((p, None));
             }
@@ -274,12 +311,38 @@ impl Game {
                     data: packet.into(),
                 });
             }
-            Ok((updates.correction, updates.sign, updates.container))
+            Ok::<_, anyhow::Error>(((updates.correction, updates.sign, updates.container), inv))
+        })
+        .await??;
+        *inventory = edited;
+        Ok(result)
+    }
+    async fn material(&self, p: BlockPos, pose: Pose) -> Result<Option<(u16, u8)>> {
+        if !pose.reaches(p) {
+            return Ok(None);
+        }
+        let world = self.world.clone();
+        tokio::task::spawn_blocking(move || {
+            let mut w = world.lock().unwrap();
+            Ok(w.load(p.column())?.then(|| w.block(p)))
         })
         .await?
     }
 }
 
+struct Builder<'a> {
+    name: &'a str,
+    pose: Pose,
+    selected: usize,
+    inventory: &'a mut Inventory,
+}
+struct Mining {
+    pos: BlockPos,
+    block: (u16, u8),
+    tool: i16,
+    started: Instant,
+    ticks: u32,
+}
 enum Action {
     Echo(i32),
     Chat(String),
@@ -451,7 +514,16 @@ pub async fn run(
             };
             let (mut pose, inventory) = world
                 .player(&username.to_ascii_lowercase())?
-                .unwrap_or_else(|| (spawn, Inventory::starter()));
+                .unwrap_or_else(|| {
+                    (
+                        spawn,
+                        if state.creative {
+                            Inventory::starter()
+                        } else {
+                            Inventory::empty()
+                        },
+                    )
+                });
             if !state.valid_pose(&pose) {
                 pose = spawn;
             }
@@ -459,7 +531,17 @@ pub async fn run(
             for v in state.origin {
                 init.extend(v.to_be_bytes());
             }
-            init.extend([0xca, 1, 0, 1, 1]);
+            init.extend([
+                0xca,
+                u8::from(state.creative),
+                0,
+                u8::from(state.creative),
+                u8::from(state.creative),
+            ]);
+            if !state.creative {
+                init.extend([8, 0, 20, 0, 20]);
+                init.extend(5f32.to_be_bytes());
+            }
             init.push(4);
             init.extend(
                 state
@@ -554,6 +636,7 @@ async fn play_loop(
     let mut pending_sign = None;
     let mut rejected = None;
     let mut last_click = None;
+    let mut mining: Option<Mining> = None;
     let mut timer = time::interval_at(
         Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
@@ -681,13 +764,18 @@ async fn play_loop(
                 selected = 36 + s as usize;
                 game.equip(id, inventory.slots[selected].as_ref());
             }
-            Action::Creative(s, item) if window.is_none() && (1..45).contains(&s) => {
+            Action::Creative(s, item)
+                if game.creative && window.is_none() && (1..45).contains(&s) =>
+            {
                 if item.as_ref().is_some_and(|i| !(1..=64).contains(&i.count)) {
                     continue;
                 }
                 inventory.slots[s as usize] = item;
                 inventory.update_result();
                 game.equip(id, inventory.slots[selected].as_ref());
+                send(out, &slot_packet(s, inventory.slots[s as usize].as_ref())).await?;
+            }
+            Action::Creative(s, _) if !game.creative && (1..45).contains(&s) => {
                 send(out, &slot_packet(s, inventory.slots[s as usize].as_ref())).await?;
             }
             Action::Acknowledge(w, seq, true) if rejected == Some((w, seq)) => {
@@ -760,22 +848,76 @@ async fn play_loop(
                 }
             }
             Action::Creative(-1, Some(item))
-                if window.is_none() && (1..=64).contains(&item.count) =>
+                if game.creative && window.is_none() && (1..=64).contains(&item.count) =>
             {
                 ground::drop_item(game, *pose, name, inventory, item).await?;
             }
-            Action::Dig(0 | 2, p) => {
-                let (correction, _, _) = game.build(*pose, p, None, (0, 0)).await?;
+            Action::Dig(1, _) => {
+                mining = None;
+            }
+            Action::Dig(status @ (0 | 2), p) => {
+                let mut mined = None;
+                if !game.creative {
+                    let tool = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
+                    if status == 0 {
+                        mining = None;
+                        let Some(block) = game.material(p, *pose).await? else {
+                            continue;
+                        };
+                        if let Some(ticks) = crate::world::break_ticks(block.0, tool) {
+                            if ticks > 0 {
+                                mining = Some(Mining {
+                                    pos: p,
+                                    block,
+                                    tool,
+                                    started: Instant::now(),
+                                    ticks,
+                                });
+                                continue;
+                            }
+                            mined = Some(block);
+                        }
+                    } else if let Some(start) = mining.take()
+                        && start.pos == p
+                        && start.tool == tool
+                        && start.started.elapsed()
+                            >= Duration::from_millis(u64::from(start.ticks.saturating_sub(1)) * 50)
+                    {
+                        mined = Some(start.block);
+                    }
+                }
+                let (correction, _, _) = game
+                    .build(
+                        Builder {
+                            name,
+                            pose: *pose,
+                            selected,
+                            inventory,
+                        },
+                        p,
+                        None,
+                        mined,
+                    )
+                    .await?;
                 if !correction.is_empty() {
                     send(out, &correction).await?;
                 }
             }
             Action::Place(p, face) if face < 6 => {
-                let held = inventory.slots[selected]
-                    .as_ref()
-                    .and_then(Item::block)
-                    .unwrap_or((0, 0));
-                let (correction, sign, chest) = game.build(*pose, p, Some(face), held).await?;
+                let (correction, sign, chest) = game
+                    .build(
+                        Builder {
+                            name,
+                            pose: *pose,
+                            selected,
+                            inventory,
+                        },
+                        p,
+                        Some(face),
+                        None,
+                    )
+                    .await?;
+                game.equip(id, inventory.slots[selected].as_ref());
                 if let Some(container) = chest {
                     window_id = window_id % 100 + 1;
                     let w = ContainerWindow {

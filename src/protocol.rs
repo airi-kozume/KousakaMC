@@ -30,12 +30,12 @@ pub fn message(id: u8, value: &str) -> Vec<u8> {
     out
 }
 
-pub fn login(entity: i32, max: u8) -> Vec<u8> {
+pub fn login(entity: i32, max: u8, creative: bool, level_type: &str) -> Vec<u8> {
     let mut out = vec![1];
     out.extend(entity.to_be_bytes());
     put_string(&mut out, "");
-    put_string(&mut out, "flat");
-    out.extend(1i32.to_be_bytes()); // Creative
+    put_string(&mut out, level_type);
+    out.extend(i32::from(creative).to_be_bytes());
     out.extend(0i32.to_be_bytes()); // Overworld
     out.extend([1, 0, max]);
     out

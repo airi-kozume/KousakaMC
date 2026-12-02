@@ -111,6 +111,12 @@ pub struct Inventory {
     pub cursor: Option<Item>,
 }
 impl Inventory {
+    pub fn empty() -> Self {
+        Self {
+            slots: vec![None; 45],
+            cursor: None,
+        }
+    }
     pub fn starter() -> Self {
         let mut slots = vec![None; 45];
         for (i, id) in [1, 2, 3, 4, 5].into_iter().enumerate() {

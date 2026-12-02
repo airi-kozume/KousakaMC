@@ -70,3 +70,5 @@ Run the extended multiplayer construction and smelting scenario with a recorded 
 ```bash
 KOUSAKA_QA_SEED=12529 KOUSAKA_QA_TRACE=1 cargo test --locked --release build_visit -- --nocapture
 ```
+
+Set `game_mode = "survival"` to run the implemented Survival subset. New Survival players start empty, can harvest supported blocks, collect drops, craft and spend inventory stacks on construction. Omit the setting to follow an existing world's GameType. New worlds default to Creative. The compatibility matrix lists Survival systems still in development.

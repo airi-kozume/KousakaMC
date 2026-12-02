@@ -48,3 +48,5 @@ Window transactions now handle left/right and shift clicks on supported slots. A
 Furnaces open a type 2 window with three container slots. Packet 69 carries a window ID followed by two signed shorts. Properties 0, 1 and 2 carry cooking progress, remaining burn time and total fuel duration.
 
 Dig status 4 drops one held item. A Creative set-slot with slot −1 can create a loose stack. Peers see pickup spawns in 15, collection in 16 and removal in 1D. Spawn coordinates use 32 fixed-point units per block. The final three signed bytes carry velocity in the reference server.
+
+Login carries the actual world game mode. Survival uses mode 0, four false ability booleans in CA and the initial short health, short food and float saturation fields in 08. Dig status 0 starts a timed harvest, 1 cancels and 2 finishes. Creative retains its instant-dig path. A successful Survival placement updates the held slot.

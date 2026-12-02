@@ -30,3 +30,5 @@ Local console commands, named operators, kick, broadcast, list, time control and
 Stone buttons and player-operated pressure plates can power a nearby door. Their scheduled checks use the native chunk TileTicks list. A partially elapsed button pulse resumes on restart. The reference runner and the multiplayer suite cover direct door circuits.
 
 Dropped items, pickup by another player, and releasing stored contents from demolished chests and furnaces are implemented. The gameplay peers verify exchange, late arrival, native Item persistence and conservation across restarts. Survival harvesting and item motion remain separate steps.
+
+Survival now has empty starter inventories, restricted Creative actions, timed block harvesting, native drops, crafting and transactional placement costs. Continue with larger recipes, tool durability, health, combat, hunger, death and respawn.

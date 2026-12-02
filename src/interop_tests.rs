@@ -30,7 +30,15 @@ impl Running {
         Self::with_operators(world, &[]).await
     }
     async fn with_operators(world: &Path, operators: &[&str]) -> Result<Self> {
+        Self::configured(world, operators, None).await
+    }
+    async fn configured(
+        world: &Path,
+        operators: &[&str],
+        mode: Option<crate::config::Mode>,
+    ) -> Result<Self> {
         let mut cfg: Config = toml::from_str(include_str!("../server.example.toml"))?;
+        cfg.game_mode = mode;
         cfg.operators = operators.iter().map(|name| name.to_string()).collect();
         cfg.world = world.to_owned();
         let state = Arc::new(Server::new(cfg, Joined)?);
@@ -711,6 +719,85 @@ async fn loose_items_survive_restart_and_chest_destruction_and_reach_one_invento
         assert_eq!(donor.hotbar, 264);
         let mut receiver = Peer::join(game.addr, "Carrier").await?;
         assert!(receiver.click(0, 41, 1, None, false).await?.0);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn survival_players_harvest_craft_and_build_with_finite_stacks() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let setup = Running::start(dir.path()).await?;
+        let mut gardener = Peer::join(setup.addr, "Gardener").await?;
+        gardener.select(17, 0).await?;
+        gardener.use_face(9, 3, 8, 1).await?;
+        gardener.expect_change([9, 4, 8], 17, 0).await?;
+        setup.stop().await?;
+        let game =
+            Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Lumberjack").await?;
+        let mut b = Peer::join(game.addr, "Carpenter").await?;
+        assert_eq!((a.mode, b.mode, a.hotbar, b.hotbar), (0, 0, -1, -1));
+        b.travel([13.5, 4., 8.5], false).await?;
+        a.socket.write_all(&[0x6b, 0, 36, 0, 20, 64, 0, 0]).await?;
+        a.packet(0x67).await?;
+        assert_eq!(a.socket.read_u8().await?, 0);
+        assert_eq!(a.socket.read_i16().await?, 36);
+        assert_eq!(a.socket.read_i16().await?, -1);
+        let log = [9, 4, 8];
+        for status in [0, 1, 2] {
+            a.dig_status(9, 4, 8, status).await?;
+        }
+        a.expect_change(log, 17, 0).await?;
+        for status in [0, 2] {
+            a.dig_status(9, 4, 8, status).await?;
+        }
+        a.expect_change(log, 17, 0).await?;
+        a.dig(9, 4, 8).await?;
+        tokio::time::sleep(Duration::from_millis(3050)).await;
+        a.dig_status(9, 4, 8, 2).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(log, 0, 0).await?;
+        }
+        let loose = a.spawned_item((17, 1, 0)).await?;
+        assert_eq!(b.spawned_item((17, 1, 0)).await?, loose);
+        let owner = a.entity;
+        for p in [&mut a, &mut b] {
+            p.collected(loose.0, owner).await?;
+        }
+        a.packet(0x68).await?;
+        assert_eq!(a.contents(0).await?[36], Some((17, 1, 0)));
+        assert!(a.click(0, 36, 1, Some((17, 1, 0)), false).await?.0);
+        assert!(a.click(0, 1, 2, None, false).await?.0);
+        assert_eq!(
+            a.click(0, 0, 3, Some((5, 4, 0)), false).await?.2,
+            Some((5, 4, 0))
+        );
+        assert!(a.click(0, 36, 4, None, false).await?.0);
+        a.hotbar = 5;
+        for (y, count) in [(4, 3), (5, 2)] {
+            a.use_face(9, y - 1, 9, 1).await?;
+            a.packet(0x67).await?;
+            assert_eq!(a.socket.read_u8().await?, 0);
+            assert_eq!(a.socket.read_i16().await?, 36);
+            assert_eq!(a.socket.read_i16().await?, 5);
+            assert_eq!(a.socket.read_i8().await?, count);
+            assert_eq!(a.socket.read_i16().await?, 0);
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([9, y.into(), 9], 5, 0).await?;
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Lumberjack").await?;
+        let b = Peer::join(game.addr, "Carpenter").await?;
+        assert_eq!(a.mode, 0);
+        assert_eq!(b.at(9, 5, 9).id, 5);
+        assert_eq!(
+            a.click(0, 36, 1, Some((5, 2, 0)), false).await?.2,
+            Some((5, 2, 0))
+        );
         game.stop().await
     })
     .await?

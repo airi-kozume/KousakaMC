@@ -37,6 +37,7 @@ class ReferencePlayer:
         self.acks = {}
         self.drops = {}
         self.taken = {}
+        self.mode = None
         self.position = None
         self.send(b"\x02" + string(f"QA;localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
@@ -80,7 +81,7 @@ class ReferencePlayer:
         packet, = self.unpack(">B")
         sizes = {4: 8, 5: 10, 6: 12, 8: 8, 28: 10,
                  29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5, 38: 5,
-                 43: 8, 50: 9, 54: 12, 61: 17, 70: 2,
+                 43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
         if packet in sizes:
             self.read(sizes[packet])
@@ -122,6 +123,10 @@ class ReferencePlayer:
         elif packet == 53:
             x, y, z, block, meta = self.unpack(">iBiBB")
             self.changes[x, y, z] = (block, meta)
+        elif packet == 70:
+            reason, value = self.unpack(">BB")
+            if reason == 3:
+                self.mode = value
         elif packet == 100:
             w, kind = self.unpack(">BB")
             title = self.text()
@@ -298,6 +303,24 @@ def scenario(player):
     player.wait(lambda: any(stack == (264, 1, 0) for stack, _, _ in player.drops.values()))
     eid, (_, pos, velocity) = next((i, d) for i, d in player.drops.items() if d[0] == (264, 1, 0))
     print(f"Q produced pickup packet 15, entity {eid}, diamond x1 at {pos}, velocity {velocity}")
+
+    log = (x + 1, 4, z - 1)
+    player.select(17)
+    player.use((log[0], 3, log[2]), 1, 17)
+    player.expect({log: (17, 0)})
+    player.send(b"\x6b" + struct.pack(">hh", 36, -1))
+    player.send(b"\x03" + string("/gamemode QA 0"))
+    player.wait(lambda: player.mode == 0)
+    player.actions.append(("mine barehanded", log))
+    player.dig(log)
+    time.sleep(3.1)
+    player.send(b"\x0e" + struct.pack(">BiBiB", 2, *log, 1))
+    player.expect({log: (0, 0)})
+    player.wait(lambda: any(stack == (17, 1, 0) for stack, _, _ in player.drops.values()))
+    eid = next(i for i, d in player.drops.items() if d[0] == (17, 1, 0))
+    player.send(b"\x0b" + struct.pack(">ddddB", log[0]+.5, 4, 5.62, log[2]+.5, 1))
+    player.wait(lambda: eid in player.taken)
+    print(f"Survival bare-hand mining at {log}, 3.1s start/finish, one oak log spawned and collected")
 
 
 def main():

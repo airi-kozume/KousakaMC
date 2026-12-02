@@ -26,6 +26,7 @@ pub(super) struct Peer {
     pub(super) socket: TcpStream,
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
+    pub(super) mode: i32,
     pub(super) initial_time: i64,
     pub(super) hotbar: i16,
     pub(super) pos: [f64; 3],
@@ -46,16 +47,27 @@ impl Peer {
         let entity = s.read_i32().await?;
         assert_eq!(text(&mut s).await?, "");
         assert_eq!(text(&mut s).await?, "flat");
-        skip(&mut s, 11).await?;
+        let mode = s.read_i32().await?;
+        skip(&mut s, 7).await?;
         assert_eq!(s.read_u8().await?, 6);
         skip(&mut s, 12).await?;
         assert_eq!(s.read_u8().await?, 0xca);
-        skip(&mut s, 4).await?;
+        let mut abilities = [0; 4];
+        s.read_exact(&mut abilities).await?;
+        assert_eq!(
+            abilities,
+            if mode == 1 {
+                [1, 0, 1, 1]
+            } else {
+                [0, 0, 0, 0]
+            }
+        );
         let mut initial_time = None;
         let mut signs = HashMap::new();
         let mut chunks = HashMap::new();
         loop {
             match s.read_u8().await? {
+                8 => skip(&mut s, 8).await?,
                 4 => initial_time = Some(s.read_i64().await?),
                 0x32 => skip(&mut s, 9).await?,
                 0x33 => {
@@ -95,6 +107,7 @@ impl Peer {
             socket: s,
             signs,
             chunks,
+            mode,
             initial_time: initial_time.expect("login time packet"),
             hotbar,
             pos: [x, y, z],
@@ -221,7 +234,10 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn dig(&mut self, x: i32, y: u8, z: i32) -> Result<()> {
-        let mut packet = vec![14, 0];
+        self.dig_status(x, y, z, 0).await
+    }
+    pub(super) async fn dig_status(&mut self, x: i32, y: u8, z: i32, status: u8) -> Result<()> {
+        let mut packet = vec![14, status];
         packet.extend(x.to_be_bytes());
         packet.push(y);
         packet.extend(z.to_be_bytes());

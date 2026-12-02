@@ -125,6 +125,6 @@ impl World {
             return Ok(Updates::default());
         }
         self.update_power(&mut changes);
-        self.commit_blocks(&changes, None)
+        self.commit_blocks(&changes, Default::default())
     }
 }

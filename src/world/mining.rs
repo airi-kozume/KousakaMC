@@ -1,0 +1,86 @@
+//! A subset of historical block hardness, harvesting and tool speeds.
+use crate::inventory::Item;
+
+// None denotes an unimplemented or indestructible block.
+pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
+    let hardness: f64 = match id {
+        2 => 0.6,
+        3 | 12 | 88 | 92 => 0.5,
+        13 | 60 | 82 | 110 => 0.6,
+        1 | 47 | 98 | 109 => 1.5,
+        4 | 5 | 17 | 43 | 44 | 53 | 67 | 85 | 107 | 108 | 112 | 113 | 114 => 2.,
+        14..=16 | 21 | 22 | 41 | 42 | 56 | 57 | 64 | 73 | 74 => 3.,
+        23 | 61 | 62 => 3.5,
+        24 | 35 | 100 | 99 => 0.8,
+        20 | 89 | 102 | 123 | 124 => 0.3,
+        18 | 26 | 79 => 0.2,
+        54 | 58 => 2.5,
+        69 | 77 | 70 | 72 => 0.5,
+        6 | 31 | 32 | 37..=40 | 50 | 55 | 75 | 76 => 0.,
+        _ => return None,
+    };
+    let pick = matches!(tool, 270 | 274 | 257 | 278 | 285);
+    let axe = matches!(tool, 271 | 275 | 258 | 279 | 286);
+    let shovel = matches!(tool, 269 | 273 | 256 | 277 | 284);
+    let rock =
+        matches!(id,1|4|14..=16|21..=24|41..=44|56|57|61|62|67|70|73|74|98|108|109|112..=114);
+    let effective = rock && pick
+        || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107)
+        || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
+    let speed = if effective {
+        match tool {
+            269..=271 => 2.,
+            273..=275 => 4.,
+            256..=258 => 6.,
+            277..=279 => 8.,
+            _ => 12.,
+        }
+    } else {
+        1.
+    };
+    Some((hardness * if can_harvest(id, tool) { 30. } else { 100. } / speed).ceil() as u32)
+}
+fn can_harvest(id: u16, tool: i16) -> bool {
+    let tier = match tool {
+        270 | 285 => 1,
+        274 => 2,
+        257 => 3,
+        278 => 4,
+        _ => 0,
+    };
+    match id {
+        14 | 41 | 56 | 57 | 73 | 74 => tier >= 3,
+        15 | 21 | 22 | 42 => tier >= 2,
+        1 | 4 | 16 | 23 | 24 | 43 | 44 | 61 | 62 | 67 | 70 | 98 | 108 | 109 | 112..=114 => {
+            tier >= 1
+        }
+        _ => true,
+    }
+}
+pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> Option<Item> {
+    if !can_harvest(id, tool) {
+        return None;
+    }
+    let (item, damage) = match id {
+        2 | 60 | 110 => (3, 0),
+        1 => (4, 0),
+        62 => (61, 0),
+        16 => (263, 0),
+        56 => (264, 0),
+        64 => (324, 0),
+        71 => (330, 0),
+        26 => (355, 0),
+        63 | 68 => (323, 0),
+        55 => (331, 0),
+        50 | 54 | 58 | 61 | 69 | 70 | 72 | 77 => (id, 0),
+        75 | 76 => (76, 0),
+        5 | 6 | 35 | 44 | 98 => (id, meta),
+        17 => (17, meta & 3),
+        20 | 18 | 30..=32 | 51 | 79 | 89 | 102 | 92 => return None,
+        3 | 4 | 12..=15 | 24 | 37..=42 | 53 | 67 | 85 | 88 | 107..=109 | 112..=114 | 123 | 124 => {
+            (if id == 124 { 123 } else { id }, 0)
+        }
+        _ => return None,
+    };
+    Some(Item::new(item as i16, 1, damage.into()))
+}

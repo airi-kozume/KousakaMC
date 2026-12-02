@@ -7,6 +7,9 @@ pub use furnace::{fuel, smelt};
 use ground::GroundItem;
 mod interaction;
 mod light;
+mod mining;
+pub use interaction::{Interaction, SurvivalEdit};
+pub use mining::break_ticks;
 mod sign;
 mod storage;
 mod switch;
@@ -267,12 +270,13 @@ pub struct World {
     dirty_timers: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
+    pub creative: bool,
     level: Value,
     pub revision: u64,
     pub spawn: [i32; 3],
     _lock: File,
 }
-fn new_level() -> Value {
+fn new_level(creative: bool) -> Value {
     use Value::*;
     Compound(Tags::from([(
         "Data".into(),
@@ -281,7 +285,7 @@ fn new_level() -> Value {
             ("SpawnX".into(), Int(8)),
             ("SpawnY".into(), Int(4)),
             ("SpawnZ".into(), Int(8)),
-            ("GameType".into(), Int(1)),
+            ("GameType".into(), Int(i32::from(creative))),
             ("RandomSeed".into(), Long(0)),
             ("LevelName".into(), String("KousakaMC".into())),
             ("generatorName".into(), String("flat".into())),
@@ -295,7 +299,11 @@ fn new_level() -> Value {
 }
 
 impl World {
+    #[cfg(test)]
     pub fn open(dir: &Path) -> Result<Self> {
+        Self::open_mode(dir, None)
+    }
+    pub fn open_mode(dir: &Path, mode: Option<crate::config::Mode>) -> Result<Self> {
         fs::create_dir_all(dir)?;
         let lock = File::options()
             .create(true)
@@ -313,7 +321,7 @@ impl World {
             );
         }
         let level = if fresh {
-            new_level()
+            new_level(mode.is_none_or(|m| m.creative()))
         } else {
             let mut data = Vec::new();
             GzDecoder::new(File::open(&level_path)?)
@@ -356,6 +364,10 @@ impl World {
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
+            creative: mode.map_or_else(
+                || data.get("GameType") != Some(&Value::Int(0)),
+                |m| m.creative(),
+            ),
             level,
             revision: 0,
             spawn,
@@ -366,6 +378,12 @@ impl World {
             world.load((cx, cz))?,
             "spawn chunk missing for this generator"
         );
+        if let Some(mode) = mode
+            && let Value::Compound(root) = &mut world.level
+            && let Some(Value::Compound(data)) = root.get_mut("Data")
+        {
+            data.insert("GameType".into(), Value::Int(i32::from(mode.creative())));
+        }
         if fresh {
             world.save_batch([&world.columns[&(cx, cz)]])?;
             world.save_level()?;
@@ -409,12 +427,15 @@ impl World {
         self.save_level()
     }
 
+    pub fn level_type(&self) -> &'static str {
+        if self.flat { "flat" } else { "default" }
+    }
     fn region(&self, (cx, cz): Coord) -> PathBuf {
         self.dir
             .join("region")
             .join(format!("r.{}.{}.mca", cx.div_euclid(32), cz.div_euclid(32)))
     }
-    fn load(&mut self, key: Coord) -> Result<bool> {
+    pub(crate) fn load(&mut self, key: Coord) -> Result<bool> {
         if self.columns.contains_key(&key) {
             if self.resident.back() != Some(&key) {
                 self.resident.retain(|v| *v != key);
@@ -641,7 +662,20 @@ mod tests {
         let mut reg = Region::from_stream(File::open(w.region((0, 0)))?)?;
         assert_eq!(reg.read_chunk(1, 0)?, Some(other));
         drop(reg);
-        assert!(!w.interact(p, None, (0, 0), 0., true)?.changes.is_empty());
+        assert!(
+            !w.interact(
+                Interaction {
+                    target: p,
+                    face: None,
+                    held: (0, 0),
+                    yaw: 0.,
+                    in_reach: true
+                },
+                None
+            )?
+            .changes
+            .is_empty()
+        );
         assert_eq!(w.columns[&(0, 0)].level.height_map[6], 4);
         drop(w);
         assert_eq!(World::open(dir.path())?.block(p), (0, 0));

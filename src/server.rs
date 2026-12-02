@@ -30,7 +30,7 @@ pub struct Server<P> {
 impl<P> Server<P> {
     pub fn new(cfg: Config, provider: P) -> Result<Self> {
         let game = Arc::new(crate::play::Game::new(
-            crate::world::World::open(&cfg.world)?,
+            crate::world::World::open_mode(&cfg.world, cfg.game_mode)?,
             cfg.view_distance,
             cfg.operators.clone(),
         ));
@@ -202,7 +202,16 @@ async fn connection<P: Provider>(
         Err(reason) => return send(&mut output, &message(0xff, reason)).await,
     };
     let entity = state.next_id.fetch_add(1, Ordering::Relaxed);
-    send(&mut output, &login(entity, state.cfg.max_players)).await?;
+    send(
+        &mut output,
+        &login(
+            entity,
+            state.cfg.max_players,
+            state.game.creative,
+            state.game.level_type,
+        ),
+    )
+    .await?;
     eprintln!("Verified {name} joined as entity {entity}");
     let result = crate::play::run(&state.game, entity, &name, &mut input, &mut output).await;
     if result.is_err() {

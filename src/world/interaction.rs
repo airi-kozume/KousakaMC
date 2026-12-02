@@ -1,5 +1,9 @@
 //! Plan paired and single-block changes against one authoritative world revision.
 use super::{BlockPos, Container, Coord, Tags, World, light::opacity};
+use crate::{
+    inventory::{Inventory, Item},
+    play::Pose,
+};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -16,6 +20,27 @@ impl Change {
 }
 fn door(id: u16) -> bool {
     matches!(id, 64 | 71)
+}
+
+pub struct Interaction {
+    pub target: BlockPos,
+    pub face: Option<u8>,
+    pub held: (u8, u8),
+    pub yaw: f32,
+    pub in_reach: bool,
+}
+pub struct SurvivalEdit<'a> {
+    pub name: &'a str,
+    pub pose: &'a Pose,
+    pub inventory: &'a mut Inventory,
+    pub selected: usize,
+    pub mined: Option<(u16, u8)>,
+}
+#[derive(Default)]
+pub(super) struct Effects<'a> {
+    tile: Option<(BlockPos, Tags)>,
+    drop: Option<(BlockPos, Item)>,
+    player: Option<(&'a str, Vec<u8>)>,
 }
 
 #[derive(Default)]
@@ -41,12 +66,16 @@ impl World {
     // for the acting client after a failed prediction.
     pub fn interact(
         &mut self,
-        p: BlockPos,
-        face: Option<u8>,
-        held: (u8, u8),
-        yaw: f32,
-        in_reach: bool,
+        action: Interaction,
+        survival: Option<SurvivalEdit<'_>>,
     ) -> Result<Updates> {
+        let Interaction {
+            target: p,
+            face,
+            held,
+            yaw,
+            in_reach,
+        } = action;
         if !in_reach || !self.load(p.column())? {
             return Ok(Updates::default());
         }
@@ -57,6 +86,16 @@ impl World {
             }
         }
         let (clicked, meta) = self.block(p);
+        if face.is_none()
+            && let Some(s) = &survival
+            && s.mined != Some((clicked, meta))
+        {
+            return Ok(Updates {
+                correction: self.correction(&[p]),
+                ..Default::default()
+            });
+        }
+        let mut placed = false;
         let mut correct = vec![p];
         let mut changes = Vec::new();
         match face {
@@ -228,6 +267,7 @@ impl World {
                         changes.push(Change::new(target, id, damage));
                     }
                 }
+                placed = !changes.is_empty();
             }
             _ => {}
         }
@@ -241,7 +281,22 @@ impl World {
         }
         self.update_attachments(&mut changes);
         self.update_power(&mut changes);
-        self.commit_blocks(&changes, None)
+        let mut effects = Effects::default();
+        if let Some(s) = survival {
+            let tool = s.inventory.slots[s.selected].as_ref().map_or(0, |i| i.id);
+            if placed {
+                if let Some(item) = s.inventory.slots[s.selected].as_mut() {
+                    item.count -= 1;
+                    if item.count <= 0 {
+                        s.inventory.slots[s.selected] = None;
+                    }
+                }
+                effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
+            } else if face.is_none() {
+                effects.drop = super::mining::harvest(clicked, meta, tool).map(|item| (p, item));
+            }
+        }
+        self.commit_blocks(&changes, effects)
     }
 
     fn planned(&self, changes: &[Change], p: BlockPos) -> (u16, u8) {
@@ -366,12 +421,18 @@ impl World {
         meta: u8,
         tag: Tags,
     ) -> Result<Updates> {
-        self.commit_blocks(&[Change::new(p, id, meta)], Some((p, tag)))
+        self.commit_blocks(
+            &[Change::new(p, id, meta)],
+            Effects {
+                tile: Some((p, tag)),
+                ..Default::default()
+            },
+        )
     }
     pub(super) fn commit_blocks(
         &mut self,
         changes: &[Change],
-        tile: Option<(BlockPos, Tags)>,
+        effects: Effects<'_>,
     ) -> Result<Updates> {
         let mut staged = BTreeMap::new();
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
@@ -420,7 +481,21 @@ impl World {
             }
             packets.entry(key).or_default().extend(pos.packet(id, meta));
         }
-        if let Some((p, tag)) = tile {
+        if let Some((pos, item)) = effects.drop {
+            let key = pos.column();
+            let location = [
+                pos.x as f64 + 0.5,
+                f64::from(pos.y) + 0.25,
+                pos.z as f64 + 0.5,
+            ];
+            let index = staged
+                .get_mut(&key)
+                .unwrap()
+                .level
+                .append_drop(location, &item, 10)?;
+            drops.push((key, index, location, item));
+        }
+        if let Some((p, tag)) = effects.tile {
             staged.get_mut(&p.column()).unwrap().level.put_tile(p, tag);
         }
         // Compute each affected column against the complete proposed geometry.
@@ -446,7 +521,7 @@ impl World {
                 }
             }
         }
-        self.save_batch(staged.values())?;
+        self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
         for (key, index, pos, item) in drops {
             self.register_drop(key, index, pos, item, 10);
