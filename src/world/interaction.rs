@@ -455,7 +455,7 @@ impl World {
                     f64::from(pos.z) + 0.5,
                 ];
                 for item in stacks.into_iter().flatten() {
-                    let index = next.level.append_drop(location, &item, 10)?;
+                    let index = next.level.append_drop(location, &item, 10, [0.; 3])?;
                     drops.push((key, index, location, item));
                 }
             }
@@ -489,7 +489,7 @@ impl World {
                 .get_mut(&key)
                 .unwrap()
                 .level
-                .append_drop(location, &item, 10)?;
+                .append_drop(location, &item, 10, [0.; 3])?;
             drops.push((key, index, location, item));
         }
         if let Some((p, tag)) = effects.tile {
@@ -521,7 +521,7 @@ impl World {
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
         for (key, index, pos, item) in drops {
-            self.register_drop(key, index, pos, item, 10);
+            self.register_drop(key, index, pos, item, 10, [0.; 3]);
         }
         self.lit.extend(refreshed);
         self.revision += 1;

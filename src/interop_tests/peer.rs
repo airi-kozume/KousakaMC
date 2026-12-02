@@ -41,7 +41,8 @@ pub(super) struct Peer {
     pub(super) hotbar: i16,
     hotbar_damage: i16,
     pigs: Vec<PeerMob>,
-    movement: HashMap<i32, [i32; 3]>,
+    pub(super) movement: HashMap<i32, [i32; 3]>,
+    pub(super) drop_velocity: HashMap<i32, [i8; 3]>,
     pub(super) pos: [f64; 3],
 }
 impl Peer {
@@ -136,6 +137,7 @@ impl Peer {
             hotbar_damage,
             pigs: vec![],
             movement: HashMap::new(),
+            drop_velocity: HashMap::new(),
             pos: [x, y, z],
         })
     }
@@ -548,7 +550,13 @@ impl Peer {
             self.socket.read_i32().await?,
             self.socket.read_i32().await?,
         ];
-        skip(&mut self.socket, 3).await?;
+        let velocity = [
+            self.socket.read_i8().await?,
+            self.socket.read_i8().await?,
+            self.socket.read_i8().await?,
+        ];
+        self.drop_velocity.insert(id, velocity);
+        self.movement.entry(id).or_insert(pos);
         Ok(DropSpawn { id, stack, pos })
     }
     pub(super) async fn spawned_item(&mut self, stack: (i16, i8, i16)) -> Result<(i32, [i32; 3])> {

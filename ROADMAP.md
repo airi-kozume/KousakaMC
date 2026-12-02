@@ -44,3 +44,5 @@ The first persistent creature is the pig. Egg placement, same-level movement tow
 Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Vertical routing, repeaters, pistons and historical update-order quirks remain open.
 
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
+
+Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, burning, stack merging and death-drop spread.

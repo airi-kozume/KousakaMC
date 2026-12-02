@@ -37,6 +37,7 @@ class ReferencePlayer:
         self.acks = {}
         self.drops = {}
         self.taken = {}
+        self.entity_positions = {}
         self.mode = None
         self.health = None
         self.players = {}
@@ -133,10 +134,11 @@ class ReferencePlayer:
                 coords = self.unpack(">iii")
             else:
                 delta = self.unpack(">bbb")
-                old = self.mobs.get(eid, (0, (0, 0, 0), {}))[1]
+                old = self.entity_positions.get(eid, self.mobs.get(eid, (0, (0, 0, 0), {}))[1])
                 coords = tuple(a+b for a, b in zip(old, delta))
             if packet != 31:
                 self.read(2)
+            self.entity_positions[eid] = coords
             if eid in self.mobs:
                 kind, _, meta = self.mobs[eid]
                 self.mobs[eid] = kind, coords, meta
@@ -152,6 +154,7 @@ class ReferencePlayer:
                 self.heartbeat.start()
         elif packet == 21:
             eid, item, count, damage, x, y, z, vx, vy, vz = self.unpack(">ihbhiiibbb")
+            self.entity_positions[eid] = x,y,z
             self.drops[eid] = (item, count, damage), (x/32, y/32, z/32), (vx, vy, vz)
         elif packet == 22:
             item, collector = self.unpack(">ii")
@@ -382,6 +385,11 @@ def scenario(player):
     player.wait(lambda: any(stack == (264, 1, 0) for stack, _, _ in player.drops.values()))
     eid, (_, pos, velocity) = next((i, d) for i, d in player.drops.items() if d[0] == (264, 1, 0))
     print(f"Q produced pickup packet 15, entity {eid}, diamond x1 at {pos}, velocity {velocity}")
+
+    assert velocity[2] > 0
+    player.wait(lambda: player.entity_positions[eid][1] <= 4*32+5 and
+                player.entity_positions[eid][2] >= (pos[2]+1)*32, seconds=10)
+    print(f"Thrown diamond moved forward and fell to {tuple(c/32 for c in player.entity_positions[eid])}", flush=True)
 
     bench = (x + 1, 4, z + 2)
     player.select(58)

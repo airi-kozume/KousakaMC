@@ -1,4 +1,6 @@
 //! Numeric protocol entities backed by native Item entries in the chunk Entities list.
+mod motion;
+
 use super::{Chunk, Column, Coord, Tags, View, World};
 use crate::{
     inventory::{Item, PlayerState},
@@ -12,6 +14,8 @@ pub struct GroundItem {
     pub id: i32,
     pub pos: [f64; 3],
     pub item: Item,
+    motion: [f64; 3],
+    grounded: bool,
     index: usize,
     delay: i16,
     age: i16,
@@ -26,7 +30,10 @@ impl GroundItem {
         for n in self.pos {
             out.extend(((n * 32.).floor() as i32).to_be_bytes());
         }
-        out.extend([0; 3]);
+        out.extend(
+            self.motion
+                .map(|n| (n * 128.).clamp(-128., 127.) as i8 as u8),
+        );
         out
     }
     pub fn column(&self) -> Coord {
@@ -62,6 +69,25 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
     let [Value::Double(x), Value::Double(y), Value::Double(z)] = coords.as_slice() else {
         return Ok(None);
     };
+    if ![x, y, z]
+        .into_iter()
+        .all(|n| n.is_finite() && n.abs() <= 30_000_001.)
+    {
+        return Ok(None);
+    }
+    let motion = match t.get("Motion") {
+        Some(Value::List(v)) => match v.as_slice() {
+            [Value::Double(x), Value::Double(y), Value::Double(z)] => [*x, *y, *z].map(|n| {
+                if n.is_finite() {
+                    n.clamp(-3.9, 3.9)
+                } else {
+                    0.
+                }
+            }),
+            _ => [0.; 3],
+        },
+        _ => [0.; 3],
+    };
     let delay = t
         .get("PickupDelay")
         .and_then(Value::as_i64)
@@ -71,6 +97,8 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         id,
         index,
         pos: [*x, *y, *z],
+        motion,
+        grounded: t.get("OnGround").and_then(Value::as_i64) == Some(1),
         item: Item::from_stack(stack)?,
         delay,
         age: t
@@ -91,7 +119,13 @@ impl Column {
             _ => anyhow::bail!("invalid chunk entity list"),
         }
     }
-    pub(super) fn append_drop(&mut self, pos: [f64; 3], item: &Item, delay: i16) -> Result<usize> {
+    pub(super) fn append_drop(
+        &mut self,
+        pos: [f64; 3],
+        item: &Item,
+        delay: i16,
+        motion: [f64; 3],
+    ) -> Result<usize> {
         let entities = self.entities()?;
         let index = entities.len();
         let tag = Tags::from([
@@ -101,9 +135,12 @@ impl Column {
             ("Age".into(), Value::Short(0)),
             ("PickupDelay".into(), Value::Short(delay)),
             ("Pos".into(), Value::List(pos.map(Value::Double).to_vec())),
-            ("Motion".into(), Value::List(vec![Value::Double(0.); 3])),
+            (
+                "Motion".into(),
+                Value::List(motion.map(Value::Double).to_vec()),
+            ),
             ("Rotation".into(), Value::List(vec![Value::Float(0.); 2])),
-            ("OnGround".into(), Value::Byte(1)),
+            ("OnGround".into(), Value::Byte(0)),
             ("FallDistance".into(), Value::Float(0.)),
             ("Fire".into(), Value::Short(-1)),
             ("Air".into(), Value::Short(300)),
@@ -146,6 +183,7 @@ impl World {
         pos: [f64; 3],
         item: Item,
         delay: i16,
+        motion: [f64; 3],
     ) {
         let id = self.entity_id();
         self.ground.entry(key).or_default().push(GroundItem {
@@ -155,6 +193,8 @@ impl World {
             item,
             delay,
             age: 0,
+            motion,
+            grounded: false,
         });
     }
     pub fn drop_item(
@@ -164,7 +204,7 @@ impl World {
         inv: &PlayerState,
         item: Item,
     ) -> Result<()> {
-        self.drop_stacks(pose, name, inv, vec![item])
+        self.drop_stacks(pose, name, inv, vec![item], true)
     }
     pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut PlayerState) -> Result<()> {
         if inv.bench.iter().all(Option::is_none) {
@@ -172,7 +212,7 @@ impl World {
         }
         let mut edited = inv.clone();
         let items = edited.bench.iter_mut().filter_map(Option::take).collect();
-        self.drop_stacks(pose, name, &edited, items)?;
+        self.drop_stacks(pose, name, &edited, items, true)?;
         *inv = edited;
         Ok(())
     }
@@ -186,7 +226,7 @@ impl World {
         items.extend(next.bench.iter_mut().filter_map(Option::take));
         items.extend(next.cursor.take());
         next.update_result();
-        self.drop_stacks(pose, name, &next, items)?;
+        self.drop_stacks(pose, name, &next, items, false)?;
         *state = next;
         Ok(())
     }
@@ -196,27 +236,30 @@ impl World {
         name: &str,
         inv: &PlayerState,
         items: Vec<Item>,
+        thrown: bool,
     ) -> Result<()> {
-        let yaw = f64::from(pose.look[0]).to_radians();
-        let mut pos = [
-            pose.pos[0] - yaw.sin() * 0.8,
-            pose.pos[1] + 0.25,
-            pose.pos[2] + yaw.cos() * 0.8,
-        ];
-        if !self.load(column(pos))? {
-            pos = pose.pos;
-        }
+        let [x, y, z] = pose.pos;
+        let pos = [x, y + if thrown { 1.32 } else { 0.25 }, z];
         let key = column(pos);
         ensure!(self.load(key)?, "unavailable drop column");
         let mut chunk = self.columns[&key].clone();
         let mut inserted = Vec::new();
         for item in items {
-            inserted.push((chunk.level.append_drop(pos, &item, 40)?, item));
+            let motion = if thrown {
+                motion::toss(pose.look)?
+            } else {
+                [0.; 3]
+            };
+            inserted.push((
+                chunk.level.append_drop(pos, &item, 40, motion)?,
+                item,
+                motion,
+            ));
         }
         self.save_transaction([&chunk], Some((name, Self::player_bytes(pose, inv)?)))?;
         self.columns.insert(key, chunk);
-        for (index, item) in inserted {
-            self.register_drop(key, index, pos, item, 40);
+        for (index, item, motion) in inserted {
+            self.register_drop(key, index, pos, item, 40, motion);
         }
         Ok(())
     }

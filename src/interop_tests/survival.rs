@@ -66,7 +66,7 @@ async fn multiplayer_combat_drops_loot_and_respawns_with_the_reference_vitals() 
             }
         }
         let loot = a.spawned_item((264, 1, 0)).await?;
-        assert_eq!(w.spawned_item((264, 1, 0)).await?, loot);
+        assert_eq!(w.spawned_item((264, 1, 0)).await?.0, loot.0);
         // Dead players cannot reclaim the stack.
         a.travel([8.5, 4., 9.3], false).await?;
         let owner = a.entity;

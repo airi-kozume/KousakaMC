@@ -482,6 +482,7 @@ impl World {
                 self.dirty_timers.remove(&old);
             }
             self.columns.remove(&old);
+            self.ground.remove(&old);
             self.pig_columns.remove(&old);
             self.lit.remove(&old);
         }

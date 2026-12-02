@@ -1,0 +1,223 @@
+//! Toss, gravity and axis-clipped movement for loose items on solid terrain.
+use super::{GroundItem, World, column};
+use crate::world::BlockPos;
+use anyhow::Result;
+use fastnbt::Value;
+
+const HALF: f64 = 0.125;
+
+pub(super) fn toss(look: [f32; 2]) -> Result<[f64; 3]> {
+    let [yaw, pitch] = look.map(|a| f64::from(a).to_radians());
+    let bytes = getrandom::u32()
+        .map_err(|_| anyhow::anyhow!("item throw randomness unavailable"))?
+        .to_le_bytes();
+    let noise = bytes.map(|b| f64::from(b) / 255.);
+    let angle = noise[0] * std::f64::consts::TAU;
+    Ok([
+        -yaw.sin() * pitch.cos() * 0.3 + angle.cos() * noise[1] * 0.02,
+        -pitch.sin() * 0.3 + 0.1 + (noise[2] - noise[3]) * 0.1,
+        yaw.cos() * pitch.cos() * 0.3 + angle.sin() * noise[1] * 0.02,
+    ])
+}
+
+fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
+    match id {
+        0
+        | 6
+        | 8..=11
+        | 27
+        | 28
+        | 31
+        | 32
+        | 37..=40
+        | 50
+        | 51
+        | 55
+        | 59
+        | 63
+        | 65
+        | 66
+        | 68..=70
+        | 72
+        | 75..=77
+        | 83
+        | 90
+        | 104..=106
+        | 115
+        | 119 => None,
+        44 if meta & 8 != 0 => Some((0.5, 1.)),
+        44 => Some((0., 0.5)),
+        26 => Some((0., 0.5625)),
+        60 => Some((0., 0.9375)),
+        78 => Some((0., f64::from(meta & 7) / 8.)),
+        _ => Some((0., 1.)),
+    }
+}
+
+impl World {
+    // Find the first blocking face crossed by one side of the moving item box.
+    fn clip_drop(&mut self, pos: [f64; 3], axis: usize, delta: f64) -> Result<f64> {
+        if delta == 0. {
+            return Ok(0.);
+        }
+        let mut end = pos;
+        end[axis] += delta;
+        let lo =
+            std::array::from_fn::<_, 3, _>(|i| (pos[i].min(end[i]) - HALF + 1e-9).floor() as i32);
+        let hi =
+            std::array::from_fn::<_, 3, _>(|i| (pos[i].max(end[i]) + HALF - 1e-9).floor() as i32);
+        let mut allowed = delta;
+        for x in lo[0]..=hi[0] {
+            for z in lo[2]..=hi[2] {
+                let key = (x.div_euclid(16), z.div_euclid(16));
+                if !self.columns.contains_key(&key) && !self.load(key)? {
+                    return Ok(0.);
+                }
+                for y in lo[1].max(0)..=hi[1].min(255) {
+                    let (id, meta) = self.block(BlockPos { x, y: y as u8, z });
+                    let Some((bottom, top)) = extent(id, meta) else {
+                        continue;
+                    };
+                    if top <= bottom {
+                        continue;
+                    }
+                    let low = [x as f64, y as f64 + bottom, z as f64];
+                    let high = [low[0] + 1., y as f64 + top, low[2] + 1.];
+                    if (0..3)
+                        .any(|i| i != axis && (pos[i] + HALF <= low[i] || pos[i] - HALF >= high[i]))
+                    {
+                        continue;
+                    }
+                    if delta > 0. && pos[axis] + HALF <= low[axis] + 1e-9 {
+                        allowed = allowed.min((low[axis] - pos[axis] - HALF).max(0.));
+                    } else if delta < 0. && pos[axis] - HALF >= high[axis] - 1e-9 {
+                        allowed = allowed.max((high[axis] - pos[axis] + HALF).min(0.));
+                    }
+                }
+            }
+        }
+        Ok(allowed)
+    }
+
+    pub fn move_drops(&mut self, ticks: u32) -> Result<()> {
+        if self.ground.is_empty() || ticks == 0 {
+            return Ok(());
+        }
+        let active: Vec<_> = self
+            .ground
+            .iter()
+            .flat_map(|(&key, items)| items.iter().map(move |i| (key, i.id)))
+            .collect();
+        for (key, id) in active {
+            let Some(original) = self
+                .ground
+                .get(&key)
+                .and_then(|items| items.iter().find(|i| i.id == id))
+                .cloned()
+            else {
+                continue;
+            };
+            // The destination and its collision neighbors may belong to other regions.
+            self.load(key)?;
+            let mut next = original.clone();
+            for _ in 0..ticks.min(20) {
+                next.motion[1] = (next.motion[1] - 0.04).max(-3.9);
+                for axis in [1, 0, 2] {
+                    let v = next.motion[axis];
+                    let traveled = self.clip_drop(next.pos, axis, v)?;
+                    next.pos[axis] += traveled;
+                    if axis == 1 {
+                        next.grounded = traveled != v && v < 0.;
+                    }
+                    if traveled != v {
+                        next.motion[axis] = if axis == 1 && next.grounded && v < -0.1 {
+                            -v * 0.5
+                        } else {
+                            0.
+                        };
+                    }
+                }
+                for (axis, v) in next.motion.iter_mut().enumerate() {
+                    *v *= if next.grounded && axis != 1 {
+                        0.588
+                    } else {
+                        0.98
+                    };
+                    if v.abs() < 0.001 {
+                        *v = 0.;
+                    }
+                }
+                if next.pos[1] < -64. {
+                    next.age = 6000;
+                    break;
+                }
+            }
+            if original.pos == next.pos
+                && original.motion == next.motion
+                && original.grounded == next.grounded
+            {
+                continue;
+            }
+            let dest = column(next.pos);
+            let mut native = match &self.columns[&key].level.extra["Entities"] {
+                Value::List(es) => es[original.index].clone(),
+                _ => anyhow::bail!("invalid entity list"),
+            };
+            let Value::Compound(tag) = &mut native else {
+                anyhow::bail!("invalid dropped item")
+            };
+            tag.insert(
+                "Pos".into(),
+                Value::List(next.pos.map(Value::Double).to_vec()),
+            );
+            tag.insert(
+                "Motion".into(),
+                Value::List(next.motion.map(Value::Double).to_vec()),
+            );
+            tag.insert("OnGround".into(), Value::Byte(i8::from(next.grounded)));
+            if key == dest {
+                self.columns.get_mut(&key).unwrap().level.entities()?[original.index] = native;
+                self.dirty_timers.insert(key);
+                *self
+                    .ground
+                    .get_mut(&key)
+                    .unwrap()
+                    .iter_mut()
+                    .find(|i| i.id == id)
+                    .unwrap() = next;
+            } else {
+                let mut src = self.columns[&key].clone();
+                let mut dst = self.columns[&dest].clone();
+                src.level.entities()?.remove(original.index);
+                let entities = dst.level.entities()?;
+                next.index = entities.len();
+                entities.push(native);
+                self.save_batch([&src, &dst])?;
+                self.columns.extend([(key, src), (dest, dst)]);
+                let items = self.ground.get_mut(&key).unwrap();
+                items.retain(|item| item.id != id);
+                if items.is_empty() {
+                    self.ground.remove(&key);
+                }
+                self.entity_removed(key, original.index);
+                self.ground.entry(dest).or_default().push(next);
+            }
+        }
+        Ok(())
+    }
+}
+
+impl GroundItem {
+    pub fn fixed(&self) -> [i32; 3] {
+        self.pos.map(|p| (p * 32.).floor() as i32)
+    }
+    pub fn movement(&self) -> Vec<u8> {
+        let mut b = vec![0x22];
+        b.extend(self.id.to_be_bytes());
+        for p in self.fixed() {
+            b.extend(p.to_be_bytes());
+        }
+        b.extend([0, 0]);
+        b
+    }
+}

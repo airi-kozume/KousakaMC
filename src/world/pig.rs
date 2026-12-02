@@ -233,16 +233,18 @@ impl World {
                     % 3
                     + 1) as i8;
                 let item = Item::new(319, count, 0);
-                let i = chunk.level.append_drop(pig.pos, &item, 10)?;
-                drop = Some((i, item));
+                let mut pos = pig.pos;
+                pos[1] += 0.25;
+                let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
+                drop = Some((i, pos, item));
             }
             3
         };
         self.save_batch([&chunk])?;
         if status == 3 {
             self.entity_removed(key, index);
-            if let Some((i, item)) = drop {
-                self.register_drop(key, i, pig.pos, item, 10);
+            if let Some((i, pos, item)) = drop {
+                self.register_drop(key, i, pos, item, 10, [0.; 3]);
             }
             if pig_list(&chunk.level).next().is_none() {
                 self.pig_columns.remove(&key);

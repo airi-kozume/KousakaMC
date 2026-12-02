@@ -184,6 +184,9 @@ impl Game {
             }
             Err(e) => eprintln!("Switch tick: {e}"),
         }
+        if let Err(e) = world.move_drops(ticks.max(0) as u32) {
+            eprintln!("Item motion: {e}");
+        }
         if furnace_ticks == 0 {
             return;
         }

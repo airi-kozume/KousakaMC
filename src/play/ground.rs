@@ -41,7 +41,7 @@ pub(super) async fn release_grid(
 
 #[derive(Default)]
 pub(super) struct GroundView {
-    seen: HashMap<i32, i8>,
+    seen: HashMap<i32, (i8, [i32; 3])>,
 }
 
 impl GroundView {
@@ -88,14 +88,16 @@ impl GroundView {
                     packet.extend(collect);
                     continue;
                 }
-                if old != Some(&item.item.count) {
+                if old.map(|v| v.0) != Some(item.item.count) {
                     if old.is_some() {
                         packet.push(0x1d);
                         packet.extend(item.id.to_be_bytes());
                     }
                     packet.extend(item.spawn());
+                } else if old.map(|v| v.1) != Some(item.fixed()) {
+                    packet.extend(item.movement());
                 }
-                seen.insert(item.id, item.item.count);
+                seen.insert(item.id, (item.item.count, item.fixed()));
             }
             for &id in previous.keys().filter(|id| !seen.contains_key(id)) {
                 packet.push(0x1d);

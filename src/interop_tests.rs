@@ -672,7 +672,7 @@ async fn loose_items_survive_restart_and_chest_destruction_and_reach_one_invento
         assert_eq!(donor.socket.read_i16().await?, -1);
         donor.travel([5.5, 4., 8.5], false).await?;
         let first = donor.spawned_item(diamond).await?;
-        assert_eq!(receiver.spawned_item(diamond).await?, first);
+        assert_eq!(receiver.spawned_item(diamond).await?.0, first.0);
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let mut donor = Peer::join(game.addr, "Donor").await?;
@@ -680,16 +680,26 @@ async fn loose_items_survive_restart_and_chest_destruction_and_reach_one_invento
         let mut watch = Peer::join(game.addr, "Watcher").await?;
         watch.travel([5.5, 4., 8.5], false).await?;
         let item = donor.spawned_item(diamond).await?;
-        assert_eq!(item.1, first.1);
-        assert_eq!(receiver.spawned_item(diamond).await?, item);
-        assert_eq!(watch.spawned_item(diamond).await?, item);
-        receiver.travel([8.5, 4., 9.2], false).await?;
+        assert!(item.1[2] >= first.1[2]);
+        assert_eq!(receiver.spawned_item(diamond).await?.0, item.0);
+        assert_eq!(watch.spawned_item(diamond).await?.0, item.0);
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        watch.fence().await?;
+        let landing = watch.movement[&item.0];
+        assert_eq!(landing[1], 132);
+        receiver
+            .travel(
+                [landing[0] as f64 / 32., 4., landing[2] as f64 / 32.],
+                false,
+            )
+            .await?;
         let actor = receiver.entity;
         for p in [&mut donor, &mut receiver, &mut watch] {
             p.collected(item.0, actor).await?;
         }
         receiver.packet(0x68).await?;
         assert_eq!(receiver.contents(0).await?[41], Some(diamond));
+        receiver.travel([10.5, 4., 9.5], false).await?;
         receiver.select(54, 0).await?;
         receiver.use_face(10, 3, 9, 1).await?;
         for p in [&mut receiver, &mut donor, &mut watch] {
@@ -706,10 +716,12 @@ async fn loose_items_survive_restart_and_chest_destruction_and_reach_one_invento
         for p in [&mut receiver, &mut donor, &mut watch] {
             p.expect_change([10, 4, 9], 0, 0).await?;
         }
+        receiver.travel([14.5, 4., 9.5], false).await?;
         let freed = watch.spawned_item(diamond).await?;
-        assert_eq!(freed.1, [336, 136, 304]);
-        assert_eq!(donor.spawned_item(diamond).await?, freed);
-        assert_eq!(receiver.spawned_item(diamond).await?, freed);
+        assert_eq!((freed.1[0], freed.1[2]), (336, 304));
+        assert!((132..=136).contains(&freed.1[1]));
+        assert_eq!(donor.spawned_item(diamond).await?.0, freed.0);
+        assert_eq!(receiver.spawned_item(diamond).await?.0, freed.0);
         donor.travel([10.5, 4., 9.5], false).await?;
         let actor = donor.entity;
         for p in [&mut donor, &mut receiver, &mut watch] {
@@ -763,7 +775,7 @@ async fn survival_players_harvest_craft_and_build_with_finite_stacks() -> Result
             p.expect_change(log, 0, 0).await?;
         }
         let loose = a.spawned_item((17, 1, 0)).await?;
-        assert_eq!(b.spawned_item((17, 1, 0)).await?, loose);
+        assert_eq!(b.spawned_item((17, 1, 0)).await?.0, loose.0);
         let owner = a.entity;
         for p in [&mut a, &mut b] {
             p.collected(loose.0, owner).await?;
@@ -850,7 +862,7 @@ async fn workbench_players_craft_a_wooden_pick_and_mine_stone() -> Result<()> {
         b.socket.write_all(&[0x65, wb]).await?;
         a.socket.write_all(&[0x65, wa]).await?;
         let returned = a.spawned_item((264, 1, 0)).await?;
-        assert_eq!(b.spawned_item((264, 1, 0)).await?, returned);
+        assert_eq!(b.spawned_item((264, 1, 0)).await?.0, returned.0);
         game.stop().await?;
         let game =
             Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
@@ -870,7 +882,7 @@ async fn workbench_players_craft_a_wooden_pick_and_mine_stone() -> Result<()> {
             peer.expect_change([10, 4, 8], 0, 0).await?;
         }
         let rock = a.spawned_item((4, 1, 0)).await?;
-        assert_eq!(b.spawned_item((4, 1, 0)).await?, rock);
+        assert_eq!(b.spawned_item((4, 1, 0)).await?.0, rock.0);
         let owner = a.entity;
         for peer in [&mut a, &mut b] {
             peer.collected(rock.0, owner).await?;
@@ -940,6 +952,72 @@ async fn cutting_and_repairing_a_powered_wire_across_a_chunk_seam() -> Result<()
         }
         let guest = Peer::join(game.addr, "LateGuest").await?;
         assert_eq!((guest.at(14, 4, 8).meta, guest.at(16, 4, 8).meta), (5, 14));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn thrown_stack_crosses_region_in_flight_then_lands_and_is_collected() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut thrower = Peer::join(game.addr, "Pitcher").await?;
+        let mut watch = Peer::join(game.addr, "Umpire").await?;
+        thrower.travel([8.5, 14., -1.5], true).await?;
+        thrower.travel([8.5, 24., -1.5], true).await?;
+        watch.travel([12.5, 14., -0.5], true).await?;
+        watch.travel([12.5, 24., -0.5], true).await?;
+        watch.fence().await?;
+        thrower.select(264, 0).await?;
+        thrower
+            .socket
+            .write_all(&[14, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            .await?;
+        let stack = (264, 1, 0);
+        let shot = watch.spawned_item(stack).await?;
+        let actor = thrower.spawned_item(stack).await?;
+        assert_eq!(shot.0, actor.0);
+        for peer in [&watch, &thrower] {
+            assert!(peer.drop_velocity[&shot.0][2] > 25);
+        }
+        assert!((24 * 32..26 * 32).contains(&shot.1[1]));
+        game.stop().await?;
+
+        let game = Running::start(dir.path()).await?;
+        let mut watch = Peer::join(game.addr, "Umpire").await?;
+        let mut thrower = Peer::join(game.addr, "Pitcher").await?;
+        let item = watch.spawned_item(stack).await?;
+        assert_eq!(item.0, thrower.spawned_item(stack).await?.0);
+        assert!(item.1[1] > 20 * 32);
+        tokio::time::sleep(Duration::from_millis(4500)).await;
+        for peer in [&mut watch, &mut thrower] {
+            peer.fence().await?;
+        }
+        let landing = watch.movement[&item.0];
+        assert_eq!(thrower.movement[&item.0], landing);
+        assert_eq!(landing[1], 4 * 32 + 4);
+        assert!(landing[2] > 0);
+        game.stop().await?;
+
+        let game = Running::start(dir.path()).await?;
+        let mut watch = Peer::join(game.addr, "Umpire").await?;
+        let saved = watch.spawned_item(stack).await?;
+        assert_eq!(saved.1, landing);
+        assert_eq!(watch.drop_velocity[&saved.0], [0; 3]);
+        let mut visitor = Peer::join(game.addr, "Outfielder").await?;
+        visitor
+            .travel(
+                [landing[0] as f64 / 32., 4., landing[2] as f64 / 32.],
+                false,
+            )
+            .await?;
+        assert_eq!(visitor.spawned_item(stack).await?, saved);
+        let id = visitor.entity;
+        watch.collected(saved.0, id).await?;
+        visitor.collected(saved.0, id).await?;
+        visitor.packet(0x68).await?;
+        assert!(visitor.contents(0).await?.contains(&Some(stack)));
         game.stop().await
     })
     .await?
