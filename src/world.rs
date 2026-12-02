@@ -7,6 +7,7 @@ mod interaction;
 mod light;
 mod sign;
 mod storage;
+mod switch;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
 use fastnbt::{ByteArray, IntArray, Value};
@@ -212,7 +213,7 @@ fn set_nibble(a: &mut ByteArray, i: usize, v: u8) {
     let shift = (i % 2) * 4;
     a[i / 2] = ((a[i / 2] as u8 & !(15 << shift)) | (v << shift)) as i8;
 }
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BlockPos {
     pub x: i32,
     pub y: u8,
@@ -259,6 +260,7 @@ pub struct World {
     columns: HashMap<Coord, Chunk>,
     resident: VecDeque<Coord>,
     lit: HashSet<Coord>,
+    dirty_timers: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
     level: Value,
@@ -345,6 +347,7 @@ impl World {
             columns: HashMap::new(),
             resident: VecDeque::new(),
             lit: HashSet::new(),
+            dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
             level,
@@ -391,6 +394,12 @@ impl World {
         {
             data.insert("Time".into(), Value::Long(time));
         }
+        self.save_batch(
+            self.dirty_timers
+                .iter()
+                .filter_map(|key| self.columns.get(key)),
+        )?;
+        self.dirty_timers.clear();
         self.save_level()
     }
 
@@ -437,6 +446,10 @@ impl World {
         if self.resident.len() == 256
             && let Some(old) = self.resident.pop_front()
         {
+            if self.dirty_timers.contains(&old) {
+                self.save_batch([&self.columns[&old]])?;
+                self.dirty_timers.remove(&old);
+            }
             self.columns.remove(&old);
             self.lit.remove(&old);
         }

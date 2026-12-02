@@ -94,8 +94,16 @@ pub async fn serve<P: Provider>(
     let simulation = state.game.clone();
     let worker = tokio::task::spawn_blocking(move || {
         let mut previous = 0;
+        let mut last_heat = 0;
         while let Some(age) = batches.blocking_recv() {
-            simulation.furnace_ticks((age - previous) as u32);
+            let heat = if age - last_heat >= 10 {
+                let elapsed = age - last_heat;
+                last_heat = age;
+                elapsed as u32
+            } else {
+                0
+            };
+            simulation.simulate((age - previous) as i32, heat);
             previous = age;
         }
     });
@@ -106,7 +114,7 @@ pub async fn serve<P: Provider>(
         let (stream, addr) = tokio::select! {
             _=&mut stop=>break,
             _=requested.wait_for(|v|*v)=>break,
-            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);if age%10==0 {let _=heat.try_send(age);}continue;}
+            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);let _=heat.try_send(age);continue;}
             Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
             res=listener.accept()=>res?,
         };

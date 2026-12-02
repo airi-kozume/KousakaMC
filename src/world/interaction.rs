@@ -4,13 +4,13 @@ use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
-struct Change {
+pub(super) struct Change {
     pos: BlockPos,
     id: u8,
     meta: u8,
 }
 impl Change {
-    fn new(pos: BlockPos, id: u8, meta: u8) -> Self {
+    pub(super) fn new(pos: BlockPos, id: u8, meta: u8) -> Self {
         Self { pos, id, meta }
     }
 }
@@ -101,6 +101,11 @@ impl World {
                     ..Default::default()
                 });
             }
+            Some(_) if clicked == 77 => {
+                if meta & 8 == 0 {
+                    changes.push(Change::new(p, 77, meta | 8));
+                }
+            }
             Some(_) if clicked == 69 => {
                 changes.push(Change::new(p, 69, meta ^ 8));
             }
@@ -148,6 +153,15 @@ impl World {
                             let meta = [2, 5, 3, 4]
                                 [((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                             changes.push(Change::new(target, 54, meta));
+                        }
+                    } else if matches!(id, 70 | 72) {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|q| supports_door(self.block(q).0))
+                        {
+                            changes.push(Change::new(target, id, 0));
                         }
                     } else if id == 61 && clicked != 0 && self.block(target).0 == 0 {
                         let facing =
@@ -249,7 +263,9 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face) {
+                if matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
+                    || matches!(id, 70 | 72) && face == 1
+                {
                     changes.push(Change::new(q, 0, 0));
                 } else if face == 1 && id == 26 {
                     changes.push(Change::new(q, 0, 0));
@@ -264,14 +280,17 @@ impl World {
         }
     }
 
-    fn update_power(&self, changes: &mut Vec<Change>) {
+    pub(super) fn update_power(&self, changes: &mut Vec<Change>) {
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);
-            if c.id == 69 || old == 69 || c.id == 77 || old == 77 {
+            if matches!(c.id, 69 | 70 | 72 | 77) || matches!(old, 69 | 70 | 72 | 77) {
                 candidates.extend((0..6).filter_map(|f| c.pos.adjacent(f)));
-                if let Some(mount) = mount_face(if c.id == 0 { meta } else { c.meta })
-                    && let Some(support) = c.pos.adjacent(mount ^ 1)
+                if let Some(mount) = if matches!(old, 70 | 72) || matches!(c.id, 70 | 72) {
+                    Some(1)
+                } else {
+                    mount_face(if c.id == 0 { meta } else { c.meta })
+                } && let Some(support) = c.pos.adjacent(mount ^ 1)
                 {
                     candidates.extend((0..6).filter_map(|f| support.adjacent(f)));
                 }
@@ -297,14 +316,19 @@ impl World {
             let power = [base, top].into_iter().any(|q| {
                 (0..6).filter_map(|f| q.adjacent(f)).any(|n| {
                     let (id, m) = self.planned(changes, n);
-                    if matches!(id, 69 | 77) && m & 8 != 0 {
+                    if switch_active(id, m) {
                         return true;
                     }
                     supports_door(id)
                         && (0..6).any(|f| {
                             n.adjacent(f).is_some_and(|source| {
                                 let (id, m) = self.planned(changes, source);
-                                matches!(id, 69 | 77) && m & 8 != 0 && mount_face(m) == Some(f)
+                                switch_active(id, m)
+                                    && (if matches!(id, 70 | 72) {
+                                        Some(1)
+                                    } else {
+                                        mount_face(m)
+                                    }) == Some(f)
                             })
                         })
                 })
@@ -344,7 +368,7 @@ impl World {
     ) -> Result<Updates> {
         self.commit_blocks(&[Change::new(p, id, meta)], Some((p, tag)))
     }
-    fn commit_blocks(
+    pub(super) fn commit_blocks(
         &mut self,
         changes: &[Change],
         tile: Option<(BlockPos, Tags)>,
@@ -360,7 +384,12 @@ impl World {
             if next.level.read(pos).0 != u16::from(id) {
                 lighting.insert(key);
             }
+            let old_id = next.level.read(pos).0;
             next.level.set(pos, id, meta);
+            if matches!(old_id, 70 | 72 | 77) || matches!(id, 70 | 72 | 77) {
+                next.level
+                    .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));
+            }
             if id == 54 {
                 next.level.new_container(pos, "Chest");
             } else if matches!(id, 61 | 62) && next.level.tile(pos).is_none() {
@@ -415,6 +444,10 @@ impl World {
                 .map(|c| c.pos),
         })
     }
+}
+
+fn switch_active(id: u16, meta: u8) -> bool {
+    matches!(id, 69 | 77) && meta & 8 != 0 || matches!(id, 70 | 72) && meta & 1 != 0
 }
 
 fn supports_door(id: u16) -> bool {

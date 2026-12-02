@@ -572,3 +572,72 @@ async fn local_operator_controls_time_and_disconnects_a_saved_player() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_timed_button_and_two_people_on_one_plate_operate_an_iron_door() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let door = [9, 4, 8];
+        let switch = [10, 4, 8];
+        let mut a = Peer::join(game.addr, "Electrician").await?;
+        let mut b = Peer::join(game.addr, "Visitor").await?;
+        a.select(330, 0).await?;
+        a.use_face(9, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(door, 71, 1).await?;
+            p.expect_change([9, 5, 8], 71, 8).await?;
+        }
+        a.select(1, 0).await?;
+        a.use_face(10, 3, 9, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([10, 4, 9], 1, 0).await?;
+        }
+        a.select(77, 0).await?;
+        a.use_face(10, 4, 9, 2).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(switch, 77, 4).await?;
+        }
+        b.use_face(10, 4, 8, 2).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(switch, 77, 12).await?;
+            p.expect_change(door, 71, 5).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Electrician").await?;
+        let mut b = Peer::join(game.addr, "Visitor").await?;
+        for p in [&mut a, &mut b] {
+            assert_eq!(p.at(10, 4, 8).meta, 12);
+            p.expect_change(switch, 77, 4).await?;
+            p.expect_change(door, 71, 1).await?;
+        }
+        b.dig(10, 4, 8).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(switch, 0, 0).await?;
+        }
+        a.select(70, 0).await?;
+        a.use_face(10, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(switch, 70, 0).await?;
+        }
+        a.travel([10.4, 4.0, 8.5], false).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change(switch, 70, 1).await?;
+            p.expect_change(door, 71, 5).await?;
+        }
+        b.travel([10.6, 4.0, 8.5], false).await?;
+        b.fence().await?;
+        a.travel([7.5, 4.0, 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(1150)).await;
+        let mut guest = Peer::join(game.addr, "Inspector").await?;
+        assert_eq!((guest.at(10, 4, 8).meta, guest.at(9, 4, 8).meta), (1, 5));
+        b.travel([8.5, 4.0, 8.5], false).await?;
+        for p in [&mut a, &mut b, &mut guest] {
+            p.expect_change(switch, 70, 0).await?;
+            p.expect_change(door, 71, 1).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

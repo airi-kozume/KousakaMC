@@ -11,6 +11,7 @@ import socket
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import zlib
 
@@ -24,6 +25,9 @@ class ReferencePlayer:
     def __init__(self, port):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=5)
         self.input = self.socket.makefile("rb")
+        self.send_lock = threading.Lock()
+        self.done = threading.Event()
+        self.heartbeat = None
         self.columns = {}
         self.changes = {}
         self.actions = []
@@ -32,9 +36,20 @@ class ReferencePlayer:
         self.properties = {}
         self.acks = {}
         self.position = None
-        self.socket.sendall(b"\x02" + string(f"QA;localhost:{port}"))
+        self.send(b"\x02" + string(f"QA;localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
-        self.socket.sendall(b"\x01" + struct.pack(">i", 29) + string("QA") + bytes(13))
+        self.send(b"\x01" + struct.pack(">i", 29) + string("QA") + bytes(13))
+
+    def send(self, data):
+        with self.send_lock:
+            self.socket.sendall(data)
+
+    def ticks(self):
+        while not self.done.wait(.05):
+            try:
+                self.send(b"\x0a\x01")
+            except OSError:
+                return
 
     def read(self, size):
         data = self.input.read(size)
@@ -68,7 +83,7 @@ class ReferencePlayer:
         if packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
-            self.socket.sendall(b"\x00" + self.read(4))
+            self.send(b"\x00" + self.read(4))
         elif packet == 1:
             self.read(4)
             self.text()
@@ -79,7 +94,10 @@ class ReferencePlayer:
         elif packet == 13:
             x, stance, y, z, yaw, pitch, ground = self.unpack(">ddddffB")
             self.position = (math.floor(x), math.floor(z))
-            self.socket.sendall(b"\x0d" + struct.pack(">ddddffB", x, y, stance, z, 0, 0, ground))
+            self.send(b"\x0d" + struct.pack(">ddddffB", x, y, stance, z, 0, 0, ground))
+            if self.heartbeat is None:
+                self.heartbeat = threading.Thread(target=self.ticks, daemon=True)
+                self.heartbeat.start()
         elif packet == 51:
             x, z, whole, mask, add, length, unused = self.unpack(">iiBHHii")
             assert 0 < length < 256 * 1024
@@ -128,23 +146,23 @@ class ReferencePlayer:
             self.packet()
 
     def select(self, item, slot=36):
-        self.socket.sendall(b"\x6b" + struct.pack(">hhBh", slot, item, 1, 0))
+        self.send(b"\x6b" + struct.pack(">hhBh", slot, item, 1, 0))
 
     def click(self, w, slot, seq, predicted):
         self.actions.append(("click", w, slot, seq, predicted))
         stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
-        self.socket.sendall(b"\x66" + struct.pack(">BhBhB", w, slot, 0, seq, 0) + stack)
+        self.send(b"\x66" + struct.pack(">BhBhB", w, slot, 0, seq, 0) + stack)
         self.wait(lambda: (w, seq) in self.acks)
         assert self.acks[w, seq] == 1, self.actions
 
 
     def use(self, p, face, item):
         self.actions.append(("use", p, face, item))
-        self.socket.sendall(b"\x0f" + struct.pack(">iBiBhBh", *p, face, item, 1, 0))
+        self.send(b"\x0f" + struct.pack(">iBiBhBh", *p, face, item, 1, 0))
 
     def dig(self, p):
         self.actions.append(("dig", p))
-        self.socket.sendall(b"\x0e" + struct.pack(">BiBiB", 0, *p, 1))
+        self.send(b"\x0e" + struct.pack(">BiBiB", 0, *p, 1))
 
     def block(self, p):
         if p in self.changes:
@@ -166,7 +184,10 @@ class ReferencePlayer:
         self.wait(lambda: all(self.block(p) == val for p, val in state.items()))
 
     def close(self):
-        self.socket.sendall(b"\xff" + string("QA complete"))
+        self.done.set()
+        if self.heartbeat is not None:
+            self.heartbeat.join()
+        self.send(b"\xff" + string("QA complete"))
         self.input.close()
         self.socket.close()
 
@@ -174,7 +195,14 @@ class ReferencePlayer:
 def scenario(player):
     player.wait(lambda: player.position is not None)
     x, z = player.position
-    player.wait(lambda: (x // 16, z // 16) in player.columns)
+    # Original player subscriptions begin incrementally. Wait for the whole work
+    # area, including columns on the other side of a spawn near a chunk seam.
+    player.wait(lambda: all((cx, cz) in player.columns
+                            for cx in range((x-3)//16, (x+3)//16+1)
+                            for cz in range((z-3)//16, (z+3)//16+1)))
+    # Let the reference finish its player-tracker tick before the first edit.
+    start = time.monotonic()
+    player.wait(lambda: time.monotonic()-start >= 1)
     # Flat generator: bedrock, two layers of dirt, then grass at Y=3.
     base = (x + 2, 3, z)
     lower, upper = (x + 2, 4, z), (x + 2, 5, z)
@@ -206,6 +234,32 @@ def scenario(player):
     player.expect({foot: (0, 0), head: (0, 0)})
     print(f"seed 12529, origin {x},{z}: wooden door 1/8 -> 5/8 -> air; "
           f"iron door 1/8 -> 5/8 -> 1/8; lever {mount} -> {mount|8} -> {mount}; bed 0/8 -> air")
+
+    player.dig(switch)
+    player.expect({switch: (0, 0)})
+    support = (x + 2, 4, z + 2)
+    player.select(1)
+    player.use((support[0], 3, support[2]), 1, 1)
+    player.expect({support: (1, 0)})
+    player.select(77)
+    player.use(support, 2, 77)
+    player.expect({switch: (77, 4)})
+    player.use(switch, 2, 77)
+    player.expect({switch: (77, 12), lower: (71, 5)})
+    start = time.monotonic()
+    player.expect({switch: (77, 4), lower: (71, 1)})
+    print(f"stone button 4 -> 12 -> 4, opened then closed iron door after {time.monotonic()-start:.2f}s")
+
+    player.dig(switch)
+    player.expect({switch: (0, 0)})
+    player.select(70)
+    player.use((switch[0], 3, switch[2]), 1, 70)
+    player.expect({switch: (70, 0)})
+    for px, pz, down in [(switch[0]+0.5, switch[2]+0.5, True), (x+0.5, z+0.5, False)]:
+        player.actions.append(("walk", px, 4, pz))
+        player.send(b"\x0b" + struct.pack(">ddddB", px, 4, 5.62, pz, 1))
+        player.expect({switch: (70, int(down)), lower: (71, 5 if down else 1)})
+    print("stone pressure plate 0 -> 1 -> 0, standing and stepping off opened and closed the iron door")
 
     furnace = (x - 2, 4, z)
     player.select(61)

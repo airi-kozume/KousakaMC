@@ -149,10 +149,33 @@ impl Game {
             }
         }
     }
-    pub fn furnace_ticks(&self, ticks: u32) {
+    pub fn simulate(&self, ticks: i32, furnace_ticks: u32) {
+        let positions: Vec<_> = self
+            .avatars
+            .lock()
+            .unwrap()
+            .values()
+            .map(|a| a.pose.pos)
+            .collect();
         let mut world = self.world.lock().unwrap();
+        match world.switch_ticks(ticks, &positions) {
+            Ok(changes) => {
+                for (key, packet) in changes.changes {
+                    let _ = self.events.send(Event {
+                        exclude: None,
+                        only: None,
+                        column: Some((key, world.revision)),
+                        data: packet.into(),
+                    });
+                }
+            }
+            Err(e) => eprintln!("Switch tick: {e}"),
+        }
+        if furnace_ticks == 0 {
+            return;
+        }
         for pos in world.loaded_furnaces() {
-            match world.heat_furnace(pos, ticks) {
+            match world.heat_furnace(pos, furnace_ticks) {
                 Ok(Some(updates)) => {
                     for (key, packet) in updates.changes {
                         let _ = self.events.send(Event {

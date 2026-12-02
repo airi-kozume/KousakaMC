@@ -26,3 +26,5 @@ Paired beds, wooden and iron doors, mounted torches, a lever powering a door, cr
 Standing and wall signs, a subset of two-by-two recipes, inventory click reconciliation, shared single and double chests, and furnace smelting now have network gameplay tests. Furnaces resume after a mid-smelt restart.
 
 Local console commands, named operators, kick, broadcast, list, time control and graceful stop are implemented. The operator/guest multiplayer test verifies command permissions, kick persistence and the world clock across restart. Runtime ban editing and finer-grained permissions remain open.
+
+Stone buttons and player-operated pressure plates can power a nearby door. Their scheduled checks use the native chunk TileTicks list. A partially elapsed button pulse resumes on restart. The reference runner and the multiplayer suite cover direct door circuits.
