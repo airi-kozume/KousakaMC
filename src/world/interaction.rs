@@ -39,8 +39,10 @@ pub struct SurvivalEdit<'a> {
 #[derive(Default)]
 pub(super) struct Effects<'a> {
     lamp_timers: Vec<(BlockPos, bool)>,
+    remove_entity: Option<(Coord, usize)>,
+    new_mob: Option<(Coord, Tags)>,
     tile: Option<(BlockPos, Tags)>,
-    drop: Option<(BlockPos, Item)>,
+    drops: Vec<(BlockPos, Item)>,
     player: Option<(&'a str, Vec<u8>)>,
 }
 
@@ -101,33 +103,7 @@ impl World {
         let mut changes = Vec::new();
         match face {
             None if clicked != 0 => {
-                changes.push(Change::new(p, 0, 0));
-                if clicked == 26 {
-                    let other_face = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
-                    if let Some(other) = p.adjacent(other_face)
-                        && matches!(self.block(other),(26,m) if m & !4 == (meta ^ 8) & !4)
-                    {
-                        changes.push(Change::new(other, 0, 0));
-                    }
-                } else if door(clicked) {
-                    let top = meta & 8 != 0;
-                    if let Some(other) = p.adjacent(if top { 0 } else { 1 }) {
-                        let (id, m) = self.block(other);
-                        if id == clicked && (m & 8 != 0) != top {
-                            changes.push(Change::new(other, 0, 0));
-                        }
-                    }
-                } else if let Some(base) = p.adjacent(1) {
-                    let (id, m) = self.block(base);
-                    if door(id) && m & 8 == 0 {
-                        changes.push(Change::new(base, 0, 0));
-                        if let Some(top) = base.adjacent(1)
-                            && self.block(top).0 == id
-                        {
-                            changes.push(Change::new(top, 0, 0));
-                        }
-                    }
-                }
+                self.remove_block_parts(p, clicked, meta, &mut changes);
             }
             Some(_) if clicked == 58 => {
                 return Ok(Updates {
@@ -286,9 +262,16 @@ impl World {
                 container: None,
             });
         }
+        let mut effects = Effects::default();
+        if placed
+            && let Some(head) = changes.iter().find(|c| c.id == 86).map(|c| c.pos)
+            && let Some((pattern, key, mob)) = self.pumpkin_golem(head)
+        {
+            changes = pattern.into_iter().map(|p| Change::new(p, 0, 0)).collect();
+            effects.new_mob = Some((key, mob));
+        }
         self.update_attachments(&mut changes);
         self.update_wires(&mut changes)?;
-        let mut effects = Effects::default();
         self.update_power(&mut changes, &mut effects);
         if let Some(s) = survival {
             let tool = s.inventory.slots[s.selected].as_ref().map_or(0, |i| i.id);
@@ -301,7 +284,9 @@ impl World {
                 }
                 effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
             } else if face.is_none() {
-                effects.drop = super::mining::harvest(clicked, meta, tool).map(|item| (p, item));
+                if let Some(item) = super::mining::harvest(clicked, meta, tool) {
+                    effects.drops.push((p, item));
+                }
                 if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
                     && super::mining::wear_tool(&mut s.inventory.slots[s.selected])
                 {
@@ -318,6 +303,74 @@ impl World {
             .rev()
             .find(|c| c.pos == p)
             .map_or_else(|| self.block(p), |c| (u16::from(c.id), c.meta))
+    }
+
+    fn remove_block_parts(&self, p: BlockPos, clicked: u16, meta: u8, changes: &mut Vec<Change>) {
+        changes.push(Change::new(p, 0, 0));
+        if clicked == 26 {
+            let other_face = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
+            if let Some(other) = p.adjacent(other_face)
+                && matches!(self.block(other),(26,m) if m & !4 == (meta ^ 8) & !4)
+            {
+                changes.push(Change::new(other, 0, 0));
+            }
+        } else if door(clicked) {
+            let top = meta & 8 != 0;
+            if let Some(other) = p.adjacent(if top { 0 } else { 1 }) {
+                let (id, m) = self.block(other);
+                if id == clicked && (m & 8 != 0) != top {
+                    changes.push(Change::new(other, 0, 0));
+                }
+            }
+        } else if let Some(base) = p.adjacent(1) {
+            let (id, m) = self.block(base);
+            if door(id) && m & 8 == 0 {
+                changes.push(Change::new(base, 0, 0));
+                if let Some(top) = base.adjacent(1)
+                    && self.block(top).0 == id
+                {
+                    changes.push(Change::new(top, 0, 0));
+                }
+            }
+        }
+    }
+
+    pub(super) fn blast_blocks(
+        &mut self,
+        cells: &BTreeSet<BlockPos>,
+        remove_entity: Option<(Coord, usize)>,
+    ) -> Result<Updates> {
+        let mut changes = Vec::new();
+        for &p in cells {
+            let (id, meta) = self.block(p);
+            if id != 0 {
+                self.remove_block_parts(p, id, meta, &mut changes);
+            }
+        }
+        changes.sort_by_key(|c| c.pos);
+        changes.dedup_by_key(|c| c.pos);
+        self.update_attachments(&mut changes);
+        self.update_wires(&mut changes)?;
+        let mut effects = Effects {
+            remove_entity,
+            ..Default::default()
+        };
+        // The observed flat-world blast scatters individual dirt entities. Roll once per broken block.
+        let mut rng = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
+        for c in &changes {
+            let (id, meta) = self.block(c.pos);
+            if c.id != 0 || matches!(id, 26 | 64 | 71) && meta & 8 != 0 {
+                continue;
+            }
+            rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+            if rng % 100 < 30
+                && let Some(item) = super::mining::harvest(id, meta, 278)
+            {
+                effects.drops.push((c.pos, item));
+            }
+        }
+        self.update_power(&mut changes, &mut effects);
+        self.commit_blocks(&changes, effects)
     }
 
     fn update_attachments(&self, changes: &mut Vec<Change>) {
@@ -459,6 +512,18 @@ impl World {
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();
         let mut drops = Vec::new();
+        let mob_column = effects.new_mob.as_ref().map(|(key, _)| *key);
+        if let Some((key, tag)) = effects.new_mob {
+            let chunk = staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone());
+            chunk.level.entities()?.push(fastnbt::Value::Compound(tag));
+        }
+        if let Some((key, index)) = effects.remove_entity {
+            let mut chunk = self.columns[&key].clone();
+            chunk.level.entities()?.remove(index);
+            staged.insert(key, chunk);
+        }
         for &Change { pos, id, meta } in changes {
             let key = pos.column();
             let next = staged
@@ -516,7 +581,7 @@ impl World {
                     .set_switch_tick(p, schedule.then_some((124, 4)));
             }
         }
-        if let Some((pos, item)) = effects.drop {
+        for (pos, item) in effects.drops {
             let key = pos.column();
             let location = [
                 pos.x as f64 + 0.5,
@@ -558,6 +623,12 @@ impl World {
         }
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
+        if let Some(key) = mob_column {
+            self.mob_columns.insert(key);
+        }
+        if let Some((key, index)) = effects.remove_entity {
+            self.entity_removed(key, index);
+        }
         for (key, index, pos, item) in drops {
             self.register_drop(key, index, pos, item, 10, [0.; 3]);
         }

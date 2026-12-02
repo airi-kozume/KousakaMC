@@ -1,0 +1,428 @@
+//! Protocol 29 projectile flight, collision and explosion effects.
+use super::{BlockPos, Coord, Mob, MobPlayer, World, mob_list};
+use crate::play::Hit;
+use crate::world::ground::motion::extent;
+use anyhow::Result;
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+#[derive(Default)]
+pub(crate) struct MobEvents {
+    pub hits: Vec<(i32, Hit)>,
+    pub targeted: Vec<(i32, Vec<u8>)>,
+    pub packets: Vec<(Coord, Vec<u8>)>,
+}
+pub(super) fn distance(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1]).hypot(a[2] - b[2])
+}
+pub(super) fn column(p: [f64; 3]) -> Coord {
+    (
+        (p[0].floor() as i32).div_euclid(16),
+        (p[2].floor() as i32).div_euclid(16),
+    )
+}
+fn cell([x, y, z]: [f64; 3]) -> Option<BlockPos> {
+    (0.0..256.).contains(&y).then(|| BlockPos {
+        x: x.floor() as i32,
+        y: y.floor() as u8,
+        z: z.floor() as i32,
+    })
+}
+pub(crate) struct Projectile {
+    id: i32,
+    kind: u8,
+    owner: i32,
+    pos: [f64; 3],
+    velocity: [f64; 3],
+    age: u16,
+    lodged: Option<BlockPos>,
+    acceleration: [f64; 3],
+    viewers: HashSet<i32>,
+}
+impl Projectile {
+    fn destroy(&self) -> Vec<u8> {
+        let mut p = vec![0x1d];
+        p.extend(self.id.to_be_bytes());
+        p
+    }
+    fn update_viewers(&mut self, subscriptions: &HashMap<i32, (Coord, i32)>, out: &mut MobEvents) {
+        let (cx, cz) = column(self.pos);
+        let visible = |id: &i32| {
+            subscriptions
+                .get(id)
+                .is_some_and(|&((x, z), r)| (cx - x).abs() <= r && (cz - z).abs() <= r)
+        };
+        let destroy = self.destroy();
+        self.viewers.retain(|id| {
+            if visible(id) {
+                true
+            } else {
+                out.targeted.push((*id, destroy.clone()));
+                false
+            }
+        });
+        for id in subscriptions.keys().filter(|id| visible(id)) {
+            if self.viewers.insert(*id) {
+                out.targeted.push((*id, self.spawn()));
+            }
+        }
+    }
+    fn spawn(&self) -> Vec<u8> {
+        let mut p = vec![0x17];
+        p.extend(self.id.to_be_bytes());
+        p.push(self.kind);
+        for x in self.pos {
+            p.extend(((x * 32.).floor() as i32).to_be_bytes());
+        }
+        p.extend(self.owner.to_be_bytes());
+        for v in if matches!(self.kind, 63 | 64) {
+            self.acceleration
+        } else {
+            self.velocity
+        } {
+            p.extend(((v.clamp(-3.9, 3.9) * 8000.) as i16).to_be_bytes());
+        }
+        p
+    }
+}
+impl World {
+    pub(super) fn projectile_blocked(&self, pos: [f64; 3]) -> bool {
+        let Some(p) = cell(pos) else { return true };
+        let (id, m) = self.block(p);
+        !self.contains(p)
+            || extent(id, m).is_some_and(|(lo, hi)| (lo..hi).contains(&pos[1].fract()))
+    }
+    pub(super) fn clear_ray(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        let n = (distance(from, to) * 8.).ceil() as usize;
+        (1..n).all(|i| {
+            !self.projectile_blocked(std::array::from_fn(|a| {
+                from[a] + (to[a] - from[a]) * i as f64 / n as f64
+            }))
+        })
+    }
+    pub(super) fn shoot(&mut self, mob: &Mob, target: [f64; 3], kind: u8, out: &mut MobEvents) {
+        if self.projectiles.len() >= 1024 {
+            return;
+        }
+        let mut pos = mob.pos;
+        pos[1] += if mob.kind == 56 { 2. } else { 1.4 };
+        let mut aim = [
+            target[0] - pos[0],
+            target[1] + 0.9 - pos[1],
+            target[2] - pos[2],
+        ];
+        let range = aim[0].hypot(aim[2]);
+        if kind == 60 {
+            aim[1] += range * 0.045;
+        }
+        let len = distance(aim, [0.; 3]).max(0.001);
+        let speed = if kind == 60 {
+            1.65
+        } else if kind == 61 {
+            1.5
+        } else {
+            0.1
+        };
+        let velocity = aim.map(|x| x * speed / len);
+        let mut shot = Projectile {
+            id: self.entity_id(),
+            kind,
+            owner: mob.id,
+            pos,
+            velocity,
+            age: 0,
+            acceleration: if matches!(kind, 63 | 64) {
+                velocity
+            } else {
+                [0.; 3]
+            },
+            lodged: None,
+            viewers: HashSet::new(),
+        };
+        shot.update_viewers(&self.subscriptions, out);
+        self.projectiles.push(shot);
+    }
+    pub(crate) fn step_projectiles(
+        &mut self,
+        ticks: u32,
+        players: &[MobPlayer],
+    ) -> Result<MobEvents> {
+        let mut out = MobEvents::default();
+        if self.projectiles.is_empty() {
+            return Ok(out);
+        }
+        let colliders: Vec<_> = self.loaded_mobs().filter(|m| m.health > 0).collect();
+        for mut shot in std::mem::take(&mut self.projectiles) {
+            shot.update_viewers(&self.subscriptions, &mut out);
+            let mut ended = false;
+            for _ in 0..ticks.min(40) {
+                if let Some(p) = shot.lodged {
+                    shot.age += 1;
+                    if shot.age >= 1200 || !self.contains(p) {
+                        ended = true;
+                        break;
+                    }
+                    if !self.projectile_blocked(shot.pos) {
+                        shot.lodged = None;
+                    } else {
+                        continue;
+                    }
+                }
+                let steps = (distance(shot.velocity, [0.; 3]) * 12.).ceil().max(1.) as usize;
+                for _ in 0..steps {
+                    for a in 0..3 {
+                        shot.pos[a] += shot.velocity[a] / steps as f64;
+                    }
+                    if self.projectile_blocked(shot.pos) {
+                        if shot.kind == 60
+                            && let Some(p) = cell(shot.pos)
+                            && self.contains(p)
+                        {
+                            shot.lodged = Some(p);
+                            shot.velocity = [0.; 3];
+                            shot.age = 0;
+                            break;
+                        }
+                        ended = true;
+                    } else if let Some(p) = players.iter().find(|p| {
+                        (p.pos[0] - shot.pos[0]).abs() <= 0.4
+                            && (p.pos[2] - shot.pos[2]).abs() <= 0.4
+                            && (p.pos[1] - 0.1..p.pos[1] + 1.9).contains(&shot.pos[1])
+                    }) {
+                        if !self.creative && shot.kind != 61 {
+                            out.hits.push((
+                                p.id,
+                                Hit {
+                                    amount: if shot.kind == 60 { 2 } else { 4 },
+                                    source: std::array::from_fn(|a| shot.pos[a] - shot.velocity[a]),
+                                    impulse: None,
+                                },
+                            ));
+                        }
+                        ended = true;
+                    } else if let Some(m) = colliders.iter().find(|m| {
+                        if m.id == shot.owner {
+                            return false;
+                        }
+                        let [w, h, _] = m.half_size();
+                        (m.pos[0] - shot.pos[0]).abs() <= w + 0.1
+                            && (m.pos[2] - shot.pos[2]).abs() <= w + 0.1
+                            && (m.pos[1] - 0.1..m.pos[1] + 2. * h + 0.1).contains(&shot.pos[1])
+                    }) {
+                        let amount = match shot.kind {
+                            61 if m.kind == 61 => 3,
+                            61 => 0,
+                            60 => 3,
+                            64 if matches!(m.kind, 56 | 57 | 61 | 62) => 0,
+                            _ => 5,
+                        };
+                        if amount > 0
+                            && let Some((k, i, current)) = self.locate_mob(m.id)
+                            && let Some(packet) = self.damage_mob(k, i, &current, amount, None)?
+                        {
+                            out.packets.push(packet);
+                        }
+                        ended = true;
+                    }
+                    if ended {
+                        break;
+                    }
+                }
+                shot.age += 1;
+                if ended {
+                    if shot.kind == 63 && cell(shot.pos).is_some_and(|p| self.contains(p)) {
+                        self.explode(shot.pos, 1., None, players, &mut out)?;
+                    }
+                    break;
+                }
+                if shot.lodged.is_some() {
+                    continue;
+                }
+                if matches!(shot.kind, 60 | 61) {
+                    shot.velocity = shot.velocity.map(|v| v * 0.99);
+                    shot.velocity[1] -= 0.05;
+                } else {
+                    shot.velocity =
+                        std::array::from_fn(|a| (shot.velocity[a] + shot.acceleration[a]) * 0.95);
+                }
+                if shot.age >= 200 {
+                    ended = true;
+                    break;
+                }
+            }
+            if ended {
+                let p = shot.destroy();
+                for id in shot.viewers {
+                    out.targeted.push((id, p.clone()));
+                }
+            } else {
+                self.projectiles.push(shot);
+            }
+        }
+        Ok(out)
+    }
+    fn blast_impact(&self, center: [f64; 3], pos: [f64; 3], radius: f32) -> f64 {
+        let d = distance(center, pos) / (2. * f64::from(radius));
+        if d >= 1. {
+            return 0.;
+        }
+        let mut exposed = 0;
+        for x in [-0.28, 0., 0.28] {
+            for z in [-0.28, 0., 0.28] {
+                for y in [0.1, 0.85, 1.6] {
+                    if self.clear_ray(
+                        [pos[0] + x, pos[1] + y, pos[2] + z],
+                        [center[0], center[1] + 0.1, center[2]],
+                    ) {
+                        exposed += 1;
+                    }
+                }
+            }
+        }
+        (1. - d) * f64::from(exposed) / 27.
+    }
+    pub(super) fn explode(
+        &mut self,
+        center: [f64; 3],
+        radius: f32,
+        creeper: Option<&Mob>,
+        players: &[MobPlayer],
+        out: &mut MobEvents,
+    ) -> Result<()> {
+        let mut records = BTreeSet::new();
+        let mut rng = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
+        for x in -7..=8 {
+            for y in -7..=8 {
+                for z in -7..=8 {
+                    if [x, y, z].iter().all(|n| (-6..=7).contains(n)) {
+                        continue;
+                    }
+                    let dir = [x, y, z].map(|n| f64::from(n) - 0.5);
+                    let len = distance(dir, [0.; 3]);
+                    let mut pos = center;
+                    rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+                    let mut power =
+                        f64::from(radius) * (0.7 + 0.6 * f64::from(rng) / f64::from(u32::MAX));
+                    while power > 0. {
+                        let Some(p) = cell(pos) else { break };
+                        if !self.contains(p) {
+                            break;
+                        }
+                        let id = self.block(p).0;
+                        if id != 0 {
+                            power -= (resistance(id) + 0.3) * 0.3;
+                        }
+                        if power > 0. {
+                            records.insert(p);
+                        }
+                        for a in 0..3 {
+                            pos[a] += dir[a] / len * 0.3;
+                        }
+                        power -= 0.225;
+                    }
+                }
+            }
+        }
+        let amount = |impact: f64| {
+            ((impact * impact + impact) * 0.5 * 8. * 2. * f64::from(radius) + 1.) as i16
+        };
+        let mut hits = Vec::new();
+        if !self.creative {
+            for p in players {
+                let impact = self.blast_impact(center, p.pos, radius);
+                if impact > 0. {
+                    let diff = [
+                        p.pos[0] - center[0],
+                        p.pos[1] + 1.62 - center[1],
+                        p.pos[2] - center[2],
+                    ];
+                    let len = distance(diff, [0.; 3]).max(0.001);
+                    hits.push((
+                        p.id,
+                        Hit {
+                            amount: amount(impact),
+                            source: center,
+                            impulse: Some(diff.map(|v| v * impact / len)),
+                        },
+                    ));
+                }
+            }
+        }
+        let victims: Vec<_> = self
+            .loaded_mobs()
+            .filter(|m| creeper.is_none_or(|c| c.id != m.id) && m.health > 0)
+            .filter_map(|m| {
+                let impact = self.blast_impact(center, m.pos, radius);
+                (impact > 0.).then(|| (m.id, amount(impact)))
+            })
+            .collect();
+        let remove = creeper
+            .and_then(|c| self.locate_mob(c.id))
+            .map(|(k, i, _)| (k, i));
+        let changes = self.blast_blocks(&records, remove)?;
+        if let Some(m) = creeper {
+            self.reacting_mobs.remove(&m.id);
+        }
+        if let Some((key, _)) = remove
+            && mob_list(&self.columns[&key].level).next().is_none()
+        {
+            self.mob_columns.remove(&key);
+        }
+        let mut packet = vec![0x3c];
+        for v in center {
+            packet.extend(v.to_be_bytes());
+        }
+        packet.extend(radius.to_be_bytes());
+        packet.extend((records.len() as i32).to_be_bytes());
+        let base = center.map(|v| v as i32);
+        for p in records {
+            for (n, b) in [p.x, i32::from(p.y), p.z].into_iter().zip(base) {
+                packet.push((n - b) as i8 as u8);
+            }
+        }
+        out.packets.push((column(center), packet));
+        out.packets.extend(changes.changes);
+        out.hits.extend(hits);
+        for (id, damage) in victims {
+            if let Some((k, i, m)) = self.locate_mob(id)
+                && let Some(packet) = self.damage_mob(k, i, &m, damage, None)?
+            {
+                out.packets.push(packet);
+            }
+        }
+        Ok(())
+    }
+}
+fn resistance(id: u16) -> f64 {
+    match id {
+        7 | 49 | 90 | 119 | 120 => 6000.,
+        8..=11 => 100.,
+        1
+        | 4
+        | 14..=16
+        | 21..=24
+        | 41..=45
+        | 48
+        | 52
+        | 56
+        | 57
+        | 61
+        | 62
+        | 67
+        | 71
+        | 73
+        | 74
+        | 98
+        | 101
+        | 108
+        | 109
+        | 112..=114
+        | 116
+        | 121 => 6.,
+        5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107 => 3.,
+        2 | 13 | 60 | 82 | 110 => 0.6,
+        3 | 12 | 88 => 0.5,
+        20 | 89 | 102 | 123 | 124 => 0.3,
+        18 | 26 | 35 | 79 => 0.2,
+        _ => 0.,
+    }
+}

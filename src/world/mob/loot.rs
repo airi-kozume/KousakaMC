@@ -1,0 +1,62 @@
+//! Ordinary adult death drops in protocol 29. Each roll creates a separate item entity.
+use super::{Item, Mob};
+use anyhow::Result;
+
+pub(super) fn loot(mob: &Mob, player_kill: bool) -> Result<Vec<Item>> {
+    let mut rolls = [0u32; 2];
+    for roll in &mut rolls {
+        *roll = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
+    }
+    let mut out = Vec::new();
+    let mut add = |id, count, damage| {
+        out.extend((0..count).map(|_| Item::new(id, 1, damage)));
+    };
+    if mob.age < 0 {
+        return Ok(out);
+    }
+    let count = rolls[0] % 3;
+    match mob.kind {
+        50 => add(289, count, 0),
+        51 => {
+            add(262, count, 0);
+            add(352, rolls[1] % 3, 0);
+        }
+        52 | 59 => {
+            add(287, count, 0);
+            if player_kill && rolls[1].is_multiple_of(3) {
+                add(375, 1, 0);
+            }
+        }
+        54 => add(367, count, 0),
+        55 if mob.variant == 1 => add(341, count, 0),
+        56 => {
+            add(370, rolls[1] % 2, 0);
+            add(289, count, 0);
+        }
+        57 => {
+            add(367, rolls[0] % 2, 0);
+            add(371, rolls[1] % 2, 0);
+        }
+        58 => add(368, rolls[0] % 2, 0),
+        61 if player_kill => add(369, rolls[0] % 2, 0),
+        62 if mob.variant > 1 => add(378, count.saturating_sub(1), 0),
+        90 => add(if mob.fire { 320 } else { 319 }, count, 0),
+        91 if mob.variant & 16 == 0 => add(35, 1, i16::from(mob.variant & 15)),
+        92 | 96 => {
+            add(334, count, 0);
+            add(if mob.fire { 364 } else { 363 }, 1 + rolls[1] % 3, 0);
+        }
+        93 => {
+            add(288, count, 0);
+            add(if mob.fire { 366 } else { 365 }, 1, 0);
+        }
+        94 => add(351, 1 + count, 0),
+        97 => add(332, rolls[0] % 16, 0),
+        99 => {
+            add(265, 3 + count, 0);
+            add(38, rolls[1] % 3, 0);
+        }
+        _ => {}
+    }
+    Ok(out)
+}

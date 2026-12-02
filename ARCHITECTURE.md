@@ -25,3 +25,9 @@ A player's view records the world revision used to send each column. New subscri
 The shared clock ticks at 20 Hz. A separate monotonic tick count drives simulation, so an operator changing world time does not advance a furnace. Furnaces batch work in ten-tick increments. The session tracks inventory predictions and per-player workbench input, while shared containers and native Item entities live in the world. Dropped inventory and player ownership commit together. Time is saved in level.dat. A clean stop closes admission, drains player sessions and finishes pending simulation work.
 
 Loaded entity state drives wire-visible item motion, pickup, creature movement and pressure plates. Crossing a region boundary commits the source removal and destination insertion together. Each session tracks the last fixed-point position it sent. A player entering an existing view receives full spawn data for its current entities.
+
+## Creature simulation and reference method
+
+The creature simulation uses species and native Anvil tags for decisions, health, timers and movement. Combat targets live Survival avatars. Projectile flight advances on simulation ticks and tests the swept path against blocks, players and other mobs. The server tracks the viewers of each projectile as it moves between their loaded areas. A lethal melee hit saves the dying creature and its drops together. The blast transaction removes its source creeper and applies block, lighting and container changes together.
+
+Reproduce historical behavior with isolated black-box sessions, gameplay observations and captured protocol fields. Keep the original server and licensed client outside the repository. Implement each behavior independently in Rust and record the limits of each comparison in the compatibility ledger.

@@ -1,12 +1,17 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
+mod brain;
+mod combat;
+mod ecology;
+mod loot;
 mod reaction;
-mod zombie;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
     inventory::{Item, PlayerState},
     play::Pose,
 };
 use anyhow::{Context, Result};
+pub(crate) use combat::MobEvents;
+pub(super) use combat::Projectile;
 use fastnbt::Value;
 use std::collections::BTreeMap;
 
@@ -14,9 +19,11 @@ pub(crate) struct MobPlayer {
     pub id: i32,
     pub pos: [f64; 3],
     pub held: i16,
+    pub look: [f32; 2],
+    pub name: String,
 }
 
-// Numeric spawn-egg damage, native entity name and initial health.
+// Protocol entity type, native Anvil name and initial health. Golems and the dragon have no eggs.
 const SPECIES: &[(u8, &str, i16)] = &[
     (50, "Creeper", 20),
     (51, "Skeleton", 20),
@@ -30,6 +37,9 @@ const SPECIES: &[(u8, &str, i16)] = &[
     (60, "Silverfish", 8),
     (61, "Blaze", 20),
     (62, "LavaSlime", 1),
+    (63, "EnderDragon", 200),
+    (97, "SnowMan", 4),
+    (99, "VillagerGolem", 100),
     (90, "Pig", 10),
     (91, "Sheep", 8),
     (92, "Cow", 10),
@@ -52,6 +62,10 @@ pub struct Mob {
     yaw: f32,
     age: i32,
     saddle: bool,
+    fire: bool,
+    swelling: bool,
+    aggro: bool,
+    opponent: String,
 }
 impl Mob {
     fn from_tag(tag: &Tags) -> Option<Self> {
@@ -68,6 +82,7 @@ impl Mob {
             55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
             91 => num("Color") as u8 & 15 | if num("Sheared") != 0 { 16 } else { 0 },
             98 => num("CatType") as u8,
+            99 => u8::from(num("PlayerCreated") != 0),
             120 => num("Profession") as u8,
             _ => 0,
         };
@@ -106,6 +121,13 @@ impl Mob {
             pos: [*x, *y, *z],
             yaw,
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
+            fire: num("Fire") > 0,
+            swelling: num("KousakaSwelling") != 0,
+            aggro: num("Anger") > 0 || num("Angry") != 0,
+            opponent: match tag.get("KousakaOpponent") {
+                Some(Value::String(s)) => s.clone(),
+                _ => String::new(),
+            },
             saddle: tag.get("Saddle").and_then(Value::as_i64) == Some(1),
         })
     }
@@ -124,7 +146,7 @@ impl Mob {
             out.extend(n.to_be_bytes());
         }
         out.extend([yaw, 0, yaw]);
-        out.extend([0, 0, 33]);
+        out.extend([0, u8::from(self.fire), 33]);
         out.extend(300i16.to_be_bytes());
         out.push(72);
         out.extend(0i32.to_be_bytes());
@@ -133,7 +155,12 @@ impl Mob {
             out.extend(self.age.to_be_bytes());
         }
         match self.kind {
-            50 => out.extend([16, 255, 17, 0]),
+            50 => out.extend([16, if self.swelling { 1 } else { 255 }, 17, 0]),
+            99 => out.extend([16, self.variant]),
+            63 => {
+                out.push(80);
+                out.extend(self.health.to_be_bytes());
+            }
             52 | 56 | 59 | 61 => out.extend([16, 0]),
             55 | 62 | 91 => out.extend([16, self.variant]),
             58 => out.extend([16, 0, 17, 0]),
@@ -163,6 +190,22 @@ impl Mob {
         }
         out.push(127);
         out
+    }
+    pub fn state(&self) -> (bool, bool, u8) {
+        (self.fire, self.swelling, self.flags)
+    }
+    pub fn metadata(&self) -> Vec<u8> {
+        let mut p = vec![0x28];
+        p.extend(self.id.to_be_bytes());
+        p.extend([0, u8::from(self.fire)]);
+        if self.kind == 50 {
+            p.extend([16, if self.swelling { 1 } else { 255 }]);
+        }
+        if self.kind == 95 {
+            p.extend([16, self.flags]);
+        }
+        p.push(127);
+        p
     }
     pub fn movement(&self) -> Vec<u8> {
         let (pos, yaw) = self.fixed();
@@ -211,13 +254,19 @@ fn tag(pos: [f64; 3], id: i32, species: &(u8, &str, i16)) -> Tags {
     t
 }
 impl World {
+    fn mob_id(&mut self) -> i32 {
+        // Object spawn transmits a velocity only when the owner ID is positive.
+        let id = self.next_mob_id;
+        self.next_mob_id = id.checked_add(1).unwrap_or(1 << 30);
+        id
+    }
     pub(super) fn index_mobs(&mut self, key: Coord, col: &mut Column) -> Result<()> {
         if let Some(Value::List(entities)) = col.extra.get_mut("Entities") {
             for value in entities {
                 if let Value::Compound(t) = value
                     && matches!(t.get("id"),Some(Value::String(id)) if SPECIES.iter().any(|s|s.1==id))
                 {
-                    let id = self.entity_id();
+                    let id = self.mob_id();
                     t.insert("KousakaRuntimeId".into(), Value::Int(id));
                     if t.contains_key("KousakaRecoil") {
                         self.reacting_mobs.insert(id, key);
@@ -242,7 +291,7 @@ impl World {
         let Some(species) = SPECIES.iter().find(|s| i16::from(s.0) == item.damage) else {
             return Ok(false);
         };
-        if item.id != 383 || !action.in_reach {
+        if matches!(species.0, 63 | 97 | 99) || item.id != 383 || !action.in_reach {
             return Ok(false);
         }
         let Some(p) = action.face.and_then(|f| action.target.adjacent(f)) else {
@@ -254,13 +303,13 @@ impl World {
                 0 | 54 | 58 | 61 | 62 | 64 | 69 | 71 | 77
             )
             || !self.load(p.column())?
-            || self.block(p).0 != 0
+            || !matches!(self.block(p).0, 0 | 8 | 9)
         {
             return Ok(false);
         }
         let key = p.column();
         let mut chunk = self.columns[&key].clone();
-        let id = self.entity_id();
+        let id = self.mob_id();
         let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
         chunk
             .level
@@ -313,6 +362,7 @@ impl World {
         &mut self,
         id: i32,
         pose: Pose,
+        name: &str,
         damage: i16,
     ) -> Result<Option<(Coord, Vec<u8>)>> {
         let Some((key, index, mob)) = self.locate_mob(id) else {
@@ -328,12 +378,26 @@ impl World {
         {
             return Ok(None);
         }
+        self.damage_mob(key, index, &mob, damage, Some((pose, name)))
+    }
+    fn damage_mob(
+        &mut self,
+        key: Coord,
+        index: usize,
+        mob: &Mob,
+        damage: i16,
+        attacker: Option<(Pose, &str)>,
+    ) -> Result<Option<(Coord, Vec<u8>)>> {
+        let id = mob.id;
+        if mob.health <= 0 {
+            return Ok(None);
+        }
         let mut chunk = self.columns[&key].clone();
         let entities = chunk.level.entities()?;
         let Value::Compound(tag) = &mut entities[index] else {
             unreachable!()
         };
-        if tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
+        if attacker.is_some() && tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
             return Ok(None);
         }
         let hp = tag.get("Health").and_then(Value::as_i64).unwrap_or(10) - i64::from(damage);
@@ -342,41 +406,47 @@ impl World {
         packet.extend(id.to_be_bytes());
         let status = if hp > 0 {
             packet.push(2);
-            let impulse = reaction::hit(tag, &mob, pose);
-            packet.extend(crate::protocol::velocity(id, impulse));
+            if let Some((pose, name)) = attacker {
+                let impulse = reaction::hit(tag, mob, pose);
+                packet.extend(crate::protocol::velocity(id, impulse));
+                if matches!(mob.kind, 52 | 57 | 58 | 59 | 95) {
+                    tag.insert("KousakaOpponent".into(), Value::String(name.to_owned()));
+                    tag.insert("Anger".into(), Value::Short(600));
+                    if mob.kind == 95 {
+                        tag.insert("Angry".into(), Value::Byte(1));
+                    }
+                }
+            }
             tag.insert("Health".into(), Value::Short(hp as i16));
             tag.insert("HurtTime".into(), Value::Short(10));
             2
         } else {
             packet.push(3);
-            entities.remove(index);
-            if mob.kind == 90 && mob.age >= 0 {
-                let count =
-                    getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))? % 3;
-                let mut pos = mob.pos;
-                pos[1] += 0.25;
-                for _ in 0..count {
-                    let item = Item::new(319, 1, 0);
-                    let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
-                    drops.push((i, pos, item));
-                }
+            tag.insert("Health".into(), Value::Short(0));
+            tag.insert("DeathTime".into(), Value::Short(1));
+            tag.remove("KousakaRecoil");
+            let mut pos = mob.pos;
+            pos[1] += 0.25;
+            for item in loot::loot(mob, attacker.is_some())? {
+                let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
+                drops.push((i, pos, item));
             }
             3
         };
-        self.save_batch([&chunk])?;
-        if status == 2 {
-            self.reacting_mobs.insert(id, key);
+        if status == 3 && matches!(mob.kind, 55 | 62) && mob.variant > 1 {
+            self.split_slime(mob, key, chunk)?;
         } else {
+            self.save_batch([&chunk])?;
+            self.columns.insert(key, chunk);
+        }
+        if status == 2 && attacker.is_some() {
+            self.reacting_mobs.insert(id, key);
+        } else if status == 3 {
             self.reacting_mobs.remove(&id);
-            self.entity_removed(key, index);
             for (i, pos, item) in drops {
                 self.register_drop(key, i, pos, item, 10, [0.; 3]);
             }
-            if mob_list(&chunk.level).next().is_none() {
-                self.mob_columns.remove(&key);
-            }
         }
-        self.columns.insert(key, chunk);
         self.revision += 1;
         Ok(Some((key, packet)))
     }
@@ -385,112 +455,226 @@ impl World {
         ticks: u32,
         players: &[MobPlayer],
         clock: i64,
-    ) -> Result<Vec<(i32, [f64; 3])>> {
-        let mut bites = Vec::new();
+        day: i64,
+    ) -> Result<MobEvents> {
+        use brain::Action;
+        let mut out = MobEvents::default();
         if players.is_empty() {
-            return Ok(bites);
+            return Ok(out);
         }
         let mobs: Vec<_> = self.loaded_mobs().collect();
-        for mob in mobs {
-            if self.reacting_mobs.contains_key(&mob.id) {
-                continue;
-            }
-            let Some((key, index, _)) = self.locate_mob(mob.id) else {
-                continue;
-            };
+        let mut strikes = Vec::new();
+        for snapshot in &mobs {
+            let key = combat::column(snapshot.pos);
             if !players
                 .iter()
-                .any(|p| (mob.pos[0] - p.pos[0]).abs() < 40. && (mob.pos[2] - p.pos[2]).abs() < 40.)
+                .any(|p| combat::distance(p.pos, snapshot.pos) < 56.)
             {
                 continue;
             }
-            self.load(key)?;
-            let mut next = mob.pos;
-            let nearest = players
-                .iter()
-                .filter(|p| p.held == 296 && matches!(mob.kind, 90..=93 | 96))
-                .map(|p| (&p.pos, (p.pos[0] - next[0]).hypot(p.pos[2] - next[2])))
-                .filter(|(p, d)| *d < 10. && (p[1] - next[1]).abs() < 3.)
-                .min_by(|a, b| a.1.total_cmp(&b.1));
-            let phase = clock / 100 + i64::from(mob.id);
-            let direction = match nearest {
-                Some((p, d)) if d > 1.75 => Some(((p[0] - next[0]) / d, (p[2] - next[2]) / d)),
-                None if phase.rem_euclid(4) == 0 && !matches!(mob.kind, 55 | 56 | 62 | 94) => {
-                    let a = (phase as f64 * 2.4).rem_euclid(std::f64::consts::TAU);
-                    Some((a.cos(), a.sin()))
-                }
-                _ => None,
+            let Some((index, mut t, mob)) = self
+                .columns
+                .get(&key)
+                .and_then(|c| mob_list(&c.level).find(|(_, _, m)| m.id == snapshot.id))
+                .map(|(i, t, m)| (i, t.clone(), m))
+            else {
+                continue;
             };
-            let mut yaw = mob.yaw;
-            let pursuit = if mob.kind == 54 && !self.creative {
-                self.zombie_pursuit(&mob, players, ticks)
+            let number = |name: &str| t.get(name).and_then(Value::as_i64).unwrap_or(0);
+            let dt = i64::from(ticks);
+            if mob.health <= 0 {
+                let age = number("DeathTime") + dt;
+                if age >= 20 {
+                    self.columns
+                        .get_mut(&key)
+                        .unwrap()
+                        .level
+                        .entities()?
+                        .remove(index);
+                    self.entity_removed(key, index);
+                    if mob_list(&self.columns[&key].level).next().is_none() {
+                        self.mob_columns.remove(&key);
+                    }
+                    self.dirty_timers.insert(key);
+                } else {
+                    t.insert("DeathTime".into(), Value::Short(age as i16));
+                    self.store_moved_mob(key, index, key, t)?;
+                }
+                continue;
+            }
+            let old_fire = number("Fire");
+            let old_fuse = number("KousakaFuse");
+            let mut cooldown = number("AttackTime");
+            let hurt = number("HurtTime");
+            let anger = number("Anger");
+            let old_burn = number("KousakaFireTicks");
+            let feet = BlockPos {
+                x: mob.pos[0].floor() as i32,
+                y: mob.pos[1].floor() as u8,
+                z: mob.pos[2].floor() as i32,
+            };
+            let wet = matches!(self.block(feet).0, 8 | 9);
+            let sunny = matches!(mob.kind, 51 | 54) && !wet && self.in_sun(&mob, day);
+            let fire = if wet {
+                -1
+            } else if sunny {
+                160
             } else {
-                None
+                (old_fire - dt).max(-1)
             };
-            if let Some(p) = &pursuit {
-                next = p.pos;
-                yaw = p.yaw;
-            } else if let Some((dx, dz)) = direction {
-                let distance = 0.06 * f64::from(ticks.min(10));
-                let x = next[0] + dx * distance;
-                let z = next[2] + dz * distance;
-                let feet = BlockPos {
-                    x: x.floor() as i32,
-                    y: next[1].floor() as u8,
-                    z: z.floor() as i32,
-                };
-                if self.load(feet.column())?
-                    && (mob.kind != 54 || self.zombie_can_stand(x, next[1], z))
-                    && matches!(self.block(feet).0, 0 | 70 | 72)
-                    && feet
-                        .adjacent(0)
-                        .is_some_and(|p| opacity(self.block(p).0) == 15)
+            let burn = if fire > 0 { old_burn + dt } else { 0 };
+            let burning_damage = burn / 20;
+            if fire != old_fire || old_burn != burn % 20 {
+                t.insert("Fire".into(), Value::Short(fire as i16));
+                t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
+            }
+            let mut changed = fire != old_fire || old_burn != burn % 20;
+            if anger > 0 {
+                t.insert("Anger".into(), Value::Short((anger - dt).max(0) as i16));
+                if anger <= dt {
+                    t.remove("Angry");
+                    t.remove("KousakaOpponent");
+                }
+                changed = true;
+            }
+            if mob.kind == 93 && mob.age >= 0 {
+                self.tick_chicken(key, index, &mob, &mut t, ticks)?;
+                changed = true;
+            }
+            let reacting = self.reacting_mobs.contains_key(&mob.id);
+            let mut dest = key;
+            if !reacting {
+                let mut decision = self.decide(&mob, players, &mobs, day, clock, ticks);
+                if matches!(mob.kind, 55 | 62) && clock / 10 % 2 == 0 {
+                    let angle = f64::from(decision.yaw).to_radians();
+                    let impulse = [
+                        -0.3 * angle.sin(),
+                        if mob.kind == 62 {
+                            0.42 + 0.07 * f64::from(mob.variant)
+                        } else {
+                            0.42
+                        },
+                        0.3 * angle.cos(),
+                    ];
+                    t.insert("KousakaRecoil".into(), Value::Byte(1));
+                    t.insert(
+                        "Motion".into(),
+                        Value::List(impulse.map(Value::Double).to_vec()),
+                    );
+                    t.insert("OnGround".into(), Value::Byte(0));
+                    self.reacting_mobs.insert(mob.id, key);
+                    decision.pos = mob.pos;
+                    changed = true;
+                }
+                if mob.kind == 58
+                    && wet
+                    && let Some(safe) = self.escape_water(&mob)
                 {
-                    next[0] = x;
-                    next[2] = z;
-                    yaw = (-dx.atan2(dz)).to_degrees() as f32;
+                    decision.pos = safe;
+                    decision.action = None;
+                    strikes.push((mob.id, 1));
+                }
+                if mob.kind == 58
+                    && let Some(name) = decision.gaze
+                {
+                    t.insert("KousakaOpponent".into(), Value::String(name));
+                    t.insert("Anger".into(), Value::Short(600));
+                    changed = true;
+                }
+                let swelling = matches!(decision.action, Some(Action::Swell));
+                let fuse = if swelling {
+                    if old_fuse == 0 {
+                        1
+                    } else {
+                        (old_fuse + dt).min(30)
+                    }
+                } else {
+                    (old_fuse - dt).max(0)
+                };
+                if fuse >= 30 {
+                    self.explode(mob.pos, 3., Some(&mob), players, &mut out)?;
+                    continue;
+                }
+                if fuse != old_fuse || mob.swelling != swelling {
+                    t.insert("KousakaFuse".into(), Value::Short(fuse as i16));
+                    t.insert("KousakaSwelling".into(), Value::Byte(i8::from(swelling)));
+                    changed = true;
+                }
+                let previous = cooldown;
+                cooldown = (cooldown - dt).max(0);
+                if cooldown == 0 {
+                    match decision.action {
+                        Some(Action::Melee(id, amount)) => {
+                            out.hits.push((
+                                id,
+                                crate::play::Hit {
+                                    amount,
+                                    source: decision.pos,
+                                    impulse: None,
+                                },
+                            ));
+                            cooldown = 20;
+                        }
+                        Some(Action::Shoot(target, kind)) => {
+                            self.shoot(&mob, target, kind, &mut out);
+                            cooldown = match kind {
+                                60 => 60,
+                                63 => 60,
+                                64 => {
+                                    let burst =
+                                        t.get("KousakaBurst").and_then(Value::as_i64).unwrap_or(0);
+                                    t.insert(
+                                        "KousakaBurst".into(),
+                                        Value::Byte(((burst + 1) % 3) as i8),
+                                    );
+                                    if burst < 2 { 10 } else { 100 }
+                                }
+                                _ => 50,
+                            };
+                        }
+                        Some(Action::StrikeMob(id, damage)) => {
+                            strikes.push((id, damage));
+                            cooldown = 20;
+                        }
+                        _ => {}
+                    }
+                }
+                if previous != cooldown {
+                    t.insert("AttackTime".into(), Value::Short(cooldown as i16));
+                    changed = true;
+                }
+                if hurt > 0 {
+                    t.insert("HurtTime".into(), Value::Short((hurt - dt).max(0) as i16));
+                    changed = true;
+                }
+                if decision.pos != mob.pos || decision.yaw != mob.yaw {
+                    dest = combat::column(decision.pos);
+                    t.insert(
+                        "Pos".into(),
+                        Value::List(decision.pos.map(Value::Double).to_vec()),
+                    );
+                    t.insert(
+                        "Rotation".into(),
+                        Value::List(vec![Value::Float(decision.yaw), Value::Float(0.)]),
+                    );
+                    changed = true;
                 }
             }
-            let dest = (
-                (next[0].floor() as i32).div_euclid(16),
-                (next[2].floor() as i32).div_euclid(16),
-            );
-            let mut t = match &self.columns[&key].level.extra["Entities"] {
-                Value::List(e) => match &e[index] {
-                    Value::Compound(t) => t.clone(),
-                    _ => unreachable!(),
-                },
-                _ => unreachable!(),
-            };
-            let hurt = t
-                .get("HurtTime")
-                .and_then(Value::as_i64)
-                .unwrap_or(0)
-                .max(0);
-            let previous_attack = t.get("AttackTime").and_then(Value::as_i64).unwrap_or(0);
-            let mut cooldown = (previous_attack - i64::from(ticks)).max(0);
-            if cooldown == 0
-                && let Some(victim) = pursuit.and_then(|p| p.victim)
-            {
-                bites.push((victim, next));
-                cooldown = 20;
+            if changed {
+                self.store_moved_mob(key, index, dest, t)?;
             }
-            if next == mob.pos && yaw == mob.yaw && hurt == 0 && cooldown == previous_attack {
-                continue;
+            if burning_damage > 0 && !matches!(mob.kind, 56 | 57 | 61 | 62) {
+                strikes.push((mob.id, burning_damage.min(20) as i16));
             }
-            t.insert("AttackTime".into(), Value::Short(cooldown as i16));
-            t.insert(
-                "HurtTime".into(),
-                Value::Short((hurt - i64::from(ticks)).max(0) as i16),
-            );
-            t.insert("Pos".into(), Value::List(next.map(Value::Double).to_vec()));
-            t.insert(
-                "Rotation".into(),
-                Value::List(vec![Value::Float(yaw), Value::Float(0.)]),
-            );
-            self.store_moved_mob(key, index, dest, t)?;
         }
-        Ok(bites)
+        for (id, amount) in strikes {
+            if let Some((k, i, m)) = self.locate_mob(id)
+                && let Some(packet) = self.damage_mob(k, i, &m, amount, None)?
+            {
+                out.packets.push(packet);
+            }
+        }
+        Ok(out)
     }
     fn store_moved_mob(&mut self, key: Coord, index: usize, dest: Coord, t: Tags) -> Result<()> {
         if dest == key {
@@ -612,7 +796,7 @@ impl World {
             if night && light > 7 {
                 continue;
             }
-            let id = self.entity_id();
+            let id = self.mob_id();
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());

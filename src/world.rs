@@ -11,7 +11,7 @@ mod mining;
 mod mob;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
-pub(crate) use mob::MobPlayer;
+pub(crate) use mob::{MobEvents, MobPlayer};
 mod sign;
 mod storage;
 mod switch;
@@ -268,6 +268,8 @@ pub struct World {
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
+    next_mob_id: i32,
+    projectiles: Vec<mob::Projectile>,
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     next_passive: i64,
@@ -368,6 +370,8 @@ impl World {
             columns: HashMap::new(),
             ground: HashMap::new(),
             next_drop_id: -2,
+            next_mob_id: 1 << 30,
+            projectiles: Vec::new(),
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             next_passive: 0,

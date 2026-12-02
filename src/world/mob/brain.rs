@@ -1,0 +1,410 @@
+//! First-pass species decisions and movement through the loaded world.
+use super::{
+    BlockPos, Mob, MobPlayer, World,
+    combat::{column, distance},
+};
+use crate::world::ground::motion::extent;
+
+pub(super) enum Action {
+    Melee(i32, i16),
+    Shoot([f64; 3], u8),
+    Swell,
+    StrikeMob(i32, i16),
+}
+pub(super) struct Decision {
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub action: Option<Action>,
+    pub gaze: Option<String>,
+}
+
+impl World {
+    pub(super) fn can_stand(&self, mob: &Mob, x: f64, y: f64, z: f64) -> bool {
+        if !(1.0..254.).contains(&y) {
+            return false;
+        }
+        let [w, h, _] = mob.half_size();
+        for cx in (x - w).floor() as i32..=(x + w).floor() as i32 {
+            for cz in (z - w).floor() as i32..=(z + w).floor() as i32 {
+                let feet = BlockPos {
+                    x: cx,
+                    y: y.floor() as u8,
+                    z: cz,
+                };
+                if !self.contains(feet) {
+                    return false;
+                }
+                let (floor, m) = self.block(feet.adjacent(0).unwrap());
+                if !extent(floor, m).is_some_and(|(_, top)| top == 1.) {
+                    return false;
+                }
+                for cy in feet.y..=(y + 2. * h).floor() as u8 {
+                    let (id, m) = self.block(BlockPos { y: cy, ..feet });
+                    if extent(id, m).is_some_and(|(lo, hi)| {
+                        y < f64::from(cy) + hi && y + 2. * h > f64::from(cy) + lo
+                    }) {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub(super) fn in_sun(&self, m: &Mob, day: i64) -> bool {
+        let time = day.rem_euclid(24000);
+        if (12000..=23500).contains(&time) {
+            return false;
+        }
+        let [x, y, z] = m.pos;
+        let i = (x.floor() as i32).rem_euclid(16) + 16 * (z.floor() as i32).rem_euclid(16);
+        self.columns
+            .get(&column(m.pos))
+            .is_some_and(|c| y + 0.5 >= f64::from(c.level.height_map[i as usize]))
+    }
+    fn sees(&self, from: &Mob, to: [f64; 3]) -> bool {
+        let mut eye = from.pos;
+        eye[1] += from.half_size()[1] * 1.7;
+        self.clear_ray(eye, [to[0], to[1] + 1.3, to[2]])
+    }
+    pub(super) fn escape_water(&self, m: &Mob) -> Option<[f64; 3]> {
+        let bits = getrandom::u32().ok()?;
+        let angle = f64::from(bits) * std::f64::consts::TAU / f64::from(u32::MAX);
+        for i in 0..16 {
+            let heading = angle + f64::from(i) * 2.4;
+            let radius = 4. + f64::from(i % 8);
+            let x = (m.pos[0] + radius * heading.cos()).floor() + 0.5;
+            let z = (m.pos[2] + radius * heading.sin()).floor() + 0.5;
+            for offset in [0., -1., 1., -2., 2.] {
+                let y = m.pos[1].floor() + offset;
+                let feet = BlockPos {
+                    x: x.floor() as i32,
+                    y: y as u8,
+                    z: z.floor() as i32,
+                };
+                if self.block(feet).0 == 0 && self.can_stand(m, x, y, z) {
+                    return Some([x, y, z]);
+                }
+            }
+        }
+        None
+    }
+    fn ground_step(&self, m: &Mob, pos: [f64; 3], dx: f64, dz: f64) -> [f64; 3] {
+        // Try straight ahead and then either side around a corner. Step up one block or descend one.
+        for (x, z) in [(dx, dz), (dx, 0.), (0., dz)] {
+            if x == 0. && z == 0. {
+                continue;
+            }
+            for rise in [0., 1., -1.] {
+                let p = [pos[0] + x, pos[1] + rise, pos[2] + z];
+                if self.can_stand(m, p[0], p[1], p[2]) {
+                    return p;
+                }
+            }
+        }
+        pos
+    }
+
+    pub(super) fn decide(
+        &self,
+        m: &Mob,
+        players: &[MobPlayer],
+        mobs: &[Mob],
+        day: i64,
+        clock: i64,
+        ticks: u32,
+    ) -> Decision {
+        let mut result = Decision {
+            pos: m.pos,
+            yaw: m.yaw,
+            action: None,
+            gaze: None,
+        };
+        let mut target = None;
+        let mut away = false;
+        let mut stop = 1.;
+        let mut speed = 0.14;
+        let mut reach = 1.5;
+        let mut damage = 0;
+        let mut ranged = None;
+        let mut enemy = None;
+        let mut quarry = None;
+        let mut has_target = true;
+        let nearest = |radius: f64, accept: &dyn Fn(&MobPlayer) -> bool| {
+            players
+                .iter()
+                .filter(|p| accept(p))
+                .map(|p| (p, distance(m.pos, p.pos)))
+                .filter(|(p, d)| *d < radius && self.sees(m, p.pos))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(p, _)| p)
+        };
+        let nearby_mob = |radius: f64, accept: &dyn Fn(u8) -> bool| {
+            mobs.iter()
+                .filter(|n| n.id != m.id && n.health > 0 && accept(n.kind))
+                .map(|n| (n, distance(m.pos, n.pos)))
+                .filter(|(n, d)| *d < radius && self.sees(m, n.pos))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+                .map(|(n, _)| n)
+        };
+        let opponent =
+            |p: &MobPlayer| m.opponent.is_empty() || m.opponent.eq_ignore_ascii_case(&p.name);
+        match m.kind {
+            50 => {
+                enemy = nearest(16., &|_| true);
+                stop = if m.swelling { 7. } else { 2.5 };
+            }
+            51 | 56 | 61 => {
+                let (kind, radius, range) = match m.kind {
+                    51 => (60, 16., 10.),
+                    56 => (63, 40., 24.),
+                    _ => (64, 20., 14.),
+                };
+                enemy = nearest(radius, &|_| true);
+                ranged = Some(kind);
+                stop = range;
+            }
+            52 | 59 => {
+                if !self.in_sun(m, day) || m.aggro || m.kind == 59 {
+                    enemy = nearest(16., &|_| true);
+                }
+                damage = 2;
+                reach = 2.;
+                speed = 0.17;
+            }
+            54 => {
+                enemy = nearest(16., &|_| true);
+                damage = 3;
+                if self.creative || enemy.is_none() {
+                    quarry = nearby_mob(16., &|k| k == 120);
+                }
+            }
+            55 | 62 => {
+                enemy = nearest(16., &|_| true);
+                damage = if m.kind == 62 {
+                    i16::from(m.variant) + 2
+                } else if m.variant > 1 {
+                    i16::from(m.variant)
+                } else {
+                    0
+                };
+                speed = 0.11;
+                reach = 0.8 + f64::from(m.variant) * 0.55;
+            }
+            57 => {
+                if m.aggro {
+                    enemy = nearest(16., &opponent);
+                }
+                damage = 5;
+            }
+            58 => {
+                enemy = nearest(24., &|p| {
+                    if m.aggro {
+                        opponent(p)
+                    } else {
+                        looking_at(p, m)
+                    }
+                });
+                if !self.creative
+                    && !m.aggro
+                    && let Some(p) = enemy
+                {
+                    result.gaze = Some(p.name.clone());
+                }
+                damage = 4;
+                speed = 0.22;
+            }
+            60 => {
+                enemy = nearest(16., &|_| true);
+                damage = 1;
+                speed = 0.11;
+            }
+            63 => {
+                enemy = nearest(40., &|_| true);
+                damage = 6;
+                speed = 0.6;
+                reach = 4.;
+            }
+            90..=93 | 96 => {
+                target = nearest(10., &|p| p.held == 296).map(|p| p.pos);
+                stop = 1.75;
+                speed = 0.06;
+            }
+            94 => {
+                speed = 0.07;
+            }
+            95 => {
+                if m.flags & 1 != 0 {
+                    return result;
+                }
+                if m.aggro {
+                    enemy = nearest(16., &opponent);
+                    damage = 2;
+                } else if !m.owner.is_empty() {
+                    target =
+                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner)).map(|p| p.pos);
+                    stop = 2.;
+                } else {
+                    quarry = nearby_mob(12., &|k| k == 91);
+                    damage = 2;
+                }
+            }
+            97 | 99 => {
+                quarry = nearby_mob(16., &|k| {
+                    if m.kind == 97 {
+                        k == 61 || k == 54 || k == 51
+                    } else {
+                        matches!(k, 51 | 52 | 54 | 55 | 59 | 60 | 62)
+                    }
+                });
+                damage = if m.kind == 99 { 10 } else { 0 };
+                if m.kind == 97 {
+                    stop = 8.;
+                    ranged = Some(61);
+                }
+            }
+            98 => {
+                if m.flags & 1 != 0 {
+                    return result;
+                }
+                if m.owner.is_empty() {
+                    if let Some(p) = nearest(10., &|p| p.held == 349) {
+                        target = Some(p.pos);
+                        stop = 2.;
+                        speed = 0.06;
+                    } else if let Some(p) = nearest(10., &|_| true) {
+                        target = Some(p.pos);
+                        away = true;
+                        speed = 0.22;
+                    } else {
+                        quarry = nearby_mob(12., &|k| k == 93);
+                        damage = 3;
+                    }
+                } else {
+                    target =
+                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner)).map(|p| p.pos);
+                    stop = 2.;
+                }
+            }
+            120 => {
+                if let Some(z) = nearby_mob(12., &|k| k == 54) {
+                    target = Some(z.pos);
+                    away = true;
+                    speed = 0.2;
+                }
+            }
+            _ => return result,
+        }
+        if self.creative {
+            enemy = None;
+        }
+        if let Some(p) = enemy {
+            target = Some(p.pos);
+        }
+        if let Some(n) = quarry {
+            target = Some(n.pos);
+        }
+        if target.is_none() {
+            let phase = clock.div_euclid(100) + i64::from(m.id);
+            if phase.rem_euclid(4) != 0 && !matches!(m.kind, 55 | 56 | 62 | 63 | 94) {
+                return result;
+            }
+            let angle = (phase as f64 * 2.4).rem_euclid(std::f64::consts::TAU);
+            target = Some([
+                m.pos[0] + 8. * angle.cos(),
+                m.pos[1],
+                m.pos[2] + 8. * angle.sin(),
+            ]);
+            speed = 0.06;
+            has_target = false;
+        }
+        let t = target.unwrap();
+        let dx = t[0] - m.pos[0];
+        let dz = t[2] - m.pos[2];
+        let d = dx.hypot(dz);
+        let sign = if away { -1. } else { 1. };
+        if d > 0.001 {
+            result.yaw = (-(sign * dx).atan2(sign * dz)).to_degrees() as f32;
+            for _ in 0..ticks.min(10) {
+                let mut step = speed;
+                if !away {
+                    step = (distance([t[0], 0., t[2]], [result.pos[0], 0., result.pos[2]]) - stop)
+                        .clamp(0., speed);
+                }
+                if step == 0. {
+                    break;
+                }
+                let (sx, sz) = (sign * dx / d * step, sign * dz / d * step);
+                if matches!(m.kind, 56 | 63 | 94) || m.kind == 61 && has_target {
+                    let y = if m.kind == 94 {
+                        t[1] + (clock as f64 * 0.018).sin()
+                    } else {
+                        t[1] + if m.kind == 63 { 2. } else { 1.5 }
+                    };
+                    let mut next = [
+                        result.pos[0] + sx,
+                        result.pos[1] + (y - result.pos[1]).clamp(-step, step),
+                        result.pos[2] + sz,
+                    ];
+                    if m.kind == 94 {
+                        let p = BlockPos {
+                            x: next[0].floor() as i32,
+                            y: next[1].floor() as u8,
+                            z: next[2].floor() as i32,
+                        };
+                        if !matches!(self.block(p).0, 8 | 9) {
+                            break;
+                        }
+                    } else {
+                        if self.projectile_blocked([next[0], next[1] + 0.1, next[2]]) {
+                            next = result.pos;
+                        }
+                        if !self.columns.contains_key(&column(next)) {
+                            break;
+                        }
+                    }
+                    result.pos = next;
+                } else {
+                    result.pos = self.ground_step(m, result.pos, sx, sz);
+                }
+            }
+        }
+        if !has_target {
+            return result;
+        }
+        let d = distance(result.pos, t);
+        if m.kind == 50 && enemy.is_some() && d < if m.swelling { 7. } else { 3. } {
+            result.action = Some(Action::Swell);
+        } else if let Some(kind) = ranged
+            && d <= stop + 1.
+        {
+            result.action = Some(Action::Shoot(t, kind));
+        } else if damage > 0 && d < reach {
+            if let Some(p) = enemy {
+                result.action = Some(Action::Melee(p.id, damage));
+            } else if let Some(n) = quarry {
+                result.action = Some(Action::StrikeMob(n.id, damage));
+            }
+        }
+        result
+    }
+}
+fn looking_at(p: &MobPlayer, m: &Mob) -> bool {
+    let [yaw, pitch] = p.look.map(|a| f64::from(a).to_radians());
+    let dir = [
+        -yaw.sin() * pitch.cos(),
+        -pitch.sin(),
+        yaw.cos() * pitch.cos(),
+    ];
+    let delta = [
+        m.pos[0] - p.pos[0],
+        m.pos[1] + 2.55 - p.pos[1] - 1.62,
+        m.pos[2] - p.pos[2],
+    ];
+    let d = distance(delta, [0.; 3]).max(0.01);
+    dir.into_iter()
+        .zip(delta)
+        .map(|(v, w)| v * w / d)
+        .sum::<f64>()
+        > 1. - 0.025 / d
+}

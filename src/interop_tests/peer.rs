@@ -25,7 +25,25 @@ struct DropSpawn {
     id: i32,
     pos: [i32; 3],
 }
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct WireObject {
+    pub id: i32,
+    pub kind: u8,
+    pub owner: i32,
+    pub pos: [i32; 3],
+    pub motion: Option<[i16; 3]>,
+}
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Blast {
+    pub center: [f64; 3],
+    pub radius: f32,
+    pub cells: Vec<[i8; 3]>,
+}
 pub(super) struct Peer {
+    pub(super) objects: Vec<WireObject>,
+    pub(super) blasts: Vec<Blast>,
+    pub(super) fields: HashMap<i32, HashMap<u8, i32>>,
+    pub(super) removed: Vec<i32>,
     drops: Vec<DropSpawn>,
     beds: Vec<(i32, [i32; 3])>,
     animations: Vec<(i32, u8)>,
@@ -129,6 +147,10 @@ impl Peer {
             }
         }
         let mut peer = Self {
+            objects: vec![],
+            blasts: vec![],
+            fields: HashMap::new(),
+            removed: vec![],
             drops: vec![],
             beds: vec![],
             animations: vec![],
@@ -249,7 +271,10 @@ impl Peer {
                     let pig = self.read_mob().await?;
                     self.pigs.push(pig);
                 }
-                0x1d => skip(&mut self.socket, 4).await?,
+                0x1d => self.removed.push(self.socket.read_i32().await?),
+                0x17 => self.read_object().await?,
+                0x28 => self.update_fields().await?,
+                0x3c => self.read_blast().await?,
                 _ => anyhow::bail!("unexpected packet {id:#x}"),
             }
         }
@@ -648,15 +673,7 @@ pub(super) struct PeerMob {
     pub meta: HashMap<u8, i32>,
 }
 impl Peer {
-    async fn read_mob(&mut self) -> Result<PeerMob> {
-        let id = self.socket.read_i32().await?;
-        let kind = self.socket.read_u8().await?;
-        let pos = [
-            self.socket.read_i32().await?,
-            self.socket.read_i32().await?,
-            self.socket.read_i32().await?,
-        ];
-        skip(&mut self.socket, 3).await?;
+    async fn read_fields(&mut self) -> Result<HashMap<u8, i32>> {
         let mut meta = HashMap::new();
         loop {
             let header = self.socket.read_u8().await?;
@@ -675,6 +692,101 @@ impl Peer {
             };
             meta.insert(header & 31, val);
         }
+        Ok(meta)
+    }
+    async fn update_fields(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let fields = self.read_fields().await?;
+        self.fields.entry(id).or_default().extend(fields);
+        Ok(())
+    }
+    pub(super) async fn field(&mut self, id: i32, index: u8, value: i32) -> Result<()> {
+        while self.fields.get(&id).and_then(|f| f.get(&index)) != Some(&value) {
+            self.packet(0x28).await?;
+            self.update_fields().await?;
+        }
+        Ok(())
+    }
+    pub(super) async fn read_object(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let kind = self.socket.read_u8().await?;
+        let mut pos = [0; 3];
+        for n in &mut pos {
+            *n = self.socket.read_i32().await?;
+        }
+        let owner = self.socket.read_i32().await?;
+        let motion = if owner > 0 {
+            Some([
+                self.socket.read_i16().await?,
+                self.socket.read_i16().await?,
+                self.socket.read_i16().await?,
+            ])
+        } else {
+            None
+        };
+        self.objects.push(WireObject {
+            id,
+            kind,
+            owner,
+            pos,
+            motion,
+        });
+        Ok(())
+    }
+    pub(super) async fn object(&mut self, kind: u8, owner: i32) -> Result<WireObject> {
+        loop {
+            if let Some(o) = self
+                .objects
+                .iter()
+                .find(|o| o.kind == kind && o.owner == owner)
+            {
+                return Ok(o.clone());
+            }
+            self.packet(0x17).await?;
+            self.read_object().await?;
+        }
+    }
+    async fn read_blast(&mut self) -> Result<()> {
+        let mut center = [0.; 3];
+        for n in &mut center {
+            *n = self.socket.read_f64().await?;
+        }
+        let radius = self.socket.read_f32().await?;
+        let n = self.socket.read_i32().await?;
+        ensure!((0..=65536).contains(&n));
+        let mut cells = Vec::new();
+        for _ in 0..n {
+            cells.push([
+                self.socket.read_i8().await?,
+                self.socket.read_i8().await?,
+                self.socket.read_i8().await?,
+            ]);
+        }
+        self.blasts.push(Blast {
+            center,
+            radius,
+            cells,
+        });
+        Ok(())
+    }
+    pub(super) async fn blast(&mut self) -> Result<Blast> {
+        if self.blasts.is_empty() {
+            self.packet(0x3c).await?;
+            self.read_blast().await?;
+        }
+        Ok(self.blasts.remove(0))
+    }
+    async fn read_mob(&mut self) -> Result<PeerMob> {
+        let id = self.socket.read_i32().await?;
+        let kind = self.socket.read_u8().await?;
+        let pos = [
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+        ];
+        skip(&mut self.socket, 3).await?;
+        let meta = self.read_fields().await?;
+        self.fields.insert(id, meta.clone());
         self.movement.insert(id, pos);
         Ok(PeerMob {
             id,

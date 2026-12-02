@@ -46,7 +46,7 @@ pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose) -> [f64; 3] {
 }
 
 impl Mob {
-    fn half_size(&self) -> [f64; 3] {
+    pub(super) fn half_size(&self) -> [f64; 3] {
         let (width, height) = match self.kind {
             50 => (0.6, 1.7),
             52 => (1.4, 0.9),
@@ -57,6 +57,9 @@ impl Mob {
             }
             56 => (4., 4.),
             58 => (0.6, 2.9),
+            63 => (16., 8.),
+            97 => (0.4, 1.8),
+            99 => (1.4, 2.9),
             60 => (0.3, 0.7),
             90 => (0.9, 0.9),
             91 => (0.9, 1.3),

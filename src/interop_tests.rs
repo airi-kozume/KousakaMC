@@ -72,6 +72,7 @@ impl Running {
 }
 
 mod courtyard;
+mod encounters;
 mod items;
 mod morning;
 mod peer;

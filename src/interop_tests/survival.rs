@@ -6,7 +6,7 @@ use crate::{
     world::World,
 };
 
-fn fixture(dir: &Path, rows: Vec<(&str, PlayerState)>) -> Result<()> {
+pub(super) fn fixture(dir: &Path, rows: Vec<(&str, PlayerState)>) -> Result<()> {
     let world = World::open_mode(dir, Some(Mode::Survival))?;
     for (name, state) in rows {
         world.save_player(

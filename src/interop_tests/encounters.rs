@@ -1,0 +1,553 @@
+//! Encounters played over two independent TCP connections in disposable worlds.
+use super::*;
+use crate::inventory::{Item, PlayerState};
+
+#[tokio::test]
+async fn chicken_and_sheep_leave_collectible_persistent_loot() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Rancher").await?;
+        let mut b = Peer::join(game.addr, "Counter").await?;
+        b.travel([4.5, 4., 8.5], false).await?;
+        for (species, item) in [(93, 365), (91, 35)] {
+            let z = if species == 91 { 18 } else { 8 };
+            a.travel([9.5, 4., f64::from(z) + 0.5], false).await?;
+            a.select(383, species).await?;
+            a.use_face(12, 3, z, 1).await?;
+            let mob = a.mob().await?;
+            assert_eq!(b.mob().await?.id, mob.id);
+            a.select(276, 0).await?;
+            a.attack(mob.id).await?;
+            if species == 91 {
+                b.status(mob.id, 2).await?;
+                tokio::time::sleep(Duration::from_millis(700)).await;
+                a.fence().await?;
+                let pos = a.movement[&mob.id].map(|x| f64::from(x) / 32.);
+                a.travel([pos[0] - 2.5, pos[1], pos[2]], false).await?;
+                a.attack(mob.id).await?;
+            }
+            let stack = (
+                item,
+                1,
+                if species == 91 {
+                    mob.meta[&16] as i16 & 15
+                } else {
+                    0
+                },
+            );
+            a.status(mob.id, 3).await?;
+            b.status(mob.id, 3).await?;
+            let (id, [x, y, z]) = a.spawned_item(stack).await?;
+            let (other, [ox, oy, oz]) = b.spawned_item(stack).await?;
+            assert_eq!((id, x, z), (other, ox, oz));
+            assert!(y.abs_diff(oy) <= 10);
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Counter").await?;
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        for item in [365, 35] {
+            let drop = c.spawned_item((item, 1, 0)).await?;
+            assert_eq!(b.spawned_item((item, 1, 0)).await?.0, drop.0);
+            c.travel(drop.1.map(|x| f64::from(x) / 32.), false).await?;
+            let collector = c.entity;
+            for p in [&mut b, &mut c] {
+                p.collected(drop.0, collector).await?;
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn skeleton_shoots_a_survival_player_and_burns_in_daylight() -> Result<()> {
+    timeout(Duration::from_secs(36), async {
+        let dir = tempfile::tempdir()?;
+        let mut kit = PlayerState::empty();
+        kit.slots[36] = Some(Item::new(383, 1, 51));
+        kit.life.food = 17;
+        survival::fixture(dir.path(), vec![("walker", kit)])?;
+        let game = Running::with_operators(dir.path(), &["Walker"]).await?;
+        let mut a = Peer::join(game.addr, "Walker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        b.travel([-6.5, 4., 8.5], false).await?;
+        a.chat("/time set 15500").await?;
+        a.fence().await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.use_face(11, 3, 8, 1).await?;
+        a.travel([18.5, 4., 8.5], false).await?;
+        let m = a.mob().await?;
+        assert_eq!((m.kind, b.mob().await?.id), (51, m.id));
+        let o = a.object(60, m.id).await?;
+        assert_eq!(b.object(60, m.id).await?, o);
+        assert!(o.motion.unwrap()[0] > 10000);
+        assert_eq!(a.health().await?.0, 18);
+        b.status(a.entity, 2).await?;
+        a.chat("/time set 6000").await?;
+        a.travel([34.5, 4., 8.5], false).await?;
+        b.travel([-15.5, 4., 8.5], false).await?;
+        for p in [&mut a, &mut b] {
+            p.field(m.id, 0, 1).await?;
+            p.status(m.id, 2).await?;
+        }
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        let seen = c.mob().await?;
+        assert_eq!((seen.id, seen.meta[&0]), (m.id, 1));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let seen = b.mob().await?;
+        assert_eq!((seen.kind, seen.meta[&0]), (51, 1));
+        b.status(seen.id, 2).await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        let mut kit = PlayerState::empty();
+        kit.slots[36] = Some(Item::new(383, 1, 50));
+        survival::fixture(dir.path(), vec![("walker", kit)])?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Walker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        b.travel([-5.5, 4., 8.5], false).await?;
+        b.fence().await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        a.use_face(10, 3, 8, 1).await?;
+        let m = a.mob().await?;
+        assert_eq!((m.kind, b.mob().await?.id), (50, m.id));
+        a.field(m.id, 16, 1).await?;
+        b.field(m.id, 16, 1).await?;
+        a.travel([23.5, 4., 8.5], false).await?;
+        b.field(m.id, 16, -1).await?;
+        a.field(m.id, 16, -1).await?;
+        tokio::time::sleep(Duration::from_millis(750)).await;
+        a.travel([9.5, 4., 8.5], false).await?;
+        b.field(m.id, 16, 1).await?;
+        let blast = b.blast().await?;
+        assert_eq!(a.blast().await?, blast);
+        assert_eq!(blast.radius, 3.);
+        assert!(blast.cells.len() > 30);
+        let x = blast.center[0].floor() as i32;
+        let z = blast.center[2].floor() as i32;
+        for p in [&mut a, &mut b] {
+            p.expect_change([x, 3, z], 0, 0).await?;
+            p.fence().await?;
+        }
+        assert_eq!(a.vitals.unwrap().0, 0);
+        b.status(a.entity, 3).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Watcher", "Visitor"] {
+            let p = Peer::join(game.addr, name).await?;
+            assert_eq!((p.at(x, 3, z).id, p.at(x, 0, z).id), (0, 7));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+async fn hostile_encounter(kind: u8, retaliates: bool, projectile: Option<u8>) -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let mut kit = PlayerState::empty();
+        kit.slots[36] = Some(Item::new(383, 1, i16::from(kind)));
+        kit.life.food = 17;
+        survival::fixture(dir.path(), vec![("walker", kit)])?;
+        let game = Running::with_operators(dir.path(), &["Walker"]).await?;
+        let mut a = Peer::join(game.addr, "Walker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        b.travel([-6.5, 4., 8.5], false).await?;
+        b.fence().await?;
+        a.chat("/time set 15500").await?;
+        a.fence().await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.use_face(11, 3, 8, 1).await?;
+        let m = a.mob().await?;
+        assert_eq!((m.kind, b.mob().await?.id), (kind, m.id));
+        if retaliates {
+            tokio::time::sleep(Duration::from_millis(1050)).await;
+            a.fence().await?;
+            assert_eq!(a.vitals.unwrap().0, 20, "neutral species {kind}");
+            a.attack(m.id).await?;
+            b.status(m.id, 2).await?;
+        }
+        if let Some(object) = projectile {
+            let o = a.object(object, m.id).await?;
+            assert_eq!(b.object(object, m.id).await?, o);
+            assert_ne!(o.motion, Some([0; 3]));
+        }
+        let hp = a.health().await?.0;
+        assert!(hp < 20, "species {kind}");
+        b.status(a.entity, if hp == 0 { 3 } else { 2 }).await?;
+        eprintln!("species {kind}, victim health {hp}, observer confirmed");
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn hostile_spiders_and_silverfish_hunt_a_player() -> Result<()> {
+    for kind in [52, 59, 60] {
+        hostile_encounter(kind, false, None).await?;
+    }
+    Ok(())
+}
+#[tokio::test]
+async fn wolves_and_pigmen_retaliate_after_a_hit() -> Result<()> {
+    for kind in [95, 57] {
+        hostile_encounter(kind, true, None).await?;
+    }
+    Ok(())
+}
+#[tokio::test]
+async fn nether_mobs_shoot_distinct_fireballs() -> Result<()> {
+    for (kind, obj) in [(61, 64), (56, 63)] {
+        hostile_encounter(kind, false, Some(obj)).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn build_both_golems_then_watch_them_defend_against_a_zombie() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::with_operators(dir.path(), &["Keeper"]).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.chat("/time set 15500").await?;
+        a.fence().await?;
+        for (x, material, kind) in [(13, 80, 97), (16, 42, 99)] {
+            a.travel([f64::from(x) + 0.5, 4., 6.5], false).await?;
+            a.select(material, 0).await?;
+            for y in [3, 4] {
+                a.use_face(x, y, 9, 1).await?;
+                a.expect_change([x, i32::from(y) + 1, 9], material as u8, 0)
+                    .await?;
+            }
+            if kind == 99 {
+                for (face, offset) in [(4, -1), (5, 1)] {
+                    a.use_face(x, 5, 9, face).await?;
+                    a.expect_change([x + offset, 5, 9], 42, 0).await?;
+                }
+            }
+            a.select(86, 0).await?;
+            a.use_face(x, 5, 9, 1).await?;
+            let mob = a.mob().await?;
+            assert_eq!((mob.kind, b.mob().await?.id), (kind, mob.id));
+            assert_eq!(mob.pos, [x * 32 + 16, 129, 9 * 32 + 16]);
+            if kind == 99 {
+                assert_eq!(mob.meta[&16], 1);
+            }
+            for p in [&mut a, &mut b] {
+                p.expect_change([x, 4, 9], 0, 0).await?;
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Visitor").await?;
+        let mut defenders = Vec::new();
+        for _ in 0..2 {
+            defenders.push(a.mob().await?);
+            b.mob().await?;
+        }
+        let snow = defenders.iter().find(|m| m.kind == 97).unwrap().id;
+        assert_eq!(a.at(15, 5, 9).id, 0);
+        a.select(383, 54).await?;
+        a.use_face(17, 3, 9, 1).await?;
+        let zombie = a.mob().await?;
+        assert_eq!(b.mob().await?.id, zombie.id);
+        assert_eq!(a.object(61, snow).await?, b.object(61, snow).await?);
+        for p in [&mut a, &mut b] {
+            p.status(zombie.id, 2).await?;
+            p.status(zombie.id, 3).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+/// Seed only the initial native Entities list in this test's disposable Anvil file.
+fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result<()> {
+    use fastnbt::Value;
+    let world = crate::world::World::open_mode(dir, Some(crate::config::Mode::Creative))?;
+    drop(world);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join("region/r.0.0.mca"))?;
+    let mut region = fastanvil::Region::from_stream(file)?;
+    let mut root: Value = fastnbt::from_bytes(&region.read_chunk(0, 0)?.unwrap())?;
+    let Value::Compound(root_tag) = &mut root else {
+        unreachable!()
+    };
+    let Some(Value::Compound(level)) = root_tag.get_mut("Level") else {
+        unreachable!()
+    };
+    level.insert("Entities".into(), Value::List(entities));
+    region.write_chunk(0, 0, &fastnbt::to_bytes(&root)?)?;
+    Ok(())
+}
+fn native_mob(name: &str, pos: [f64; 3], fields: &[(&str, fastnbt::Value)]) -> fastnbt::Value {
+    use fastnbt::Value;
+    let mut t = std::collections::HashMap::from([
+        ("id".into(), Value::String(name.into())),
+        ("Pos".into(), Value::List(pos.map(Value::Double).to_vec())),
+    ]);
+    t.extend(fields.iter().map(|(key, v)| (key.to_string(), v.clone())));
+    Value::Compound(t)
+}
+
+#[tokio::test]
+async fn imported_colored_sheep_laying_chicken_and_dividing_slime() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        seed_entities(
+            dir.path(),
+            vec![
+                native_mob(
+                    "Sheep",
+                    [11.5, 4., 7.5],
+                    &[("Color", Value::Byte(9)), ("Health", Value::Short(1))],
+                ),
+                native_mob(
+                    "Chicken",
+                    [7.5, 4., 12.5],
+                    &[("EggLayTime", Value::Int(30))],
+                ),
+                native_mob(
+                    "Slime",
+                    [13.5, 4., 12.5],
+                    &[("Size", Value::Int(1)), ("Health", Value::Short(1))],
+                ),
+            ],
+        )?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Visitor").await?;
+        let mut mobs = Vec::new();
+        for _ in 0..3 {
+            mobs.push(a.mob().await?);
+            b.mob().await?;
+        }
+        let sheep = mobs.iter().find(|m| m.kind == 91).unwrap();
+        assert_eq!(sheep.meta[&16], 9);
+        a.select(276, 0).await?;
+        a.attack(sheep.id).await?;
+        b.status(sheep.id, 3).await?;
+        assert_eq!(
+            a.spawned_item((35, 1, 9)).await?.0,
+            b.spawned_item((35, 1, 9)).await?.0
+        );
+        let slime = mobs.iter().find(|m| m.kind == 55).unwrap();
+        assert_eq!(slime.meta[&16], 2);
+        b.mob_position(slime.id, |p| p[1] > 128).await?;
+        b.fence().await?;
+        let [x, y, z] = b.movement[&slime.id].map(|n| f64::from(n) / 32.);
+        a.travel([x - 1., y, z], false).await?;
+        a.attack(slime.id).await?;
+        b.status(slime.id, 3).await?;
+        for _ in 0..2 {
+            let child = a.mob().await?;
+            let seen = b.mob().await?;
+            assert_eq!(
+                (child.kind, child.meta[&16], seen.kind, seen.meta[&16]),
+                (55, 1, 55, 1)
+            );
+        }
+        let egg = a.spawned_item((344, 1, 0)).await?;
+        assert_eq!(b.spawned_item((344, 1, 0)).await?.0, egg.0);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        c.spawned_item((344, 1, 0)).await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn roofed_zombie_is_protected_until_players_remove_the_roof() -> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::with_operators(dir.path(), &["Keeper"]).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        a.chat("/time set 15500").await?;
+        a.fence().await?;
+        a.select(1, 0).await?;
+        // A two-block-high pen leaves the occupant under one roof cell.
+        for (x, z) in [(10, 8), (12, 8), (11, 7), (11, 9)] {
+            for y in [3, 4] {
+                a.use_face(x, y, z, 1).await?;
+                a.expect_change([x, i32::from(y) + 1, z], 1, 0).await?;
+            }
+        }
+        a.use_face(10, 5, 8, 1).await?;
+        a.expect_change([10, 6, 8], 1, 0).await?;
+        a.use_face(10, 6, 8, 5).await?;
+        a.expect_change([11, 6, 8], 1, 0).await?;
+        a.select(383, 54).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let zombie = a.mob().await?;
+        assert_eq!(b.mob().await?.id, zombie.id);
+        a.chat("/time set 6000").await?;
+        a.fence().await?;
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert_eq!(p.fields[&zombie.id][&0], 0);
+        }
+        a.dig(11, 6, 8).await?;
+        for p in [&mut a, &mut b] {
+            p.field(zombie.id, 0, 1).await?;
+            p.status(zombie.id, 2).await?;
+        }
+        a.select(9, 0).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([11, 4, 8], 9, 0).await?;
+            p.field(zombie.id, 0, 0).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn wild_ocelot_flees_then_follows_fish_and_villager_escapes_zombie() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::with_operators(dir.path(), &["Keeper"]).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.chat("/time set 15500").await?;
+        b.travel([-5.5, 4., 8.5], false).await?;
+        a.fence().await?;
+        for (kind, x) in [(98, 11), (120, 12)] {
+            a.select(383, kind).await?;
+            a.use_face(x, 3, 8, 1).await?;
+            let m = a.mob().await?;
+            assert_eq!((m.kind, b.mob().await?.id), (kind as u8, m.id));
+            if kind == 98 {
+                for p in [&mut a, &mut b] {
+                    p.east_of(m.id, 14 * 32).await?;
+                }
+                a.select(349, 0).await?;
+                for p in [&mut a, &mut b] {
+                    p.mob_position(m.id, |pos| pos[0] < 13 * 32).await?;
+                }
+            } else if kind == 120 {
+                // Place the zombie on its west side and watch the villager run east.
+                a.select(383, 54).await?;
+                a.use_face(10, 3, 8, 1).await?;
+                let z = a.mob().await?;
+                assert_eq!((z.kind, b.mob().await?.id), (54, z.id));
+                for p in [&mut a, &mut b] {
+                    p.east_of(m.id, 15 * 32).await?;
+                }
+                break;
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn squid_moves_through_water_and_mooshroom_follows_wheat() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.travel([12.5, 4., 9.5], false).await?;
+        a.select(9, 0).await?;
+        for x in 10..=14 {
+            for z in 8..=12 {
+                a.use_face(x, 3, z, 1).await?;
+                a.expect_change([x, 4, z], 9, 0).await?;
+            }
+        }
+        a.select(383, 94).await?;
+        a.use_face(12, 3, 10, 1).await?;
+        let squid = a.mob().await?;
+        assert_eq!(b.mob().await?.id, squid.id);
+        for p in [&mut a, &mut b] {
+            let pos = p
+                .mob_position(squid.id, |pos| {
+                    pos[0].abs_diff(squid.pos[0]) + pos[2].abs_diff(squid.pos[2]) > 16
+                })
+                .await?;
+            assert_eq!(p.at(pos[0].div_euclid(32), 4, pos[2].div_euclid(32)).id, 9);
+        }
+        a.travel([15.5, 4., 6.5], false).await?;
+        a.select(383, 96).await?;
+        a.use_face(16, 3, 6, 1).await?;
+        let cow = a.mob().await?;
+        assert_eq!(b.mob().await?.id, cow.id);
+        a.travel([22.5, 4., 6.5], false).await?;
+        a.select(296, 0).await?;
+        for p in [&mut a, &mut b] {
+            p.east_of(cow.id, 19 * 32).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn enderman_escapes_water_and_pursues_a_player_who_looks_at_it() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::with_operators(dir.path(), &["Keeper"]).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        a.chat("/time set 15500").await?;
+        a.fence().await?;
+        a.select(9, 0).await?;
+        a.use_face(10, 3, 8, 1).await?;
+        a.expect_change([10, 4, 8], 9, 0).await?;
+        a.select(383, 58).await?;
+        a.use_face(10, 3, 8, 1).await?;
+        let m = a.mob().await?;
+        assert_eq!(b.mob().await?.id, m.id);
+        let moved = |pos: [i32; 3]| pos[0].abs_diff(336) + pos[2].abs_diff(272) > 80;
+        for p in [&mut a, &mut b] {
+            p.mob_position(m.id, moved).await?;
+        }
+        game.stop().await?;
+        let game =
+            Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        let m = a.mob().await?;
+        let [x, _, z] = m.pos.map(|v| f64::from(v) / 32.);
+        b.travel([-5.5, 4., 8.5], false).await?;
+        a.travel([x, 4., z - 5.], false).await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.fence().await?;
+        let mpos = a.movement[&m.id].map(|v| f64::from(v) / 32.);
+        let dx = mpos[0] - a.pos[0];
+        let dz = mpos[2] - a.pos[2];
+        let yaw = (-dx.atan2(dz)).to_degrees() as f32;
+        let pitch = (-(mpos[1] + 2.55 - a.pos[1] - 1.62).atan2(dx.hypot(dz))).to_degrees() as f32;
+        let mut look = vec![0x0c];
+        look.extend(yaw.to_be_bytes());
+        look.extend(pitch.to_be_bytes());
+        look.push(1);
+        a.socket.write_all(&look).await?;
+        assert!(a.health().await?.0 < 20);
+        b.status(a.entity, 2).await?;
+        game.stop().await
+    })
+    .await?
+}

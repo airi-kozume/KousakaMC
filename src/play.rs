@@ -2,6 +2,7 @@ mod action;
 mod bed;
 mod life;
 use action::{Action, action};
+pub(crate) use life::Hit;
 pub use life::Life;
 mod admin;
 mod ground;
@@ -184,6 +185,8 @@ impl Game {
                 id,
                 pos: a.pose.pos,
                 held: a.hand.0,
+                look: a.pose.look,
+                name: a.name.clone(),
             })
             .collect();
         let mut world = self.world.lock().unwrap();
@@ -208,6 +211,10 @@ impl Game {
         {
             eprintln!("Mob reactions: {e}");
         }
+        match world.step_projectiles(ticks.max(0) as u32, &positions) {
+            Ok(events) => self.mob_events(&mut world, events),
+            Err(e) => eprintln!("Projectile tick: {e}"),
+        }
         if furnace_ticks == 0 {
             return;
         }
@@ -221,17 +228,9 @@ impl Game {
         ) {
             eprintln!("Natural spawning: {e}");
         }
-        match world.step_mobs(furnace_ticks, &positions, clock) {
-            Ok(victims) if !victims.is_empty() => {
-                let avatars = self.avatars.lock().unwrap();
-                for (id, source) in victims {
-                    if let Some(target) = avatars.get(&id) {
-                        let _ = target.hits.try_send(life::Hit { amount: 3, source });
-                    }
-                }
-            }
+        match world.step_mobs(furnace_ticks, &positions, clock, day) {
+            Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Mob tick: {e}"),
-            _ => {}
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
@@ -255,6 +254,35 @@ impl Game {
         }
     }
 
+    fn mob_events(&self, world: &mut World, events: crate::world::MobEvents) {
+        if !events.packets.is_empty() {
+            world.revision += 1;
+            for (key, data) in events.packets {
+                let _ = self.events.send(Event {
+                    exclude: None,
+                    only: None,
+                    column: Some((key, world.revision)),
+                    data: data.into(),
+                });
+            }
+        }
+        for (id, data) in events.targeted {
+            let _ = self.events.send(Event {
+                exclude: None,
+                only: Some(id),
+                column: None,
+                data: data.into(),
+            });
+        }
+        if !events.hits.is_empty() {
+            let avatars = self.avatars.lock().unwrap();
+            for (id, hit) in events.hits {
+                if let Some(target) = avatars.get(&id) {
+                    let _ = target.hits.try_send(hit);
+                }
+            }
+        }
+    }
     pub fn tick(&self, age: i64) {
         self.ticks.store(age, std::sync::atomic::Ordering::Relaxed);
         let mut avatars = self.avatars.lock().unwrap();
@@ -738,8 +766,8 @@ async fn play_loop(
             }
             Action::Attack(target) => {
                 let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
-                let hit = if target < -1 {
-                    mob::attack(game, *pose, target, held).await?
+                let hit = if target >= (1 << 30) {
+                    mob::attack(game, *pose, name, target, held).await?
                 } else {
                     game.attack(id, target, held)
                 };

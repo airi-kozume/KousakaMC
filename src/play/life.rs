@@ -82,12 +82,16 @@ impl Life {
         old != (self.health, self.food, self.saturation)
     }
 }
-pub(super) struct Hit {
+pub(crate) struct Hit {
     pub amount: i16,
     pub source: [f64; 3],
+    pub impulse: Option<[f64; 3]>,
 }
 impl Hit {
     pub fn velocity(&self, target: Pose) -> [f64; 3] {
+        if let Some(v) = self.impulse {
+            return v;
+        }
         let dx = target.pos[0] - self.source[0];
         let dz = target.pos[2] - self.source[2];
         let angle = if dx.hypot(dz) < 0.0001 {
@@ -269,6 +273,7 @@ impl Game {
             .try_send(Hit {
                 amount,
                 source: a.pose.pos,
+                impulse: None,
             })
             .is_ok()
     }
