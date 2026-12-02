@@ -51,10 +51,16 @@ pub async fn read_item(r: &mut (impl AsyncRead + Unpin)) -> Result<Option<Item>>
 
 impl Item {
     pub fn block(&self) -> Option<(u8, u8)> {
-        if !(1..=124).contains(&self.id) || self.count <= 0 {
+        if self.count <= 0 {
             return None;
         }
-        Some((self.id as u8, self.damage as u8 & 15))
+        let block = match self.id {
+            324 => 64,
+            330 => 71,
+            1..=124 => self.id as u8,
+            _ => return None,
+        };
+        Some((block, self.damage as u8 & 15))
     }
 }
 

@@ -127,32 +127,21 @@ impl Game {
         face: Option<u8>,
         block: (u8, u8),
     ) -> Result<Option<Vec<u8>>> {
-        let (material, meta) = block;
         let world = self.world.clone();
         let channel = self.events.clone();
         tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
-            if !world.contains(p) {
-                return Ok(None);
-            }
-            let target = match face {
-                Some(f) => match p.adjacent(f) {
-                    Some(t) if world.contains(t) => t,
-                    _ => return Ok(None),
-                },
-                None => p,
-            };
-            let allowed =
-                pose.reaches(p) && (face.is_none() || (world.block(p).0 != 0 && material != 0));
-            if allowed && world.edit(target, material, meta)? {
+            let (publish, packet) =
+                world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
+            if publish {
                 let _ = channel.send(Event {
                     exclude: None,
-                    data: target.packet(material, meta).into(),
+                    data: packet.into(),
                 });
-                return Ok(None);
+                Ok(None)
+            } else {
+                Ok(Some(packet))
             }
-            let (id, meta) = world.block(target);
-            Ok(Some(target.packet(id as u8, meta)))
         })
         .await?
     }

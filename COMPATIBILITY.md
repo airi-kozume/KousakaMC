@@ -23,3 +23,9 @@
 Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.
 
 The official 1.2.5 reference server matched SHA-1 `d8321edc9470e56b8ad5c67bbd16beba25843336`. The loopback reference returned `Reference§0§20` to FE. In an isolated offline fixture it returned a dash for the challenge and then 01 login, 06 spawn, CA abilities and 04 time. Online reference probes stopped after receiving the challenge. All world checks used temporary copies. [Official version metadata](https://piston-meta.mojang.com/v1/packages/5158765caf1ca14958cb6c45d52c8e09ed9b046c/1.2.5.json)
+
+### Door and lighting regressions
+
+Two network players place a wooden door, click each half, watch both metadata updates and break the upper half. A third arrives while the door is open. After a clean restart the returning players inspect both blocks and their light arrays. The loopback vanilla 1.2.5 reference returned block 64 with lower metadata 1 and upper metadata 8 at yaw zero. Using the upper half changed lower metadata to 5. The updated server matches those observations. The reference also confirmed the array order in 33 against the copied house NBT.
+
+Chunk snapshots now include rebuilt skylight, propagated light under roofs and light from emitters. A peer joining after a torch was placed reads 14 at the torch and 13 above it. A separate player observes removal. Earlier house saves are relit when opened. A door that existed only in a client's predicted world must be placed again. Genuine client rendering of the fix and full parity of light transmission for special blocks remain open.

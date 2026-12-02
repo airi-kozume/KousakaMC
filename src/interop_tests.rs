@@ -5,7 +5,7 @@ use crate::{
     server::{Server, serve},
 };
 use anyhow::{Result, ensure};
-use std::{io::Read, net::SocketAddr, path::Path, sync::Arc, time::Duration};
+use std::{net::SocketAddr, path::Path, sync::Arc, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -44,123 +44,8 @@ impl Running {
     }
 }
 
-fn utf(out: &mut Vec<u8>, text: &str) {
-    out.extend((text.encode_utf16().count() as u16).to_be_bytes());
-    for c in text.encode_utf16() {
-        out.extend(c.to_be_bytes());
-    }
-}
-async fn text(s: &mut TcpStream) -> Result<String> {
-    let n = s.read_u16().await?;
-    ensure!(n < 256);
-    let mut units = Vec::new();
-    for _ in 0..n {
-        units.push(s.read_u16().await?);
-    }
-    Ok(String::from_utf16(&units)?)
-}
-async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
-    s.read_exact(&mut vec![0; n]).await?;
-    Ok(())
-}
-
-struct Peer {
-    socket: TcpStream,
-    blocks: Vec<u8>,
-    hotbar: i16,
-    pos: [f64; 3],
-}
-impl Peer {
-    async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
-        let mut s = TcpStream::connect(addr).await?;
-        let mut handshake = vec![2];
-        utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
-        s.write_all(&handshake).await?;
-        assert_eq!(s.read_u8().await?, 2);
-        assert!(i64::from_str_radix(&text(&mut s).await?, 16).is_ok());
-        let mut login = vec![1, 0, 0, 0, 29];
-        utf(&mut login, name);
-        login.extend([0; 13]);
-        s.write_all(&login).await?;
-        assert_eq!(s.read_u8().await?, 1);
-        s.read_i32().await?;
-        assert_eq!(text(&mut s).await?, "");
-        assert_eq!(text(&mut s).await?, "flat");
-        skip(&mut s, 11).await?;
-        assert_eq!(s.read_u8().await?, 6);
-        skip(&mut s, 12).await?;
-        assert_eq!(s.read_u8().await?, 0xca);
-        skip(&mut s, 4).await?;
-        assert_eq!(s.read_u8().await?, 0x32);
-        skip(&mut s, 9).await?;
-        assert_eq!(s.read_u8().await?, 0x33);
-        skip(&mut s, 9).await?;
-        assert_eq!(s.read_u16().await?, 1);
-        assert_eq!(s.read_u16().await?, 0);
-        let n = s.read_u32().await?;
-        assert!(n < 65536);
-        assert_eq!(s.read_i32().await?, 0);
-        let mut compressed = vec![0; n as usize];
-        s.read_exact(&mut compressed).await?;
-        let mut blocks = Vec::new();
-        flate2::read::ZlibDecoder::new(&compressed[..]).read_to_end(&mut blocks)?;
-        assert_eq!(blocks.len(), 4096 + 3 * 2048 + 256);
-        assert_eq!(s.read_u8().await?, 13);
-        let x = s.read_f64().await?;
-        let stance = s.read_f64().await?;
-        let y = s.read_f64().await?;
-        let z = s.read_f64().await?;
-        assert!((stance - y - 1.62).abs() < 0.001);
-        skip(&mut s, 9).await?;
-        let mut hotbar = -1;
-        for slot in 0..45 {
-            assert_eq!(s.read_u8().await?, 0x67);
-            assert_eq!(s.read_u8().await?, 0);
-            assert_eq!(s.read_i16().await?, slot);
-            let item = s.read_i16().await?;
-            if item >= 0 {
-                skip(&mut s, 3).await?;
-            }
-            if slot == 36 {
-                hotbar = item;
-            }
-        }
-        Ok(Self {
-            socket: s,
-            blocks,
-            hotbar,
-            pos: [x, y, z],
-        })
-    }
-    async fn packet(&mut self, expected: u8) -> Result<()> {
-        loop {
-            let id = self.socket.read_u8().await?;
-            if id == expected {
-                return Ok(());
-            }
-            match id {
-                4 => skip(&mut self.socket, 8).await?,
-                0x14 => {
-                    skip(&mut self.socket, 4).await?;
-                    text(&mut self.socket).await?;
-                    skip(&mut self.socket, 16).await?;
-                }
-                0x22 => skip(&mut self.socket, 18).await?,
-                0x1d => skip(&mut self.socket, 4).await?,
-                _ => anyhow::bail!("unexpected packet {id:#x}"),
-            }
-        }
-    }
-    async fn change(&mut self, id: u8) -> Result<()> {
-        self.packet(0x35).await?;
-        assert_eq!(self.socket.read_i32().await?, 9);
-        assert_eq!(self.socket.read_u8().await?, 4);
-        assert_eq!(self.socket.read_i32().await?, 8);
-        assert_eq!(self.socket.read_u8().await?, id);
-        assert_eq!(self.socket.read_u8().await?, 0);
-        Ok(())
-    }
-}
+mod peer;
+use peer::*;
 
 #[tokio::test]
 async fn creative_glass_visible_to_peer_and_persistent_after_restart() -> Result<()> {
@@ -201,7 +86,7 @@ async fn creative_glass_visible_to_peer_and_persistent_after_restart() -> Result
         game.stop().await?;
         let game = Running::start(tmp.path()).await?;
         let a = Peer::join(game.addr, "Alice").await?;
-        assert_eq!(a.blocks[4 * 256 + 8 * 16 + 9], 20);
+        assert_eq!(a.at(9, 4, 8).id, 20);
         assert_eq!(a.hotbar, 20);
         assert_eq!(a.pos, [9.5, 5., 8.5]);
         game.stop().await
@@ -260,4 +145,82 @@ async fn keepalive_echo_survives_fragmented_chat_and_missing_echo_expires() -> R
     a.packet(255).await?;
     text(&mut a.socket).await?;
     game.stop().await
+}
+
+#[tokio::test]
+async fn both_door_halves_and_light_survive_observers_rejoining_and_restart() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut builder = Peer::join(game.addr, "Builder").await?;
+        let mut guest = Peer::join(game.addr, "Guest").await?;
+        builder.select(324, 0).await?;
+        builder.use_face(9, 3, 8, 1).await?;
+        for peer in [&mut builder, &mut guest] {
+            peer.expect_change([9, 4, 8], 64, 1).await?;
+            peer.expect_change([9, 5, 8], 64, 8).await?;
+            peer.refresh().await?;
+            assert_eq!(peer.at(9, 4, 8).sky, 15);
+        }
+        guest.use_face(9, 5, 8, 2).await?;
+        for peer in [&mut guest, &mut builder] {
+            peer.expect_change([9, 4, 8], 64, 5).await?;
+            peer.expect_change([9, 5, 8], 64, 8).await?;
+        }
+        let arriving = Peer::join(game.addr, "Arrival").await?;
+        assert_eq!(arriving.at(9, 4, 8).meta, 5);
+        assert_eq!(arriving.at(9, 5, 8).id, 64);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut guest = Peer::join(game.addr, "Guest").await?;
+        let mut builder = Peer::join(game.addr, "Builder").await?;
+        for p in [&guest, &builder] {
+            assert_eq!(
+                (p.at(9, 4, 8).id, p.at(9, 4, 8).meta, p.at(9, 5, 8).meta),
+                (64, 5, 8)
+            );
+        }
+        guest.use_face(9, 4, 8, 2).await?;
+        for p in [&mut guest, &mut builder] {
+            p.expect_change([9, 4, 8], 64, 1).await?;
+            p.expect_change([9, 5, 8], 64, 8).await?;
+        }
+        builder.dig(9, 5, 8).await?;
+        for p in [&mut guest, &mut builder] {
+            p.expect_change([9, 5, 8], 0, 0).await?;
+            p.expect_change([9, 4, 8], 0, 0).await?;
+            p.refresh().await?;
+            assert_eq!(p.at(9, 4, 8).sky, 15);
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn skylight_under_a_roof_and_torch_light_on_first_entry() -> Result<()> {
+    timeout(Duration::from_secs(10), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        for y in 4..=6 {
+            a.use_face(9, y - 1, 8, 1).await?;
+            a.expect_change([9, y.into(), 8], 1, 0).await?;
+        }
+        a.use_face(9, 6, 8, 5).await?;
+        a.expect_change([10, 6, 8], 1, 0).await?;
+        a.select(50, 0).await?;
+        a.use_face(10, 3, 8, 1).await?;
+        a.expect_change([10, 4, 8], 50, 0).await?;
+        let b = Peer::join(game.addr, "NewArrival").await?;
+        assert_eq!(b.at(10, 5, 8).sky, 14);
+        assert_eq!(b.at(10, 4, 8).light, 14);
+        assert_eq!(b.at(10, 5, 8).light, 13);
+        a.dig(10, 4, 8).await?;
+        a.expect_change([10, 4, 8], 0, 0).await?;
+        a.refresh().await?;
+        assert_eq!(a.at(10, 5, 8).light, 0);
+        game.stop().await
+    })
+    .await?
 }

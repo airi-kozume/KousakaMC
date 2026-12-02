@@ -1,4 +1,6 @@
 //! A single playable Anvil column around the level spawn.
+mod interaction;
+mod light;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
 use fastnbt::{ByteArray, IntArray, Value};
@@ -144,14 +146,11 @@ impl Column {
         let mut compressor = ZlibEncoder::new(Vec::new(), Compression::fast());
         compressor.write_all(&data)?;
         let compressed = compressor.finish()?;
-        let mut output = vec![0x32];
+        let mut output = vec![0x33];
         output.extend(self.x.to_be_bytes());
         output.extend(self.z.to_be_bytes());
         output.push(1);
-        output.push(0x33);
-        output.extend(self.x.to_be_bytes());
-        output.extend(self.z.to_be_bytes());
-        output.push(1);
+
         output.extend(primary.to_be_bytes());
         output.extend(add.to_be_bytes());
         output.extend((compressed.len() as i32).to_be_bytes());
@@ -189,21 +188,12 @@ impl Column {
         if let Some(add) = &mut s.add {
             set_nibble(add, idx, 0);
         }
-        let horizontal = idx % 256;
-        let mut height = 0;
-        for s in self.sections.iter_mut().rev() {
-            for y in (0..16).rev() {
-                let k = y * 256 + horizontal;
-                if height == 0
-                    && (!matches!(s.blocks[k], 0 | 20 | 102)
-                        || s.add.as_ref().is_some_and(|a| nibble(a, k) != 0))
-                {
-                    height = 16 * i32::from(s.y) + y as i32 + 1;
-                }
-                set_nibble(&mut s.sky_light, k, if height == 0 { 15 } else { 0 });
-            }
+    }
+
+    fn remove_tile_entity(&mut self, p: BlockPos) {
+        if let Some(Value::List(entities)) = self.extra.get_mut("TileEntities") {
+            entities.retain(|tag| !matches!(tag,Value::Compound(t) if t.get("x")==Some(&Value::Int(p.x)) && t.get("y")==Some(&Value::Int(i32::from(p.y))) && t.get("z")==Some(&Value::Int(p.z))));
         }
-        self.height_map[horizontal] = height;
     }
 }
 fn nibble(a: &ByteArray, i: usize) -> u8 {
@@ -349,6 +339,7 @@ impl World {
             fastnbt::from_bytes(&bytes)?
         };
         chunk.level.validate()?;
+        chunk.level.relight();
         ensure!(
             chunk.level.x == cx && chunk.level.z == cz,
             "spawn chunk has inconsistent coordinates"
@@ -393,30 +384,18 @@ impl World {
     }
 
     pub fn snapshot(&self) -> Result<Vec<u8>> {
-        self.chunk.level.packet()
+        let mut out = vec![0x32];
+        out.extend(self.chunk.level.x.to_be_bytes());
+        out.extend(self.chunk.level.z.to_be_bytes());
+        out.push(1);
+        out.extend(self.chunk.level.packet()?);
+        Ok(out)
     }
     pub fn contains(&self, p: BlockPos) -> bool {
         p.x.div_euclid(16) == self.chunk.level.x && p.z.div_euclid(16) == self.chunk.level.z
     }
     pub fn block(&self, p: BlockPos) -> (u16, u8) {
         self.chunk.level.read(p)
-    }
-    pub fn edit(&mut self, p: BlockPos, id: u8, meta: u8) -> Result<bool> {
-        ensure!(self.contains(p), "outside spawn chunk");
-        let old = self.block(p).0;
-        if (id == 0 && old == 0) || (id != 0 && old != 0) {
-            return Ok(false);
-        }
-        let mut next = self.chunk.clone();
-        next.level.set(p, id, meta);
-        if id == 0
-            && let Some(Value::List(entities)) = next.level.extra.get_mut("TileEntities")
-        {
-            entities.retain(|tag| !matches!(tag, Value::Compound(t) if t.get("x")==Some(&Value::Int(p.x)) && t.get("y")==Some(&Value::Int(i32::from(p.y))) && t.get("z")==Some(&Value::Int(p.z))));
-        }
-        self.save(&next)?;
-        self.chunk = next;
-        Ok(true)
     }
 }
 
@@ -513,8 +492,12 @@ mod tests {
             .level
             .extra
             .insert("ForeignTag".into(), extra.clone());
-        assert!(w.edit(p, 35, 14)?);
-        assert!(w.edit(glass, 20, 0)?);
+        w.chunk.level.set(p, 35, 14);
+        w.chunk.level.relight();
+        w.save(&w.chunk)?;
+        w.chunk.level.set(glass, 20, 0);
+        w.chunk.level.relight();
+        w.save(&w.chunk)?;
         drop(w);
         let mut w = World::open(dir.path())?;
         assert_eq!(w.chunk.level.extra.get("ForeignTag"), Some(&extra));
@@ -523,7 +506,7 @@ mod tests {
         let mut reg = Region::from_stream(File::open(&w.region)?)?;
         assert_eq!(reg.read_chunk(1, 0)?, Some(other));
         drop(reg);
-        assert!(w.edit(p, 0, 0)?);
+        assert!(w.interact(p, None, (0, 0), 0., true)?.0);
         assert_eq!(w.chunk.level.height_map[6], 4);
         drop(w);
         assert_eq!(World::open(dir.path())?.block(p), (0, 0));

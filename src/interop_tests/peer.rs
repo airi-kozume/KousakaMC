@@ -1,0 +1,243 @@
+use super::*;
+use std::{collections::HashMap, io::Read};
+pub(super) fn utf(out: &mut Vec<u8>, text: &str) {
+    out.extend((text.encode_utf16().count() as u16).to_be_bytes());
+    for c in text.encode_utf16() {
+        out.extend(c.to_be_bytes());
+    }
+}
+pub(super) async fn text(s: &mut TcpStream) -> Result<String> {
+    let n = s.read_u16().await?;
+    ensure!(n < 256);
+    let mut units = Vec::new();
+    for _ in 0..n {
+        units.push(s.read_u16().await?);
+    }
+    Ok(String::from_utf16(&units)?)
+}
+async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
+    s.read_exact(&mut vec![0; n]).await?;
+    Ok(())
+}
+
+pub(super) struct Peer {
+    pub(super) socket: TcpStream,
+    chunks: HashMap<(i32, i32), Column>,
+    pub(super) hotbar: i16,
+    pub(super) pos: [f64; 3],
+}
+impl Peer {
+    pub(super) async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
+        let mut s = TcpStream::connect(addr).await?;
+        let mut handshake = vec![2];
+        utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
+        s.write_all(&handshake).await?;
+        assert_eq!(s.read_u8().await?, 2);
+        assert!(i64::from_str_radix(&text(&mut s).await?, 16).is_ok());
+        let mut login = vec![1, 0, 0, 0, 29];
+        utf(&mut login, name);
+        login.extend([0; 13]);
+        s.write_all(&login).await?;
+        assert_eq!(s.read_u8().await?, 1);
+        s.read_i32().await?;
+        assert_eq!(text(&mut s).await?, "");
+        assert_eq!(text(&mut s).await?, "flat");
+        skip(&mut s, 11).await?;
+        assert_eq!(s.read_u8().await?, 6);
+        skip(&mut s, 12).await?;
+        assert_eq!(s.read_u8().await?, 0xca);
+        skip(&mut s, 4).await?;
+        let mut chunks = HashMap::new();
+        loop {
+            match s.read_u8().await? {
+                4 => skip(&mut s, 8).await?,
+                0x32 => skip(&mut s, 9).await?,
+                0x33 => {
+                    let (key, col) = Column::read(&mut s).await?;
+                    chunks.insert(key, col);
+                }
+                13 => break,
+                id => anyhow::bail!("unexpected initial packet {id:#x}"),
+            }
+        }
+        let x = s.read_f64().await?;
+        let stance = s.read_f64().await?;
+        let y = s.read_f64().await?;
+        let z = s.read_f64().await?;
+        assert!((stance - y - 1.62).abs() < 0.001);
+        skip(&mut s, 9).await?;
+        let mut hotbar = -1;
+        for slot in 0..45 {
+            assert_eq!(s.read_u8().await?, 0x67);
+            assert_eq!(s.read_u8().await?, 0);
+            assert_eq!(s.read_i16().await?, slot);
+            let item = s.read_i16().await?;
+            if item >= 0 {
+                skip(&mut s, 3).await?;
+            }
+            if slot == 36 {
+                hotbar = item;
+            }
+        }
+        Ok(Self {
+            socket: s,
+            chunks,
+            hotbar,
+            pos: [x, y, z],
+        })
+    }
+    pub(super) async fn packet(&mut self, expected: u8) -> Result<()> {
+        loop {
+            let id = self.socket.read_u8().await?;
+            if id == expected {
+                return Ok(());
+            }
+            match id {
+                0x33 => {
+                    let (key, col) = Column::read(&mut self.socket).await?;
+                    self.chunks.insert(key, col);
+                }
+                0x32 => {
+                    let x = self.socket.read_i32().await?;
+                    let z = self.socket.read_i32().await?;
+                    if self.socket.read_u8().await? == 0 {
+                        self.chunks.remove(&(x, z));
+                    }
+                }
+                4 => skip(&mut self.socket, 8).await?,
+                0x14 => {
+                    skip(&mut self.socket, 4).await?;
+                    text(&mut self.socket).await?;
+                    skip(&mut self.socket, 16).await?;
+                }
+                0x22 => skip(&mut self.socket, 18).await?,
+                0x1d => skip(&mut self.socket, 4).await?,
+                _ => anyhow::bail!("unexpected packet {id:#x}"),
+            }
+        }
+    }
+    pub(super) async fn change(&mut self, id: u8) -> Result<()> {
+        self.expect_change([9, 4, 8], id, 0).await
+    }
+
+    pub(super) async fn expect_change(&mut self, p: [i32; 3], id: u8, meta: u8) -> Result<()> {
+        self.packet(0x35).await?;
+        let actual = [
+            self.socket.read_i32().await?,
+            i32::from(self.socket.read_u8().await?),
+            self.socket.read_i32().await?,
+        ];
+        assert_eq!(
+            (
+                actual,
+                self.socket.read_u8().await?,
+                self.socket.read_u8().await?
+            ),
+            (p, id, meta)
+        );
+        Ok(())
+    }
+    pub(super) fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
+        self.chunks[&(x.div_euclid(16), z.div_euclid(16))].at(x, y, z)
+    }
+    pub(super) async fn refresh(&mut self) -> Result<()> {
+        self.packet(0x33).await?;
+        let (key, col) = Column::read(&mut self.socket).await?;
+        self.chunks.insert(key, col);
+        Ok(())
+    }
+    pub(super) async fn select(&mut self, id: i16, damage: i16) -> Result<()> {
+        let mut bytes = vec![0x6b, 0, 36];
+        bytes.extend(id.to_be_bytes());
+        bytes.push(1);
+        bytes.extend(damage.to_be_bytes());
+        self.socket.write_all(&bytes).await?;
+        self.packet(0x67).await?;
+        let mut ack = [0; 8];
+        self.socket.read_exact(&mut ack).await?;
+        assert_eq!(&ack[1..], &bytes[1..]);
+        self.hotbar = id;
+        Ok(())
+    }
+    pub(super) async fn use_face(&mut self, x: i32, y: u8, z: i32, face: u8) -> Result<()> {
+        let mut packet = vec![15];
+        packet.extend(x.to_be_bytes());
+        packet.push(y);
+        packet.extend(z.to_be_bytes());
+        packet.push(face);
+        packet.extend(self.hotbar.to_be_bytes());
+        if self.hotbar >= 0 {
+            packet.extend([1, 0, 0]);
+        }
+        self.socket.write_all(&packet).await?;
+        Ok(())
+    }
+    pub(super) async fn dig(&mut self, x: i32, y: u8, z: i32) -> Result<()> {
+        let mut packet = vec![14, 0];
+        packet.extend(x.to_be_bytes());
+        packet.push(y);
+        packet.extend(z.to_be_bytes());
+        packet.push(1);
+        self.socket.write_all(&packet).await?;
+        Ok(())
+    }
+}
+
+pub(super) struct Voxel {
+    pub id: u16,
+    pub meta: u8,
+    pub sky: u8,
+    pub light: u8,
+}
+struct Column {
+    mask: u16,
+    add: u16,
+    data: Vec<u8>,
+}
+impl Column {
+    async fn read(s: &mut TcpStream) -> Result<((i32, i32), Self)> {
+        let key = (s.read_i32().await?, s.read_i32().await?);
+        ensure!(s.read_u8().await? == 1);
+        let mask = s.read_u16().await?;
+        let add = s.read_u16().await?;
+        let length = s.read_u32().await?;
+        ensure!(length <= 256 * 1024);
+        assert_eq!(s.read_i32().await?, 0);
+        let mut compressed = vec![0; length as usize];
+        s.read_exact(&mut compressed).await?;
+        let mut data = Vec::new();
+        flate2::read::ZlibDecoder::new(&compressed[..]).read_to_end(&mut data)?;
+        assert_eq!(
+            data.len(),
+            mask.count_ones() as usize * 10240 + add.count_ones() as usize * 2048 + 256
+        );
+        Ok((key, Self { mask, add, data }))
+    }
+    fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
+        let bit = 1u16 << (y / 16);
+        if self.mask & bit == 0 {
+            return Voxel {
+                id: 0,
+                meta: 0,
+                sky: 15,
+                light: 0,
+            };
+        }
+        let rank = (self.mask & (bit - 1)).count_ones() as usize;
+        let n = self.mask.count_ones() as usize;
+        let offset =
+            y as usize % 16 * 256 + z.rem_euclid(16) as usize * 16 + x.rem_euclid(16) as usize;
+        let nib = |base: usize| (self.data[base + offset / 2] >> ((offset % 2) * 4)) & 15;
+        let hi = if self.add & bit != 0 {
+            nib(n * 10240 + (self.add & (bit - 1)).count_ones() as usize * 2048)
+        } else {
+            0
+        };
+        Voxel {
+            id: (u16::from(hi) << 8) | u16::from(self.data[rank * 4096 + offset]),
+            meta: nib(4096 * n + rank * 2048),
+            light: nib(6144 * n + rank * 2048),
+            sky: nib(8192 * n + rank * 2048),
+        }
+    }
+}
