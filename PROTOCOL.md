@@ -6,12 +6,13 @@ All packet IDs occupy one byte. Integers and IEEE floating-point values are big-
 | --- | --- |
 | FE list ping | Empty. Reply FF with one string containing MOTD, online count and player limit separated by U+00A7. |
 | 02 handshake | One string, typically `name;host:port`. Server replies with 02 and a server-ID string. |
-| 01 login, either direction | i32 protocol version or assigned entity ID, username string, level type string, i32 game mode, i32 dimension, three bytes for difficulty, height and capacity. The reference sent empty username, `flat`, and height byte zero. |
+| 01 login, either direction | i32 protocol version or assigned entity ID, username string, level type string, i32 game mode, i32 dimension, three bytes for difficulty, height and capacity. The reference flat login sent an empty username, `flat`, and height byte zero. Kousaka’s generated Overworld sends `default` as the level type. |
 | 00 keepalive | i32 identifier, echoed by the client |
 | 0D position/look | Four doubles, two floats, one boolean. Server sends X, stance, feet Y, Z. Client sends X, feet Y, stance, Z. |
 | 32 column allocation | i32 chunk X and Z, boolean load |
 | 33 map chunk | i32 chunk X and Z, whole-column flag, two u16 section masks, i32 compressed length, unused i32, zlib bytes. Arrays are grouped by kind across sections from low to high, followed by biomes for a whole column. |
 | 35 block change | i32 X, byte Y, i32 Z, byte ID, byte metadata |
+| 84 update tile entity | The reference peer consumed the 23-byte payload while surveying the original generated Overworld. Spawner simulation remains open. |
 | FF disconnect | Reason string |
 
 Entity metadata uses a packed field type and index with a 0x7F terminator. Inventory clicks carry a window, slot, button, transaction number, shift flag and a version-specific item slot. Implement and verify each item’s conditional NBT layout before accepting inventory transactions.

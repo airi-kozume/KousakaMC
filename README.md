@@ -58,19 +58,26 @@ Test-NetConnection $guestIp -Port 25565
 For a stable Windows loopback address when automatic forwarding is unavailable, use **elevated PowerShell** after the guest-IP test succeeds. This example reserves a different host port to avoid competing with WSL’s automatic forwarding.
 
 ```powershell
-netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=25566 connectaddress=$guestIp connectport=25565
+netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=25575 connectaddress=$guestIp connectport=25565
 netsh interface portproxy show v4tov4
-Test-NetConnection 127.0.0.1 -Port 25566
+Test-NetConnection 127.0.0.1 -Port 25575
 ```
 
-Use **127.0.0.1:25566** in the Windows client. After a WSL restart, recalculate `$guestIp` and use `netsh interface portproxy set v4tov4` with the same arguments to refresh the destination. Remove the rule with `netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=25566`. The loopback rule serves clients on this Windows host.
+Use **127.0.0.1:25575** in the Windows client. After a WSL restart, recalculate `$guestIp` and use `netsh interface portproxy set v4tov4` with the same arguments to refresh the destination. Remove the rule with `netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=25575`. The loopback rule serves clients on this Windows host.
 
-For a **separate LAN client**, use the Windows host’s LAN IPv4 address as the proxy listen address and as the Minecraft destination. In elevated PowerShell, allow the chosen host port on the private network with `New-NetFirewallRule -DisplayName "KousakaMC LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 25566 -Profile Private -RemoteAddress LocalSubnet`. Remove it with `Remove-NetFirewallRule -DisplayName "KousakaMC LAN"` and delete the proxy using its LAN listen address. A TCP proxy can make multiple clients appear under one IP to the server. [Microsoft NAT forwarding instructions](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan)
+For a **separate LAN client**, use the Windows host’s LAN IPv4 address as the proxy listen address and as the Minecraft destination. In elevated PowerShell, allow the chosen host port on the private network with `New-NetFirewallRule -DisplayName "KousakaMC LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 25575 -Profile Private -RemoteAddress LocalSubnet`. Remove it with `Remove-NetFirewallRule -DisplayName "KousakaMC LAN"` and delete the proxy using its LAN listen address. A TCP proxy can make multiple clients appear under one IP to the server. [Microsoft NAT forwarding instructions](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan)
 
 On a private Windows LAN where the shell cannot install a persistent port-proxy rule, the included foreground relay can forward the LAN address to the working Windows localhost listener. It accepts peers in the supplied subnet. In PowerShell with Python 3.11 or later, run the following from the repository, substituting the actual Ethernet or Wi-Fi address and prefix. Ctrl+C stops the relay. Windows Firewall rules for the private profile still govern access from other machines.
 
 ```powershell
 py tools/wsl_lan_relay.py 192.168.1.40/24
+```
+
+For the installed generated Overworld, the Windows client uses **127.0.0.1:25567** and the private LAN address is **192.168.68.68:25567**. The WSL user service is `kousaka-overworld.service`. To restore the LAN relay after a Windows restart, start WSL and run the following from the repository in PowerShell. Keep the relay running and adjust the address and prefix if the Ethernet network changes.
+
+```powershell
+wsl.exe -d Ubuntu -- systemctl --user start kousaka-overworld.service
+py tools/wsl_lan_relay.py 192.168.68.68/22 --listen-port 25567 --server-port 25567
 ```
 
 ## Local console and operators
