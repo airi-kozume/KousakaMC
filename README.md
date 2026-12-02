@@ -4,7 +4,7 @@ KousakaMC preserves the April 2012 multiplayer experience by implementing Minecr
 
 ## Development
 
-A Windows 1.2.5 client has completed live Ely.by login and entered a Creative overworld hosted under WSL2. The [roadmap](ROADMAP.md) gives the acceptance criteria. The [compatibility matrix](COMPATIBILITY.md) records what has actually been exercised.
+A Windows 1.2.5 client has completed live Ely.by login and entered a Creative overworld hosted under WSL2. The [roadmap](ROADMAP.md) gives the acceptance criteria. The [compatibility matrix](COMPATIBILITY.md) records what has actually been exercised. The [overnight report](OVERNIGHT_REPORT.md) includes release verification, connection details and genuine-client checks.
 
 This repository supplies independent server software. Players obtain and license their own client. The project distributes no proprietary Minecraft binaries or game assets and grants no entitlement to them.
 
