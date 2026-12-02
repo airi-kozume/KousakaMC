@@ -46,3 +46,5 @@ Planar redstone dust attenuates by one per horizontal step. A two-player circuit
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
 
 Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, burning, stack merging and death-drop spread.
+
+Wooden plates detect Item entities. Both pressure plate materials detect pigs and players. The sensor uses the entity bounding box, and persists the release check and the adjacent door.

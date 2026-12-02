@@ -55,27 +55,30 @@ impl Column {
 }
 impl World {
     pub fn switch_ticks(&mut self, elapsed: i32, players: &[[f64; 3]]) -> Result<Updates> {
+        let players = players.iter().map(|&p| (p, 0.3, 1.8, true));
+        let pigs = self.loaded_pigs().map(|p| (p.pos, 0.45, 0.9, true));
+        let items = self.ground.values().flatten().map(|i| {
+            let [x, y, z] = i.pos;
+            ([x, y - 0.125, z], 0.125, 0.25, false)
+        });
         let mut occupied = BTreeSet::new();
-        for &[x, y, z] in players {
-            let Ok(height) = u8::try_from(y.floor() as i32) else {
-                continue;
-            };
-            for cy in [Some(height), height.checked_sub(1)].into_iter().flatten() {
-                if y >= f64::from(cy) + 0.25 || y + 1.8 <= f64::from(cy) {
-                    continue;
-                }
-                for cx in (x - 0.3).floor() as i32..=(x + 0.3).floor() as i32 {
-                    for cz in (z - 0.3).floor() as i32..=(z + 0.3).floor() as i32 {
+        for ([x, y, z], half, height, living) in players.chain(pigs).chain(items) {
+            for cy in
+                ((y - 0.25).floor() as i32 + 1).max(0)..=((y + height).ceil() as i32 - 1).min(255)
+            {
+                for cx in (x - half).floor() as i32..=(x + half).floor() as i32 {
+                    for cz in (z - half).floor() as i32..=(z + half).floor() as i32 {
                         let p = BlockPos {
                             x: cx,
-                            y: cy,
+                            y: cy as u8,
                             z: cz,
                         };
-                        if x + 0.3 > f64::from(cx) + 0.125
-                            && x - 0.3 < f64::from(cx) + 0.875
-                            && z + 0.3 > f64::from(cz) + 0.125
-                            && z - 0.3 < f64::from(cz) + 0.875
-                            && matches!(self.block(p).0, 70 | 72)
+                        let block = self.block(p).0;
+                        if (block == 72 || block == 70 && living)
+                            && x + half > f64::from(cx) + 0.125
+                            && x - half < f64::from(cx) + 0.875
+                            && z + half > f64::from(cz) + 0.125
+                            && z - half < f64::from(cz) + 0.875
                         {
                             occupied.insert(p);
                         }

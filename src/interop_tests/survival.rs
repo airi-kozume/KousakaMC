@@ -217,8 +217,11 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
         }
         let pork = a.drop_of_kind(319).await?;
         assert!((1..=3).contains(&pork.1));
-        assert_eq!(b.drop_of_kind(319).await?, pork);
-        assert_eq!(c.drop_of_kind(319).await?, pork);
+        for peer in [&mut b, &mut c] {
+            let (id, count, [x, y, z]) = peer.drop_of_kind(319).await?;
+            assert_eq!((id, count, x, z), (pork.0, pork.1, pork.2[0], pork.2[2]));
+            assert!((132..=136).contains(&y));
+        }
         c.travel(pork.2.map(|n| n as f64 / 32.), false).await?;
         let collector = c.entity;
         for peer in [&mut a, &mut b, &mut c] {

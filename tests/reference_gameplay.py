@@ -380,6 +380,8 @@ def scenario(player):
 
     player.click(w, 30, 6, None)
     player.send(bytes([0x65, w]))
+    # Use clear ground away from the workbench and the circuit.
+    player.send(b"\x0b" + struct.pack(">ddddB", x+8.5,4,5.62,z+0.5,1))
     player.select(264)
     player.send(b"\x0e" + struct.pack(">BiBiB", 4, 0, 0, 0, 0))
     player.wait(lambda: any(stack == (264, 1, 0) for stack, _, _ in player.drops.values()))
@@ -390,6 +392,28 @@ def scenario(player):
     player.wait(lambda: player.entity_positions[eid][1] <= 4*32+5 and
                 player.entity_positions[eid][2] >= (pos[2]+1)*32, seconds=10)
     print(f"Thrown diamond moved forward and fell to {tuple(c/32 for c in player.entity_positions[eid])}", flush=True)
+
+    until = time.monotonic() + 2.5
+    player.wait(lambda: time.monotonic() >= until)
+    ix, _, iz = (c//32 for c in player.entity_positions[eid])
+    plate = ix,4,iz
+    player.send(b"\x0b" + struct.pack(">ddddB", ix+3.5,4,5.62,iz+.5,1))
+    player.select(70)
+    player.use((ix,3,iz),1,70)
+    player.expect({plate:(70,0)})
+    until = time.monotonic() + 1.1
+    player.wait(lambda:time.monotonic() >= until)
+    assert player.block(plate)==(70,0)
+    player.dig(plate)
+    player.expect({plate:(0,0)})
+    player.select(72)
+    player.use((ix,3,iz),1,72)
+    player.expect({plate:(72,1)})
+    player.send(b"\x0b" + struct.pack(">ddddB", ix+.5,4,5.62,iz+.5,1))
+    player.wait(lambda:eid in player.taken)
+    player.send(b"\x0b" + struct.pack(">ddddB", x+.5,4,5.62,z+.5,1))
+    player.expect({plate:(72,0)})
+    print("A settled diamond left stone unpowered, held down wood and released it after pickup",flush=True)
 
     bench = (x + 1, 4, z + 2)
     player.select(58)

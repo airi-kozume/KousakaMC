@@ -180,6 +180,11 @@ impl World {
         *state = edited;
         Ok(true)
     }
+    pub(super) fn loaded_pigs(&self) -> impl Iterator<Item = Pig> + '_ {
+        self.pig_columns
+            .iter()
+            .flat_map(|k| pig_list(&self.columns[k].level).map(|(_, _, p)| p))
+    }
     pub fn has_pigs(&self, view: &View) -> bool {
         self.pig_columns.iter().any(|k| view.contains_key(k))
     }
@@ -258,11 +263,7 @@ impl World {
         if players.is_empty() {
             return Ok(());
         }
-        let pigs: Vec<_> = self
-            .pig_columns
-            .iter()
-            .flat_map(|k| pig_list(&self.columns[k].level).map(|(_, _, p)| p))
-            .collect();
+        let pigs: Vec<_> = self.loaded_pigs().collect();
         for pig in pigs {
             let Some((key, index, _)) = self.locate_pig(pig.id) else {
                 continue;
@@ -301,7 +302,7 @@ impl World {
                     z: z.floor() as i32,
                 };
                 if self.load(feet.column())?
-                    && self.block(feet).0 == 0
+                    && matches!(self.block(feet).0, 0 | 70 | 72)
                     && feet
                         .adjacent(0)
                         .is_some_and(|p| opacity(self.block(p).0) == 15)
