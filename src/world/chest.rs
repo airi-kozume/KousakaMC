@@ -1,6 +1,6 @@
 use super::{BlockPos, Column, Tags, World, light::opacity};
 use crate::{
-    inventory::{Click, Inventory, Item},
+    inventory::{Click, Item, PlayerState},
     play::Pose,
 };
 use anyhow::{Result, ensure};
@@ -149,7 +149,7 @@ impl World {
     pub fn container_click(
         &mut self,
         container: &Container,
-        inv: &mut Inventory,
+        inv: &mut PlayerState,
         click: &Click,
         name: &str,
         pose: &Pose,

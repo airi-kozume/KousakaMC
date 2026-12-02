@@ -1,9 +1,13 @@
+mod action;
+mod life;
+use action::{Action, action};
+pub use life::Life;
 mod admin;
 mod ground;
 mod window;
 use crate::{
-    inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
-    protocol::{message, put_string, send, string},
+    inventory::{Item, PlayerState, slot_packet, window_items},
+    protocol::{message, put_string, send},
     world::{BlockPos, Container, Coord, Interaction, SurvivalEdit, View, World},
 };
 use anyhow::{Result, ensure};
@@ -13,7 +17,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    io::{AsyncRead, AsyncReadExt, AsyncWrite},
+    io::{AsyncRead, AsyncWrite},
     sync::broadcast,
     time::{self, Instant},
 };
@@ -63,6 +67,8 @@ struct Avatar {
     name: String,
     pose: Pose,
     moved: bool,
+    alive: bool,
+    hits: tokio::sync::mpsc::Sender<i16>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     hand: (i16, i16),
@@ -160,6 +166,7 @@ impl Game {
             .lock()
             .unwrap()
             .values()
+            .filter(|a| a.alive)
             .map(|a| a.pose.pos)
             .collect();
         let mut world = self.world.lock().unwrap();
@@ -206,17 +213,18 @@ impl Game {
         let previous = self.age.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let players: Vec<_> = avatars
             .iter()
-            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand))
+            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand, a.alive))
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand) in &players {
+            for (id, pose, moved, name, hand, alive) in &players {
                 if *id == viewer {
                     continue;
                 }
                 let col = pose.column();
-                let visible = (center.0 - col.0).abs() <= self.distance
+                let visible = *alive
+                    && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
                     packet.extend(Avatar::spawn(*id, name, pose, *hand));
@@ -334,7 +342,7 @@ struct Builder<'a> {
     name: &'a str,
     pose: Pose,
     selected: usize,
-    inventory: &'a mut Inventory,
+    inventory: &'a mut PlayerState,
 }
 struct Mining {
     pos: BlockPos,
@@ -342,134 +350,6 @@ struct Mining {
     tool: i16,
     started: Instant,
     ticks: u32,
-}
-enum Action {
-    Echo(i32),
-    Chat(String),
-    Move(Option<[f64; 3]>, Option<[f32; 2]>),
-    Dig(u8, BlockPos),
-    Place(BlockPos, u8),
-    Select(i16),
-    Creative(i16, Option<Item>),
-    InventoryClick(Click),
-    Acknowledge(u8, i16, bool),
-    Sign(BlockPos, [String; 4]),
-    Respawn,
-    Close(u8),
-    Exit,
-    Ignore,
-}
-async fn block_pos(r: &mut (impl AsyncRead + Unpin)) -> Result<BlockPos> {
-    Ok(BlockPos {
-        x: r.read_i32().await?,
-        y: r.read_u8().await?,
-        z: r.read_i32().await?,
-    })
-}
-async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
-    let id = r.read_u8().await?;
-    Ok(match id {
-        0 => Action::Echo(r.read_i32().await?),
-        3 => Action::Chat(string(r, 100).await?),
-        9 => {
-            r.read_exact(&mut [0; 8]).await?;
-            string(r, 16).await?;
-            Action::Respawn
-        }
-        0x82 => {
-            let x = r.read_i32().await?;
-            let y = u8::try_from(r.read_i16().await?)?;
-            let z = r.read_i32().await?;
-            let lines = [
-                string(r, 15).await?,
-                string(r, 15).await?,
-                string(r, 15).await?,
-                string(r, 15).await?,
-            ];
-            Action::Sign(BlockPos { x, y, z }, lines)
-        }
-        0x0a..=0x0d => {
-            let pos = if matches!(id, 0x0b | 0x0d) {
-                let x = r.read_f64().await?;
-                let y = r.read_f64().await?;
-                let stance = r.read_f64().await?;
-                let z = r.read_f64().await?;
-                ensure!(stance.is_finite(), "Invalid stance");
-                Some([x, y, z])
-            } else {
-                None
-            };
-            let look = if matches!(id, 0x0c | 0x0d) {
-                Some([r.read_f32().await?, r.read_f32().await?])
-            } else {
-                None
-            };
-            r.read_u8().await?;
-            Action::Move(pos, look)
-        }
-        0x0e => {
-            let status = r.read_u8().await?;
-            let pos = block_pos(r).await?;
-            r.read_u8().await?;
-            Action::Dig(status, pos)
-        }
-        0x0f => {
-            let pos = block_pos(r).await?;
-            let face = r.read_u8().await?;
-            read_item(r).await?;
-            Action::Place(pos, face)
-        }
-        0x10 => Action::Select(r.read_i16().await?),
-        0x6b => {
-            let slot = r.read_i16().await?;
-            Action::Creative(slot, read_item(r).await?)
-        }
-        0x65 => Action::Close(r.read_u8().await?),
-        0x66 => {
-            let window = r.read_u8().await?;
-            let slot = r.read_i16().await?;
-            let right = r.read_u8().await?;
-            let seq = r.read_i16().await?;
-            let shift = r.read_u8().await? != 0;
-            let predicted = read_item(r).await?;
-            Action::InventoryClick(Click {
-                window,
-                slot,
-                right,
-                seq,
-                shift,
-                predicted,
-            })
-        }
-        0x6a => Action::Acknowledge(
-            r.read_u8().await?,
-            r.read_i16().await?,
-            r.read_u8().await? != 0,
-        ),
-        0xfa => {
-            string(r, 20).await?;
-            let len = r.read_i16().await?;
-            ensure!(len >= 0, "Invalid payload length");
-            r.read_exact(&mut vec![0; len as usize]).await?;
-            Action::Ignore
-        }
-        0xff => {
-            string(r, 256).await?;
-            Action::Exit
-        }
-        _ => {
-            let n = match id {
-                7 => 9,
-                0x12 | 0x13 => 5,
-
-                0xca => 4,
-                0x6c => 2,
-                _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
-            };
-            r.read_exact(&mut [0; 9][..n]).await?;
-            Action::Ignore
-        }
-    })
 }
 struct Presence<'a> {
     game: &'a Game,
@@ -504,6 +384,7 @@ pub async fn run(
 ) -> Result<()> {
     let state = game.clone();
     let username = name.to_owned();
+    let (hits, mut damage) = tokio::sync::mpsc::channel(16);
     let (init, mut events, mut pose, mut inventory, mut view) =
         tokio::task::spawn_blocking(move || {
             let mut world = state.world.lock().unwrap();
@@ -518,9 +399,9 @@ pub async fn run(
                     (
                         spawn,
                         if state.creative {
-                            Inventory::starter()
+                            PlayerState::starter()
                         } else {
-                            Inventory::empty()
+                            PlayerState::empty()
                         },
                     )
                 });
@@ -540,8 +421,7 @@ pub async fn run(
                 u8::from(state.creative),
             ]);
             if !state.creative {
-                init.extend([8, 0, 20, 0, 20]);
-                init.extend(5f32.to_be_bytes());
+                init.extend(inventory.life.packet());
             }
             init.push(4);
             init.extend(
@@ -569,7 +449,7 @@ pub async fn run(
             let events = state.events.subscribe();
             let mut seen = HashSet::new();
             for (other, avatar) in avatars.iter() {
-                if view.contains_key(&avatar.pose.column()) {
+                if avatar.alive && view.contains_key(&avatar.pose.column()) {
                     init.extend(Avatar::spawn(
                         *other,
                         &avatar.name,
@@ -583,6 +463,8 @@ pub async fn run(
                 name: username,
                 pose,
                 moved: false,
+                alive: state.creative || inventory.life.health > 0,
+                hits,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
                 hand: hand(inventory.slots[36].as_ref()),
@@ -604,6 +486,7 @@ pub async fn run(
         &mut inventory,
         &mut events,
         &mut view,
+        &mut damage,
     )
     .await;
     let world = game.world.clone();
@@ -625,13 +508,15 @@ async fn play_loop(
     input: &mut (impl AsyncRead + Unpin),
     out: &mut (impl AsyncWrite + Unpin),
     pose: &mut Pose,
-    inventory: &mut Inventory,
+    inventory: &mut PlayerState,
     events: &mut broadcast::Receiver<Event>,
     view: &mut View,
+    damage: &mut tokio::sync::mpsc::Receiver<i16>,
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
     let mut selected = 36;
+    let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
@@ -671,7 +556,16 @@ async fn play_loop(
                         }
                     }
                 }
+                Some(hit)=damage.recv()=>{
+                    let packet=survival.damage(game,id,name,*pose,inventory,hit).await?;
+                    if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
+                }
                 _=pickups.tick()=>{
+                    if !game.creative {
+                        let packet=survival.tick(inventory,selected,id);
+                        if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
+                        if inventory.life.health==0 {continue;}
+                    }
                     if let Some((mut packet, changed))=ground.update(game, name, id, *pose, view, inventory).await? {
                         if changed {
                             game.equip(id,inventory.slots[selected].as_ref());
@@ -699,6 +593,15 @@ async fn play_loop(
         }
         count += 1;
         ensure!(count <= 200, "Too many packets");
+        if !game.creative
+            && inventory.life.health == 0
+            && !matches!(
+                incoming,
+                Action::Respawn | Action::Exit | Action::Chat(_) | Action::Echo(_)
+            )
+        {
+            continue;
+        }
         match incoming {
             Action::Exit => break,
             Action::Echo(v) => {
@@ -716,7 +619,13 @@ async fn play_loop(
                     }
                 }
             }
-            Action::Move(pos, look) if pos.is_some() || look.is_some() => {
+            Action::Attack(target) => {
+                let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
+                if game.attack(id, target, held) {
+                    inventory.life.exert(0.3);
+                }
+            }
+            Action::Move(pos, look, grounded) if pos.is_some() || look.is_some() => {
                 let candidate = Pose {
                     pos: pos.unwrap_or(pose.pos),
                     look: look.unwrap_or(pose.look),
@@ -755,6 +664,41 @@ async fn play_loop(
                             window = None;
                             rejected = None;
                         }
+                        if !game.creative {
+                            let dx = candidate.pos[0] - pose.pos[0];
+                            let dz = candidate.pos[2] - pose.pos[2];
+                            inventory.life.exert((dx.hypot(dz) * 0.01) as f32);
+                            survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                            if grounded
+                                && survival.fall > 0.0
+                                && candidate.pos[1] >= 1.
+                                && candidate.pos[1] <= 256.
+                            {
+                                let floor = BlockPos {
+                                    x: candidate.pos[0].floor() as i32,
+                                    y: (candidate.pos[1] - 0.01).floor() as u8,
+                                    z: candidate.pos[2].floor() as i32,
+                                };
+                                if game
+                                    .material(floor, candidate)
+                                    .await?
+                                    .is_some_and(|(id, _)| {
+                                        !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 69 | 75..=77)
+                                    })
+                                {
+                                    let hit = (survival.fall - 3.).ceil() as i16;
+                                    survival.fall = 0.;
+                                    if hit > 0 {
+                                        let packet = survival
+                                            .damage(game, id, name, candidate, inventory, hit)
+                                            .await?;
+                                        if !packet.is_empty() {
+                                            send(out, &packet).await?;
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         *pose = candidate;
                         let mut avatars = game.avatars.lock().unwrap();
                         let avatar = avatars.get_mut(&id).unwrap();
@@ -767,6 +711,9 @@ async fn play_loop(
             }
             Action::Select(s) => {
                 ensure!((0..9).contains(&s), "Invalid hotbar slot");
+                if selected != 36 + s as usize {
+                    survival.meal = None;
+                }
                 selected = 36 + s as usize;
                 game.equip(id, inventory.slots[selected].as_ref());
             }
@@ -835,6 +782,9 @@ async fn play_loop(
                 packet.extend(contents);
                 packet.extend(inventory.cursor_packet());
                 send(out, &packet).await?;
+            }
+            Action::Dig(5, _) => {
+                survival.meal = None;
             }
             Action::Dig(4, _) if window.is_none() => {
                 if let Some(mut item) = inventory.slots[selected].clone() {
@@ -912,6 +862,9 @@ async fn play_loop(
                     send(out, &correction).await?;
                 }
             }
+            Action::Place(_, 255) if !game.creative => {
+                survival.eat(inventory, selected);
+            }
             Action::Place(p, face) if face < 6 => {
                 let (correction, sign, chest) = game
                     .build(
@@ -966,7 +919,21 @@ async fn play_loop(
                 .await??;
             }
             Action::Respawn => {
-                send(out, &pose.correction()).await?;
+                if inventory.life.health == 0 && !game.creative {
+                    let (next, world_view, packet) =
+                        game.respawn(id, name, inventory, view).await?;
+                    *pose = next;
+                    *view = world_view;
+                    selected = 36;
+                    survival = Default::default();
+                    mining = None;
+                    window = None;
+                    rejected = None;
+                    ground = Default::default();
+                    send(out, &packet).await?;
+                } else {
+                    send(out, &pose.correction()).await?;
+                }
             }
             _ => {}
         }

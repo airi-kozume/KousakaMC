@@ -543,7 +543,7 @@ impl World {
     pub fn player(
         &self,
         name: &str,
-    ) -> Result<Option<(crate::play::Pose, crate::inventory::Inventory)>> {
+    ) -> Result<Option<(crate::play::Pose, crate::inventory::PlayerState)>> {
         self.finish_pending()?;
         let path = self.player_dir().join(format!("player-{name}.dat"));
         if !path.try_exists()? {
@@ -556,8 +556,10 @@ impl World {
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT, "oversize player record");
         let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
-        let mut inv = crate::inventory::Inventory::restore(record.inventory)?;
+        let mut inv = crate::inventory::PlayerState::restore(record.inventory)?;
         inv.cursor = record.cursor;
+        inv.life = record.life;
+        inv.life.validate()?;
         inv.restore_bench(record.workbench)?;
         inv.update_result();
         Ok(Some((
@@ -573,7 +575,7 @@ impl World {
         &self,
         name: &str,
         pose: &crate::play::Pose,
-        inventory: &crate::inventory::Inventory,
+        inventory: &crate::inventory::PlayerState,
     ) -> Result<()> {
         self.finish_pending()?;
         let dir = self.player_dir();
@@ -586,9 +588,10 @@ impl World {
     }
     fn player_bytes(
         pose: &crate::play::Pose,
-        inventory: &crate::inventory::Inventory,
+        inventory: &crate::inventory::PlayerState,
     ) -> Result<Vec<u8>> {
         let record = PlayerRecord {
+            life: inventory.life,
             pos: pose.pos,
             rotation: pose.look,
             dimension: 0,
@@ -605,6 +608,8 @@ impl World {
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct PlayerRecord {
+    #[serde(flatten)]
+    life: crate::play::Life,
     pos: [f64; 3],
     rotation: [f32; 2],
     dimension: i32,

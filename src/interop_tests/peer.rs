@@ -28,6 +28,7 @@ pub(super) struct Peer {
     chunks: HashMap<(i32, i32), Column>,
     pub(super) mode: i32,
     pub(super) initial_time: i64,
+    pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
     pub(super) pos: [f64; 3],
 }
@@ -63,11 +64,18 @@ impl Peer {
             }
         );
         let mut initial_time = None;
+        let mut vitals = None;
         let mut signs = HashMap::new();
         let mut chunks = HashMap::new();
         loop {
             match s.read_u8().await? {
-                8 => skip(&mut s, 8).await?,
+                8 => {
+                    vitals = Some((
+                        s.read_i16().await?,
+                        s.read_i16().await?,
+                        s.read_f32().await?,
+                    ))
+                }
                 4 => initial_time = Some(s.read_i64().await?),
                 0x32 => skip(&mut s, 9).await?,
                 0x33 => {
@@ -105,6 +113,7 @@ impl Peer {
             signs,
             chunks,
             mode,
+            vitals,
             initial_time: initial_time.expect("login time packet"),
             hotbar,
             pos: [x, y, z],
@@ -146,6 +155,19 @@ impl Peer {
                     let mut echo = vec![0];
                     echo.extend(id.to_be_bytes());
                     self.socket.write_all(&echo).await?;
+                }
+                8 => {
+                    self.vitals = Some((
+                        self.socket.read_i16().await?,
+                        self.socket.read_i16().await?,
+                        self.socket.read_f32().await?,
+                    ));
+                }
+                0x26 => skip(&mut self.socket, 5).await?,
+                0x0d => skip(&mut self.socket, 41).await?,
+                0x67 => {
+                    skip(&mut self.socket, 3).await?;
+                    read_stack(&mut self.socket).await?;
                 }
                 0x15 => skip(&mut self.socket, 24).await?,
                 0x16 => skip(&mut self.socket, 8).await?,
@@ -317,16 +339,19 @@ impl Column {
 
 impl Peer {
     pub(super) async fn travel(&mut self, pos: [f64; 3], flying: bool) -> Result<()> {
-        let [x, y, z] = pos;
         if flying {
             self.socket.write_all(&[0xca, 1, 1, 1, 1]).await?;
         }
+        self.step(pos, !flying).await
+    }
+    pub(super) async fn step(&mut self, pos: [f64; 3], grounded: bool) -> Result<()> {
+        let [x, y, z] = pos;
         let mut p = vec![13];
         for f in [x, y, y + 1.62, z] {
             p.extend(f.to_be_bytes());
         }
         p.extend([0; 8]);
-        p.push(u8::from(!flying));
+        p.push(u8::from(grounded));
         self.socket.write_all(&p).await?;
         self.pos = pos;
         Ok(())
@@ -486,5 +511,36 @@ impl Peer {
             (item, actor)
         );
         Ok(())
+    }
+}
+
+impl Peer {
+    pub(super) async fn health(&mut self) -> Result<(i16, i16, f32)> {
+        self.packet(8).await?;
+        let values = (
+            self.socket.read_i16().await?,
+            self.socket.read_i16().await?,
+            self.socket.read_f32().await?,
+        );
+        self.vitals = Some(values);
+        Ok(values)
+    }
+    pub(super) async fn attack(&mut self, target: i32) -> Result<()> {
+        let mut pkt = vec![7];
+        pkt.extend(self.entity.to_be_bytes());
+        pkt.extend(target.to_be_bytes());
+        pkt.push(1);
+        self.socket.write_all(&pkt).await?;
+        Ok(())
+    }
+    pub(super) async fn status(&mut self, target: i32, expected: u8) -> Result<()> {
+        loop {
+            self.packet(0x26).await?;
+            let eid = self.socket.read_i32().await?;
+            let status = self.socket.read_u8().await?;
+            if eid == target && status == expected {
+                return Ok(());
+            }
+        }
     }
 }

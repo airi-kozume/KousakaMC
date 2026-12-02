@@ -1,0 +1,315 @@
+//! Persistent Survival vitals and session-local damage and item-use timers.
+use super::{Event, Game, PlayerState, Pose};
+use anyhow::{Result, ensure};
+use serde::{Deserialize, Serialize};
+use std::time::Duration;
+use tokio::time::Instant;
+
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Life {
+    #[serde(rename = "Health")]
+    pub health: i16,
+    #[serde(rename = "foodLevel")]
+    pub food: i32,
+    #[serde(rename = "foodSaturationLevel")]
+    pub saturation: f32,
+    #[serde(rename = "foodExhaustionLevel")]
+    exhaustion: f32,
+    #[serde(rename = "foodTickTimer")]
+    food_ticks: i32,
+}
+impl Default for Life {
+    fn default() -> Self {
+        Self {
+            health: 20,
+            food: 20,
+            saturation: 5.,
+            exhaustion: 0.,
+            food_ticks: 0,
+        }
+    }
+}
+impl Life {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(
+            (0..=20).contains(&self.health)
+                && (0..=20).contains(&self.food)
+                && (0.0..=20.0).contains(&self.saturation)
+                && (0.0..=40.0).contains(&self.exhaustion)
+                && (0..80).contains(&self.food_ticks),
+            "invalid saved vitals"
+        );
+        Ok(())
+    }
+    pub fn packet(&self) -> Vec<u8> {
+        let mut out = vec![8];
+        out.extend(self.health.to_be_bytes());
+        out.extend((self.food as i16).to_be_bytes());
+        out.extend(self.saturation.to_be_bytes());
+        out
+    }
+    pub fn exert(&mut self, amount: f32) {
+        self.exhaustion = (self.exhaustion + amount).min(40.);
+    }
+    fn advance(&mut self, ticks: u32) -> bool {
+        let old = (self.health, self.food, self.saturation);
+        if self.health <= 0 {
+            return false;
+        }
+        while self.exhaustion > 4. {
+            self.exhaustion -= 4.;
+            if self.saturation > 0. {
+                self.saturation = (self.saturation - 1.).max(0.);
+            } else {
+                self.food = (self.food - 1).max(0);
+            }
+        }
+        if (self.food >= 18 && self.health < 20) || self.food == 0 {
+            self.food_ticks = self.food_ticks.saturating_add(ticks as i32);
+            while self.food_ticks >= 80 {
+                self.food_ticks -= 80;
+                if self.food >= 18 && self.health < 20 {
+                    self.health += 1;
+                    self.exert(3.);
+                } else if self.food == 0 && self.health > 10 {
+                    self.health -= 1;
+                }
+            }
+        } else {
+            self.food_ticks = 0;
+        }
+        old != (self.health, self.food, self.saturation)
+    }
+}
+pub(super) struct Survival {
+    last: Instant,
+    hurt_until: Option<Instant>,
+    pub meal: Option<(Instant, usize, i16)>,
+    pub fall: f64,
+}
+impl Default for Survival {
+    fn default() -> Self {
+        Self {
+            last: Instant::now(),
+            hurt_until: Some(Instant::now() + Duration::from_secs(3)),
+            meal: None,
+            fall: 0.,
+        }
+    }
+}
+fn food(id: i16) -> Option<(i32, f32)> {
+    Some(match id {
+        260 | 319 => (4, 0.3),
+        282 | 366 => (6, 0.6),
+        297 | 350 => (5, 0.6),
+        320 | 364 => (8, 0.8),
+        349 => (2, 0.1),
+        354 => return None,
+        357 => (2, 0.1),
+        360 => (2, 0.3),
+        363 => (3, 0.3),
+        365 => (2, 0.3),
+        _ => return None,
+    })
+}
+impl Survival {
+    pub fn eat(&mut self, state: &PlayerState, selected: usize) {
+        if state.life.food < 20
+            && self.meal.is_none()
+            && let Some(item) = &state.slots[selected]
+            && food(item.id).is_some()
+        {
+            self.meal = Some((Instant::now(), selected, item.id));
+        }
+    }
+    pub fn tick(&mut self, state: &mut PlayerState, selected: usize, actor: i32) -> Vec<u8> {
+        let now = Instant::now();
+        let ticks = (now - self.last).as_millis() / 50;
+        self.last += Duration::from_millis(ticks as u64 * 50);
+        let mut changed = state.life.advance(ticks as u32);
+        let mut out = Vec::new();
+        if let Some((since, slot, id)) = self.meal {
+            if state.life.health == 0
+                || slot != selected
+                || state.slots[slot].as_ref().is_none_or(|i| i.id != id)
+            {
+                self.meal = None;
+            } else if now - since >= Duration::from_millis(1600) {
+                let (n, sat) = food(id).unwrap();
+                state.life.food = (state.life.food + n).min(20);
+                state.life.saturation =
+                    (state.life.saturation + n as f32 * sat * 2.).min(state.life.food as f32);
+                let item = state.slots[slot].as_mut().unwrap();
+                item.count -= 1;
+                if item.count == 0 {
+                    state.slots[slot] = (id == 282).then(|| super::Item::new(281, 1, 0));
+                }
+                self.meal = None;
+                changed = true;
+                out.push(0x26);
+                out.extend(actor.to_be_bytes());
+                out.push(9);
+                out.extend(crate::inventory::slot_packet(
+                    slot as i16,
+                    state.slots[slot].as_ref(),
+                ));
+            }
+        }
+        if changed {
+            out.extend(state.life.packet());
+        }
+        out
+    }
+    pub async fn damage(
+        &mut self,
+        game: &Game,
+        actor: i32,
+        name: &str,
+        pose: Pose,
+        state: &mut PlayerState,
+        amount: i16,
+    ) -> Result<Vec<u8>> {
+        if game.creative
+            || state.life.health == 0
+            || self.hurt_until.is_some_and(|t| t > Instant::now())
+        {
+            return Ok(vec![]);
+        }
+        self.hurt_until = Some(Instant::now() + Duration::from_millis(500));
+        let world = game.world.clone();
+        let name = name.to_ascii_lowercase();
+        let mut next = state.clone();
+        next.life.health = (next.life.health - amount).max(0);
+        *state = tokio::task::spawn_blocking(move || {
+            let mut w = world.lock().unwrap();
+            if next.life.health == 0 {
+                w.die(&pose, &name, &mut next)?;
+            } else {
+                w.save_player(&name, &pose, &next)?;
+            }
+            Ok::<_, anyhow::Error>(next)
+        })
+        .await??;
+        let mut status = vec![0x26];
+        status.extend(actor.to_be_bytes());
+        status.push(if state.life.health == 0 { 3 } else { 2 });
+        game.player_event(actor, status.clone());
+        status.extend(state.life.packet());
+        if state.life.health == 0 {
+            if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {
+                a.alive = false;
+            }
+            status.extend(crate::inventory::window_items(0, &state.slots));
+            status.extend(state.cursor_packet());
+            self.meal = None;
+        }
+        Ok(status)
+    }
+}
+impl Game {
+    pub(super) fn player_event(&self, actor: i32, data: Vec<u8>) {
+        let data: std::sync::Arc<[u8]> = data.into();
+        for (&id, av) in self.avatars.lock().unwrap().iter() {
+            if av.seen.contains(&actor) {
+                let _ = self.events.send(Event {
+                    exclude: None,
+                    only: Some(id),
+                    column: None,
+                    data: data.clone(),
+                });
+            }
+        }
+    }
+    pub(super) fn attack(&self, actor: i32, target: i32, held: i16) -> bool {
+        if self.creative || actor == target {
+            return false;
+        }
+        let avatars = self.avatars.lock().unwrap();
+        let (Some(a), Some(b)) = (avatars.get(&actor), avatars.get(&target)) else {
+            return false;
+        };
+        if !a.alive
+            || !b.alive
+            || !a.seen.contains(&target)
+            || a.pose
+                .pos
+                .iter()
+                .zip(b.pose.pos)
+                .map(|(a, b)| (a - b).powi(2))
+                .sum::<f64>()
+                >= 36.
+        {
+            return false;
+        }
+        let amount = match held {
+            268 | 283 => 4,
+            272 => 5,
+            267 => 6,
+            276 => 7,
+            _ => 1,
+        };
+        b.hits.try_send(amount).is_ok()
+    }
+}
+
+impl Game {
+    pub(super) async fn respawn(
+        &self,
+        actor: i32,
+        name: &str,
+        state: &mut PlayerState,
+        old: &super::View,
+    ) -> Result<(Pose, super::View, Vec<u8>)> {
+        let [x, y, z] = self.origin;
+        let spawn = Pose {
+            pos: [x as f64 + 0.5, y as f64, z as f64 + 0.5],
+            look: [0.; 2],
+        };
+        let next = PlayerState::empty();
+        let world = self.world.clone();
+        let key = name.to_ascii_lowercase();
+        let radius = self.distance;
+        let (next, view, chunks) = tokio::task::spawn_blocking(move || {
+            let mut world = world.lock().unwrap();
+            let (view, chunks) = world
+                .view(spawn.column(), radius, &Default::default())?
+                .ok_or_else(|| anyhow::anyhow!("missing spawn"))?;
+            world.save_player(&key, &spawn, &next)?;
+            Ok::<_, anyhow::Error>((next, view, chunks))
+        })
+        .await??;
+        let mut out = vec![9];
+        out.extend(0i32.to_be_bytes());
+        out.extend([1, 0]);
+        out.extend(256u16.to_be_bytes());
+        super::put_string(&mut out, self.level_type);
+        for &(x, z) in old.keys() {
+            out.push(0x32);
+            out.extend(x.to_be_bytes());
+            out.extend(z.to_be_bytes());
+            out.push(0);
+        }
+        out.extend(chunks);
+        out.extend(spawn.correction());
+        out.extend(next.packets());
+        out.extend(next.cursor_packet());
+        out.extend(next.life.packet());
+        let mut remove = vec![0x1d];
+        remove.extend(actor.to_be_bytes());
+        self.player_event(actor, remove);
+        let mut avatars = self.avatars.lock().unwrap();
+        for avatar in avatars.values_mut() {
+            avatar.seen.remove(&actor);
+        }
+        if let Some(a) = avatars.get_mut(&actor) {
+            a.pose = spawn;
+            a.alive = true;
+            a.hand = (-1, 0);
+            a.seen.clear();
+            a.moved = true;
+        }
+        *state = next;
+        Ok((spawn, view, out))
+    }
+}

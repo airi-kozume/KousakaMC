@@ -107,17 +107,19 @@ pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
 }
 
 #[derive(Clone)]
-pub struct Inventory {
+pub struct PlayerState {
+    pub life: crate::play::Life,
     pub slots: Vec<Option<Item>>,
     pub cursor: Option<Item>,
     pub bench: Vec<Option<Item>>,
 }
-impl Inventory {
+impl PlayerState {
     pub fn empty() -> Self {
         Self {
             slots: vec![None; 45],
             cursor: None,
             bench: vec![None; 9],
+            life: Default::default(),
         }
     }
     pub fn starter() -> Self {
@@ -134,6 +136,7 @@ impl Inventory {
             slots,
             cursor: None,
             bench: vec![None; 9],
+            life: Default::default(),
         }
     }
     pub fn cursor_packet(&self) -> Vec<u8> {
@@ -155,7 +158,7 @@ pub struct SavedSlot {
     #[serde(flatten)]
     item: Item,
 }
-impl Inventory {
+impl PlayerState {
     pub fn bench_records(&self) -> Vec<SavedSlot> {
         self.bench
             .iter()
@@ -206,6 +209,7 @@ impl Inventory {
             slots,
             cursor: None,
             bench: vec![None; 9],
+            life: Default::default(),
         })
     }
 }

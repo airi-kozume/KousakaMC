@@ -1,6 +1,6 @@
 use super::{Game, Pose};
 use crate::{
-    inventory::{Click, Inventory, window_items},
+    inventory::{Click, PlayerState, window_items},
     protocol::put_string,
     world::{BlockPos, Container},
 };
@@ -32,7 +32,7 @@ impl ContainerWindow {
         p.push((self.container.slots_per_block() * self.container.positions().len()) as u8);
         p
     }
-    pub async fn snapshot(&self, game: &Game, inventory: &Inventory) -> Result<Option<Vec<u8>>> {
+    pub async fn snapshot(&self, game: &Game, inventory: &PlayerState) -> Result<Option<Vec<u8>>> {
         let world = game.world.clone();
         let container = self.container.clone();
         let id = self.id;
@@ -68,7 +68,7 @@ impl ContainerWindow {
         game: &Game,
         name: &str,
         pose: Pose,
-        inventory: &mut Inventory,
+        inventory: &mut PlayerState,
         click: Click,
         actor: i32,
     ) -> Result<Option<(bool, Vec<u8>)>> {

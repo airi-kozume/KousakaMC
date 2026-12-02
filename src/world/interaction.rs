@@ -1,7 +1,7 @@
 //! Plan paired and single-block changes against one authoritative world revision.
 use super::{BlockPos, Container, Coord, Tags, World, light::opacity};
 use crate::{
-    inventory::{Inventory, Item},
+    inventory::{Item, PlayerState},
     play::Pose,
 };
 use anyhow::Result;
@@ -32,7 +32,7 @@ pub struct Interaction {
 pub struct SurvivalEdit<'a> {
     pub name: &'a str,
     pub pose: &'a Pose,
-    pub inventory: &'a mut Inventory,
+    pub inventory: &'a mut PlayerState,
     pub selected: usize,
     pub mined: Option<(u16, u8)>,
 }

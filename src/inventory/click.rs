@@ -1,5 +1,5 @@
 //! Legacy window-zero interactions. The client sends its predicted return stack.
-use super::{Inventory, Item, recipe::recipe};
+use super::{Item, PlayerState, recipe::recipe};
 pub struct Click {
     pub window: u8,
     pub slot: i16,
@@ -157,7 +157,7 @@ fn craft(
         }
     }
 }
-impl Inventory {
+impl PlayerState {
     pub fn update_result(&mut self) {
         self.slots[0] = recipe(&self.slots[1..5], 2);
     }
@@ -207,7 +207,7 @@ fn same(a: &Option<Item>, b: &Option<Item>) -> bool {
         _ => false,
     }
 }
-impl Inventory {
+impl PlayerState {
     pub fn container_click(
         &mut self,
         chest: &mut [Option<Item>],
@@ -262,7 +262,7 @@ impl Inventory {
     }
 }
 
-impl Inventory {
+impl PlayerState {
     pub fn collect(&mut self, item: &Item) -> i8 {
         let mut stack = Some(item.clone());
         for occupied in [true, false] {
@@ -279,7 +279,7 @@ impl Inventory {
     }
 }
 
-impl Inventory {
+impl PlayerState {
     pub fn bench_contents(&self) -> Vec<Option<Item>> {
         let mut slots = vec![recipe(&self.bench, 3)];
         slots.extend_from_slice(&self.bench);

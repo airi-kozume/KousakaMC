@@ -22,7 +22,7 @@ def string(value):
 
 
 class ReferencePlayer:
-    def __init__(self, port):
+    def __init__(self, port, name="QA"):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=5)
         self.input = self.socket.makefile("rb")
         self.send_lock = threading.Lock()
@@ -38,10 +38,14 @@ class ReferencePlayer:
         self.drops = {}
         self.taken = {}
         self.mode = None
+        self.health = None
+        self.players = {}
+        self.status = {}
+        self.respawns = []
         self.position = None
-        self.send(b"\x02" + string(f"QA;localhost:{port}"))
+        self.send(b"\x02" + string(f"{name};localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
-        self.send(b"\x01" + struct.pack(">i", 29) + string("QA") + bytes(13))
+        self.send(b"\x01" + struct.pack(">i", 29) + string(name) + bytes(13))
 
     def send(self, data):
         with self.send_lock:
@@ -79,8 +83,8 @@ class ReferencePlayer:
 
     def packet(self):
         packet, = self.unpack(">B")
-        sizes = {4: 8, 5: 10, 6: 12, 8: 8, 28: 10,
-                 29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5, 38: 5,
+        sizes = {4: 8, 5: 10, 6: 12, 18: 5, 28: 10,
+                 29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
         if packet in sizes:
@@ -88,12 +92,36 @@ class ReferencePlayer:
         elif packet == 0:
             self.send(b"\x00" + self.read(4))
         elif packet == 1:
-            self.read(4)
+            self.entity, = self.unpack(">i")
             self.text()
             self.text()
             self.read(11)
         elif packet == 3:
             self.text()
+        elif packet == 8:
+            self.health = self.unpack(">hhf")
+        elif packet == 9:
+            self.respawns.append((self.unpack(">ibbH"), self.text()))
+        elif packet == 20:
+            eid, = self.unpack(">i")
+            self.players[self.text()] = eid
+            self.read(16)
+        elif packet == 38:
+            eid, status = self.unpack(">ib")
+            self.status[eid] = status
+        elif packet == 40:
+            self.read(4)
+            while True:
+                header, = self.unpack(">B")
+                if header == 127:
+                    break
+                field_type = header >> 5
+                if field_type == 4:
+                    self.text()
+                elif field_type == 5:
+                    self.slot()
+                else:
+                    self.read({0: 1, 1: 2, 2: 4, 3: 4, 6: 12}[field_type])
         elif packet == 13:
             x, stance, y, z, yaw, pitch, ground = self.unpack(">ddddffB")
             self.position = (math.floor(x), math.floor(z))
@@ -159,7 +187,10 @@ class ReferencePlayer:
             self.packet()
 
     def select(self, item, slot=36, count=1):
-        self.send(b"\x6b" + struct.pack(">hhBh", slot, item, count, 0))
+        packet = b"\x6b" + struct.pack(">hhBh", slot, item, count, 0)
+        if 267 <= item <= 279:
+            packet += struct.pack(">h", -1)
+        self.send(packet)
 
     def click(self, w, slot, seq, predicted, right=False):
         self.actions.append(("click", w, slot, seq, predicted))
@@ -345,6 +376,42 @@ def scenario(player):
     player.wait(lambda: eid in player.taken)
     print(f"Survival bare-hand mining at {log}, 3.1s start/finish, one oak log spawned and collected")
 
+def multiplayer_combat(port, attacker):
+    victim = ReferencePlayer(port, "Visitor")
+    try:
+        victim.wait(lambda: victim.position is not None)
+        attacker.send(b"\x03" + string("/tp Visitor QA"))
+        attacker.send(b"\x03" + string("/gamemode Visitor 0"))
+        victim.wait(lambda: victim.mode == 0)
+        attacker.wait(lambda: "Visitor" in attacker.players)
+        # Select the eighth untouched slot to compare a bare-hand hit.
+        attacker.send(b"\x10" + struct.pack(">h", 7))
+        time.sleep(3.5)  # Newly spawned reference players have a short damage grace period.
+        attack = b"\x07" + struct.pack(">iiB", attacker.entity, victim.entity, 1)
+        attacker.send(attack)
+        victim.wait(lambda: victim.health and victim.health[0] < 20)
+        print(f"two-player reference, bare hand {20} -> {victim.health[0]}, food {victim.health[1]}", flush=True)
+        attacker.send(b"\x03" + string("/gamemode QA 1"))
+        attacker.wait(lambda: attacker.mode == 1)
+        attacker.select(276, 43)
+        attacker.send(b"\x03" + string("/gamemode QA 0"))
+        attacker.wait(lambda: attacker.mode == 0)
+        time.sleep(.65)
+        previous = victim.health[0]
+        attacker.send(attack)
+        victim.wait(lambda: victim.health[0] < previous)
+        print(f"diamond sword {previous} -> {victim.health[0]}", flush=True)
+        while victim.health[0] > 0:
+            time.sleep(.65)
+            previous = victim.health[0]
+            attacker.send(attack)
+            victim.wait(lambda: victim.health[0] < previous)
+        victim.send(b"\x09" + struct.pack(">ibbH", 0, 1, 0, 256) + string("flat"))
+        victim.wait(lambda: victim.respawns and victim.health[0] == 20)
+        print(f"lethal melee and respawn {victim.respawns[-1]}, restored health and food {victim.health}", flush=True)
+    finally:
+        victim.close()
+
 
 def main():
     args = argparse.ArgumentParser(description=__doc__)
@@ -375,6 +442,7 @@ def main():
                 player = ReferencePlayer(port)
                 try:
                     scenario(player)
+                    multiplayer_combat(port, player)
                 finally:
                     player.close()
             finally:

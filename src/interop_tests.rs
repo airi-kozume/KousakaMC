@@ -57,6 +57,7 @@ impl Running {
 }
 
 mod peer;
+mod survival;
 use peer::*;
 
 #[tokio::test]

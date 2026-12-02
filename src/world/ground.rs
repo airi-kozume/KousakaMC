@@ -1,7 +1,7 @@
 //! Numeric protocol entities backed by native Item entries in the chunk Entities list.
 use super::{Chunk, Column, Coord, Tags, View, World};
 use crate::{
-    inventory::{Inventory, Item},
+    inventory::{Item, PlayerState},
     play::Pose,
 };
 use anyhow::{Context, Result, ensure};
@@ -156,12 +156,12 @@ impl World {
         &mut self,
         pose: &Pose,
         name: &str,
-        inv: &Inventory,
+        inv: &PlayerState,
         item: Item,
     ) -> Result<()> {
         self.drop_stacks(pose, name, inv, vec![item])
     }
-    pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut Inventory) -> Result<()> {
+    pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut PlayerState) -> Result<()> {
         if inv.bench.iter().all(Option::is_none) {
             return Ok(());
         }
@@ -171,11 +171,25 @@ impl World {
         *inv = edited;
         Ok(())
     }
+    pub fn die(&mut self, pose: &Pose, name: &str, state: &mut PlayerState) -> Result<()> {
+        let mut next = state.clone();
+        next.life.health = 0;
+        let mut items: Vec<_> = next.slots[1..]
+            .iter_mut()
+            .filter_map(Option::take)
+            .collect();
+        items.extend(next.bench.iter_mut().filter_map(Option::take));
+        items.extend(next.cursor.take());
+        next.update_result();
+        self.drop_stacks(pose, name, &next, items)?;
+        *state = next;
+        Ok(())
+    }
     fn drop_stacks(
         &mut self,
         pose: &Pose,
         name: &str,
-        inv: &Inventory,
+        inv: &PlayerState,
         items: Vec<Item>,
     ) -> Result<()> {
         let yaw = f64::from(pose.look[0]).to_radians();
@@ -264,7 +278,7 @@ impl World {
         seen: &GroundItem,
         pose: &Pose,
         name: &str,
-        inv: &mut Inventory,
+        inv: &mut PlayerState,
     ) -> Result<bool> {
         let key = seen.column();
         if !seen.touches(pose) || !self.load(key)? {

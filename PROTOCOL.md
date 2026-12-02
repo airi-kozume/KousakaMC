@@ -52,3 +52,5 @@ Dig status 4 drops one held item. A Creative set-slot with slot −1 can create 
 Login carries the actual world game mode. Survival uses mode 0, four false ability booleans in CA and the initial short health, short food and float saturation fields in 08. Dig status 0 starts a timed harvest, 1 cancels and 2 finishes. Creative retains its instant-dig path. A successful Survival placement updates the held slot.
 
 Crafting tables advertise type 1, the title Crafting and nine slots in 64. The inventory snapshot includes the output at index 0, nine personal input slots, the main bag and the hotbar. The reference accepted the predicted wooden pickaxe result in a 66 click.
+
+The server handles attacks in 07, emits 08 for health/food/saturation, and exchanges 09 for a dead Survival player's respawn. Nearby clients receive entity status 26 for hurt and death. Food use begins with 0F face 255 and may be cancelled with 0E status 5. Eating completion is reported through status 9 on the eating player.

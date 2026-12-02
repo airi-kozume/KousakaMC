@@ -1,4 +1,4 @@
-use super::{Event, Game, Inventory, Item, Pose, View};
+use super::{Event, Game, Item, PlayerState, Pose, View};
 use anyhow::Result;
 use std::collections::HashMap;
 
@@ -6,7 +6,7 @@ pub(super) async fn drop_item(
     game: &Game,
     pose: Pose,
     name: &str,
-    inv: &Inventory,
+    inv: &PlayerState,
     item: Item,
 ) -> Result<()> {
     let world = game.world.clone();
@@ -20,7 +20,7 @@ pub(super) async fn release_grid(
     game: &Game,
     pose: Pose,
     name: &str,
-    inventory: &mut Inventory,
+    inventory: &mut PlayerState,
 ) -> Result<()> {
     if inventory.bench.iter().all(Option::is_none) {
         return Ok(());
@@ -52,7 +52,7 @@ impl GroundView {
         actor: i32,
         pose: Pose,
         view: &View,
-        inventory: &mut Inventory,
+        inventory: &mut PlayerState,
     ) -> Result<Option<(Vec<u8>, bool)>> {
         if self.seen.is_empty()
             && let Ok(world) = game.world.try_lock()
