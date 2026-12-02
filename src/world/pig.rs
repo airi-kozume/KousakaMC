@@ -225,7 +225,7 @@ impl World {
             return Ok(None);
         }
         let hp = tag.get("Health").and_then(Value::as_i64).unwrap_or(10) - i64::from(damage);
-        let mut drop = None;
+        let mut drops = Vec::new();
         let status = if hp > 0 {
             tag.insert("Health".into(), Value::Short(hp as i16));
             tag.insert("HurtTime".into(), Value::Short(10));
@@ -233,22 +233,22 @@ impl World {
         } else {
             entities.remove(index);
             if pig.age >= 0 {
-                let count = (getrandom::u32()
-                    .map_err(|_| anyhow::anyhow!("random source unavailable"))?
-                    % 3
-                    + 1) as i8;
-                let item = Item::new(319, count, 0);
+                let count =
+                    getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))? % 3;
                 let mut pos = pig.pos;
                 pos[1] += 0.25;
-                let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
-                drop = Some((i, pos, item));
+                for _ in 0..count {
+                    let item = Item::new(319, 1, 0);
+                    let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
+                    drops.push((i, pos, item));
+                }
             }
             3
         };
         self.save_batch([&chunk])?;
         if status == 3 {
             self.entity_removed(key, index);
-            if let Some((i, pos, item)) = drop {
+            for (i, pos, item) in drops {
                 self.register_drop(key, i, pos, item, 10, [0.; 3]);
             }
             if pig_list(&chunk.level).next().is_none() {

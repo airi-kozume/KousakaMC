@@ -215,25 +215,37 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
         for peer in [&mut a, &mut b, &mut c] {
             peer.status(pig.id, 3).await?;
         }
-        let pork = a.drop_of_kind(319).await?;
-        assert!((1..=3).contains(&pork.1));
+        a.travel([12.5, 4., 8.5], false).await?;
+        b.travel([20.5, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        let pork = a.observed_drops(319).await?;
+        assert!(pork.len() <= 2);
+        eprintln!("observed {} raw pork entities", pork.len());
         for peer in [&mut b, &mut c] {
-            let (id, count, [x, y, z]) = peer.drop_of_kind(319).await?;
-            assert_eq!((id, count, x, z), (pork.0, pork.1, pork.2[0], pork.2[2]));
-            assert!((132..=136).contains(&y));
+            let seen = peer.observed_drops(319).await?;
+            assert_eq!(seen.len(), pork.len());
+            for ((id, n, [x, y, z]), expected) in seen.iter().zip(&pork) {
+                assert_eq!(
+                    (*id, *n, *x, *z),
+                    (expected.0, 1, expected.2[0], expected.2[2])
+                );
+                assert!((132..=136).contains(y));
+            }
         }
-        c.travel(pork.2.map(|n| n as f64 / 32.), false).await?;
-        let collector = c.entity;
-        for peer in [&mut a, &mut b, &mut c] {
-            peer.collected(pork.0, collector).await?;
+        if let Some((_, _, pos)) = pork.first() {
+            c.travel(pos.map(|n| n as f64 / 32.), false).await?;
+            let collector = c.entity;
+            for (id, _, _) in &pork {
+                for peer in [&mut a, &mut b, &mut c] {
+                    peer.collected(*id, collector).await?;
+                }
+            }
         }
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let mut c = Peer::join(game.addr, "Guest").await?;
-        assert_eq!(
-            c.click(0, 36, 1, Some((319, pork.1, 0)), false).await?.2,
-            Some((319, pork.1, 0))
-        );
+        let expected = (!pork.is_empty()).then_some((319, pork.len() as i8, 0));
+        assert_eq!(c.click(0, 36, 1, expected, false).await?.2, expected);
         game.stop().await
     })
     .await?

@@ -421,7 +421,7 @@ impl Peer {
         self.socket.write_all(&p).await?;
         loop {
             self.packet(3).await?;
-            if text(&mut self.socket).await?.ends_with("> checkpoint") {
+            if text(&mut self.socket).await? == format!("<{}> checkpoint", self.name) {
                 return Ok(());
             }
         }
@@ -680,15 +680,15 @@ impl Peer {
         }
         Ok(())
     }
-    pub(super) async fn drop_of_kind(&mut self, kind: i16) -> Result<(i32, i8, [i32; 3])> {
-        loop {
-            if let Some(i) = self.drops.iter().position(|v| v.stack.0 == kind) {
-                let d = self.drops.remove(i);
-                return Ok((d.id, d.stack.1, d.pos));
-            }
-            self.packet(0x15).await?;
-            let d = self.read_drop().await?;
-            self.drops.push(d);
-        }
+    pub(super) async fn observed_drops(&mut self, kind: i16) -> Result<Vec<(i32, i8, [i32; 3])>> {
+        self.fence().await?;
+        let mut found: Vec<_> = self
+            .drops
+            .iter()
+            .filter(|d| d.stack.0 == kind)
+            .map(|d| (d.id, d.stack.1, d.pos))
+            .collect();
+        found.sort_by_key(|d| d.0);
+        Ok(found)
     }
 }

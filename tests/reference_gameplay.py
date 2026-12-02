@@ -210,6 +210,13 @@ class ReferencePlayer:
                 raise TimeoutError(f"seed 12529, actions={self.actions}, changes={self.changes}")
             self.packet()
 
+    def pump(self, seconds):
+        until = time.monotonic() + seconds
+        self.wait(lambda: time.monotonic() >= until, seconds=seconds+5)
+
+    def move(self, x, y, z):
+        self.send(b"\x0b" + struct.pack(">ddddB", x, y, y+1.62, z, 1))
+
     def select(self, item, slot=36, count=1, damage=0):
         packet = b"\x6b" + struct.pack(">hhBh", slot, item, count, damage)
         if 267 <= item <= 279:
@@ -530,16 +537,68 @@ def multiplayer_combat(port, attacker):
         attacker.send(b"\x0b" + struct.pack(">ddddB", px+3, 4, 5.62, pz, 1))
         attacker.send(hit)
         attacker.wait(lambda: attacker.status.get(pig)==3)
-        attacker.wait(lambda: any(d[0][0]==319 for d in attacker.drops.values()) or any(v and v[0]==319 for v in attacker.slots.values()))
-        print("two diamond-sword hits killed the pig and produced raw pork",flush=True)
+        attacker.pump(1.5)
+        pork = [d[0][1] for d in attacker.drops.values() if d[0][0] == 319]
+        assert pork in ([], [1], [1, 1]), pork
+        print(f"two diamond-sword hits killed the adult pig; raw pork entities {pork}",flush=True)
     finally:
         victim.close()
+
+
+def sample_pig_loot(port, player, trials):
+    observer = ReferencePlayer(port, "Counter")
+    try:
+        player.wait(lambda: player.position is not None)
+        observer.wait(lambda: observer.position is not None)
+        x,z = player.position
+        player.send(b"\x03" + string("/tp Counter QA"))
+        observer.pump(.8)
+        observer.move(x-4.5,4,z+.5)
+        player.wait(lambda: "Counter" in player.players)
+        results = []
+        for trial in range(trials):
+            player.send(b"\x03" + string("/gamemode QA 1"))
+            if trial:
+                player.wait(lambda: player.mode==1)
+            player.move(x+3.5,4,z+.5)
+            old = set(player.mobs)
+            player.select(383,damage=90)
+            player.use((x,3,z),1,383,damage=90)
+            player.wait(lambda: any(i not in old and p[0]==90 for i,p in player.mobs.items()))
+            pig = next(i for i,p in player.mobs.items() if i not in old and p[0]==90)
+            player.select(276)
+            player.send(b"\x03"+string("/gamemode QA 0"))
+            player.wait(lambda: player.mode==0)
+            hit = b"\x07"+struct.pack(">iiB",player.entity,pig,1)
+            player.send(hit)
+            player.wait(lambda: player.status.get(pig)==2)
+            player.pump(.7)
+            px,_,pz = (v/32 for v in player.mobs[pig][1])
+            player.move(px+2.2,4,pz)
+            before = [set(peer.drops) for peer in (player,observer)]
+            player.send(hit)
+            player.wait(lambda: player.status.get(pig)==3)
+            player.pump(1.5)
+            observer.pump(.1)
+            stacks = [sorted(d[0][1] for i,d in peer.drops.items() if i not in prior and d[0][0]==319)
+                      for peer,prior in zip((player,observer),before)]
+            assert stacks[0]==stacks[1] and stacks[0] in ([],[1],[1,1]), (trial,stacks)
+            results.append(stacks[0])
+            print(f"adult pig {trial+1}, independent peers saw raw pork stacks {stacks}",flush=True)
+        print(f"Raw pork stacks per kill: {results}",flush=True)
+    finally:
+        observer.close()
 
 
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("jar", type=Path)
-    jar = args.parse_args().jar.resolve()
+    args.add_argument("--pig-samples",type=int,default=0,
+                      help="run an independent two-player adult pig loot sample in a fresh world")
+    options = args.parse_args()
+    if not 0 <= options.pig_samples <= 1000:
+        args.error("--pig-samples must be between 0 and 1000")
+    jar = options.jar.resolve()
     if hashlib.sha1(jar.read_bytes()).hexdigest() != "d8321edc9470e56b8ad5c67bbd16beba25843336":
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
@@ -564,8 +623,11 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    scenario(player)
-                    multiplayer_combat(port, player)
+                    if options.pig_samples:
+                        sample_pig_loot(port,player,options.pig_samples)
+                    else:
+                        scenario(player)
+                        multiplayer_combat(port, player)
                 finally:
                     player.close()
             finally:
