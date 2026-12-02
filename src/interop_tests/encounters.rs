@@ -773,15 +773,85 @@ async fn airborne_spider_finishes_the_same_jump_after_restart() -> Result<()> {
         let mut b = Peer::join(game.addr, "Spotter").await?;
         let mut c = Peer::join(game.addr, "Newcomer").await?;
         let resumed = b.mob().await?;
-        assert_eq!(c.mob().await?.id, resumed.id);
+        let later = c.mob().await?;
+        assert_eq!(later.id, resumed.id);
         assert!(resumed.pos[1] > 128, "resumed at {:?}", resumed.pos);
-        for peer in [&mut b, &mut c] {
+        for (peer, start_y) in [(&mut b, resumed.pos[1]), (&mut c, later.pos[1])] {
+            if start_y > 128 {
+                assert_eq!(
+                    peer.socket.read_u8().await?,
+                    0x1c,
+                    "motion immediately after airborne spawn"
+                );
+                peer.read_velocity().await?;
+                let (id, velocity) = peer.velocities.pop().unwrap();
+                assert!(
+                    id == resumed.id && velocity[2] < 0,
+                    "restored spider {id} motion {velocity:?}"
+                );
+            }
             let landed = peer.mob_position(resumed.id, |p| p[1] == 128).await?;
             assert!(landed[2] < start[2] - 2 * 32, "landed at {landed:?}");
         }
         game.stop().await
     })
     .await?
+}
+
+async fn observe_lunge(peer: &mut Peer, mob: i32) -> Result<()> {
+    let mut airborne = Vec::new();
+    let stopped = loop {
+        let (packet, entity, pos) = peer.next_movement().await?;
+        if entity != mob {
+            continue;
+        }
+        let velocity = peer
+            .velocities
+            .iter()
+            .rev()
+            .find(|v| v.0 == mob)
+            .map(|v| v.1);
+        peer.velocities.clear();
+        if pos[1] > 128 {
+            assert!(matches!(packet, 0x1f | 0x21), "airborne packet {packet:#x}");
+            let v = velocity.expect("spider velocity must precede its airborne correction");
+            assert!(v[2] < 0, "lost forward motion {v:?}");
+            airborne.push((pos, v));
+        } else if !airborne.is_empty() {
+            assert_eq!(pos[1], 128);
+            break velocity == Some([0; 3]);
+        }
+    };
+    eprintln!("Spider {mob} position and velocity through the jump {airborne:?}");
+    assert!(airborne.len() >= 3 && airborne.iter().any(|(p, _)| p[1] >= 159));
+    assert!(airborne.first().unwrap().1[1] > 0 && airborne.last().unwrap().1[1] < 0);
+    assert!(airborne.windows(2).all(|pair| pair[1].1[1] < pair[0].1[1]));
+    if !stopped {
+        while peer.velocity(mob).await? != [0; 3] {}
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn both_players_receive_spider_velocity_through_takeoff_apex_and_landing() -> Result<()> {
+    for species in ["Spider", "CaveSpider"] {
+        timeout(Duration::from_secs(10), async {
+            let dir = tempfile::tempdir()?;
+            night_pursuit(dir.path(), species)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Runner").await?;
+            let mut b = Peer::join(game.addr, "Spotter").await?;
+            let mob = a.mob().await?;
+            assert_eq!(b.mob().await?.id, mob.id);
+            let [x, _, z] = mob.pos.map(|n| f64::from(n) / 32.);
+            a.travel([x, 4., z - 12.], false).await?;
+            a.travel([x, 4., z - 4.], false).await?;
+            tokio::try_join!(observe_lunge(&mut a, mob.id), observe_lunge(&mut b, mob.id))?;
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
 }
 
 /// Sample the socket as the mob approaches. Each position must be reconstructible

@@ -808,14 +808,23 @@ def pumpkin_golems(port,keeper):
 
 
 def track_target(keeper, victim, mob, species):
-    def landed_after_jump(path):
-        airborne = False
-        for _, y, _ in path:
-            if y >= 152:
-                airborne = True
-            elif airborne and y == 128:
-                return True
-        return False
+    def jump_with_motion(events):
+        velocity = None
+        arc = []
+        for kind, value in events:
+            if kind == "velocity":
+                velocity = value
+            elif kind == "move":
+                if value[1] > 128 and velocity is not None:
+                    arc.append((value, velocity))
+                elif value[1] == 128:
+                    if (max((p[1] for p, _ in arc), default=128) >= 152
+                            and any(v[1] > 0 for _, v in arc)
+                            and any(v[1] < 0 for _, v in arc)):
+                        return arc + [(value, velocity)]
+                    arc = []
+                velocity = None
+        return []
 
     peers = (keeper, victim)
     for peer in peers:
@@ -837,7 +846,10 @@ def track_target(keeper, victim, mob, species):
         if aligned[0] & aligned[1]:
             matched.append(expected)
         observed = [[pos for event, pos in peer.hurt_motion if event == "move"] for peer in peers]
-        if len(set(matched)) >= 2 and (species == 54 or all(map(landed_after_jump, observed))):
+        arcs = [jump_with_motion(peer.hurt_motion) for peer in peers] if species != 54 else []
+        if len(set(matched)) >= 2 and all(arcs):
+            if arcs:
+                print("Jump positions and preceding 1C velocities for each observer", arcs, flush=True)
             print("Species", species, "both peers tracked headings", matched,
                   "head bytes", keeper.head_turns, flush=True)
             print("Observed fixed-point route", observed[0], "body looks", keeper.body_looks, flush=True)

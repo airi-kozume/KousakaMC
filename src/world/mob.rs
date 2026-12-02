@@ -62,6 +62,7 @@ pub struct Mob {
     yaw: f32,
     pitch: f32,
     head_yaw: f32,
+    pub tracked_motion: Option<[f64; 3]>,
     age: i32,
     saddle: bool,
     fire: bool,
@@ -124,6 +125,8 @@ impl Mob {
             pos: [*x, *y, *z],
             yaw,
             head_yaw: yaw,
+            tracked_motion: (matches!(kind, 52 | 59) && num("KousakaRecoil") != 0)
+                .then(|| reaction::motion(tag)),
             pitch: rotation(1),
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
             fire: num("Fire") > 0,

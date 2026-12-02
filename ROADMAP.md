@@ -25,6 +25,8 @@ Regular and cave spiders now lunge toward a moving target. Tracked mobs turn the
 
 The Windows player confirmed moving heads and gap-closing spider jumps. Ordinary mob movement now advances on the 20 Hz world clock. A genuine client and independent TCP observers verified the shorter steps. Continue with obstacle traversal and species-specific acceleration and turning on varied terrain. [Walking comparison](COMPATIBILITY.md#walking-cadence)
 
+The player has now passed flat-ground movement on Windows. Regular and cave spiders transmit their changing flight velocity during a lunge. Two peers exercised the arc and a midair restart. A genuine client provided a side-view comparison of a regular spider’s jump across three builds. [Spider flight comparison](COMPATIBILITY.md#spider-flight-in-a-genuine-client)
+
 ## Completed checkpoints
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.

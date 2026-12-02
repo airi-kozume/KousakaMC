@@ -70,6 +70,7 @@ Packet 1C carries an i32 entity ID followed by three signed big-endian i16 veloc
 | Packet | Protocol 29 observations |
 | --- | --- |
 | 17 object spawn | i32 entity, byte kind, three i32 coordinates in 1/32 blocks, i32 owner. A positive owner is followed by three signed i16 motion components. The reference gave type 60 for the skeleton arrow, 63 for the ghast fireball and 64 for the blaze fireball. Both clients saw the shooter's entity ID. |
+| 1C spider velocity | i32 entity and three signed i16 components in units of 1/8000 block per tick. Two reference clients received changing velocity before the relative position sample during ascent and descent. Vertical speed can already be negative at the highest sampled position. An airborne KousakaMC spider entering a viewer’s range also sends its current velocity immediately after 18. |
 | 1F relative move, 21 relative move and look | An i32 entity ID precedes three signed byte deltas in units of 1/32 block. Packet 21 adds body yaw and pitch. Two original-server viewers received these packets about every 150 ms from a walking zombie. Each viewer accumulates deltas from its own last fixed-point position. |
 | 20 entity look | i32 entity followed by body yaw and pitch, one byte each. A full turn is 256 angle units. This packet can change pitch while the entity stays in place. |
 | 22 entity teleport | An i32 entity ID, three absolute fixed-point i32 coordinates and two angle bytes establish a new baseline. KousakaMC uses this when any displacement falls outside −128 through 127 fixed-point units. |

@@ -4,7 +4,7 @@ use crate::play::Pose;
 use anyhow::Result;
 use fastnbt::Value;
 
-fn motion(tag: &Tags) -> [f64; 3] {
+pub(super) fn motion(tag: &Tags) -> [f64; 3] {
     match tag.get("Motion") {
         Some(Value::List(v)) => match v.as_slice() {
             [Value::Double(x), Value::Double(y), Value::Double(z)]

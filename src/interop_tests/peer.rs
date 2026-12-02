@@ -821,7 +821,7 @@ impl Peer {
         }
         Ok(self.pigs.remove(0))
     }
-    async fn read_velocity(&mut self) -> Result<()> {
+    pub(super) async fn read_velocity(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;
         let v = [
             self.socket.read_i16().await?,

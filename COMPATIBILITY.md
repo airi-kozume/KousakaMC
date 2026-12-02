@@ -72,11 +72,21 @@ A genuine graphical 1.2.5 client sidestepped a naturally spawned regular spider 
 
 ### Walking cadence
 
+The Windows player subsequently passed flat-ground movement on revision `9a2d654` in a genuine 1.2.5 client.
+
 The Windows player passed head tracking and the spider’s gap-closing jump on revision `8cd8e5c`, then reported choppy ordinary movement. That build advanced walks in ten-tick batches. The current build advances walking on each 50 ms simulation tick and sends small relative movements to each viewer on its three-tick tracker interval. Viewers present at a creature’s birth receive its original spawn position and any intervening movement. Later arrivals receive its current position.
 
 Two independent clients on the original 1.2.5 server saw a pursuing zombie take small relative steps with a median 150 ms between updates in each of two runs. Repeat with `python3 tests/reference_gameplay.py /path/to/server.jar --walk-cadence`. KousakaMC’s TCP tests check a walking zombie from two connections, and a pig following wheat in both directions across a chunk boundary. A third client joins during the walk and two verify its resting position after a clean restart. A separate 40-pig field test recorded a median of 150 ms on both clients. Signed delta limits and the absolute teleport fallback have a packet-level test.
 
 A genuine graphical 1.2.5 client watched a pig follow wheat across flat ground on the previous and updated builds, from the same camera position in two disposable Creative worlds. During a 3.1-second stretch sampled at 50 ms, the pig’s horizontal screen position advanced in 26 of 62 intervals on the previous build and all 62 on the updated build. The longest visible pause in the previous sample was 400 ms. A second client recorded packet gaps of 449–602 ms and 149–152 ms respectively. The fixtures used a local session provider. Walking over uneven terrain, exact acceleration and all species’ stride speeds still need comparison. [Side-by-side playback](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-mob-walking/walk-comparison.webp) · [Wire regressions](src/interop_tests/encounters.rs)
+
+### Spider flight in a genuine client
+
+The same player reported choppy spider jumps on `9a2d654`. Two peers on the original 1.2.5 server received a velocity packet before relative position updates during the rise and fall of regular and cave spiders. The old KousakaMC build sent positions alone during a lunge. KousakaMC now sends the spider’s current velocity with the airborne positions, clears it after settling, and supplies it on entry when the spider is already in flight.
+
+In one original-server jump the spider’s feet rose from Y=4 to fixed-point heights 140, 162, 161 and 137 before returning to 128. Vertical velocities at those four heights were 2508, 517, −1357 and −3121 in protocol units. Two KousakaMC peers recorded the same height and velocity pairs. The network suite also checks both species, forward motion, relative packets, and the first velocity a newly connected viewer receives when the world restarts in midair. Repeat the reference encounters with `--mob-encounter spider` and `--mob-encounter cave-spider`.
+
+A genuine 1.2.5 client watched a regular spider attack a second player from a fixed side view on the previous build, the updated build and the original server. The earlier recording shows a shallow rise and a second bob near landing. The updated recording shows a continuous rise and descent close to the original’s visible arc. The graphical KousakaMC runs used disposable Survival worlds and a local session provider. Cave-spider flight has wire coverage. Jump frequency, wall climbing and uneven ground remain open. [Side-by-side playback](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-spider-flight/jump-comparison.webp)
 
 ## Reproduce the checks
 

@@ -15,12 +15,19 @@ async fn observers_see_knockback_and_frightened_livestock_ignore_wheat() -> Resu
             let animal = a.mob().await?;
             assert_eq!(b.mob().await?.id, animal.id);
             a.select(296, 0).await?;
+            a.fence().await?;
+            let [x, _, observed_z] = a.movement[&animal.id].map(|n| f64::from(n) / 32.);
+            a.travel([x - 4., 4., observed_z], false).await?;
             a.attack(animal.id).await?;
             for p in [&mut a, &mut b] {
                 p.status(animal.id, 2).await?;
                 let velocity = p.velocity(animal.id).await?;
+                let horizontal = f64::from(velocity[0]).hypot(f64::from(velocity[2]));
                 assert!(
-                    velocity[0] >= 3150 && velocity[1] == 2886 && velocity[2].abs() < 300,
+                    (3198.0..=3200.0).contains(&horizontal)
+                        && velocity[0] >= 3150
+                        && velocity[1] == 2886
+                        && velocity[2].abs() < 300,
                     "{velocity:?}"
                 );
                 p.mob_position(animal.id, |pos| pos[1] > 128).await?;

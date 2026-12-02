@@ -8,6 +8,7 @@ struct SeenMob {
     look: [u8; 2],
     head: u8,
     state: (bool, bool, u8),
+    motion: Option<[f64; 3]>,
 }
 
 impl From<&Mob> for SeenMob {
@@ -18,6 +19,7 @@ impl From<&Mob> for SeenMob {
             look,
             head: mob.head_angle(),
             state: mob.state(),
+            motion: mob.tracked_motion,
         }
     }
 }
@@ -99,8 +101,24 @@ impl MobView {
             }
             let current = SeenMob::from(&mob);
             match self.seen.get(&mob.id) {
-                None => out.extend(mob.spawn()),
+                None => {
+                    out.extend(mob.spawn());
+                    if let Some(motion) = current.motion {
+                        out.extend(crate::protocol::velocity(mob.id, motion));
+                    }
+                }
                 Some(old) => {
+                    // Launch sets Motion before the first physics step. At the same position
+                    // the client is still interpolating to its last grounded sample.
+                    let awaiting_takeoff = old.position[1] == current.position[1]
+                        && current.motion.is_some_and(|v| v[1] > 0.)
+                        && old.motion.is_none_or(|v| v[1] <= 0.);
+                    if old.motion != current.motion && !awaiting_takeoff {
+                        out.extend(crate::protocol::velocity(
+                            mob.id,
+                            current.motion.unwrap_or([0.; 3]),
+                        ));
+                    }
                     current.write_movement(mob.id, old, &mut out);
                     if old.head != current.head {
                         out.extend(mob.head_look());
@@ -157,6 +175,7 @@ mod tests {
             look,
             head: 0,
             state: (false, false, 0),
+            motion: None,
         };
         let mut old = seen([-32, 128, 0], [0; 2]);
         for (pos, look, opcode, body) in [
