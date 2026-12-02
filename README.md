@@ -72,3 +72,14 @@ KOUSAKA_QA_SEED=12529 KOUSAKA_QA_TRACE=1 cargo test --locked --release build_vis
 ```
 
 Set `game_mode = "survival"` to run the implemented Survival subset. New Survival players start empty, can harvest supported blocks, collect drops, craft and spend inventory stacks on construction. Omit the setting to follow an existing world's GameType. New worlds default to Creative. The compatibility matrix lists Survival systems still in development.
+
+
+## Replay multiplayer gameplay
+
+With Cargo and Python 3.9 or later on the native test platform, run the seeded courtyard and furnished-house scenarios together. Each seed starts disposable servers, connects independent protocol players, builds across chunk boundaries, and checks late arrivals and clean restarts. The runner prints a new trace directory and the seed needed to replay a failure.
+
+```bash
+python3 tests/gameplay_soak.py --seed 20261202 --rounds 16
+```
+
+For a single focused case, use `cargo test --locked --release <test-name> -- --nocapture`. The compatibility matrix includes the command for differential tests against an operator-supplied 1.2.5 reference jar.

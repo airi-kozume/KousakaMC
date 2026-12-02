@@ -54,3 +54,5 @@ A powered redstone lamp lights the neighboring chunk. Its four-tick switch-off d
 The reference adult-pig loot sample corrected the initial positive-only drop rule. Keep observational evidence for valid empty outcomes as other mobs are added.
 
 The workbench lamp recipe has matched the reference. A multiplayer run takes its output directly from the crafting table to a switched lighting circuit at a chunk boundary.
+
+The reusable soak runner executes both seeded construction scenarios for each requested round, records packet and action traces, and prints a replay command on failure. The overnight release passed sixteen rounds.

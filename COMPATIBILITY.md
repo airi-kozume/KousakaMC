@@ -83,3 +83,5 @@ A reference run where a dead adult pig yielded no observed pork prompted two coh
 The original server and the KousakaMC builders both crafted lamp 123 from one glowstone block in the center of a workbench and four redstone dust in the cardinal slots. The Rust players place that crafted output and use it in the timed lighting circuit.
 
 The lamp replay on native Windows initially let an observer click the intended lever position while its placement was still in transit. The peer now waits for the mounted lever on its own socket. Five consecutive native Windows lamp replays passed.
+
+The morning soak starting at seed 20261202 passed 16 furnished houses and 16 independent 144-action courtyard runs. Each courtyard reopened the world three times and each furnished house restarted it twice. Replay using `python3 tests/gameplay_soak.py --seed 20261202 --rounds 16`.
