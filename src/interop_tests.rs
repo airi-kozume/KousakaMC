@@ -641,3 +641,77 @@ async fn a_timed_button_and_two_people_on_one_plate_operate_an_iron_door() -> Re
     })
     .await?
 }
+
+#[tokio::test]
+async fn loose_items_survive_restart_and_chest_destruction_and_reach_one_inventory() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut donor = Peer::join(game.addr, "Donor").await?;
+        let mut receiver = Peer::join(game.addr, "Carrier").await?;
+        receiver.travel([14.5, 4., 8.5], false).await?;
+        let diamond = (264, 1, 0);
+        donor.select(264, 0).await?;
+        donor
+            .socket
+            .write_all(&[0x0e, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            .await?;
+        donor.packet(0x67).await?;
+        assert_eq!(donor.socket.read_u8().await?, 0);
+        assert_eq!(donor.socket.read_i16().await?, 36);
+        assert_eq!(donor.socket.read_i16().await?, -1);
+        donor.travel([5.5, 4., 8.5], false).await?;
+        let first = donor.spawned_item(diamond).await?;
+        assert_eq!(receiver.spawned_item(diamond).await?, first);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut donor = Peer::join(game.addr, "Donor").await?;
+        let mut receiver = Peer::join(game.addr, "Carrier").await?;
+        let mut watch = Peer::join(game.addr, "Watcher").await?;
+        watch.travel([5.5, 4., 8.5], false).await?;
+        let item = donor.spawned_item(diamond).await?;
+        assert_eq!(item.1, first.1);
+        assert_eq!(receiver.spawned_item(diamond).await?, item);
+        assert_eq!(watch.spawned_item(diamond).await?, item);
+        receiver.travel([8.5, 4., 9.2], false).await?;
+        let actor = receiver.entity;
+        for p in [&mut donor, &mut receiver, &mut watch] {
+            p.collected(item.0, actor).await?;
+        }
+        receiver.packet(0x68).await?;
+        assert_eq!(receiver.contents(0).await?[41], Some(diamond));
+        receiver.select(54, 0).await?;
+        receiver.use_face(10, 3, 9, 1).await?;
+        for p in [&mut receiver, &mut donor, &mut watch] {
+            p.expect_change([10, 4, 9], 54, 2).await?;
+        }
+        let (w, _) = receiver.open_container([10, 4, 9], 0, 27).await?;
+        assert_eq!(
+            receiver.click(w, 59, 1, Some(diamond), false).await?.2,
+            Some(diamond)
+        );
+        assert!(receiver.click(w, 0, 2, None, false).await?.0);
+        receiver.socket.write_all(&[0x65, w]).await?;
+        receiver.dig(10, 4, 9).await?;
+        for p in [&mut receiver, &mut donor, &mut watch] {
+            p.expect_change([10, 4, 9], 0, 0).await?;
+        }
+        let freed = watch.spawned_item(diamond).await?;
+        assert_eq!(freed.1, [336, 136, 304]);
+        assert_eq!(donor.spawned_item(diamond).await?, freed);
+        assert_eq!(receiver.spawned_item(diamond).await?, freed);
+        donor.travel([10.5, 4., 9.5], false).await?;
+        let actor = donor.entity;
+        for p in [&mut donor, &mut receiver, &mut watch] {
+            p.collected(freed.0, actor).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let donor = Peer::join(game.addr, "Donor").await?;
+        assert_eq!(donor.hotbar, 264);
+        let mut receiver = Peer::join(game.addr, "Carrier").await?;
+        assert!(receiver.click(0, 41, 1, None, false).await?.0);
+        game.stop().await
+    })
+    .await?
+}

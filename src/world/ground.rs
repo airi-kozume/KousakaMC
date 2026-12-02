@@ -1,0 +1,295 @@
+//! Numeric protocol entities backed by native Item entries in the chunk Entities list.
+use super::{Chunk, Column, Coord, Tags, View, World};
+use crate::{
+    inventory::{Inventory, Item},
+    play::Pose,
+};
+use anyhow::{Context, Result, ensure};
+use fastnbt::Value;
+
+#[derive(Clone)]
+pub struct GroundItem {
+    pub id: i32,
+    pub pos: [f64; 3],
+    pub item: Item,
+    index: usize,
+    delay: i16,
+    age: i16,
+}
+impl GroundItem {
+    pub fn spawn(&self) -> Vec<u8> {
+        let mut out = vec![0x15];
+        out.extend(self.id.to_be_bytes());
+        out.extend(self.item.id.to_be_bytes());
+        out.push(self.item.count as u8);
+        out.extend(self.item.damage.to_be_bytes());
+        for n in self.pos {
+            out.extend(((n * 32.).floor() as i32).to_be_bytes());
+        }
+        out.extend([0; 3]);
+        out
+    }
+    pub fn column(&self) -> Coord {
+        column(self.pos)
+    }
+    fn touches(&self, p: &Pose) -> bool {
+        self.delay == 0
+            && (p.pos[0] - self.pos[0]).abs() < 1.3
+            && (p.pos[2] - self.pos[2]).abs() < 1.3
+            && self.pos[1] >= p.pos[1] - 0.5
+            && self.pos[1] < p.pos[1] + 2.3
+    }
+}
+fn column(p: [f64; 3]) -> Coord {
+    (
+        (p[0].floor() as i32).div_euclid(16),
+        (p[2].floor() as i32).div_euclid(16),
+    )
+}
+fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
+    let Value::Compound(t) = value else {
+        return Ok(None);
+    };
+    if !matches!(t.get("id"),Some(Value::String(id)) if id=="Item") {
+        return Ok(None);
+    }
+    let Some(Value::List(coords)) = t.get("Pos") else {
+        return Ok(None);
+    };
+    let Some(Value::Compound(stack)) = t.get("Item") else {
+        return Ok(None);
+    };
+    let [Value::Double(x), Value::Double(y), Value::Double(z)] = coords.as_slice() else {
+        return Ok(None);
+    };
+    let delay = t
+        .get("PickupDelay")
+        .and_then(Value::as_i64)
+        .unwrap_or(0)
+        .clamp(0, 32767) as i16;
+    Ok(Some(GroundItem {
+        id,
+        index,
+        pos: [*x, *y, *z],
+        item: Item::from_stack(stack)?,
+        delay,
+        age: t
+            .get("Age")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .clamp(-32768, 32767) as i16,
+    }))
+}
+impl Column {
+    fn entities(&mut self) -> Result<&mut Vec<Value>> {
+        match self
+            .extra
+            .entry("Entities".into())
+            .or_insert_with(|| Value::List(vec![]))
+        {
+            Value::List(entities) => Ok(entities),
+            _ => anyhow::bail!("invalid chunk entity list"),
+        }
+    }
+    pub(super) fn append_drop(&mut self, pos: [f64; 3], item: &Item, delay: i16) -> Result<usize> {
+        let entities = self.entities()?;
+        let index = entities.len();
+        let tag = Tags::from([
+            ("id".into(), Value::String("Item".into())),
+            ("Item".into(), Value::Compound(item.native_stack()?)),
+            ("Health".into(), Value::Short(5)),
+            ("Age".into(), Value::Short(0)),
+            ("PickupDelay".into(), Value::Short(delay)),
+            ("Pos".into(), Value::List(pos.map(Value::Double).to_vec())),
+            ("Motion".into(), Value::List(vec![Value::Double(0.); 3])),
+            ("Rotation".into(), Value::List(vec![Value::Float(0.); 2])),
+            ("OnGround".into(), Value::Byte(1)),
+            ("FallDistance".into(), Value::Float(0.)),
+            ("Fire".into(), Value::Short(-1)),
+            ("Air".into(), Value::Short(300)),
+        ]);
+        entities.push(Value::Compound(tag));
+        Ok(index)
+    }
+}
+
+impl World {
+    pub(super) fn index_ground(&mut self, key: Coord, col: &Column) -> Result<()> {
+        if let Some(Value::List(entities)) = col.extra.get("Entities") {
+            for (index, v) in entities.iter().enumerate() {
+                if let Some(item) = parse(v, index, self.next_drop_id)?
+                    && item.column() == key
+                {
+                    self.next_drop_id = self
+                        .next_drop_id
+                        .checked_sub(1)
+                        .context("entity IDs exhausted")?;
+                    self.ground.entry(key).or_default().push(item);
+                }
+            }
+        }
+        Ok(())
+    }
+    pub(super) fn register_drop(
+        &mut self,
+        key: Coord,
+        index: usize,
+        pos: [f64; 3],
+        item: Item,
+        delay: i16,
+    ) {
+        let id = self.next_drop_id;
+        self.next_drop_id = self
+            .next_drop_id
+            .checked_sub(1)
+            .expect("entity ID space exhausted");
+        self.ground.entry(key).or_default().push(GroundItem {
+            id,
+            index,
+            pos,
+            item,
+            delay,
+            age: 0,
+        });
+    }
+    pub fn drop_item(
+        &mut self,
+        pose: &Pose,
+        name: &str,
+        inv: &Inventory,
+        item: Item,
+    ) -> Result<()> {
+        let yaw = f64::from(pose.look[0]).to_radians();
+        let mut pos = [
+            pose.pos[0] - yaw.sin() * 0.8,
+            pose.pos[1] + 0.25,
+            pose.pos[2] + yaw.cos() * 0.8,
+        ];
+        if !self.load(column(pos))? {
+            pos = pose.pos;
+        }
+        let key = column(pos);
+        ensure!(self.load(key)?, "unavailable drop column");
+        let mut chunk = self.columns[&key].clone();
+        let index = chunk.level.append_drop(pos, &item, 40)?;
+        self.save_transaction([&chunk], Some((name, Self::player_bytes(pose, inv)?)))?;
+        self.columns.insert(key, chunk);
+        self.register_drop(key, index, pos, item, 40);
+        Ok(())
+    }
+    pub fn age_drops(&mut self, elapsed: u32) -> Result<()> {
+        let ticks = i16::try_from(elapsed).unwrap_or(i16::MAX);
+        let mut empty = Vec::new();
+        let mut expired_columns = Vec::new();
+        for (&key, items) in &mut self.ground {
+            let Some(chunk) = self.columns.get_mut(&key) else {
+                continue;
+            };
+            let entities = chunk.level.entities()?;
+            let mut expired = Vec::new();
+            for item in items.iter_mut() {
+                item.delay = item.delay.saturating_sub(ticks).max(0);
+                item.age = item.age.saturating_add(ticks);
+                if item.age >= 6000 {
+                    expired.push(item.index);
+                } else if let Value::Compound(tag) = &mut entities[item.index] {
+                    tag.insert("Age".into(), Value::Short(item.age));
+                    tag.insert("PickupDelay".into(), Value::Short(item.delay));
+                }
+            }
+            if !expired.is_empty() {
+                expired.sort_unstable();
+                for &i in expired.iter().rev() {
+                    entities.remove(i);
+                }
+                items.retain_mut(|item| match expired.binary_search(&item.index) {
+                    Ok(_) => false,
+                    Err(n) => {
+                        item.index -= n;
+                        true
+                    }
+                });
+                expired_columns.push(key);
+            }
+            if items.is_empty() {
+                empty.push(key);
+            }
+            self.dirty_timers.insert(key);
+        }
+        for k in empty {
+            self.ground.remove(&k);
+        }
+        if !expired_columns.is_empty() {
+            self.save_batch(expired_columns.iter().map(|k| &self.columns[k]))?;
+        }
+        Ok(())
+    }
+
+    pub fn has_visible_drops(&self, view: &View) -> bool {
+        !self.ground.is_empty() && view.keys().any(|k| self.ground.contains_key(k))
+    }
+    pub fn visible_drops(&self, view: &View) -> Vec<GroundItem> {
+        view.keys()
+            .filter_map(|k| self.ground.get(k))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+    pub fn pickup(
+        &mut self,
+        seen: &GroundItem,
+        pose: &Pose,
+        name: &str,
+        inv: &mut Inventory,
+    ) -> Result<bool> {
+        let key = seen.column();
+        if !seen.touches(pose) || !self.load(key)? {
+            return Ok(false);
+        }
+        let Some(ground) = self
+            .ground
+            .get(&key)
+            .and_then(|v| v.iter().find(|item| item.id == seen.id))
+            .cloned()
+        else {
+            return Ok(false);
+        };
+        let mut edited = inv.clone();
+        let count = edited.collect(&ground.item);
+        if count == 0 {
+            return Ok(false);
+        }
+        let mut chunk: Chunk = self.columns[&key].clone();
+        let entities = chunk.level.entities()?;
+        let left = ground.item.count - count;
+        if left == 0 {
+            entities.remove(ground.index);
+        } else if let Value::Compound(tag) = &mut entities[ground.index] {
+            let Some(Value::Compound(stack)) = tag.get_mut("Item") else {
+                anyhow::bail!("missing item data")
+            };
+            stack.insert("Count".into(), Value::Byte(left));
+        }
+        self.save_transaction([&chunk], Some((name, Self::player_bytes(pose, &edited)?)))?;
+        self.columns.insert(key, chunk);
+        let items = self.ground.get_mut(&key).unwrap();
+        if left == 0 {
+            items.retain(|i| i.id != ground.id);
+            for i in items.iter_mut().filter(|i| i.index > ground.index) {
+                i.index -= 1;
+            }
+        } else {
+            items
+                .iter_mut()
+                .find(|i| i.id == ground.id)
+                .unwrap()
+                .item
+                .count = left;
+        }
+        if items.is_empty() {
+            self.ground.remove(&key);
+        }
+        *inv = edited;
+        Ok(true)
+    }
+}

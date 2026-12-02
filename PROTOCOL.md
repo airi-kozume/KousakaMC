@@ -46,3 +46,5 @@ Serverbound decoding coverage does not imply all clientbound packets or behavior
 Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.
 
 Furnaces open a type 2 window with three container slots. Packet 69 carries a window ID followed by two signed shorts. Properties 0, 1 and 2 carry cooking progress, remaining burn time and total fuel duration.
+
+Dig status 4 drops one held item. A Creative set-slot with slot −1 can create a loose stack. Peers see pickup spawns in 15, collection in 16 and removal in 1D. Spawn coordinates use 32 fixed-point units per block. The final three signed bytes carry velocity in the reference server.

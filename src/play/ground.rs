@@ -1,0 +1,90 @@
+use super::{Event, Game, Inventory, Item, Pose, View};
+use anyhow::Result;
+use std::collections::HashMap;
+
+pub(super) async fn drop_item(
+    game: &Game,
+    pose: Pose,
+    name: &str,
+    inv: &Inventory,
+    item: Item,
+) -> Result<()> {
+    let world = game.world.clone();
+    let key = name.to_ascii_lowercase();
+    let edited = inv.clone();
+    tokio::task::spawn_blocking(move || world.lock().unwrap().drop_item(&pose, &key, &edited, item))
+        .await?
+}
+
+#[derive(Default)]
+pub(super) struct GroundView {
+    seen: HashMap<i32, i8>,
+}
+
+impl GroundView {
+    pub async fn update(
+        &mut self,
+        game: &Game,
+        name: &str,
+        actor: i32,
+        pose: Pose,
+        view: &View,
+        inventory: &mut Inventory,
+    ) -> Result<Option<(Vec<u8>, bool)>> {
+        if self.seen.is_empty()
+            && let Ok(world) = game.world.try_lock()
+            && !world.has_visible_drops(view)
+        {
+            return Ok(None);
+        }
+        let world = game.world.clone();
+        let events = game.events.clone();
+        let key = name.to_ascii_lowercase();
+        let view = view.clone();
+        let previous = self.seen.clone();
+        let mut inv = inventory.clone();
+        let (seen, packet, changed, inv) = tokio::task::spawn_blocking(move || {
+            let mut w = world.lock().unwrap();
+            let mut packet = Vec::new();
+            let mut changed = false;
+            let mut seen = HashMap::new();
+            for item in w.visible_drops(&view) {
+                let old = previous.get(&item.id);
+                if old.is_some() && w.pickup(&item, &pose, &key, &mut inv)? {
+                    changed = true;
+                    w.revision += 1;
+                    let mut collect = vec![0x16];
+                    collect.extend(item.id.to_be_bytes());
+                    collect.extend(actor.to_be_bytes());
+                    let _ = events.send(Event {
+                        exclude: Some(actor),
+                        only: None,
+                        column: Some((item.column(), w.revision)),
+                        data: collect.clone().into(),
+                    });
+                    packet.extend(collect);
+                    continue;
+                }
+                if old != Some(&item.item.count) {
+                    if old.is_some() {
+                        packet.push(0x1d);
+                        packet.extend(item.id.to_be_bytes());
+                    }
+                    packet.extend(item.spawn());
+                }
+                seen.insert(item.id, item.item.count);
+            }
+            for &id in previous.keys().filter(|id| !seen.contains_key(id)) {
+                packet.push(0x1d);
+                packet.extend(id.to_be_bytes());
+            }
+            Ok::<_, anyhow::Error>((seen, packet, changed, inv))
+        })
+        .await??;
+        self.seen = seen;
+        if changed {
+            *inventory = inv;
+        }
+        Ok(Some((packet, changed)))
+    }
+}

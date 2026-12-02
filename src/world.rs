@@ -2,7 +2,9 @@
 mod chest;
 pub use chest::Container;
 mod furnace;
+mod ground;
 pub use furnace::{fuel, smelt};
+use ground::GroundItem;
 mod interaction;
 mod light;
 mod sign;
@@ -258,6 +260,8 @@ impl BlockPos {
 
 pub struct World {
     columns: HashMap<Coord, Chunk>,
+    ground: HashMap<Coord, Vec<GroundItem>>,
+    next_drop_id: i32,
     resident: VecDeque<Coord>,
     lit: HashSet<Coord>,
     dirty_timers: HashSet<Coord>,
@@ -345,6 +349,8 @@ impl World {
         fs::create_dir_all(&region_dir)?;
         let mut world = Self {
             columns: HashMap::new(),
+            ground: HashMap::new(),
+            next_drop_id: -2,
             resident: VecDeque::new(),
             lit: HashSet::new(),
             dirty_timers: HashSet::new(),
@@ -452,6 +458,9 @@ impl World {
             }
             self.columns.remove(&old);
             self.lit.remove(&old);
+        }
+        if !self.ground.contains_key(&key) {
+            self.index_ground(key, &chunk.level)?;
         }
         self.resident.push_back(key);
         self.columns.insert(key, chunk);

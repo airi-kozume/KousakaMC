@@ -1,4 +1,5 @@
 mod admin;
+mod ground;
 mod window;
 use crate::{
     inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
@@ -173,6 +174,9 @@ impl Game {
         }
         if furnace_ticks == 0 {
             return;
+        }
+        if let Err(e) = world.age_drops(furnace_ticks) {
+            eprintln!("Dropped items: {e}");
         }
         for pos in world.loaded_furnaces() {
             match world.heat_furnace(pos, furnace_ticks) {
@@ -541,6 +545,9 @@ async fn play_loop(
     let mut stop = game.stop.subscribe();
     let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
     let mut selected = 36;
+    let mut ground = ground::GroundView::default();
+    let mut pickups = time::interval(Duration::from_millis(150));
+    pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
     let mut window_id = 0u8;
     let mut containers = game.containers.subscribe();
@@ -574,6 +581,17 @@ async fn play_loop(
                             if let Some(state)=w.snapshot(game,inventory).await?{send(out,&state).await?;}
                             else{send(out,&[0x65,w.id]).await?;window=None;rejected=None;}
                         }
+                    }
+                }
+                _=pickups.tick()=>{
+                    if let Some((mut packet, changed))=ground.update(game, name, id, *pose, view, inventory).await? {
+                        if changed {
+                            game.equip(id,inventory.slots[selected].as_ref());
+                            if let Some(w)=&window {
+                                if let Some(contents)=w.snapshot(game,inventory).await? {packet.extend(contents);}
+                            } else {packet.extend(window_items(0,&inventory.slots));}
+                        }
+                        if !packet.is_empty(){send(out,&packet).await?;}
                     }
                 }
                 e=events.recv()=>{
@@ -721,6 +739,30 @@ async fn play_loop(
                 packet.extend(contents);
                 packet.extend(inventory.cursor_packet());
                 send(out, &packet).await?;
+            }
+            Action::Dig(4, _) if window.is_none() => {
+                if let Some(mut item) = inventory.slots[selected].clone() {
+                    let mut edited = inventory.clone();
+                    if item.count == 1 {
+                        edited.slots[selected] = None;
+                    } else {
+                        edited.slots[selected].as_mut().unwrap().count -= 1;
+                    }
+                    item.count = 1;
+                    ground::drop_item(game, *pose, name, &edited, item).await?;
+                    *inventory = edited;
+                    game.equip(id, inventory.slots[selected].as_ref());
+                    send(
+                        out,
+                        &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
+                    )
+                    .await?;
+                }
+            }
+            Action::Creative(-1, Some(item))
+                if window.is_none() && (1..=64).contains(&item.count) =>
+            {
+                ground::drop_item(game, *pose, name, inventory, item).await?;
             }
             Action::Dig(0 | 2, p) => {
                 let (correction, _, _) = game.build(*pose, p, None, (0, 0)).await?;

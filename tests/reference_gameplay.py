@@ -35,6 +35,8 @@ class ReferencePlayer:
         self.slots = {}
         self.properties = {}
         self.acks = {}
+        self.drops = {}
+        self.taken = {}
         self.position = None
         self.send(b"\x02" + string(f"QA;localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
@@ -76,7 +78,7 @@ class ReferencePlayer:
 
     def packet(self):
         packet, = self.unpack(">B")
-        sizes = {4: 8, 5: 10, 6: 12, 8: 8, 21: 24, 22: 8, 28: 10,
+        sizes = {4: 8, 5: 10, 6: 12, 8: 8, 28: 10,
                  29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5, 38: 5,
                  43: 8, 50: 9, 54: 12, 61: 17, 70: 2,
                  200: 5, 202: 4}
@@ -98,6 +100,12 @@ class ReferencePlayer:
             if self.heartbeat is None:
                 self.heartbeat = threading.Thread(target=self.ticks, daemon=True)
                 self.heartbeat.start()
+        elif packet == 21:
+            eid, item, count, damage, x, y, z, vx, vy, vz = self.unpack(">ihbhiiibbb")
+            self.drops[eid] = (item, count, damage), (x/32, y/32, z/32), (vx, vy, vz)
+        elif packet == 22:
+            item, collector = self.unpack(">ii")
+            self.taken[item] = collector
         elif packet == 51:
             x, z, whole, mask, add, length, unused = self.unpack(">iiBHHii")
             assert 0 < length < 256 * 1024
@@ -282,6 +290,14 @@ def scenario(player):
     player.click(w, 2, 5, (20, 1, 0))
     print(f"furnace {furnace}, title {title!r}, window type {kind}, {size} slots, "
           "61:2 -> 62:2, one coal burns for 1600 ticks, sand -> collectible glass")
+
+    player.click(w, 30, 6, None)
+    player.send(bytes([0x65, w]))
+    player.select(264)
+    player.send(b"\x0e" + struct.pack(">BiBiB", 4, 0, 0, 0, 0))
+    player.wait(lambda: any(stack == (264, 1, 0) for stack, _, _ in player.drops.values()))
+    eid, (_, pos, velocity) = next((i, d) for i, d in player.drops.items() if d[0] == (264, 1, 0))
+    print(f"Q produced pickup packet 15, entity {eid}, diamond x1 at {pos}, velocity {velocity}")
 
 
 def main():

@@ -22,6 +22,7 @@ async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
 
 pub(super) struct Peer {
     name: String,
+    pub(super) entity: i32,
     pub(super) socket: TcpStream,
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
@@ -42,7 +43,7 @@ impl Peer {
         login.extend([0; 13]);
         s.write_all(&login).await?;
         assert_eq!(s.read_u8().await?, 1);
-        s.read_i32().await?;
+        let entity = s.read_i32().await?;
         assert_eq!(text(&mut s).await?, "");
         assert_eq!(text(&mut s).await?, "flat");
         skip(&mut s, 11).await?;
@@ -90,6 +91,7 @@ impl Peer {
         }
         Ok(Self {
             name: name.to_owned(),
+            entity,
             socket: s,
             signs,
             chunks,
@@ -135,6 +137,8 @@ impl Peer {
                     echo.extend(id.to_be_bytes());
                     self.socket.write_all(&echo).await?;
                 }
+                0x15 => skip(&mut self.socket, 24).await?,
+                0x16 => skip(&mut self.socket, 8).await?,
                 0x69 => skip(&mut self.socket, 5).await?,
                 4 => skip(&mut self.socket, 8).await?,
                 0x14 => {
@@ -423,5 +427,33 @@ impl Peer {
         assert_eq!(self.socket.read_u8().await?, size);
         self.packet(0x68).await?;
         Ok((w, self.contents(w).await?))
+    }
+}
+
+impl Peer {
+    pub(super) async fn spawned_item(&mut self, stack: (i16, i8, i16)) -> Result<(i32, [i32; 3])> {
+        self.packet(0x15).await?;
+        let eid = self.socket.read_i32().await?;
+        let seen = (
+            self.socket.read_i16().await?,
+            self.socket.read_i8().await?,
+            self.socket.read_i16().await?,
+        );
+        assert_eq!(seen, stack);
+        let pos = [
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+        ];
+        skip(&mut self.socket, 3).await?;
+        Ok((eid, pos))
+    }
+    pub(super) async fn collected(&mut self, item: i32, actor: i32) -> Result<()> {
+        self.packet(0x16).await?;
+        assert_eq!(
+            (self.socket.read_i32().await?, self.socket.read_i32().await?),
+            (item, actor)
+        );
+        Ok(())
     }
 }

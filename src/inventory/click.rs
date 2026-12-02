@@ -271,3 +271,20 @@ impl Inventory {
         true
     }
 }
+
+impl Inventory {
+    pub fn collect(&mut self, item: &Item) -> i8 {
+        let mut stack = Some(item.clone());
+        for occupied in [true, false] {
+            for slot in (36..45).chain(9..36) {
+                if self.slots[slot].is_some() == occupied {
+                    transfer(&mut stack, &mut self.slots[slot], 64);
+                }
+                if stack.is_none() {
+                    return item.count;
+                }
+            }
+        }
+        item.count - stack.unwrap().count
+    }
+}

@@ -33,12 +33,19 @@ impl Item {
         let Value::Compound(tags) = value else {
             anyhow::bail!("invalid stored item");
         };
+        let index = usize::try_from(
+            tags.get("Slot")
+                .and_then(Value::as_i64)
+                .context("missing slot")?,
+        )?;
+        Ok((index, Self::from_stack(tags)?))
+    }
+    pub fn from_stack(tags: &HashMap<String, Value>) -> Result<Self> {
         let get = |k: &str| {
             tags.get(k)
                 .and_then(Value::as_i64)
                 .context("missing item field")
         };
-        let index = usize::try_from(get("Slot")?)?;
         let mut item = Self::new(
             i16::try_from(get("id")?)?,
             i8::try_from(get("Count")?)?,
@@ -57,18 +64,22 @@ impl Item {
                 bytes.into_iter().map(|b| b as i8).collect(),
             ));
         }
-        Ok((index, item))
+        Ok(item)
     }
     pub fn native(&self, slot: usize) -> Result<Value> {
+        let mut tags = self.native_stack()?;
+        tags.insert("Slot".into(), Value::Byte(slot as i8));
+        Ok(Value::Compound(tags))
+    }
+    pub fn native_stack(&self) -> Result<HashMap<String, Value>> {
         let mut t = HashMap::from([
             ("id".into(), Value::Short(self.id)),
             ("Damage".into(), Value::Short(self.damage)),
             ("Count".into(), Value::Byte(self.count)),
-            ("Slot".into(), Value::Byte(slot as i8)),
         ]);
         if let Some(tag) = self.unpack_tag()? {
             t.insert("tag".into(), tag);
         }
-        Ok(Value::Compound(t))
+        Ok(t)
     }
 }

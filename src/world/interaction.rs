@@ -376,6 +376,7 @@ impl World {
         let mut staged = BTreeMap::new();
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();
+        let mut drops = Vec::new();
         for &Change { pos, id, meta } in changes {
             let key = pos.column();
             let next = staged
@@ -385,6 +386,21 @@ impl World {
                 lighting.insert(key);
             }
             let old_id = next.level.read(pos).0;
+            if id == 0
+                && matches!(old_id, 54 | 61 | 62)
+                && let Some(tag) = next.level.tile(pos)
+            {
+                let stacks = super::chest::contents(tag, if old_id == 54 { 27 } else { 3 })?;
+                let location = [
+                    f64::from(pos.x) + 0.5,
+                    f64::from(pos.y) + 0.25,
+                    f64::from(pos.z) + 0.5,
+                ];
+                for item in stacks.into_iter().flatten() {
+                    let index = next.level.append_drop(location, &item, 10)?;
+                    drops.push((key, index, location, item));
+                }
+            }
             next.level.set(pos, id, meta);
             if matches!(old_id, 70 | 72 | 77) || matches!(id, 70 | 72 | 77) {
                 next.level
@@ -432,6 +448,9 @@ impl World {
         }
         self.save_batch(staged.values())?;
         self.columns.extend(staged);
+        for (key, index, pos, item) in drops {
+            self.register_drop(key, index, pos, item, 10);
+        }
         self.lit.extend(refreshed);
         self.revision += 1;
         Ok(Updates {
