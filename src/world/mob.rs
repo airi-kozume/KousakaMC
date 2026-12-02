@@ -1,4 +1,5 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
+mod zombie;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
     inventory::{Item, PlayerState},
@@ -7,6 +8,12 @@ use crate::{
 use anyhow::{Context, Result};
 use fastnbt::Value;
 use std::collections::BTreeMap;
+
+pub(crate) struct MobPlayer {
+    pub id: i32,
+    pub pos: [f64; 3],
+    pub held: i16,
+}
 
 // Numeric spawn-egg damage, native entity name and initial health.
 const SPECIES: &[(u8, &str, i16)] = &[
@@ -354,9 +361,10 @@ impl World {
         self.revision += 1;
         Ok(Some((key, status)))
     }
-    pub fn step_mobs(&mut self, ticks: u32, players: &[([f64; 3], i16)], clock: i64) -> Result<()> {
+    pub fn step_mobs(&mut self, ticks: u32, players: &[MobPlayer], clock: i64) -> Result<Vec<i32>> {
+        let mut bites = Vec::new();
         if players.is_empty() {
-            return Ok(());
+            return Ok(bites);
         }
         let mobs: Vec<_> = self.loaded_mobs().collect();
         for mob in mobs {
@@ -365,7 +373,7 @@ impl World {
             };
             if !players
                 .iter()
-                .any(|(p, _)| (mob.pos[0] - p[0]).abs() < 40. && (mob.pos[2] - p[2]).abs() < 40.)
+                .any(|p| (mob.pos[0] - p.pos[0]).abs() < 40. && (mob.pos[2] - p.pos[2]).abs() < 40.)
             {
                 continue;
             }
@@ -373,8 +381,8 @@ impl World {
             let mut next = mob.pos;
             let nearest = players
                 .iter()
-                .filter(|(_, id)| *id == 296 && matches!(mob.kind, 90..=93 | 96))
-                .map(|(p, _)| (p, (p[0] - next[0]).hypot(p[2] - next[2])))
+                .filter(|p| p.held == 296 && matches!(mob.kind, 90..=93 | 96))
+                .map(|p| (&p.pos, (p.pos[0] - next[0]).hypot(p.pos[2] - next[2])))
                 .filter(|(p, d)| *d < 10. && (p[1] - next[1]).abs() < 3.)
                 .min_by(|a, b| a.1.total_cmp(&b.1));
             let phase = clock / 100 + i64::from(mob.id);
@@ -387,7 +395,15 @@ impl World {
                 _ => None,
             };
             let mut yaw = mob.yaw;
-            if let Some((dx, dz)) = direction {
+            let pursuit = if mob.kind == 54 && !self.creative {
+                self.zombie_pursuit(&mob, players, ticks)
+            } else {
+                None
+            };
+            if let Some(p) = &pursuit {
+                next = p.pos;
+                yaw = p.yaw;
+            } else if let Some((dx, dz)) = direction {
                 let distance = 0.06 * f64::from(ticks.min(10));
                 let x = next[0] + dx * distance;
                 let z = next[2] + dz * distance;
@@ -397,6 +413,7 @@ impl World {
                     z: z.floor() as i32,
                 };
                 if self.load(feet.column())?
+                    && (mob.kind != 54 || self.zombie_can_stand(x, next[1], z))
                     && matches!(self.block(feet).0, 0 | 70 | 72)
                     && feet
                         .adjacent(0)
@@ -423,9 +440,18 @@ impl World {
                 .and_then(Value::as_i64)
                 .unwrap_or(0)
                 .max(0);
-            if next == mob.pos && hurt == 0 {
+            let previous_attack = t.get("AttackTime").and_then(Value::as_i64).unwrap_or(0);
+            let mut cooldown = (previous_attack - i64::from(ticks)).max(0);
+            if cooldown == 0
+                && let Some(victim) = pursuit.and_then(|p| p.victim)
+            {
+                bites.push(victim);
+                cooldown = 20;
+            }
+            if next == mob.pos && yaw == mob.yaw && hurt == 0 && cooldown == previous_attack {
                 continue;
             }
+            t.insert("AttackTime".into(), Value::Short(cooldown as i16));
             t.insert(
                 "HurtTime".into(),
                 Value::Short((hurt - i64::from(ticks)).max(0) as i16),
@@ -461,7 +487,7 @@ impl World {
                 self.mob_columns.insert(dest);
             }
         }
-        Ok(())
+        Ok(bites)
     }
 }
 
@@ -469,7 +495,7 @@ impl World {
     /// Surface groups in loaded Overworld plains, outside the player and world spawn exclusions.
     pub fn populate(
         &mut self,
-        players: &[([f64; 3], i16)],
+        players: &[MobPlayer],
         day: i64,
         clock: i64,
         animals: bool,
@@ -498,7 +524,7 @@ impl World {
         }
         let mut random = [0u8; 64];
         getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("random source unavailable"))?;
-        let anchor = players[usize::from(random[0]) % players.len()].0;
+        let anchor = players[usize::from(random[0]) % players.len()].pos;
         let species = SPECIES
             .iter()
             .find(|s| s.0 == pool[usize::from(random[1]) % pool.len()])
@@ -532,7 +558,7 @@ impl World {
             let near = |a: [f64; 3]| {
                 pos.iter().zip(a).map(|(v, w)| (v - w).powi(2)).sum::<f64>() < 24. * 24.
             };
-            if near(self.spawn.map(f64::from)) || players.iter().any(|p| near(p.0)) {
+            if near(self.spawn.map(f64::from)) || players.iter().any(|p| near(p.pos)) {
                 continue;
             }
             let feet = BlockPos { x, y: y as u8, z };

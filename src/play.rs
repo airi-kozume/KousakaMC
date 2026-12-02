@@ -176,12 +176,16 @@ impl Game {
             .avatars
             .lock()
             .unwrap()
-            .values()
-            .filter(|a| a.alive)
-            .map(|a| (a.pose.pos, a.hand.0))
+            .iter()
+            .filter(|(_, a)| a.alive)
+            .map(|(&id, a)| crate::world::MobPlayer {
+                id,
+                pos: a.pose.pos,
+                held: a.hand.0,
+            })
             .collect();
         let mut world = self.world.lock().unwrap();
-        match world.switch_ticks(ticks, &positions.iter().map(|p| p.0).collect::<Vec<_>>()) {
+        match world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>()) {
             Ok(changes) => {
                 for (key, packet) in changes.changes {
                     let _ = self.events.send(Event {
@@ -210,8 +214,17 @@ impl Game {
         ) {
             eprintln!("Natural spawning: {e}");
         }
-        if let Err(e) = world.step_mobs(furnace_ticks, &positions, clock) {
-            eprintln!("Mob tick: {e}");
+        match world.step_mobs(furnace_ticks, &positions, clock) {
+            Ok(victims) if !victims.is_empty() => {
+                let avatars = self.avatars.lock().unwrap();
+                for id in victims {
+                    if let Some(target) = avatars.get(&id) {
+                        let _ = target.hits.try_send(3);
+                    }
+                }
+            }
+            Err(e) => eprintln!("Mob tick: {e}"),
+            _ => {}
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");

@@ -659,14 +659,48 @@ def population(player):
     monsters={m[0] for m in player.mobs.values() if m[0] in (50,51,52,54)}
     print(f"Natural flat Overworld population near {x},{z}: animals {animals}, night monsters {monsters}",flush=True)
 
+def zombie_survival(port, keeper):
+    keeper.wait(lambda: keeper.position is not None)
+    keeper.send(b"\x03" + string("/gamemode QA 1"))
+    keeper.wait(lambda: keeper.mode == 1)
+    keeper.send(b"\x03" + string("/time set 15500"))
+    keeper.wait(lambda: 15500 <= keeper.time < 16000)
+    walker = ReferencePlayer(port, "Walker")
+    try:
+        walker.wait(lambda: walker.position is not None)
+        keeper.send(b"\x03" + string("/tp Walker QA"))
+        walker.wait(lambda: len(walker.corrections) >= 2)
+        x, z = keeper.position
+        keeper.move(x + .5, 4, z + .5)
+        walker.move(x + 8.5, 4, z + .5)
+        keeper.pump(3.2)
+        keeper.select(383, damage=54)
+        keeper.use((x + 2, 3, z), 1, 383, 54)
+        start = ((x + 2) * 32 + 16, 128, z * 32 + 16)
+        keeper.wait(lambda: any(m[:2] == (54, start) for m in keeper.mobs.values()))
+        zombie = next(i for i, m in keeper.mobs.items() if m[:2] == (54, start))
+        walker.wait(lambda: zombie in walker.mobs)
+        keeper.wait(lambda: keeper.mobs[zombie][1][0] >= start[0] + 64, seconds=12)
+        walker.wait(lambda: walker.health and walker.health[0] < 20, seconds=12)
+        first = walker.health[0]
+        keeper.wait(lambda: keeper.status.get(walker.entity) == 2)
+        walker.wait(lambda: walker.health[0] < first, seconds=8)
+        assert (first, walker.health[0]) == (17, 14), (first, walker.health)
+        print(f"Easy Survival zombie {zombie} pursued Walker across level ground. "
+              f"Observer saw hurt, health 20 -> {first} -> {walker.health[0]}", flush=True)
+    finally:
+        walker.close()
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("jar", type=Path)
-    args.add_argument("--pig-samples",type=int,default=0,
+    mode = args.add_mutually_exclusive_group()
+    mode.add_argument("--pig-samples", type=int, default=0,
                       help="run an independent two-player adult pig loot sample in a fresh world")
-    mode=args.add_mutually_exclusive_group()
-    mode.add_argument("--world-entry",action="store_true")
-    mode.add_argument("--population",action="store_true")
+    mode.add_argument("--world-entry", action="store_true")
+    mode.add_argument("--population", action="store_true")
+    mode.add_argument("--zombie-survival", action="store_true")
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
@@ -680,8 +714,9 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
-            f"level-seed=12529\ngamemode=1\nview-distance={6 if options.population else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(options.population).lower()}\nspawn-npcs=false\n")
+            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival else 1}\n"
+            f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(options.population or options.zombie_survival).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -697,6 +732,8 @@ def main():
                 try:
                     if options.world_entry:
                         world_entry(player)
+                    elif options.zombie_survival:
+                        zombie_survival(port, player)
                     elif options.population:
                         population(player)
                     elif options.pig_samples:

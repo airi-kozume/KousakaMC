@@ -1,0 +1,9 @@
+# Separate world and player saves for local Survival play and mob observation.
+bind = "127.0.0.1:25566"
+motd = "KousakaMC Survival QA"
+max_players = 8
+world = "world-survival-qa"
+game_mode = "survival"
+view_distance = 10
+spawn_animals = true
+spawn_monsters = true

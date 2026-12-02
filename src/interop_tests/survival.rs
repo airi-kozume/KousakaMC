@@ -250,3 +250,96 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
     })
     .await?
 }
+
+#[tokio::test]
+async fn survival_zombie_pursues_a_player_hurts_them_and_resumes_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let mut starter = PlayerState::empty();
+        // Keep natural healing from concealing the first post-restart hit.
+        starter.life.food = 17;
+        starter.slots[36] = Some(Item::new(383, 1, 54));
+        fixture(dir.path(), vec![("walker", starter)])?;
+        let game = Running::with_operators(dir.path(), &["Walker"]).await?;
+        let mut walker = Peer::join(game.addr, "Walker").await?;
+        let mut observer = Peer::join(game.addr, "Observer").await?;
+        assert_eq!((walker.mode, observer.mode), (0, 0));
+        observer.travel([-4.5, 4., 8.5], false).await?;
+        observer.fence().await?;
+        walker.chat("/time set 15500").await?;
+        walker.fence().await?;
+        walker.use_face(11, 3, 8, 1).await?;
+        walker.travel([17.5, 4., 8.5], false).await?;
+        let zombie = walker.mob().await?;
+        let seen = observer.mob().await?;
+        assert_eq!((zombie.kind, seen.id), (54, zombie.id));
+        observer.east_of(zombie.id, 14 * 32).await?;
+        for health in [17, 14] {
+            assert_eq!(walker.health().await?.0, health);
+            observer.status(walker.entity, 2).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut walker = Peer::join(game.addr, "Walker").await?;
+        let mut observer = Peer::join(game.addr, "Observer").await?;
+        assert_eq!(walker.vitals.unwrap().0, 14);
+        assert_eq!(walker.hotbar, -1);
+        let zombie = observer.mob().await?;
+        assert_eq!(zombie.kind, 54);
+        assert!(zombie.pos[0] > 15 * 32);
+        observer.status(walker.entity, 2).await?;
+        assert_eq!(walker.health().await?.0, 11);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn sleeping_sets_a_survival_respawn_point_across_a_restart() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        let mut kit = PlayerState::empty();
+        kit.slots[36] = Some(Item::new(355, 1, 0));
+        fixture(dir.path(), vec![("resident", kit)])?;
+        let game = Running::with_operators(dir.path(), &["Resident"]).await?;
+        let mut resident = Peer::join(game.addr, "Resident").await?;
+        resident.travel([20.5, 4., 8.5], false).await?;
+        resident.use_face(21, 3, 8, 1).await?;
+        resident.expect_change([21, 4, 9], 26, 8).await?;
+        resident.chat("/time set 15500").await?;
+        resident.fence().await?;
+        resident.use_face(21, 4, 8, 1).await?;
+        resident.sleeping_at(resident.entity, [21, 4, 9]).await?;
+        resident.woke(resident.entity).await?;
+        game.stop().await?;
+
+        let game = Running::start(dir.path()).await?;
+        let mut resident = Peer::join(game.addr, "Resident").await?;
+        let mut observer = Peer::join(game.addr, "Observer").await?;
+        resident.travel([9.5, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        for y in [18., 31., 18., 4.] {
+            resident.step([9.5, y, 8.5], y == 4.).await?;
+        }
+        assert_eq!(resident.health().await?.0, 0);
+        observer.status(resident.entity, 3).await?;
+        let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
+        utf(&mut request, "flat");
+        resident.socket.write_all(&request).await?;
+        resident.packet(9).await?;
+        resident.socket.read_exact(&mut [0; 8]).await?;
+        assert_eq!(text(&mut resident.socket).await?, "flat");
+        resident.packet(0x0d).await?;
+        let x = resident.socket.read_f64().await?;
+        let eye = resident.socket.read_f64().await?;
+        let y = resident.socket.read_f64().await?;
+        let z = resident.socket.read_f64().await?;
+        resident.socket.read_exact(&mut [0; 9]).await?;
+        assert_eq!([x, z], [20.5, 8.5]);
+        assert!((y - 4.1).abs() < 1e-5);
+        assert_eq!(eye - y, f64::from(1.62_f32));
+        assert_eq!(resident.health().await?.0, 20);
+        game.stop().await
+    })
+    .await?
+}

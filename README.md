@@ -28,6 +28,10 @@ The server creates a flat world on first run. Block edits are saved in `world/re
 
 Configure the MOTD, player limit, whitelist, local player bans and IP bans in server.toml, then restart to apply changes. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
 
+## Separate Survival world
+
+Use the dedicated Survival configuration to test mob behavior with independent player inventories, terrain, and Ely.by sessions. From the repository run `cargo run --locked --release -- server.survival-qa.toml` and connect on the Windows host at **127.0.0.1:25566**. The server saves in `world-survival-qa` under its working directory. The existing Creative server can keep running on port 25565. Newly generated terrain is flat grassland. For a repeatable night, the Survival server's local console accepts `time set 15500`. [Survival configuration](server.survival-qa.toml)
+
 ## Connect from Windows to WSL2 in NAT mode
 
 On the Windows host running WSL, first try **127.0.0.1:25565** in Multiplayer. WSL2 normally forwards Windows localhost to a Linux listener. Check the port from PowerShell with `Test-NetConnection 127.0.0.1 -Port 25565`. In Linux, `ss -lnt 'sport = :25565'` shows the bound address. [WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking) · [localhostForwarding setting](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)

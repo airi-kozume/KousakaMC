@@ -11,6 +11,7 @@ mod mining;
 mod mob;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
+pub(crate) use mob::MobPlayer;
 mod sign;
 mod storage;
 mod switch;

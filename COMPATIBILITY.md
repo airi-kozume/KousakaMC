@@ -22,9 +22,15 @@ The Windows player confirmed live Ely.by crafting, smelting, wooden door interac
 
 On an isolated copy of the house, an unmodified licensed 1.2.5 client logged in at the saved position beside the bed. With the previous build its feet fell from 3.999999995 to 3.0 without input. With the corrected packet the player immediately walked from X=9.70 to X=8.30 at Y=4 without jumping. The same client slept in the existing bed, displayed the Leave Bed screen, woke at dawn, saw animals and monsters outside, and used a creeper egg on grass. The test JVM used a local synthetic session service. The client's SHA-1 matched the official manifest. [Official version metadata](https://piston-meta.mojang.com/v1/packages/5158765caf1ca14958cb6c45d52c8e09ed9b046c/1.2.5.json)
 
-The original default view transmitted 441 columns, ten chunks in each direction. The deployment uses fifteen. A peer received all four outer edges, crossed one chunk, saw the new edge and received unloads for the far side. The client controls fog. The original flat reference produced sheep by day and a skeleton at night in one run. Rust surface spawning currently covers four plains animals and four nocturnal monsters. Cave, water, biome-specific selection, full despawning and species behaviors remain open.
+The original default view transmitted 441 columns, ten chunks in each direction. The deployment uses fifteen. A peer received all four outer edges, crossed one chunk, saw the new edge and received unloads for the far side. A genuine client at Far render distance showed continuous grass to a distant horizon outside the copied house. The client controls fog. The original flat reference produced sheep by day and a skeleton at night in one run. Rust surface spawning currently covers four plains animals and four nocturnal monsters. Cave, water, biome-specific selection, full despawning and species behaviors remain open.
 
 Two TCP clients checked all 21 egg types and the creeper metadata. A new client saw all 21 after server restart. Bed checks cover daytime denial, occupied beds, early leave, a late observer, waiting for every player, dawn, cleared occupancy and saved respawn coordinates. Rerun the two original-server comparisons with `python3 tests/reference_gameplay.py /path/to/server.jar --world-entry` and `--population`.
+
+### Survival mob and bed replays
+
+In two runs against the original Easy Survival server, a zombie pursued an unarmored player on flat ground. Health fell from 20 to 17 to 14 and an independent observer received the hurt status. The Rust replay follows the same health sequence. It restarts the server and verifies that the zombie resumes its attack, that the spent egg stays spent, and that health carries over. Repeat the reference with `--zombie-survival` and the Rust sequence with `cargo test --release survival_zombie`. Zombie pursuit currently handles nearby visible players on level ground. Routing around obstacles, climbing, sunlight damage, knockback and creeper explosions remain open.
+
+A second Survival replay sleeps away from world spawn, restarts, takes a lethal fall in front of an independent observer, then respawns beside the bed with restored health. Both Survival scenarios create disposable worlds.
 
 ## Reproduce the checks
 

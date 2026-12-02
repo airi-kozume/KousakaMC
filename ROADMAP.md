@@ -17,7 +17,7 @@ The original bounded Creative milestone has grown into a streamed Overworld with
 
 Continue with historical entity behavior, redstone networks, terrain and dimension generation. Expand the reference and multiplayer scenarios for each mechanic. Preserve the signed challenge, initial lighting, paired door, inventory conservation and clean restart regressions.
 
-Surface population, all 21 eggs, multiplayer sleep and a wider terrain horizon now have gameplay regressions. The next creature checks use dedicated Survival worlds, beginning with hostile targeting, pursuit, damage and observer-visible health events. Preserve the Creative house for client acceptance.
+Surface population, all 21 eggs, multiplayer sleep and a wider terrain horizon now have gameplay regressions. Dedicated Survival worlds now cover zombie pursuit and observer-visible damage, plus death and respawn beside a saved bed. Continue with obstacle navigation, sunlight, creeper fuses and explosions, and broader natural habitats. Preserve the Creative house for client acceptance.
 
 ## Completed checkpoints
 
