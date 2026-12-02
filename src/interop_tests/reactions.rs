@@ -87,3 +87,54 @@ async fn named_give_permission_drops_matching_items_for_collection_in_survival()
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_sheep_hit_near_a_wall_resumes_its_arc_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Shepherd").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        a.travel([14.5, 4., 8.5], false).await?;
+        a.select(1, 0).await?;
+        for z in 6..=10 {
+            for y in 3..=5 {
+                a.use_face(17, y, z, 1).await?;
+                a.expect_change([17, i32::from(y) + 1, z], 1, 0).await?;
+            }
+        }
+        a.select(383, 91).await?;
+        a.use_face(15, 3, 8, 1).await?;
+        let sheep = a.mob().await?;
+        assert_eq!(b.mob().await?.id, sheep.id);
+        a.attack(sheep.id).await?;
+        a.attack(sheep.id).await?;
+        b.status(sheep.id, 2).await?;
+        b.mob_position(sheep.id, |p| p[1] > 128).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Shepherd").await?;
+        let mut b = Peer::join(game.addr, "Visitor").await?;
+        let sheep = a.mob().await?;
+        assert_eq!(b.mob().await?.id, sheep.id);
+        // A body 0.9 blocks wide must stop before the wall at X=17.
+        let max_x = ((17.0_f64 - 0.45) * 32.).floor() as i32;
+        for p in [&mut a, &mut b] {
+            assert_eq!(p.at(17, 5, 8).id, 1);
+            let mut reached_wall = false;
+            loop {
+                let pos = p.mob_position(sheep.id, |_| true).await?;
+                if (7 * 32..10 * 32).contains(&pos[2]) {
+                    assert!(pos[0] <= max_x, "inside the wall: {pos:?}");
+                    reached_wall |= pos[0] == max_x;
+                }
+                if reached_wall && pos[1] == 128 {
+                    break;
+                }
+                p.movement.remove(&sheep.id);
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

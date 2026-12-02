@@ -717,10 +717,12 @@ def give_items(port, operator):
         guest.move(x + .5, 4., z + .5)
         operator.send(b"\x03" + string("/give Guest 383 2 92"))
         guest.pump(1.)
-        print("give replies", operator.chats, "recipient", guest.chats, "items", guest.drops,
-              "matching slots", [(s,v) for s,v in guest.slots.items() if v and v[0]==383], flush=True)
         operator.pump(.3)
-        print("operator result", operator.chats, operator.drops, flush=True)
+        observed = [{eid for eid, drop in peer.drops.items() if drop[0] == (383, 2, 92)}
+                    for peer in (operator, guest)]
+        assert len(observed[0]) == 1 and observed[0] == observed[1], observed
+        eid, = observed[0]
+        print(f"Both clients saw /give toss egg stack {guest.drops[eid]} for Guest", flush=True)
     finally:
         guest.close()
 

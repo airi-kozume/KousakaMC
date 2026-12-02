@@ -40,6 +40,8 @@ The Easy reference zombie hit an unarmored stationary Survival player at about o
 
 The period command `/give <player> <numeric ID> [count] [damage]` tosses a collectible stack in front of the recipient. Both reference clients observed item 383, count 2, damage 92. The Rust clients additionally collected the eggs, restarted, and spawned a cow from the saved stack. The process console, local operators and verified names in `give_players` can use it. The permission regression checks that a give-only name cannot stop the server and a guest cannot grant items. The original-server comparisons can be repeated with `--knockback`, `--zombie-survival` and `--give`.
 
+A genuine 1.2.5 graphical client in a disposable Survival fixture typed the command, collected the egg, spawned a pig, and struck it barehanded. The impact, airborne animal and subsequent flight were directly visible. The client also spawned a zombie, took repeated damage while standing still, and was displaced from its initial spot. The fixture used its own local test session provider. A separate two-client Rust replay restarts with a sheep in flight near a three-block-high wall, and checks the landing and collision from both connections.
+
 ## Reproduce the checks
 
 Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.

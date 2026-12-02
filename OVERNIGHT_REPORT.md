@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## Livestock, melee and test supplies
+
+At 11:36 Eastern the Creative and Survival services received gameplay revision `b1f4c8d`. The authenticated tester can now issue `/give` on either world. In Survival on the Windows host, connect to **127.0.0.1:25566**. Use `/give <your name> 383 3 90` for pig eggs, and walk forward to collect them. Sheep use damage 91, cows 92 and zombies 54.
+
+A genuine 1.2.5 client collected a granted egg, spawned a pig, and saw it rise on impact and run after landing. An independent reference pair measured a grounded hit's initial horizontal and vertical impulses. The Easy zombie attacked a stationary player about once a second and pushed them. Two Rust players checked the impulse, damage, subsequent movement and behavior across restart. Panic paths and sprint or enchantment modifiers still have incomplete parity.
+
+All 43 tests passed in Linux debug, Linux release and native Windows release. Eight additional seeded multiplayer construction scenarios passed. Each service runs the verified release binary with Ely.by authentication. Both worlds' player saves and regions matched their pre-update backups after restart. [Compatibility details](COMPATIBILITY.md) · [Local test evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-mob-reactions) · [World backups](/home/peridot/kousaka-backups/pre-mob-reactions-wuYgKEpR)
+
 ## Follow-up after the morning client report
 
 At 10:55 Eastern the updated Creative world went live at **127.0.0.1:25565** on the Windows host and **192.168.68.68:25565** on the private LAN. A separate Easy Survival server is running at **127.0.0.1:25566** on the Windows host. Both verify sessions through Ely.by. The Survival service is `kousaka-survival-qa.service` and stores its own world and player records under `~/.local/share/kousaka-mc/survival-lab/world-survival-qa`.
