@@ -1,5 +1,19 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 2, village and Survival fixes
+
+Gameplay revision `1792420` went live at 15:11 Eastern on all three Ely.by servers. Join the generated Survival Overworld at **127.0.0.1:25567** from Windows or **192.168.68.68:25567** over the private LAN. Creative remains on 25565 and flat Survival on 25566.
+
+The old village generator placed the farm border and soil level with the road and set the well rim too low. After a clean stop and backup, the repair raised two intact farms and two wells in the existing save. A second pass found zero repairs. The Creative house world, flat Survival world, all three server configurations, and the generated world's level file and player records matched their backups across the upgrade. [Pre-update backup](/home/peridot/kousaka-backups/pre-village-survival-ATxoO3W7)
+
+Survival players can harvest wheat, till dirt or grass, replant seeds and grow a crop. Natural tree leaves break by hand, yield their leaf species with shears and decay when separated from wood. Water landings cancel fall damage. Staying underwater deals one heart of damage about 16 seconds after submersion and another heart each second until the player surfaces. Natural spawning checks the light at the prospective mob’s feet. A dark cave can produce common hostiles in daylight, and a sufficiently lit chamber stays clear of new spawns. Sun exposure for burning is checked separately.
+
+All 77 tests passed on Linux debug, Linux release and native Windows release. Eight additional seeded multiplayer construction, smelting and restart scenarios passed. In the original server, two peers saw a farmer till, plant, ripen and harvest wheat, shear birch leaves and recover the matching leaf item. A diver’s first two damage intervals measured 15.95 seconds and 1.00 second. Four reference hostiles appeared in the dark portion of the same daytime test enclosure. A genuine 1.2.5 client on an isolated session fixture broke a leaf by hand and rendered the raised field and well. The Windows player independently confirmed cave ambience while exploring the generated world. [Gameplay and reference logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-village-survival) · [Genuine client after breaking the leaf](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-village-survival/village-after-hand-break.png)
+
+Each running process matched the tested release SHA-256 `761d6a34d0bcb947e66dd8aadab43545eb46e4fe7f719e6cf82c789280d64351`. Windows reached all three localhost ports and the Creative and generated Overworld LAN endpoints. A WSL probe also traversed the Overworld LAN relay. Each service rejected an unjoined Ely.by session. A signed player login on the updated build and a connection from a second physical LAN device remain live acceptance checks.
+
+For a genuine-client retest, walk to the village crossroads at X 76, Z 38, harvest golden wheat and replant the seeds. Fall into deep water at full health, then stay submerged long enough to see the first damage tick. To check spawning, light an enclosed room and observe it from more than 24 blocks away. Mobs already in the world can walk in through an open entrance. Exact natural spawn rates, other period crops, sapling growth, fluid flow and enchantments still need work. [Verification by mechanic](COMPATIBILITY.md#villages-farming-water-and-mob-light)
+
 ## December 2, generated Survival Overworld
 
 The new Ely.by Survival world went live at 14:36 Eastern. Join **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the private LAN. The original Creative house on 25565 and flat Survival world on 25566 stayed online under their original process IDs. Their level files matched their pre-deployment checksums. The generated save has its own directory, player records and systemd service. The operator’s existing local `/give` permission carries over.
