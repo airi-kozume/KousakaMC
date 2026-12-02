@@ -1,5 +1,5 @@
 //! Legacy window-zero interactions. The client sends its predicted return stack.
-use super::{Inventory, Item};
+use super::{Inventory, Item, recipe::recipe};
 pub struct Click {
     pub window: u8,
     pub slot: i16,
@@ -117,28 +117,49 @@ pub(super) fn into_slots(source: &mut Option<Item>, slots: &mut [Option<Item>], 
     }
 }
 
-fn recipe(grid: &[Option<Item>]) -> Option<Item> {
-    let ids = grid
-        .iter()
-        .map(|v| v.as_ref().map_or(0, |s| s.id))
-        .collect::<Vec<_>>();
-    let used: Vec<_> = grid.iter().flatten().collect();
-    match used.as_slice() {
-        [log] if log.id == 17 => Some(Item::new(5, 4, log.damage & 3)),
-        [_, _] if ids == [5, 0, 5, 0] || ids == [0, 5, 0, 5] => Some(Item::new(280, 4, 0)),
-        [_, _] if ids == [263, 0, 280, 0] || ids == [0, 263, 0, 280] => Some(Item::new(50, 4, 0)),
-        [_, _, _, _] if ids == [5; 4] => Some(Item::new(58, 1, 0)),
-        [_, _, _, _] if ids == [12; 4] => Some(Item::new(24, 1, 0)),
-        [_, _, _, _] if ids == [332; 4] => Some(Item::new(80, 1, 0)),
-        [_, _, _, _] if ids == [337; 4] => Some(Item::new(82, 1, 0)),
-        [_, _, _, _] if ids == [287; 4] => Some(Item::new(35, 1, 0)),
-        [_, _, _, _] if ids == [336; 4] => Some(Item::new(45, 1, 0)),
-        _ => None,
+fn craft(
+    grid: &mut [Option<Item>],
+    width: usize,
+    bag: &mut [Option<Item>],
+    cursor: &mut Option<Item>,
+    shift: bool,
+) {
+    let Some(result) = recipe(grid, width) else {
+        return;
+    };
+    loop {
+        let mut stack = Some(result.clone());
+        if shift {
+            let mut next = bag.to_vec();
+            into_slots(&mut stack, &mut next, true);
+            if stack.is_some() {
+                return;
+            }
+            bag.clone_from_slice(&next);
+        } else {
+            let mut next = cursor.clone();
+            transfer(&mut stack, &mut next, 64);
+            if stack.is_some() {
+                return;
+            }
+            *cursor = next;
+        }
+        for slot in grid.iter_mut() {
+            if let Some(v) = slot {
+                v.count -= 1;
+                if v.count == 0 {
+                    *slot = None;
+                }
+            }
+        }
+        if !shift || recipe(grid, width) != Some(result.clone()) {
+            break;
+        }
     }
 }
 impl Inventory {
     pub fn update_result(&mut self) {
-        self.slots[0] = recipe(&self.slots[1..5]);
+        self.slots[0] = recipe(&self.slots[1..5], 2);
     }
     pub fn click(&mut self, c: &Click) -> bool {
         if c.window != 0 || !(0..45).contains(&c.slot) || c.right > 1 {
@@ -150,40 +171,9 @@ impl Inventory {
             return false;
         }
         if n == 0 {
-            let Some(result) = before else {
-                return true;
-            };
-            loop {
-                let mut stack = Some(result.clone());
-                if c.shift {
-                    // Simulate insertion so crafting cannot lose part of an output stack.
-                    let mut slots = self.slots[9..].to_vec();
-                    into_slots(&mut stack, &mut slots, true);
-                    if stack.is_some() {
-                        break;
-                    }
-                    self.slots[9..].clone_from_slice(&slots);
-                } else {
-                    let mut cursor = self.cursor.clone();
-                    transfer(&mut stack, &mut cursor, 64);
-                    if stack.is_some() {
-                        break;
-                    }
-                    self.cursor = cursor;
-                }
-                for slot in self.slots[1..5].iter_mut() {
-                    if let Some(s) = slot {
-                        s.count -= 1;
-                        if s.count <= 0 {
-                            *slot = None;
-                        }
-                    }
-                }
-                self.update_result();
-                if !c.shift || self.slots[0] != Some(result.clone()) {
-                    break;
-                }
-            }
+            let (crafting, bag) = self.slots.split_at_mut(9);
+            craft(&mut crafting[1..5], 2, bag, &mut self.cursor, c.shift);
+            self.update_result();
         } else if c.shift {
             let mut stack = self.slots[n].take();
             let target = match n {
@@ -286,5 +276,55 @@ impl Inventory {
             }
         }
         item.count - stack.unwrap().count
+    }
+}
+
+impl Inventory {
+    pub fn bench_contents(&self) -> Vec<Option<Item>> {
+        let mut slots = vec![recipe(&self.bench, 3)];
+        slots.extend_from_slice(&self.bench);
+        slots.extend_from_slice(&self.slots[9..]);
+        slots
+    }
+    pub fn bench_click(&mut self, c: &Click) -> bool {
+        if !(0..46).contains(&c.slot) || c.right > 1 {
+            return false;
+        }
+        let n = c.slot as usize;
+        if n == 0 {
+            if !same(&recipe(&self.bench, 3), &c.predicted) {
+                return false;
+            }
+            craft(
+                &mut self.bench,
+                3,
+                &mut self.slots[9..],
+                &mut self.cursor,
+                c.shift,
+            );
+            return true;
+        }
+        let on_grid = n <= 9;
+        let slot = if on_grid {
+            &mut self.bench[n - 1]
+        } else {
+            &mut self.slots[n - 1]
+        };
+        if !same(slot, &c.predicted) {
+            return false;
+        }
+        if !c.shift {
+            return click_slot(slot, &mut self.cursor, c.right == 1);
+        }
+        let mut stack = slot.take();
+        if on_grid {
+            into_slots(&mut stack, &mut self.slots[9..], false);
+            self.bench[n - 1] = stack;
+        } else {
+            let target = if n <= 36 { 36..45 } else { 9..36 };
+            into_slots(&mut stack, &mut self.slots[target], false);
+            self.slots[n - 1] = stack;
+        }
+        true
     }
 }

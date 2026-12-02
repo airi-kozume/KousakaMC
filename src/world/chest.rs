@@ -11,18 +11,20 @@ use std::collections::BTreeMap;
 pub enum Container {
     Chest(Vec<BlockPos>),
     Furnace(BlockPos),
+    Workbench(BlockPos),
 }
 impl Container {
     pub fn positions(&self) -> &[BlockPos] {
         match self {
             Self::Chest(chest) => chest,
-            Self::Furnace(p) => std::slice::from_ref(p),
+            Self::Furnace(p) | Self::Workbench(p) => std::slice::from_ref(p),
         }
     }
     pub fn slots_per_block(&self) -> usize {
         match self {
             Self::Chest(_) => 27,
             Self::Furnace(_) => 3,
+            Self::Workbench(_) => 9,
         }
     }
 }
@@ -119,6 +121,9 @@ impl World {
 
     pub fn container_items(&mut self, container: &Container) -> Result<Option<Vec<Option<Item>>>> {
         match container {
+            Container::Workbench(p) => {
+                return Ok((self.load(p.column())? && self.block(*p).0 == 58).then(Vec::new));
+            }
             Container::Chest(chest) if self.chest_halves(chest[0])?.as_deref() != Some(chest) => {
                 return Ok(None);
             }
@@ -152,6 +157,15 @@ impl World {
         let Some(mut slots) = self.container_items(container)? else {
             return Ok(None);
         };
+        if matches!(container, Container::Workbench(_)) {
+            let mut state = inv.clone();
+            let accepted = state.bench_click(click);
+            if accepted {
+                self.save_player(name, pose, &state)?;
+                *inv = state;
+            }
+            return Ok(Some((accepted, inv.bench_contents())));
+        }
         let count = container.slots_per_block();
         let mut edited = inv.clone();
         let accepted = edited.container_click(
@@ -173,6 +187,7 @@ impl World {
                         match container {
                             Container::Chest(_) => "Chest",
                             Container::Furnace(_) => "Furnace",
+                            Container::Workbench(_) => unreachable!(),
                         },
                     );
                 }

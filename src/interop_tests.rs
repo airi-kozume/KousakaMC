@@ -802,3 +802,78 @@ async fn survival_players_harvest_craft_and_build_with_finite_stacks() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn workbench_players_craft_a_wooden_pick_and_mine_stone() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Toolmaker").await?;
+        let mut b = Peer::join(game.addr, "Apprentice").await?;
+        let bench = [9, 4, 8];
+        for (x, id) in [(9, 58), (10, 1)] {
+            a.select(id, 0).await?;
+            a.use_face(x, 3, 8, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 8], id as u8, 0).await?;
+            }
+        }
+        a.set_stack(36, 5, 3, 0).await?;
+        a.set_stack(37, 280, 2, 0).await?;
+        b.select(264, 0).await?;
+        let (wa, _) = a.open_container(bench, 1, 9).await?;
+        let (wb, _) = b.open_container(bench, 1, 9).await?;
+        assert_eq!(
+            a.click(wa, 37, 1, Some((5, 3, 0)), false).await?.2,
+            Some((5, 3, 0))
+        );
+        for (seq, slot, right) in [(2, 1, true), (3, 2, true), (4, 3, false)] {
+            assert!(a.click(wa, slot, seq, None, right).await?.0);
+        }
+        assert_eq!(
+            a.click(wa, 38, 5, Some((280, 2, 0)), false).await?.2,
+            Some((280, 2, 0))
+        );
+        assert!(a.click(wa, 5, 6, None, true).await?.0);
+        let (ok, grid, _) = a.click(wa, 8, 7, None, false).await?;
+        let pick = Some((270, 1, 0));
+        assert!(ok);
+        assert_eq!(grid[0], pick);
+        let (ok, grid, _) = b.click(wb, 37, 1, Some((264, 1, 0)), false).await?;
+        assert!(ok);
+        assert!(grid[..10].iter().all(Option::is_none));
+        assert!(b.click(wb, 5, 2, None, false).await?.0);
+        assert_eq!(a.click(wa, 0, 8, pick, false).await?.2, pick);
+        assert!(a.click(wa, 37, 9, None, false).await?.0);
+        b.socket.write_all(&[0x65, wb]).await?;
+        a.socket.write_all(&[0x65, wa]).await?;
+        let returned = a.spawned_item((264, 1, 0)).await?;
+        assert_eq!(b.spawned_item((264, 1, 0)).await?, returned);
+        game.stop().await?;
+        let game =
+            Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Toolmaker").await?;
+        let mut b = Peer::join(game.addr, "Inspector").await?;
+        assert_eq!(a.hotbar, 270);
+        b.travel([14.5, 4., 8.5], false).await?;
+        a.travel([10.5, 4., 7.5], false).await?;
+        a.dig(10, 4, 8).await?;
+        tokio::time::sleep(Duration::from_millis(1250)).await;
+        a.dig_status(10, 4, 8, 2).await?;
+        a.packet(0x67).await?;
+        assert_eq!(a.socket.read_u8().await?, 0);
+        assert_eq!(a.socket.read_i16().await?, 36);
+        assert_eq!(read_stack(&mut a.socket).await?, Some((270, 1, 1)));
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([10, 4, 8], 0, 0).await?;
+        }
+        let rock = a.spawned_item((4, 1, 0)).await?;
+        assert_eq!(b.spawned_item((4, 1, 0)).await?, rock);
+        let owner = a.entity;
+        for peer in [&mut a, &mut b] {
+            peer.collected(rock.0, owner).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

@@ -93,10 +93,7 @@ impl Peer {
             assert_eq!(s.read_u8().await?, 0x67);
             assert_eq!(s.read_u8().await?, 0);
             assert_eq!(s.read_i16().await?, slot);
-            let item = s.read_i16().await?;
-            if item >= 0 {
-                skip(&mut s, 3).await?;
-            }
+            let item = read_stack(&mut s).await?.map_or(-1, |s| s.0);
             if slot == 36 {
                 hotbar = item;
             }
@@ -203,17 +200,26 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn select(&mut self, id: i16, damage: i16) -> Result<()> {
-        eprintln!("{} creative select {id}:{damage}", self.name);
-        let mut bytes = vec![0x6b, 0, 36];
+        self.set_stack(36, id, 1, damage).await
+    }
+    pub(super) async fn set_stack(&mut self, slot: i16, id: i16, n: i8, damage: i16) -> Result<()> {
+        eprintln!("{} Creative slot {slot} -> {n} of {id}:{damage}", self.name);
+        let mut bytes = vec![0x6b];
+        bytes.extend(slot.to_be_bytes());
         bytes.extend(id.to_be_bytes());
-        bytes.push(1);
+        bytes.push(n as u8);
         bytes.extend(damage.to_be_bytes());
+        if tagged(id) {
+            bytes.extend((-1i16).to_be_bytes());
+        }
         self.socket.write_all(&bytes).await?;
         self.packet(0x67).await?;
-        let mut ack = [0; 8];
-        self.socket.read_exact(&mut ack).await?;
-        assert_eq!(&ack[1..], &bytes[1..]);
-        self.hotbar = id;
+        assert_eq!(self.socket.read_u8().await?, 0);
+        assert_eq!(self.socket.read_i16().await?, slot);
+        assert_eq!(read_stack(&mut self.socket).await?, Some((id, n, damage)));
+        if slot == 36 {
+            self.hotbar = id;
+        }
         Ok(())
     }
     pub(super) async fn use_face(&mut self, x: i32, y: u8, z: i32, face: u8) -> Result<()> {
@@ -229,6 +235,9 @@ impl Peer {
         packet.extend(self.hotbar.to_be_bytes());
         if self.hotbar >= 0 {
             packet.extend([1, 0, 0]);
+            if tagged(self.hotbar) {
+                packet.extend((-1i16).to_be_bytes());
+            }
         }
         self.socket.write_all(&packet).await?;
         Ok(())
@@ -364,14 +373,17 @@ pub(super) async fn sign(s: &mut TcpStream) -> Result<([i32; 3], [String; 4])> {
 }
 
 pub(super) type Stack = Option<(i16, i8, i16)>;
-async fn read_stack(s: &mut TcpStream) -> Result<Stack> {
+fn tagged(id: i16) -> bool {
+    matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359)
+}
+pub(super) async fn read_stack(s: &mut TcpStream) -> Result<Stack> {
     let id = s.read_i16().await?;
     if id < 0 {
         return Ok(None);
     }
     let n = s.read_i8().await?;
     let damage = s.read_i16().await?;
-    if matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359) {
+    if tagged(id) {
         let size = s.read_i16().await?;
         if size > 0 {
             skip(s, size as usize).await?;
@@ -401,6 +413,9 @@ impl Peer {
             p.extend(id.to_be_bytes());
             p.push(n as u8);
             p.extend(m.to_be_bytes());
+            if tagged(id) {
+                p.extend((-1i16).to_be_bytes());
+            }
         } else {
             p.extend((-1i16).to_be_bytes());
         }

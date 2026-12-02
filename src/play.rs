@@ -512,7 +512,7 @@ pub async fn run(
                 pos: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
                 look: [0.; 2],
             };
-            let (mut pose, inventory) = world
+            let (mut pose, mut inventory) = world
                 .player(&username.to_ascii_lowercase())?
                 .unwrap_or_else(|| {
                     (
@@ -527,6 +527,7 @@ pub async fn run(
             if !state.valid_pose(&pose) {
                 pose = spawn;
             }
+            world.release_grid(&pose, &username.to_ascii_lowercase(), &mut inventory)?;
             let mut init = vec![6];
             for v in state.origin {
                 init.extend(v.to_be_bytes());
@@ -607,8 +608,12 @@ pub async fn run(
     .await;
     let world = game.world.clone();
     let key = name.to_ascii_lowercase();
-    tokio::task::spawn_blocking(move || world.lock().unwrap().save_player(&key, &pose, &inventory))
-        .await??;
+    tokio::task::spawn_blocking(move || {
+        let mut w = world.lock().unwrap();
+        w.release_grid(&pose, &key, &mut inventory)?;
+        w.save_player(&key, &pose, &inventory)
+    })
+    .await??;
     result
 }
 
@@ -662,7 +667,7 @@ async fn play_loop(
                         let relevant=match event{Ok((p,except))=>except!=Some(id) && w.near(p),Err(_)=>true};
                         if relevant{
                             if let Some(state)=w.snapshot(game,inventory).await?{send(out,&state).await?;}
-                            else{send(out,&[0x65,w.id]).await?;window=None;rejected=None;}
+                            else{send(out,&[0x65,w.id]).await?;ground::release_grid(game,*pose,name,inventory).await?;window=None;rejected=None;}
                         }
                     }
                 }
@@ -746,6 +751,7 @@ async fn play_loop(
                             && !w.usable(&candidate)
                         {
                             send(out, &[0x65, w.id]).await?;
+                            ground::release_grid(game, *pose, name, inventory).await?;
                             window = None;
                             rejected = None;
                         }
@@ -782,6 +788,7 @@ async fn play_loop(
                 rejected = None;
             }
             Action::Close(w) if window.as_ref().is_some_and(|v| v.id == w) => {
+                ground::release_grid(game, *pose, name, inventory).await?;
                 window = None;
                 rejected = None;
                 last_click = None;
@@ -806,6 +813,7 @@ async fn play_loop(
                         result
                     } else {
                         send(out, &[0x65, w.id]).await?;
+                        ground::release_grid(game, *pose, name, inventory).await?;
                         window = None;
                         continue;
                     }
@@ -899,6 +907,7 @@ async fn play_loop(
                         mined,
                     )
                     .await?;
+                game.equip(id, inventory.slots[selected].as_ref());
                 if !correction.is_empty() {
                     send(out, &correction).await?;
                 }
@@ -919,6 +928,7 @@ async fn play_loop(
                     .await?;
                 game.equip(id, inventory.slots[selected].as_ref());
                 if let Some(container) = chest {
+                    ground::release_grid(game, *pose, name, inventory).await?;
                     window_id = window_id % 100 + 1;
                     let w = ContainerWindow {
                         id: window_id,

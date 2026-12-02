@@ -84,3 +84,28 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> Option<Item> {
     };
     Some(Item::new(item as i16, 1, damage.into()))
 }
+
+pub(super) fn wear_tool(slot: &mut Option<Item>) -> bool {
+    let Some(item) = slot else {
+        return false;
+    };
+    let max = match item.id {
+        268..=271 => 59,
+        272..=275 => 131,
+        256..=258 | 267 => 250,
+        276..=279 => 1561,
+        283..=286 => 32,
+        _ => return false,
+    };
+    item.damage = item
+        .damage
+        .saturating_add(if matches!(item.id, 267 | 268 | 272 | 276 | 283) {
+            2
+        } else {
+            1
+        });
+    if item.damage > max {
+        *slot = None;
+    }
+    true
+}

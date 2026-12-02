@@ -1,5 +1,6 @@
 mod click;
 mod native;
+mod recipe;
 use anyhow::{Result, ensure};
 pub use click::Click;
 use tokio::io::{AsyncRead, AsyncReadExt};
@@ -109,12 +110,14 @@ pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
 pub struct Inventory {
     pub slots: Vec<Option<Item>>,
     pub cursor: Option<Item>,
+    pub bench: Vec<Option<Item>>,
 }
 impl Inventory {
     pub fn empty() -> Self {
         Self {
             slots: vec![None; 45],
             cursor: None,
+            bench: vec![None; 9],
         }
     }
     pub fn starter() -> Self {
@@ -130,6 +133,7 @@ impl Inventory {
         Self {
             slots,
             cursor: None,
+            bench: vec![None; 9],
         }
     }
     pub fn cursor_packet(&self) -> Vec<u8> {
@@ -152,6 +156,29 @@ pub struct SavedSlot {
     item: Item,
 }
 impl Inventory {
+    pub fn bench_records(&self) -> Vec<SavedSlot> {
+        self.bench
+            .iter()
+            .enumerate()
+            .filter_map(|(index, item)| {
+                item.clone().map(|item| SavedSlot {
+                    index: index as u8,
+                    item,
+                })
+            })
+            .collect()
+    }
+    pub fn restore_bench(&mut self, records: Vec<SavedSlot>) -> Result<()> {
+        for row in records {
+            let n = usize::from(row.index);
+            ensure!(
+                n < 9 && self.bench[n].is_none(),
+                "invalid stored table grid"
+            );
+            self.bench[n] = Some(row.item);
+        }
+        Ok(())
+    }
     pub fn records(&self) -> Vec<SavedSlot> {
         self.slots
             .iter()
@@ -178,6 +205,7 @@ impl Inventory {
         Ok(Self {
             slots,
             cursor: None,
+            bench: vec![None; 9],
         })
     }
 }

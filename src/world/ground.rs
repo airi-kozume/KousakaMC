@@ -159,6 +159,25 @@ impl World {
         inv: &Inventory,
         item: Item,
     ) -> Result<()> {
+        self.drop_stacks(pose, name, inv, vec![item])
+    }
+    pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut Inventory) -> Result<()> {
+        if inv.bench.iter().all(Option::is_none) {
+            return Ok(());
+        }
+        let mut edited = inv.clone();
+        let items = edited.bench.iter_mut().filter_map(Option::take).collect();
+        self.drop_stacks(pose, name, &edited, items)?;
+        *inv = edited;
+        Ok(())
+    }
+    fn drop_stacks(
+        &mut self,
+        pose: &Pose,
+        name: &str,
+        inv: &Inventory,
+        items: Vec<Item>,
+    ) -> Result<()> {
         let yaw = f64::from(pose.look[0]).to_radians();
         let mut pos = [
             pose.pos[0] - yaw.sin() * 0.8,
@@ -171,10 +190,15 @@ impl World {
         let key = column(pos);
         ensure!(self.load(key)?, "unavailable drop column");
         let mut chunk = self.columns[&key].clone();
-        let index = chunk.level.append_drop(pos, &item, 40)?;
+        let mut inserted = Vec::new();
+        for item in items {
+            inserted.push((chunk.level.append_drop(pos, &item, 40)?, item));
+        }
         self.save_transaction([&chunk], Some((name, Self::player_bytes(pose, inv)?)))?;
         self.columns.insert(key, chunk);
-        self.register_drop(key, index, pos, item, 40);
+        for (index, item) in inserted {
+            self.register_drop(key, index, pos, item, 40);
+        }
         Ok(())
     }
     pub fn age_drops(&mut self, elapsed: u32) -> Result<()> {

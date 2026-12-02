@@ -558,6 +558,7 @@ impl World {
         let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
         let mut inv = crate::inventory::Inventory::restore(record.inventory)?;
         inv.cursor = record.cursor;
+        inv.restore_bench(record.workbench)?;
         inv.update_result();
         Ok(Some((
             crate::play::Pose {
@@ -593,6 +594,7 @@ impl World {
             dimension: 0,
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
+            workbench: inventory.bench_records(),
         };
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
         gz.write_all(&fastnbt::to_bytes(&record)?)?;
@@ -610,6 +612,8 @@ struct PlayerRecord {
     inventory: Option<Vec<crate::inventory::SavedSlot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cursor: Option<crate::inventory::Item>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    workbench: Vec<crate::inventory::SavedSlot>,
 }
 
 #[cfg(test)]

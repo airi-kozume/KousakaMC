@@ -50,3 +50,5 @@ Furnaces open a type 2 window with three container slots. Packet 69 carries a wi
 Dig status 4 drops one held item. A Creative set-slot with slot −1 can create a loose stack. Peers see pickup spawns in 15, collection in 16 and removal in 1D. Spawn coordinates use 32 fixed-point units per block. The final three signed bytes carry velocity in the reference server.
 
 Login carries the actual world game mode. Survival uses mode 0, four false ability booleans in CA and the initial short health, short food and float saturation fields in 08. Dig status 0 starts a timed harvest, 1 cancels and 2 finishes. Creative retains its instant-dig path. A successful Survival placement updates the held slot.
+
+Crafting tables advertise type 1, the title Crafting and nine slots in 64. The inventory snapshot includes the output at index 0, nine personal input slots, the main bag and the hotbar. The reference accepted the predicted wooden pickaxe result in a 66 click.

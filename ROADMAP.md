@@ -32,3 +32,5 @@ Stone buttons and player-operated pressure plates can power a nearby door. Their
 Dropped items, pickup by another player, and releasing stored contents from demolished chests and furnaces are implemented. The gameplay peers verify exchange, late arrival, native Item persistence and conservation across restarts. Survival harvesting and item motion remain separate steps.
 
 Survival now has empty starter inventories, restricted Creative actions, timed block harvesting, native drops, crafting and transactional placement costs. Continue with larger recipes, tool durability, health, combat, hunger, death and respawn.
+
+Three-by-three personal crafting-table windows, selected tool recipes and mining-tool wear now have multiplayer coverage. Closing a table releases leftover ingredients as native item entities. Damage, health, hunger and respawn are the next Survival systems.

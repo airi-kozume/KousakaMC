@@ -16,6 +16,29 @@ pub(super) async fn drop_item(
         .await?
 }
 
+pub(super) async fn release_grid(
+    game: &Game,
+    pose: Pose,
+    name: &str,
+    inventory: &mut Inventory,
+) -> Result<()> {
+    if inventory.bench.iter().all(Option::is_none) {
+        return Ok(());
+    }
+    let world = game.world.clone();
+    let key = name.to_ascii_lowercase();
+    let mut state = inventory.clone();
+    *inventory = tokio::task::spawn_blocking(move || {
+        world
+            .lock()
+            .unwrap()
+            .release_grid(&pose, &key, &mut state)?;
+        Ok::<_, anyhow::Error>(state)
+    })
+    .await??;
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct GroundView {
     seen: HashMap<i32, i8>,

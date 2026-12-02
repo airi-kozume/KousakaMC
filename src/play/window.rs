@@ -23,6 +23,7 @@ impl ContainerWindow {
     pub fn header(&self) -> Vec<u8> {
         let (kind, title) = match &self.container {
             Container::Furnace(_) => (2, "container.furnace"),
+            Container::Workbench(_) => (1, "Crafting"),
             Container::Chest(halves) if halves.len() == 2 => (0, "Large chest"),
             Container::Chest(_) => (0, "Chest"),
         };
@@ -46,7 +47,11 @@ impl ContainerWindow {
         })
         .await??;
         Ok(state.0.map(|mut slots| {
-            slots.extend_from_slice(&inventory.slots[9..]);
+            if matches!(self.container, Container::Workbench(_)) {
+                slots = inventory.bench_contents();
+            } else {
+                slots.extend_from_slice(&inventory.slots[9..]);
+            }
             let mut packet = window_items(id, &slots);
             if let Some(properties) = state.1 {
                 for (key, value) in properties.into_iter().enumerate() {
@@ -77,7 +82,8 @@ impl ContainerWindow {
                 .lock()
                 .unwrap()
                 .container_click(&container, &mut state, &click, &key, &pose)?;
-            if result.as_ref().is_some_and(|r| r.0) {
+            if !matches!(container, Container::Workbench(_)) && result.as_ref().is_some_and(|r| r.0)
+            {
                 let _ = notify.send((container.positions()[0], Some(actor)));
             }
             Ok::<_, anyhow::Error>((state, result))

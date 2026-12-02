@@ -158,13 +158,15 @@ class ReferencePlayer:
                 raise TimeoutError(f"seed 12529, actions={self.actions}, changes={self.changes}")
             self.packet()
 
-    def select(self, item, slot=36):
-        self.send(b"\x6b" + struct.pack(">hhBh", slot, item, 1, 0))
+    def select(self, item, slot=36, count=1):
+        self.send(b"\x6b" + struct.pack(">hhBh", slot, item, count, 0))
 
-    def click(self, w, slot, seq, predicted):
+    def click(self, w, slot, seq, predicted, right=False):
         self.actions.append(("click", w, slot, seq, predicted))
         stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
-        self.send(b"\x66" + struct.pack(">BhBhB", w, slot, 0, seq, 0) + stack)
+        if predicted is not None and 267 <= predicted[0] <= 279:
+            stack += struct.pack(">h", -1)
+        self.send(b"\x66" + struct.pack(">BhBhB", w, slot, right, seq, 0) + stack)
         self.wait(lambda: (w, seq) in self.acks)
         assert self.acks[w, seq] == 1, self.actions
 
@@ -303,6 +305,27 @@ def scenario(player):
     player.wait(lambda: any(stack == (264, 1, 0) for stack, _, _ in player.drops.values()))
     eid, (_, pos, velocity) = next((i, d) for i, d in player.drops.items() if d[0] == (264, 1, 0))
     print(f"Q produced pickup packet 15, entity {eid}, diamond x1 at {pos}, velocity {velocity}")
+
+    bench = (x + 1, 4, z + 2)
+    player.select(58)
+    player.use((bench[0], 3, bench[2]), 1, 58)
+    player.expect({bench: (58, 0)})
+    player.select(5, count=3)
+    player.select(280, slot=37, count=2)
+    player.window = None
+    player.use(bench, 1, 5)
+    player.wait(lambda: player.window is not None)
+    w, kind, title, size = player.window
+    print(f"workbench type {kind}, title {title!r}, declared slots {size}", flush=True)
+    player.wait(lambda: player.slots.get((w, 37)) == (5, 3, 0))
+    clicks = [(37, (5, 3, 0), False), (1, None, True), (2, None, True), (3, None, False),
+              (38, (280, 2, 0), False), (5, None, True), (8, None, False)]
+    for seq, (slot, predicted, right) in enumerate(clicks, 1):
+        player.click(w, slot, seq, predicted, right)
+    player.click(w, 0, 8, (270, 1, 0))
+    player.click(w, 37, 9, None)
+    player.send(bytes([0x65, w]))
+    print("workbench crafted three planks and two sticks into one wooden pickaxe")
 
     log = (x + 1, 4, z - 1)
     player.select(17)

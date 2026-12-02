@@ -128,6 +128,12 @@ impl World {
                     }
                 }
             }
+            Some(_) if clicked == 58 => {
+                return Ok(Updates {
+                    container: Some(Container::Workbench(p)),
+                    ..Default::default()
+                });
+            }
             Some(_) if clicked == 54 => {
                 return Ok(Updates {
                     container: self.chest_halves(p)?.map(Container::Chest),
@@ -294,6 +300,11 @@ impl World {
                 effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
             } else if face.is_none() {
                 effects.drop = super::mining::harvest(clicked, meta, tool).map(|item| (p, item));
+                if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
+                    && super::mining::wear_tool(&mut s.inventory.slots[s.selected])
+                {
+                    effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
+                }
             }
         }
         self.commit_blocks(&changes, effects)
