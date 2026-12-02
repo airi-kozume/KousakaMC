@@ -21,6 +21,8 @@ Surface population, all 21 eggs, multiplayer sleep and a wider terrain horizon n
 
 Melee recoil, short panic runs for livestock, the push from a zombie hit, and local `/give` now have reference and multiplayer checks. Extend collision and pathfinding around obstacles, sprinting and enchantment effects as their own historical behaviors are verified.
 
+Regular and cave spiders now lunge toward a moving target. Tracked mobs turn their heads as the target moves, including during a jump. Multiplayer checks cover changing sides, a late observer, contact damage and a clean restart in midair. A genuine client sidestepped a naturally spawned spider and took a hit. Next spider work includes wall climbing, obstacle navigation and measuring how often a spider chooses to jump at each distance. [Encounter evidence](COMPATIBILITY.md#spider-lunges-and-moving-targets)
+
 ## Completed checkpoints
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.

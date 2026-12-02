@@ -660,3 +660,124 @@ async fn cooked_chicken_and_empty_drops_from_a_sheared_sheep_and_chick() -> Resu
     })
     .await?
 }
+
+fn night_pursuit(dir: &Path, species: &str) -> Result<()> {
+    use crate::{config::Mode, play::Pose, world::World};
+    seed_entities(dir, vec![native_mob(species, [13.5, 4., 8.5], &[])])?;
+    let mut world = World::open_mode(dir, Some(Mode::Survival))?;
+    world.save_time(16000)?;
+    for (name, pos) in [
+        ("runner", [13.5, 4., -12.5]),
+        ("spotter", [-6.5, 4., 8.5]),
+        ("newcomer", [-7.5, 4., 10.5]),
+    ] {
+        world.save_player(
+            name,
+            &Pose {
+                pos,
+                look: [0., 0.],
+            },
+            &PlayerState::empty(),
+        )?;
+    }
+    Ok(())
+}
+
+async fn moving_target(species: &str) -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        night_pursuit(dir.path(), species)?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        let m = a.mob().await?;
+        assert_eq!(b.mob().await?.id, m.id);
+        tokio::time::sleep(Duration::from_millis(3110)).await;
+        a.fence().await?;
+        let [x, _, z] = a.movement[&m.id].map(|n| f64::from(n) / 32.);
+        a.travel([x, 4., z - 12.], false).await?;
+        a.travel([x, 4., z - 4.], false).await?;
+        eprintln!(
+            "{species} {} at {x},4,{z}, Runner approached from the north",
+            m.id
+        );
+        tokio::try_join!(a.head_toward(m.id, 128), b.head_toward(m.id, 128))?;
+        if species != "Zombie" {
+            let (first, second) = tokio::try_join!(
+                a.mob_position(m.id, |p| p[1] >= 151),
+                b.mob_position(m.id, |p| p[1] >= 151)
+            )?;
+            for p in [first, second] {
+                assert!(
+                    f64::from(p[2]) / 32. < z - 0.45,
+                    "jump must advance toward target: {p:?}"
+                );
+            }
+        }
+        let pos = a.movement[&m.id].map(|n| f64::from(n) / 32.);
+        a.travel([pos[0] + 7., 4., pos[2]], false).await?;
+        tokio::try_join!(a.head_toward(m.id, 192), b.head_toward(m.id, 192))?;
+        if species != "Zombie" {
+            tokio::try_join!(
+                a.mob_position(m.id, |p| p[1] == 128),
+                b.mob_position(m.id, |p| p[1] == 128)
+            )?;
+        }
+        // A fresh viewer must receive the current absolute head angle in its spawn snapshot.
+        let mut c = Peer::join(game.addr, "Newcomer").await?;
+        assert_eq!(c.mob().await?.id, m.id);
+        assert!((c.heads[&m.id].wrapping_sub(192) as i8).unsigned_abs() < 32);
+        assert!(a.health().await?.0 < 20);
+        tokio::try_join!(b.status(a.entity, 2), c.status(a.entity, 2))?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn spider_leaps_and_tracks_a_sidestepping_runner() -> Result<()> {
+    moving_target("Spider").await
+}
+#[tokio::test]
+async fn cave_spider_leaps_and_tracks_a_sidestepping_runner() -> Result<()> {
+    moving_target("CaveSpider").await
+}
+#[tokio::test]
+async fn zombie_turns_its_head_as_a_runner_changes_direction() -> Result<()> {
+    moving_target("Zombie").await
+}
+
+#[tokio::test]
+async fn airborne_spider_finishes_the_same_jump_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        night_pursuit(dir.path(), "Spider")?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        let mob = a.mob().await?;
+        assert_eq!(b.mob().await?.id, mob.id);
+        let start = mob.pos;
+        let [x, _, z] = start.map(|n| f64::from(n) / 32.);
+        a.travel([x, 4., z - 12.], false).await?;
+        a.travel([x, 4., z - 4.], false).await?;
+        let (p, q) = tokio::try_join!(
+            a.mob_position(mob.id, |p| p[1] > 138),
+            b.mob_position(mob.id, |p| p[1] > 138)
+        )?;
+        assert!(p[2] < start[2] && q[2] < start[2]);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        let mut c = Peer::join(game.addr, "Newcomer").await?;
+        let resumed = b.mob().await?;
+        assert_eq!(c.mob().await?.id, resumed.id);
+        assert!(resumed.pos[1] > 128, "resumed at {:?}", resumed.pos);
+        for peer in [&mut b, &mut c] {
+            let landed = peer.mob_position(resumed.id, |p| p[1] == 128).await?;
+            assert!(landed[2] < start[2] - 2 * 32, "landed at {landed:?}");
+        }
+        game.stop().await
+    })
+    .await?
+}

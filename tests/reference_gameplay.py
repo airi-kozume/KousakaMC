@@ -48,6 +48,8 @@ class ReferencePlayer:
         self.explosions = []
         self.trace_entity = None
         self.hurt_motion = []
+        self.head_turns = []
+        self.body_looks = []
         self.position = None
         self.mob_fields = {}
         self.corrections = []
@@ -112,7 +114,7 @@ class ReferencePlayer:
     def packet(self):
         packet, = self.unpack(">B")
         sizes = {5: 10, 6: 12, 26: 18,
-                 29: 4, 30: 4, 32: 6, 35: 5,
+                 29: 4, 30: 4,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
         if packet in sizes:
@@ -144,6 +146,14 @@ class ReferencePlayer:
             entity, vx, vy, vz = self.unpack(">ihhh")
             if entity == self.trace_entity:
                 self.hurt_motion.append(("velocity", (vx, vy, vz)))
+        elif packet == 32:
+            eid, yaw, pitch = self.unpack(">iBb")
+            if eid == self.trace_entity:
+                self.body_looks.append((yaw, pitch))
+        elif packet == 35:
+            eid, angle = self.unpack(">iB")
+            if eid == self.trace_entity:
+                self.head_turns.append(angle)
         elif packet == 38:
             eid, status = self.unpack(">ib")
             self.status[eid] = status
@@ -171,7 +181,9 @@ class ReferencePlayer:
                 old = self.entity_positions.get(eid, self.mobs.get(eid, (0, (0, 0, 0), {}))[1])
                 coords = tuple(a+b for a, b in zip(old, delta))
             if packet != 31:
-                self.read(2)
+                yaw, pitch = self.unpack(">Bb")
+                if eid == self.trace_entity:
+                    self.body_looks.append((yaw, pitch))
             self.entity_positions[eid] = coords
             if eid == self.trace_entity:
                 self.hurt_motion.append(("move", coords))
@@ -791,6 +803,44 @@ def pumpkin_golems(port,keeper):
         observer.close()
 
 
+def track_target(keeper, victim, mob, species):
+    def landed_after_jump(path):
+        airborne = False
+        for _, y, _ in path:
+            if y >= 152:
+                airborne = True
+            elif airborne and y == 128:
+                return True
+        return False
+
+    peers = (keeper, victim)
+    for peer in peers:
+        peer.trace_entity = mob
+    matched = []
+    for leg in range(24):
+        # Move onto alternating sides of the same mob on a level grass field.
+        mx, _, mz = (v / 32 for v in keeper.mobs[mob][1])
+        dx, dz = [(0, 5), (-5, 0), (0, -5), (5, 0)][leg % 4]
+        expected = round(-math.atan2(dx, dz) * 128 / math.pi) % 256
+        begin = [len(peer.head_turns) for peer in peers]
+        victim.move(mx + dx, 4, mz + dz)
+        keeper.pump(.65)
+        victim.pump(.08)
+        aligned = [
+            {q for q in peer.head_turns[n:] if abs((q - expected + 128) % 256 - 128) < 32}
+            for peer, n in zip(peers, begin)
+        ]
+        if aligned[0] & aligned[1]:
+            matched.append(expected)
+        observed = [[pos for event, pos in peer.hurt_motion if event == "move"] for peer in peers]
+        if len(set(matched)) >= 2 and (species == 54 or all(map(landed_after_jump, observed))):
+            print("Species", species, "both peers tracked headings", matched,
+                  "head bytes", keeper.head_turns, flush=True)
+            print("Observed fixed-point route", observed[0], "body looks", keeper.body_looks, flush=True)
+            return
+    raise AssertionError((species, matched, keeper.head_turns, keeper.hurt_motion))
+
+
 def mob_encounter(port, keeper, species):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
@@ -812,6 +862,9 @@ def mob_encounter(port, keeper, species):
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if species in (52,54,59):
+            track_target(keeper,victim,mob,species)
+            return
         if species in (56,61):
             obj = 63 if species==56 else 64
             for peer in (keeper,victim):
@@ -923,7 +976,7 @@ def main():
     mode.add_argument("--zombie-survival", action="store_true")
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
-    mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze"))
+    mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
@@ -941,7 +994,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter else 1}\n"
             f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(options.population or options.zombie_survival or options.mob_encounter or options.knockback).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -960,7 +1013,7 @@ def main():
                     elif options.livestock_loot:
                         livestock_loot(port, player)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56}[options.mob_encounter])
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter])
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:

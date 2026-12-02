@@ -41,7 +41,7 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
 
-Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–18, 1C, 1D, 22, 26, 28, 32, 33, 35, 3C, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
+Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–18, 1C, 1D, 20, 22, 23, 26, 28, 32, 33, 35, 3C, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
 
 Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.
 
@@ -70,6 +70,8 @@ Packet 1C carries an i32 entity ID followed by three signed big-endian i16 veloc
 | Packet | Protocol 29 observations |
 | --- | --- |
 | 17 object spawn | i32 entity, byte kind, three i32 coordinates in 1/32 blocks, i32 owner. A positive owner is followed by three signed i16 motion components. The reference gave type 60 for the skeleton arrow, 63 for the ghast fireball and 64 for the blaze fireball. Both clients saw the shooter's entity ID. |
+| 20 entity look | i32 entity followed by body yaw and pitch, one byte each. A full turn is 256 angle units. This packet can change pitch while the entity stays in place. |
+| 23 entity head look | i32 entity followed by one absolute head yaw byte. Two reference clients received this separately as a target circled a spider, cave spider or zombie. A newly tracking client gets the current head angle in 18. |
 | 28 entity metadata | i32 entity followed by indexed metadata and 7F. Byte 0 bit 0 signals fire. Creeper byte 16 changes from −1 to 1 while swelling. |
 | 3C explosion | Three f64 coordinates, f32 strength, i32 count and three signed byte offsets per record. The next packet starts immediately after the offsets. A close creeper produced strength 3 and hundreds of records in the flat reference world. |
 | 18 native golems | Type 97 for snow and 99 for iron. The constructed iron golem’s byte 16 was 1 in the reference. |

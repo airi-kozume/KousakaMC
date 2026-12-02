@@ -2,12 +2,16 @@ use super::{Event, Game, Pose, View, life::melee_damage};
 use anyhow::Result;
 use std::collections::HashMap;
 
-type MobPosition = ([i32; 3], u8);
-type MobState = (bool, bool, u8);
+struct SeenMob {
+    position: [i32; 3],
+    look: [u8; 2],
+    head: u8,
+    state: (bool, bool, u8),
+}
 
 #[derive(Default)]
 pub(super) struct MobView {
-    seen: HashMap<i32, (MobPosition, MobState)>,
+    seen: HashMap<i32, SeenMob>,
 }
 impl MobView {
     pub async fn update(&mut self, game: &Game, view: &View) -> Result<Vec<u8>> {
@@ -19,18 +23,40 @@ impl MobView {
         }
         let world = game.world.clone();
         let view = view.clone();
-        let mobs = tokio::task::spawn_blocking(move || world.lock().unwrap().mobs(&view)).await?;
+        let eyes = game
+            .avatars
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, p)| p.alive)
+            .map(|(&id, p)| {
+                let [x, y, z] = p.pose.pos;
+                (id, [x, y + super::EYE_HEIGHT, z])
+            })
+            .collect();
+        let mobs =
+            tokio::task::spawn_blocking(move || world.lock().unwrap().mobs(&view, eyes)).await?;
         let mut next = HashMap::new();
         let mut out = Vec::new();
         for mob in mobs {
-            let current = (mob.fixed(), mob.state());
+            let (position, look) = mob.fixed();
+            let current = SeenMob {
+                position,
+                look,
+                head: mob.head_angle(),
+                state: mob.state(),
+            };
             match self.seen.get(&mob.id) {
                 None => out.extend(mob.spawn()),
                 Some(old) => {
-                    if old.0 != current.0 {
-                        out.extend(mob.movement());
+                    let moved = old.position != position;
+                    if moved || old.look != look {
+                        out.extend(mob.movement(moved));
                     }
-                    if old.1 != current.1 {
+                    if old.head != current.head {
+                        out.extend(mob.head_look());
+                    }
+                    if old.state != current.state {
                         out.extend(mob.metadata());
                     }
                 }

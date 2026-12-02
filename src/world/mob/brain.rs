@@ -16,6 +16,7 @@ pub(super) struct Decision {
     pub yaw: f32,
     pub action: Option<Action>,
     pub gaze: Option<String>,
+    pub watch: Option<(i32, [f64; 3])>,
 }
 
 impl World {
@@ -119,6 +120,7 @@ impl World {
             yaw: m.yaw,
             action: None,
             gaze: None,
+            watch: None,
         };
         let mut target = None;
         let mut away = false;
@@ -129,7 +131,6 @@ impl World {
         let mut ranged = None;
         let mut enemy = None;
         let mut quarry = None;
-        let mut has_target = true;
         let nearest = |radius: f64, accept: &dyn Fn(&MobPlayer) -> bool| {
             players
                 .iter()
@@ -226,7 +227,7 @@ impl World {
                 reach = 4.;
             }
             90..=93 | 96 => {
-                target = nearest(10., &|p| p.held == 296).map(|p| p.pos);
+                target = nearest(10., &|p| p.held == 296).map(|p| (p.id, p.pos));
                 stop = 1.75;
                 speed = 0.06;
             }
@@ -241,8 +242,8 @@ impl World {
                     enemy = nearest(16., &opponent);
                     damage = 2;
                 } else if !m.owner.is_empty() {
-                    target =
-                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner)).map(|p| p.pos);
+                    target = nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
+                        .map(|p| (p.id, p.pos));
                     stop = 2.;
                 } else {
                     quarry = nearby_mob(12., &|k| k == 91);
@@ -269,11 +270,11 @@ impl World {
                 }
                 if m.owner.is_empty() {
                     if let Some(p) = nearest(10., &|p| p.held == 349) {
-                        target = Some(p.pos);
+                        target = Some((p.id, p.pos));
                         stop = 2.;
                         speed = 0.06;
                     } else if let Some(p) = nearest(10., &|_| true) {
-                        target = Some(p.pos);
+                        target = Some((p.id, p.pos));
                         away = true;
                         speed = 0.22;
                     } else {
@@ -281,14 +282,14 @@ impl World {
                         damage = 3;
                     }
                 } else {
-                    target =
-                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner)).map(|p| p.pos);
+                    target = nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
+                        .map(|p| (p.id, p.pos));
                     stop = 2.;
                 }
             }
             120 => {
                 if let Some(z) = nearby_mob(12., &|k| k == 54) {
-                    target = Some(z.pos);
+                    target = Some((z.id, z.pos));
                     away = true;
                     speed = 0.2;
                 }
@@ -299,26 +300,30 @@ impl World {
             enemy = None;
         }
         if let Some(p) = enemy {
-            target = Some(p.pos);
+            target = Some((p.id, p.pos));
         }
         if let Some(n) = quarry {
-            target = Some(n.pos);
+            target = Some((n.id, n.pos));
         }
-        if target.is_none() {
+        let has_target = target.is_some();
+        let t = if let Some((id, pos)) = target {
+            if !away {
+                result.watch = Some((id, pos));
+            }
+            pos
+        } else {
             let phase = clock.div_euclid(100) + i64::from(m.id);
             if phase.rem_euclid(4) != 0 && !matches!(m.kind, 55 | 56 | 62 | 63 | 94) {
                 return result;
             }
             let angle = (phase as f64 * 2.4).rem_euclid(std::f64::consts::TAU);
-            target = Some([
+            speed = 0.06;
+            [
                 m.pos[0] + 8. * angle.cos(),
                 m.pos[1],
                 m.pos[2] + 8. * angle.sin(),
-            ]);
-            speed = 0.06;
-            has_target = false;
-        }
-        let t = target.unwrap();
+            ]
+        };
         let dx = t[0] - m.pos[0];
         let dz = t[2] - m.pos[2];
         let d = dx.hypot(dz);

@@ -206,10 +206,11 @@ impl Game {
         if let Err(e) = world.move_drops(ticks.max(0) as u32) {
             eprintln!("Item motion: {e}");
         }
-        if !positions.is_empty()
-            && let Err(e) = world.step_reactions(ticks.max(0) as u32)
-        {
-            eprintln!("Mob reactions: {e}");
+        if !positions.is_empty() {
+            match world.step_reactions(ticks.max(0) as u32, &positions) {
+                Ok(events) => self.mob_events(&mut world, events),
+                Err(e) => eprintln!("Mob reactions: {e}"),
+            }
         }
         match world.step_projectiles(ticks.max(0) as u32, &positions) {
             Ok(events) => self.mob_events(&mut world, events),

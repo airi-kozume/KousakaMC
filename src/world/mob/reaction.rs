@@ -1,5 +1,5 @@
-//! Movement after a melee hit, stepped at the world tick rate.
-use super::{Coord, Mob, Tags, World, mob_list};
+//! Tick-rate flight and collision for knockback, livestock panic and mob jumps.
+use super::{Coord, Mob, MobEvents, MobPlayer, Tags, World, mob_list};
 use crate::play::Pose;
 use anyhow::Result;
 use fastnbt::Value;
@@ -16,6 +16,15 @@ fn motion(tag: &Tags) -> [f64; 3] {
         },
         _ => [0.; 3],
     }
+}
+
+pub(super) fn launch(tag: &mut Tags, velocity: [f64; 3]) {
+    tag.insert(
+        "Motion".into(),
+        Value::List(velocity.map(Value::Double).to_vec()),
+    );
+    tag.insert("OnGround".into(), Value::Byte(0));
+    tag.insert("KousakaRecoil".into(), Value::Byte(1));
 }
 
 pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose) -> [f64; 3] {
@@ -35,9 +44,8 @@ pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose) -> [f64; 3] {
         (0.5 * v[1] + 0.4).min(0.4),
         0.5 * v[2] + 0.4 * angle.sin(),
     ];
-    tag.insert("Motion".into(), Value::List(v.map(Value::Double).to_vec()));
-    tag.insert("OnGround".into(), Value::Byte(0));
-    tag.insert("KousakaRecoil".into(), Value::Byte(1));
+    launch(tag, v);
+    tag.remove("KousakaSpiderLeap");
     if matches!(mob.kind, 90..=93 | 96) {
         tag.insert("KousakaPanic".into(), Value::Short(60));
         tag.insert("KousakaFleeAngle".into(), Value::Double(angle));
@@ -75,9 +83,26 @@ impl Mob {
 }
 
 impl World {
-    pub(crate) fn step_reactions(&mut self, ticks: u32) -> Result<()> {
+    pub(super) fn spider_leap(&self, mob: &Mob, target: [f64; 3]) -> Option<[f64; 3]> {
+        let dx = target[0] - mob.pos[0];
+        let dz = target[2] - mob.pos[2];
+        let range = dx.hypot(dz);
+        if !(2.0..6.0).contains(&range)
+            || (target[1] - mob.pos[1]).abs() > 2.
+            || !self.can_stand(mob, mob.pos[0], mob.pos[1], mob.pos[2])
+        {
+            return None;
+        }
+        Some([0.42 * dx / range, 0.4, 0.42 * dz / range])
+    }
+    pub(crate) fn step_reactions(
+        &mut self,
+        ticks: u32,
+        players: &[MobPlayer],
+    ) -> Result<MobEvents> {
+        let mut events = MobEvents::default();
         if ticks == 0 || self.reacting_mobs.is_empty() {
-            return Ok(());
+            return Ok(events);
         }
         for (id, key) in self.reacting_mobs.clone() {
             let found = self
@@ -104,8 +129,23 @@ impl World {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.);
             let mut yaw = mob.yaw;
+            let leap = t.get("KousakaSpiderLeap").and_then(Value::as_i64) == Some(1);
+            let victim = if leap && !self.creative {
+                self.mob_targets
+                    .get(&id)
+                    .and_then(|target| players.iter().find(|p| p.id == *target))
+            } else {
+                None
+            };
+            let mut cooldown = t
+                .get("AttackTime")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .max(0);
             let mut active = true;
+            let mut simulated = 0i64;
             for _ in 0..ticks.min(20) {
+                simulated += 1;
                 if panic > 0 && grounded {
                     // Short runs with changing headings keep a frightened animal moving around obstructions.
                     if panic % 16 == 0 {
@@ -126,6 +166,27 @@ impl World {
                     if d != v[axis] {
                         v[axis] = 0.;
                         blocked |= axis != 1;
+                    }
+                }
+                cooldown = (cooldown - 1).max(0);
+                if cooldown == 0
+                    && let Some(p) = victim
+                {
+                    let feet = center[1] - half[1];
+                    if (p.pos[0] - center[0]).hypot(p.pos[2] - center[2]) < 2.
+                        && feet < p.pos[1] + 1.8
+                        && feet + 2. * half[1] > p.pos[1]
+                        && self.clear_ray(center, [p.pos[0], p.pos[1] + 0.9, p.pos[2]])
+                    {
+                        events.hits.push((
+                            p.id,
+                            crate::play::Hit {
+                                amount: 2,
+                                source: [center[0], feet, center[2]],
+                                impulse: None,
+                            },
+                        ));
+                        cooldown = 20;
                     }
                 }
                 if blocked && panic > 0 {
@@ -149,13 +210,20 @@ impl World {
                 Value::List(vec![Value::Float(yaw), Value::Float(0.)]),
             );
             t.insert("OnGround".into(), Value::Byte(i8::from(grounded)));
-            for timer in ["HurtTime", "AttackTime"] {
-                let left = t.get(timer).and_then(Value::as_i64).unwrap_or(0);
-                t.insert(
-                    timer.into(),
-                    Value::Short((left - i64::from(ticks)).max(0) as i16),
-                );
-            }
+            t.insert("AttackTime".into(), Value::Short(cooldown as i16));
+            let elapsed = t
+                .get("KousakaMotionTicks")
+                .and_then(Value::as_i64)
+                .unwrap_or(0);
+            t.insert(
+                "KousakaMotionTicks".into(),
+                Value::Int((elapsed + simulated).min(i64::from(i32::MAX)) as i32),
+            );
+            let hurt = t.get("HurtTime").and_then(Value::as_i64).unwrap_or(0);
+            t.insert(
+                "HurtTime".into(),
+                Value::Short((hurt - simulated).max(0) as i16),
+            );
             if panic > 0 {
                 t.insert("KousakaPanic".into(), Value::Short(panic as i16));
                 t.insert("KousakaFleeAngle".into(), Value::Double(angle));
@@ -165,6 +233,7 @@ impl World {
             }
             if !active {
                 t.remove("KousakaRecoil");
+                t.remove("KousakaSpiderLeap");
             }
             let dest: Coord = (
                 (pos[0].floor() as i32).div_euclid(16),
@@ -177,6 +246,6 @@ impl World {
                 self.reacting_mobs.remove(&id);
             }
         }
-        Ok(())
+        Ok(events)
     }
 }

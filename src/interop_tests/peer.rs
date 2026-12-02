@@ -62,6 +62,8 @@ pub(super) struct Peer {
     hotbar_damage: i16,
     pigs: Vec<PeerMob>,
     pub(super) movement: HashMap<i32, [i32; 3]>,
+    pub(super) heads: HashMap<i32, u8>,
+    pub(super) looks: HashMap<i32, [u8; 2]>,
     pub(super) velocities: Vec<(i32, [i16; 3])>,
     pub(super) drop_velocity: HashMap<i32, [i8; 3]>,
     pub(super) pos: [f64; 3],
@@ -169,6 +171,8 @@ impl Peer {
             hotbar_damage,
             pigs: vec![],
             movement: HashMap::new(),
+            heads: HashMap::new(),
+            looks: HashMap::new(),
             velocities: vec![],
             drop_velocity: HashMap::new(),
             pos: [x, stance - f64::from(1.62_f32), z],
@@ -266,6 +270,11 @@ impl Peer {
                 }
                 5 => skip(&mut self.socket, 10).await?,
                 0x22 => self.read_movement().await?,
+                0x23 => self.read_head().await?,
+                0x20 => {
+                    let id = self.socket.read_i32().await?;
+                    self.read_look(id).await?;
+                }
                 0x1c => self.read_velocity().await?,
                 0x18 => {
                     let pig = self.read_mob().await?;
@@ -784,7 +793,9 @@ impl Peer {
             self.socket.read_i32().await?,
             self.socket.read_i32().await?,
         ];
-        skip(&mut self.socket, 3).await?;
+        self.read_look(id).await?;
+        let head = self.socket.read_u8().await?;
+        self.heads.insert(id, head);
         let meta = self.read_fields().await?;
         self.fields.insert(id, meta.clone());
         self.movement.insert(id, pos);
@@ -837,6 +848,30 @@ impl Peer {
             self.read_movement().await?;
         }
     }
+    async fn read_look(&mut self, id: i32) -> Result<()> {
+        self.looks.insert(
+            id,
+            [self.socket.read_u8().await?, self.socket.read_u8().await?],
+        );
+        Ok(())
+    }
+    async fn read_head(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let yaw = self.socket.read_u8().await?;
+        self.heads.insert(id, yaw);
+        Ok(())
+    }
+    pub(super) async fn head_toward(&mut self, id: i32, expected: u8) -> Result<u8> {
+        loop {
+            if let Some(&yaw) = self.heads.get(&id)
+                && (yaw.wrapping_sub(expected) as i8).unsigned_abs() <= 20
+            {
+                return Ok(yaw);
+            }
+            self.packet(0x23).await?;
+            self.read_head().await?;
+        }
+    }
     async fn read_movement(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;
         let pos = [
@@ -844,7 +879,7 @@ impl Peer {
             self.socket.read_i32().await?,
             self.socket.read_i32().await?,
         ];
-        skip(&mut self.socket, 2).await?;
+        self.read_look(id).await?;
         self.movement.insert(id, pos);
         Ok(())
     }

@@ -13,7 +13,7 @@ use anyhow::{Context, Result};
 pub(crate) use combat::MobEvents;
 pub(super) use combat::Projectile;
 use fastnbt::Value;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 pub(crate) struct MobPlayer {
     pub id: i32,
@@ -60,6 +60,8 @@ pub struct Mob {
     health: i32,
     pub pos: [f64; 3],
     yaw: f32,
+    pitch: f32,
+    head_yaw: f32,
     age: i32,
     saddle: bool,
     fire: bool,
@@ -99,13 +101,14 @@ impl Mob {
         {
             return None;
         }
-        let yaw = match tag.get("Rotation") {
-            Some(Value::List(rot)) => match rot.first() {
-                Some(Value::Float(yaw)) => *yaw,
+        let rotation = |i: usize| match tag.get("Rotation") {
+            Some(Value::List(list)) => match list.get(i) {
+                Some(Value::Float(v)) if v.is_finite() => *v,
                 _ => 0.,
             },
             _ => 0.,
         };
+        let yaw = rotation(0);
         Some(Self {
             id,
             kind,
@@ -120,6 +123,8 @@ impl Mob {
                 .unwrap_or(i64::from(hp)) as i32,
             pos: [*x, *y, *z],
             yaw,
+            head_yaw: yaw,
+            pitch: rotation(1),
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
             fire: num("Fire") > 0,
             swelling: num("KousakaSwelling") != 0,
@@ -131,21 +136,51 @@ impl Mob {
             saddle: tag.get("Saddle").and_then(Value::as_i64) == Some(1),
         })
     }
-    pub fn fixed(&self) -> ([i32; 3], u8) {
+    fn angle(degrees: f32) -> u8 {
+        (degrees.rem_euclid(360.) * 256. / 360.) as u8
+    }
+    pub fn head_angle(&self) -> u8 {
+        Self::angle(self.head_yaw)
+    }
+    fn eyes(&self) -> [f64; 3] {
+        [
+            self.pos[0],
+            self.pos[1] + 1.7 * self.half_size()[1],
+            self.pos[2],
+        ]
+    }
+    fn look_at(&mut self, point: [f64; 3]) {
+        let [x, y, z] = self.eyes();
+        let dx = point[0] - x;
+        let dz = point[2] - z;
+        let horizontal = dx.hypot(dz);
+        if horizontal > 0.001 {
+            self.head_yaw = (-dx.atan2(dz)).to_degrees() as f32;
+        }
+        self.pitch = (-(point[1] - y).atan2(horizontal)).to_degrees() as f32;
+    }
+    pub fn fixed(&self) -> ([i32; 3], [u8; 2]) {
         (
             self.pos.map(|n| (n * 32.).floor() as i32),
-            (self.yaw.rem_euclid(360.) * 256. / 360.) as u8,
+            [Self::angle(self.yaw), Self::angle(self.pitch)],
         )
+    }
+    pub fn head_look(&self) -> Vec<u8> {
+        let mut packet = vec![0x23];
+        packet.extend(self.id.to_be_bytes());
+        packet.push(self.head_angle());
+        packet
     }
     pub fn spawn(&self) -> Vec<u8> {
         let mut out = vec![0x18];
         out.extend(self.id.to_be_bytes());
         out.push(self.kind);
-        let (pos, yaw) = self.fixed();
+        let (pos, angles) = self.fixed();
         for n in pos {
             out.extend(n.to_be_bytes());
         }
-        out.extend([yaw, 0, yaw]);
+        out.extend(angles);
+        out.push(self.head_angle());
         out.extend([0, u8::from(self.fire), 33]);
         out.extend(300i16.to_be_bytes());
         out.push(72);
@@ -207,14 +242,16 @@ impl Mob {
         p.push(127);
         p
     }
-    pub fn movement(&self) -> Vec<u8> {
-        let (pos, yaw) = self.fixed();
-        let mut out = vec![0x22];
+    pub fn movement(&self, moved: bool) -> Vec<u8> {
+        let (pos, angles) = self.fixed();
+        let mut out = vec![if moved { 0x22 } else { 0x20 }];
         out.extend(self.id.to_be_bytes());
-        for n in pos {
-            out.extend(n.to_be_bytes());
+        if moved {
+            for n in pos {
+                out.extend(n.to_be_bytes());
+            }
         }
-        out.extend([yaw, 0]);
+        out.extend(angles);
         out
     }
 }
@@ -266,6 +303,7 @@ impl World {
                 if let Value::Compound(t) = value
                     && matches!(t.get("id"),Some(Value::String(id)) if SPECIES.iter().any(|s|s.1==id))
                 {
+                    t.remove("KousakaMotionTicks");
                     let id = self.mob_id();
                     t.insert("KousakaRuntimeId".into(), Value::Int(id));
                     if t.contains_key("KousakaRecoil") {
@@ -344,12 +382,35 @@ impl World {
     pub fn has_mobs(&self, view: &View) -> bool {
         self.mob_columns.iter().any(|k| view.contains_key(k))
     }
-    pub fn mobs(&self, view: &View) -> Vec<Mob> {
-        self.mob_columns
+    pub fn mobs(&self, view: &View, mut eyes: HashMap<i32, [f64; 3]>) -> Vec<Mob> {
+        let mut visible: Vec<Mob> = self
+            .mob_columns
             .iter()
             .filter(|k| view.contains_key(k))
             .flat_map(|key| mob_list(&self.columns[key].level).map(|(_, _, p)| p))
-            .collect()
+            .collect();
+        eyes.extend(
+            visible
+                .iter()
+                .filter(|m| m.health > 0)
+                .map(|m| (m.id, m.eyes())),
+        );
+        for mob in &mut visible {
+            if mob.health > 0
+                && let Some(target) = self.mob_targets.get(&mob.id)
+                && let Some(point) = eyes.get(target).copied().or_else(|| {
+                    if *target < 1 << 30 {
+                        return None;
+                    }
+                    self.locate_mob(*target)
+                        .filter(|(_, _, m)| m.health > 0)
+                        .map(|(_, _, m)| m.eyes())
+                })
+            {
+                mob.look_at(point);
+            }
+        }
+        visible
     }
     fn locate_mob(&self, id: i32) -> Option<(Coord, usize, Mob)> {
         self.mob_columns.iter().find_map(|key| {
@@ -462,6 +523,7 @@ impl World {
         if players.is_empty() {
             return Ok(out);
         }
+        self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
         let mut strikes = Vec::new();
         for snapshot in &mobs {
@@ -508,6 +570,9 @@ impl World {
             let hurt = number("HurtTime");
             let anger = number("Anger");
             let old_burn = number("KousakaFireTicks");
+            // Motion ticks have already advanced both combat timers during this AI interval.
+            let timer_ticks = dt - number("KousakaMotionTicks").clamp(0, dt);
+            let tracked_motion = t.remove("KousakaMotionTicks").is_some();
             let feet = BlockPos {
                 x: mob.pos[0].floor() as i32,
                 y: mob.pos[1].floor() as u8,
@@ -528,7 +593,7 @@ impl World {
                 t.insert("Fire".into(), Value::Short(fire as i16));
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
-            let mut changed = fire != old_fire || old_burn != burn % 20;
+            let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
             if anger > 0 {
                 t.insert("Anger".into(), Value::Short((anger - dt).max(0) as i16));
                 if anger <= dt {
@@ -543,25 +608,44 @@ impl World {
             }
             let reacting = self.reacting_mobs.contains_key(&mob.id);
             let mut dest = key;
+            let mut decision = self.decide(
+                &mob,
+                players,
+                &mobs,
+                day,
+                clock,
+                if reacting { 0 } else { ticks },
+            );
+            if !t.contains_key("KousakaPanic")
+                && let Some((id, _)) = decision.watch
+            {
+                self.mob_targets.insert(mob.id, id);
+            }
             if !reacting {
-                let mut decision = self.decide(&mob, players, &mobs, day, clock, ticks);
-                if matches!(mob.kind, 55 | 62) && clock / 10 % 2 == 0 {
-                    let angle = f64::from(decision.yaw).to_radians();
-                    let impulse = [
-                        -0.3 * angle.sin(),
-                        if mob.kind == 62 {
+                let impulse = match mob.kind {
+                    52 | 59
+                        if cooldown <= timer_ticks
+                            && t.get("OnGround").and_then(Value::as_i64).unwrap_or(1) != 0 =>
+                    {
+                        decision.watch.and_then(|(_, p)| self.spider_leap(&mob, p))
+                    }
+                    55 | 62 if clock / 10 % 2 == 0 => {
+                        let angle = f64::from(decision.yaw).to_radians();
+                        let rise = if mob.kind == 62 {
                             0.42 + 0.07 * f64::from(mob.variant)
                         } else {
                             0.42
-                        },
-                        0.3 * angle.cos(),
-                    ];
-                    t.insert("KousakaRecoil".into(), Value::Byte(1));
-                    t.insert(
-                        "Motion".into(),
-                        Value::List(impulse.map(Value::Double).to_vec()),
-                    );
-                    t.insert("OnGround".into(), Value::Byte(0));
+                        };
+                        Some([-0.3 * angle.sin(), rise, 0.3 * angle.cos()])
+                    }
+                    _ => None,
+                };
+                if let Some(impulse) = impulse {
+                    if matches!(mob.kind, 52 | 59) {
+                        t.insert("KousakaSpiderLeap".into(), Value::Byte(1));
+                        decision.action = None;
+                    }
+                    reaction::launch(&mut t, impulse);
                     self.reacting_mobs.insert(mob.id, key);
                     decision.pos = mob.pos;
                     changed = true;
@@ -601,7 +685,7 @@ impl World {
                     changed = true;
                 }
                 let previous = cooldown;
-                cooldown = (cooldown - dt).max(0);
+                cooldown = (cooldown - timer_ticks).max(0);
                 if cooldown == 0 {
                     match decision.action {
                         Some(Action::Melee(id, amount)) => {
@@ -644,7 +728,10 @@ impl World {
                     changed = true;
                 }
                 if hurt > 0 {
-                    t.insert("HurtTime".into(), Value::Short((hurt - dt).max(0) as i16));
+                    t.insert(
+                        "HurtTime".into(),
+                        Value::Short((hurt - timer_ticks).max(0) as i16),
+                    );
                     changed = true;
                 }
                 if decision.pos != mob.pos || decision.yaw != mob.yaw {
