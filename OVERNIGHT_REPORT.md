@@ -1,5 +1,17 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## Species AI deployment
+
+The December 2 mob build went live at 12:18 Eastern. Connect from the Windows host to **127.0.0.1:25566** for Easy Survival or **127.0.0.1:25565** for the Creative house. Windows reached both services, the WSL address and the private-LAN Creative endpoint **192.168.68.68:25565**. Both production services rejected an unjoined Ely.by session. The LAN endpoint check originated on the Windows host. A second physical LAN client and a fresh positive live Ely.by session remain owner acceptance checks.
+
+The first pass covers the 21 period egg species, constructed snow and iron golems, and a dragon loaded from an Anvil save. Chickens supply meat and can drop feathers. Unsheared adult sheep supply their fleece color. Skeletons fire arrows that can hit a player. A creeper can defuse when the player backs away or explode, damage nearby entities and leave a persistent crater. Zombies and skeletons ignite in open daylight and extinguish in water. Other encounters cover jumping slimes, swimming squid, ocelot temptation, retaliation and fireballs. Full pathfinding, hostile habitats, special effects such as cave-spider poison, and the End boss fight remain open. [Species coverage and limits](COMPATIBILITY.md)
+
+**Playable check.** On Survival, use `/give rootedprotogen 383 1 51` for a skeleton egg and `/give rootedprotogen 383 1 50` for a creeper egg. Collect the tossed egg and use it on grass. At night, give the skeleton several blocks of clear ground. At sunrise, compare an exposed skeleton with one under a solid roof. Use open ground away from buildings for the creeper check. Staying close through the fuse can be lethal. Chicken and sheep egg damage values are 93 and 91.
+
+**Verification.** All 57 tests passed in Linux debug, Linux release and native Windows release. Four seeds produced eight additional multiplayer house and courtyard runs. The original 1.2.5 server supplied black-box comparisons for chicken and sheep drops, skeleton arrows and fire metadata, a strength-3 creeper blast with dirt drops, ghast and blaze projectiles, and both pumpkin golem patterns. A genuine graphical 1.2.5 client in an isolated Survival fixture took arrow damage, rendered the skeleton burning and saw the crater, blast particles and death screen. That fixture used a separate test session provider. [Local captures and test results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-species-ai)
+
+**Preservation and revisions.** Both worlds were backed up during a clean stop. Their regions, player records and server configurations matched their backups after restart. Both services run the Linux release with SHA-256 `75393f5a3b7ff338acbc2f2103ea01143add0bbcdf18ddb805675d213c8463c3`. The reference scenarios are in `fc6c89f`, the deployed server code in `9724bc2`, the source-use clarification in `6d56303`, and the additional dragon, magma cube and loot verification in `95f4243`. [World backups](/home/peridot/kousaka-backups/pre-species-ai-tJEMWVPL) · [Third-party research boundary](THIRD_PARTY_NOTICES.md)
+
 ## Livestock, melee and test supplies
 
 At 11:36 Eastern the Creative and Survival services received gameplay revision `b1f4c8d`. The authenticated tester can now issue `/give` on either world. In Survival on the Windows host, connect to **127.0.0.1:25566**. Use `/give <your name> 383 3 90` for pig eggs, and walk forward to collect them. Sheep use damage 91, cows 92 and zombies 54.
