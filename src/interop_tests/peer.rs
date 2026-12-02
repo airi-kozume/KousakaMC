@@ -124,6 +124,13 @@ impl Peer {
                     text(&mut self.socket).await?;
                     skip(&mut self.socket, 16).await?;
                 }
+                0x68 => {
+                    let _ = self.socket.read_u8().await?;
+                    let n = self.socket.read_u16().await?;
+                    for _ in 0..n {
+                        read_stack(&mut self.socket).await?;
+                    }
+                }
                 5 => skip(&mut self.socket, 10).await?,
                 0x22 => skip(&mut self.socket, 18).await?,
                 0x1d => skip(&mut self.socket, 4).await?,
@@ -363,5 +370,18 @@ impl Peer {
             items.push(read_stack(&mut self.socket).await?);
         }
         Ok(items)
+    }
+}
+
+impl Peer {
+    pub(super) async fn open_chest(&mut self, p: [i32; 3], size: u8) -> Result<(u8, Vec<Stack>)> {
+        self.use_face(p[0], p[1] as u8, p[2], 1).await?;
+        self.packet(0x64).await?;
+        let w = self.socket.read_u8().await?;
+        assert_eq!(self.socket.read_u8().await?, 0);
+        text(&mut self.socket).await?;
+        assert_eq!(self.socket.read_u8().await?, size);
+        self.packet(0x68).await?;
+        Ok((w, self.contents(w).await?))
     }
 }

@@ -42,3 +42,5 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
 
 Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 06, 0D, 14, 1D, 22, 32, 33, 35, 67, 6A, 82, CA and FF. Remaining families include mobs, vehicles, block events, explosions, effects, equipment, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
+
+Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.

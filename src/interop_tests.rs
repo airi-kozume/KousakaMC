@@ -393,3 +393,57 @@ async fn craft_species_planks_split_stack_and_correct_stale_click() -> Result<()
     assert_eq!(a.click(0, 36, 1, output, false).await?.2, output);
     game.stop().await
 }
+
+#[tokio::test]
+async fn two_players_trade_through_a_double_chest_without_duplicate_pickup() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sender").await?;
+        let mut b = Peer::join(game.addr, "Receiver").await?;
+        a.select(54, 0).await?;
+        for x in [9, 10] {
+            a.use_face(x, 3, 8, 1).await?;
+            for p in [&mut a, &mut b] {
+                p.expect_change([x, 4, 8], 54, 2).await?;
+            }
+        }
+        a.select(264, 0).await?;
+        let diamond = Some((264, 1, 0));
+        let (wa, slots) = a.open_chest([9, 4, 8], 54).await?;
+        let (wb, _) = b.open_chest([10, 4, 8], 54).await?;
+        assert_eq!(slots[81], diamond);
+        assert_eq!(a.click(wa, 81, 1, diamond, false).await?.2, diamond);
+        assert!(a.click(wa, 29, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[29] == diamond {
+                break;
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sender").await?;
+        let mut b = Peer::join(game.addr, "Receiver").await?;
+        let (wa, sa) = a.open_chest([9, 4, 8], 54).await?;
+        let (wb, sb) = b.open_chest([10, 4, 8], 54).await?;
+        assert_eq!(sa[29], diamond);
+        assert_eq!(sb[29], diamond);
+        assert_eq!(sa[81], None);
+        let (a1, b1) = tokio::try_join!(
+            a.click(wa, 29, 1, diamond, false),
+            b.click(wb, 29, 1, diamond, false)
+        )?;
+        assert_ne!(a1.0, b1.0);
+        assert_eq!(
+            usize::from(a1.2 == diamond) + usize::from(b1.2 == diamond),
+            1
+        );
+        let (winner, w) = if a1.0 { (&mut a, wa) } else { (&mut b, wb) };
+        assert!(winner.click(w, 54, 2, None, false).await?.0);
+        winner.socket.write_all(&[0x65, w]).await?;
+        winner.fence().await?;
+        game.stop().await
+    })
+    .await?
+}

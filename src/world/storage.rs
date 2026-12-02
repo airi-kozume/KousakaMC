@@ -6,7 +6,7 @@ use fastanvil::Region;
 use std::{
     collections::BTreeMap,
     fs::{self, File},
-    io::Seek,
+    io::{Seek, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -47,6 +47,23 @@ impl World {
             let entry = entry?;
             let name = entry.file_name();
             let name = name.to_str().context("invalid staged region name")?;
+            if let Some(user) = name
+                .strip_prefix("player-")
+                .and_then(|n| n.strip_suffix(".dat"))
+            {
+                ensure!(
+                    !user.is_empty()
+                        && user.len() <= 16
+                        && user.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+                        && entry.file_type()?.is_file(),
+                    "invalid staged player"
+                );
+                let dir = self.player_dir();
+                fs::create_dir_all(&dir)?;
+                fs::rename(entry.path(), dir.join(name))?;
+                sync_dir(&dir)?;
+                continue;
+            }
             let fields: Vec<_> = name.split('.').collect();
             ensure!(
                 fields.len() == 4
@@ -87,6 +104,13 @@ impl World {
         Ok(())
     }
     pub(super) fn save_batch<'a>(&self, chunks: impl IntoIterator<Item = &'a Chunk>) -> Result<()> {
+        self.save_transaction(chunks, None)
+    }
+    pub(super) fn save_transaction<'a>(
+        &self,
+        chunks: impl IntoIterator<Item = &'a Chunk>,
+        player: Option<(&str, Vec<u8>)>,
+    ) -> Result<()> {
         self.finish_pending()?;
         let mut groups = BTreeMap::<PathBuf, Vec<&Chunk>>::new();
         for chunk in chunks {
@@ -95,7 +119,7 @@ impl World {
                 .or_default()
                 .push(chunk);
         }
-        if groups.len() == 1 {
+        if groups.len() == 1 && player.is_none() {
             let (path, updates) = groups.pop_first().unwrap();
             let parent = path.parent().unwrap();
             let mut temp = NamedTempFile::new_in(parent)?;
@@ -107,6 +131,11 @@ impl World {
         let staged = tempfile::Builder::new()
             .prefix("kousaka-stage-")
             .tempdir_in(&self.dir)?;
+        if let Some((name, data)) = player {
+            let mut f = File::create(staged.path().join(format!("player-{name}.dat")))?;
+            f.write_all(&data)?;
+            f.sync_all()?;
+        }
         for (path, updates) in groups {
             let mut file = File::options()
                 .read(true)

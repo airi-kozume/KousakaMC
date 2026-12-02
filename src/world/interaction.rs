@@ -23,6 +23,7 @@ pub struct Updates {
     pub changes: Vec<(Coord, Vec<u8>)>,
     pub correction: Vec<u8>,
     pub sign: Option<BlockPos>,
+    pub chest: Option<Vec<BlockPos>>,
 }
 impl World {
     fn correction(&self, positions: &[BlockPos]) -> Vec<u8> {
@@ -88,6 +89,12 @@ impl World {
                     }
                 }
             }
+            Some(_) if clicked == 54 => {
+                return Ok(Updates {
+                    chest: self.chest_halves(p)?,
+                    ..Default::default()
+                });
+            }
             Some(_) if clicked == 69 => {
                 changes.push(Change::new(p, 69, meta ^ 8));
             }
@@ -120,7 +127,23 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if matches!(id, 63 | 68) {
+                    if id == 54 && clicked != 0 && self.block(target).0 == 0 {
+                        let neighbors: Vec<_> = (2..6)
+                            .filter_map(|f| target.adjacent(f))
+                            .filter(|&q| self.block(q).0 == 54)
+                            .collect();
+                        if neighbors.len() <= 1
+                            && neighbors.iter().all(|q| {
+                                (2..6)
+                                    .filter_map(|f| q.adjacent(f))
+                                    .all(|n| self.block(n).0 != 54)
+                            })
+                        {
+                            let meta = [2, 5, 3, 4]
+                                [((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
+                            changes.push(Change::new(target, 54, meta));
+                        }
+                    } else if matches!(id, 63 | 68) {
                         if side != 0 && supports_door(clicked) && self.block(target).0 == 0 {
                             let (id, meta) = if side == 1 {
                                 (63, ((yaw.rem_euclid(360.) / 22.5 + 8.5).floor() as u8) % 16)
@@ -189,6 +212,7 @@ impl World {
                 changes: vec![],
                 correction: self.correction(&correct),
                 sign: None,
+                chest: None,
             });
         }
         self.update_attachments(&mut changes);
@@ -314,6 +338,9 @@ impl World {
                 lighting.insert(key);
             }
             next.level.set(pos, id, meta);
+            if id == 54 {
+                next.level.new_chest(pos);
+            }
             if matches!(id, 63 | 68) {
                 next.level.remove_tile_entity(pos);
                 next.level.add_sign(pos);
@@ -353,6 +380,7 @@ impl World {
         Ok(Updates {
             changes: packets.into_iter().collect(),
             correction: vec![],
+            chest: None,
             sign: changes
                 .iter()
                 .find(|c| matches!(c.id, 63 | 68))

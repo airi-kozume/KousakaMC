@@ -19,7 +19,7 @@ impl Item {
         }
     }
     pub(super) fn compatible(&self, other: &Self) -> bool {
-        self.id == other.id && self.damage == other.damage && self.tag == other.tag
+        self.id == other.id && self.damage == other.damage && self.tags_equal(other)
     }
     fn limit(&self) -> i8 {
         match self.id {
@@ -146,7 +146,7 @@ impl Inventory {
         }
         let n = c.slot as usize;
         let before = self.slots[n].clone();
-        if before != c.predicted {
+        if !same(&before, &c.predicted) {
             return false;
         }
         if n == 0 {
@@ -205,6 +205,43 @@ impl Inventory {
             }
             click_slot(&mut self.slots[n], &mut self.cursor, c.right == 1);
             self.update_result();
+        }
+        true
+    }
+}
+
+fn same(a: &Option<Item>, b: &Option<Item>) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => a.matches(b),
+        (None, None) => true,
+        _ => false,
+    }
+}
+impl Inventory {
+    pub fn chest_click(&mut self, chest: &mut [Option<Item>], c: &Click) -> bool {
+        let n = usize::try_from(c.slot).unwrap_or(usize::MAX);
+        if n >= chest.len() + 36 || c.right > 1 {
+            return false;
+        }
+        let on_chest = n < chest.len();
+        let slot = if on_chest {
+            &mut chest[n]
+        } else {
+            &mut self.slots[9 + n - chest.len()]
+        };
+        if !same(slot, &c.predicted) {
+            return false;
+        }
+        if !c.shift {
+            return click_slot(slot, &mut self.cursor, c.right == 1);
+        }
+        let mut stack = slot.take();
+        if on_chest {
+            into_slots(&mut stack, &mut self.slots[9..], true);
+            chest[n] = stack;
+        } else {
+            into_slots(&mut stack, chest, false);
+            self.slots[9 + n - chest.len()] = stack;
         }
         true
     }

@@ -1,4 +1,5 @@
 mod click;
+mod native;
 use anyhow::{Result, ensure};
 pub use click::Click;
 use tokio::io::{AsyncRead, AsyncReadExt};

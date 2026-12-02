@@ -1,4 +1,5 @@
 //! A single playable Anvil column around the level spawn.
+mod chest;
 mod interaction;
 mod light;
 mod sign;
@@ -470,6 +471,7 @@ impl World {
         &self,
         name: &str,
     ) -> Result<Option<(crate::play::Pose, crate::inventory::Inventory)>> {
+        self.finish_pending()?;
         let path = self.player_dir().join(format!("player-{name}.dat"));
         if !path.try_exists()? {
             return Ok(None);
@@ -499,8 +501,19 @@ impl World {
         pose: &crate::play::Pose,
         inventory: &crate::inventory::Inventory,
     ) -> Result<()> {
+        self.finish_pending()?;
         let dir = self.player_dir();
         fs::create_dir_all(&dir)?;
+        let mut tmp = NamedTempFile::new_in(&dir)?;
+        tmp.write_all(&Self::player_bytes(pose, inventory)?)?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(dir.join(format!("player-{name}.dat")))?;
+        Ok(())
+    }
+    fn player_bytes(
+        pose: &crate::play::Pose,
+        inventory: &crate::inventory::Inventory,
+    ) -> Result<Vec<u8>> {
         let record = PlayerRecord {
             pos: pose.pos,
             rotation: pose.look,
@@ -508,13 +521,9 @@ impl World {
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
         };
-        let mut tmp = NamedTempFile::new_in(&dir)?;
-        let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
+        let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
         gz.write_all(&fastnbt::to_bytes(&record)?)?;
-        gz.finish()?;
-        tmp.as_file().sync_all()?;
-        tmp.persist(dir.join(format!("player-{name}.dat")))?;
-        Ok(())
+        Ok(gz.finish()?)
     }
 }
 

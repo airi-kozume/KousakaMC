@@ -1,3 +1,4 @@
+mod window;
 use crate::{
     inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
     protocol::{message, put_string, send, string},
@@ -14,6 +15,7 @@ use tokio::{
     sync::broadcast,
     time::{self, Instant},
 };
+use window::ChestWindow;
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Pose {
@@ -97,6 +99,7 @@ pub struct Game {
     events: broadcast::Sender<Event>,
     origin: [i32; 3],
     distance: i32,
+    chests: broadcast::Sender<(BlockPos, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
 }
@@ -105,6 +108,7 @@ impl Game {
         Self {
             origin: world.spawn,
             distance,
+            chests: broadcast::channel(256).0,
             age: 0.into(),
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
@@ -200,12 +204,16 @@ impl Game {
         p: BlockPos,
         face: Option<u8>,
         block: (u8, u8),
-    ) -> Result<(Vec<u8>, Option<BlockPos>)> {
+    ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Vec<BlockPos>>)> {
         let world = self.world.clone();
         let channel = self.events.clone();
+        let chests = self.chests.clone();
         tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
             let updates = world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
+            if !updates.changes.is_empty() {
+                let _ = chests.send((p, None));
+            }
             for (key, packet) in updates.changes {
                 let _ = channel.send(Event {
                     exclude: None,
@@ -214,7 +222,7 @@ impl Game {
                     data: packet.into(),
                 });
             }
-            Ok((updates.correction, updates.sign))
+            Ok((updates.correction, updates.sign, updates.chest))
         })
         .await?
     }
@@ -232,6 +240,7 @@ enum Action {
     Acknowledge(u8, i16, bool),
     Sign(BlockPos, [String; 4]),
     Respawn,
+    Close(u8),
     Exit,
     Ignore,
 }
@@ -300,6 +309,7 @@ async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             let slot = r.read_i16().await?;
             Action::Creative(slot, read_item(r).await?)
         }
+        0x65 => Action::Close(r.read_u8().await?),
         0x66 => {
             let window = r.read_u8().await?;
             let slot = r.read_i16().await?;
@@ -336,7 +346,7 @@ async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             let n = match id {
                 7 => 9,
                 0x12 | 0x13 => 5,
-                0x65 => 1,
+
                 0xca => 4,
                 0x6c => 2,
                 _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
@@ -481,6 +491,9 @@ async fn play_loop(
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut selected = 36;
+    let mut window: Option<ChestWindow> = None;
+    let mut window_id = 0u8;
+    let mut chests = game.chests.subscribe();
     let mut pending_sign = None;
     let mut rejected = None;
     let mut last_click = None;
@@ -491,7 +504,7 @@ async fn play_loop(
     timer.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut pending = None;
     let mut counter = 0i32;
-    let mut window = Instant::now();
+    let mut rate_window = Instant::now();
     let mut count = 0;
     loop {
         // Retain the same read future across outbound events, even in the middle of a string.
@@ -501,6 +514,15 @@ async fn play_loop(
             tokio::select! {
                 _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(());}
                 v=&mut read => break v?,
+                event=chests.recv()=>{
+                    if let Some(w)=&window{
+                        let relevant=match event{Ok((p,except))=>except!=Some(id) && w.near(p),Err(_)=>true};
+                        if relevant{
+                            if let Some(state)=w.snapshot(game,inventory).await?{send(out,&state).await?;}
+                            else{send(out,&[0x65,w.id]).await?;window=None;rejected=None;}
+                        }
+                    }
+                }
                 e=events.recv()=>{
                     let event=e?;
                     if event.exclude!=Some(id) && event.only.is_none_or(|target|target==id) && event.column.is_none_or(|(col,rev)|view.get(&col).is_some_and(|&floor|rev>floor)){send(out,&event.data).await?;}
@@ -512,9 +534,9 @@ async fn play_loop(
                 }
             }
         };
-        if window.elapsed() >= Duration::from_secs(1) {
+        if rate_window.elapsed() >= Duration::from_secs(1) {
             count = 0;
-            window = Instant::now();
+            rate_window = Instant::now();
         }
         count += 1;
         ensure!(count <= 200, "Too many packets");
@@ -560,6 +582,13 @@ async fn play_loop(
                         *view = next;
                     }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
+                        if let Some(w) = &window
+                            && !w.usable(&candidate)
+                        {
+                            send(out, &[0x65, w.id]).await?;
+                            window = None;
+                            rejected = None;
+                        }
                         *pose = candidate;
                         let mut avatars = game.avatars.lock().unwrap();
                         let avatar = avatars.get_mut(&id).unwrap();
@@ -575,7 +604,7 @@ async fn play_loop(
                 selected = 36 + s as usize;
                 game.equip(id, inventory.slots[selected].as_ref());
             }
-            Action::Creative(s, item) if (1..45).contains(&s) => {
+            Action::Creative(s, item) if window.is_none() && (1..45).contains(&s) => {
                 if item.as_ref().is_some_and(|i| !(1..=64).contains(&i.count)) {
                     continue;
                 }
@@ -587,26 +616,55 @@ async fn play_loop(
             Action::Acknowledge(w, seq, true) if rejected == Some((w, seq)) => {
                 rejected = None;
             }
+            Action::Close(w) if window.as_ref().is_some_and(|v| v.id == w) => {
+                window = None;
+                rejected = None;
+                last_click = None;
+            }
             Action::InventoryClick(click) => {
                 if rejected.is_some() {
                     continue;
                 }
-                let accepted =
-                    last_click != Some((click.window, click.seq)) && inventory.click(&click);
+                let transaction = (click.window, click.seq);
+                let (accepted, contents) = if let Some(w) = &window {
+                    if click.window != w.id {
+                        continue;
+                    }
+                    if last_click == Some(transaction) {
+                        (
+                            false,
+                            w.snapshot(game, inventory).await?.unwrap_or_default(),
+                        )
+                    } else if let Some(result) =
+                        w.click(game, name, *pose, inventory, click, id).await?
+                    {
+                        result
+                    } else {
+                        send(out, &[0x65, w.id]).await?;
+                        window = None;
+                        continue;
+                    }
+                } else {
+                    if click.window != 0 {
+                        continue;
+                    }
+                    let accepted = last_click != Some(transaction) && inventory.click(&click);
+                    (accepted, window_items(0, &inventory.slots))
+                };
                 game.equip(id, inventory.slots[selected].as_ref());
-                last_click = Some((click.window, click.seq));
+                last_click = Some(transaction);
                 if !accepted {
                     rejected = last_click;
                 }
-                let mut packet = vec![0x6a, click.window];
-                packet.extend(click.seq.to_be_bytes());
+                let mut packet = vec![0x6a, transaction.0];
+                packet.extend(transaction.1.to_be_bytes());
                 packet.push(u8::from(accepted));
-                packet.extend(window_items(0, &inventory.slots));
+                packet.extend(contents);
                 packet.extend(inventory.cursor_packet());
                 send(out, &packet).await?;
             }
             Action::Dig(0 | 2, p) => {
-                let (correction, _) = game.build(*pose, p, None, (0, 0)).await?;
+                let (correction, _, _) = game.build(*pose, p, None, (0, 0)).await?;
                 if !correction.is_empty() {
                     send(out, &correction).await?;
                 }
@@ -616,7 +674,22 @@ async fn play_loop(
                     .as_ref()
                     .and_then(Item::block)
                     .unwrap_or((0, 0));
-                let (correction, sign) = game.build(*pose, p, Some(face), held).await?;
+                let (correction, sign, chest) = game.build(*pose, p, Some(face), held).await?;
+                if let Some(halves) = chest {
+                    window_id = window_id % 100 + 1;
+                    let w = ChestWindow {
+                        id: window_id,
+                        halves,
+                    };
+                    if let Some(contents) = w.snapshot(game, inventory).await? {
+                        let mut packets = w.header();
+                        packets.extend(contents);
+                        send(out, &packets).await?;
+                        window = Some(w);
+                        rejected = None;
+                        last_click = None;
+                    }
+                }
                 pending_sign = sign;
                 if !correction.is_empty() {
                     send(out, &correction).await?;
