@@ -696,6 +696,7 @@ async fn play_loop(
     let mut ground = ground::GroundView::default();
     let mut mobs = mob::MobView::default();
     let mut sleeping = false;
+    let mut awaiting_respawn_position = false;
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
@@ -802,6 +803,16 @@ async fn play_loop(
             continue;
         }
         match incoming {
+            // The client echoes the new feet in a position/look packet. Movement
+            // already on the wire belongs to the old avatar until that echo.
+            Action::Move(pos, look, _) if awaiting_respawn_position => {
+                if look.is_some()
+                    && pos
+                        .is_some_and(|p| p.iter().zip(pose.pos).all(|(a, b)| (a - b).abs() < 1e-7))
+                {
+                    awaiting_respawn_position = false;
+                }
+            }
             Action::LeaveBed if sleeping => {
                 if let Some((next, anchor, packet)) = game.wake(id, true).await? {
                     *pose = next;
@@ -1175,8 +1186,9 @@ async fn play_loop(
                     rejected = None;
                     ground = Default::default();
                     mobs = Default::default();
+                    awaiting_respawn_position = true;
                     send(out, &packet).await?;
-                } else {
+                } else if !awaiting_respawn_position {
                     send(out, &pose.correction()).await?;
                 }
             }

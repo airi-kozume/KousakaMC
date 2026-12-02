@@ -13,6 +13,8 @@
 
 ## Current priorities
 
+Preserve the same-dimension respawn transition as terrain streaming and dimensions expand. Two genuine-client replays covered a landing inside the current view and one outside it. The Windows player confirmed natural wheat growth and leaf decay in the live Overworld. [Respawn verification](COMPATIBILITY.md#respawn-camera)
+
 Village farms and wells now match the surveyed block elevations. Wheat farming, leaf harvesting and decay, water landings, drowning and light-dependent natural spawning have multiplayer regressions. The original 1.2.5 server reproduced farming, drowning cadence and daytime spawns inside a dark enclosure. Continue with biome-specific populations, spawn rates through twilight, fluid flow, sapling growth and other period crops. [Survival and village evidence](COMPATIBILITY.md#villages-farming-water-and-mob-light)
 
 A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, ravines, dungeons, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)

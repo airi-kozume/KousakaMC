@@ -377,7 +377,8 @@ impl Game {
         let world = self.world.clone();
         let key = name.to_ascii_lowercase();
         let radius = self.distance;
-        let (next, spawn, view, chunks) = tokio::task::spawn_blocking(move || {
+        let mut retained = old.clone();
+        let (next, spawn, view, mut out, chunks) = tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
             if let Some(b) = next.bed_spawn {
                 if world.bed_head(b)?.is_some()
@@ -388,30 +389,31 @@ impl Game {
                     next.bed_spawn = None;
                 }
             }
-            let (view, chunks) = world
-                .view(actor, spawn.column(), radius, &Default::default())?
-                .ok_or_else(|| anyhow::anyhow!("missing spawn"))?;
             world.clear_spawn(&mut spawn)?;
+            let landing = spawn.column();
+            let mut landing_packet = Vec::new();
+            if !retained.contains_key(&landing) {
+                world.stream_column(landing, &mut retained, &mut landing_packet)?;
+            }
+            let (view, chunks) = world
+                .view(actor, landing, radius, &retained)?
+                .ok_or_else(|| anyhow::anyhow!("missing spawn"))?;
             world.save_player(&key, &spawn, &next)?;
-            Ok::<_, anyhow::Error>((next, spawn, view, chunks))
+            Ok::<_, anyhow::Error>((next, spawn, view, landing_packet, chunks))
         })
         .await??;
-        let mut out = vec![9];
+        // The same-dimension client keeps its terrain. Supply a missing landing
+        // column while it is dead, then release the camera directly at its feet.
+        out.push(9);
         out.extend(0i32.to_be_bytes());
         out.extend([1, 0]);
         out.extend(256u16.to_be_bytes());
         super::put_string(&mut out, self.level_type);
-        for &(x, z) in old.keys() {
-            out.push(0x32);
-            out.extend(x.to_be_bytes());
-            out.extend(z.to_be_bytes());
-            out.push(0);
-        }
-        out.extend(chunks);
         out.extend(spawn.correction());
         out.extend(next.packets());
         out.extend(next.cursor_packet());
         out.extend(next.life.packet());
+        out.extend(chunks);
         let mut remove = vec![0x1d];
         remove.extend(actor.to_be_bytes());
         self.player_event(actor, remove);

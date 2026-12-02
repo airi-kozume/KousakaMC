@@ -348,7 +348,7 @@ async fn sleeping_sets_a_survival_respawn_point_across_a_restart() -> Result<()>
         resident.packet(9).await?;
         resident.socket.read_exact(&mut [0; 8]).await?;
         assert_eq!(text(&mut resident.socket).await?, "flat");
-        resident.packet(0x0d).await?;
+        assert_eq!(resident.socket.read_u8().await?, 0x0d);
         let x = resident.socket.read_f64().await?;
         let eye = resident.socket.read_f64().await?;
         let y = resident.socket.read_f64().await?;
@@ -358,6 +358,95 @@ async fn sleeping_sets_a_survival_respawn_point_across_a_restart() -> Result<()>
         assert!((y - 4.1).abs() < 1e-5);
         assert_eq!(eye - y, f64::from(1.62_f32));
         assert_eq!(resident.health().await?.0, 20);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn distant_respawn_has_a_floor_before_the_camera_and_ignores_inflight_movement() -> Result<()>
+{
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        let death_site = [120.5, 4., 8.5];
+        let landing = [8.5, 4., 8.5];
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for name in ["traveler", "spotter"] {
+                world.save_player(
+                    name,
+                    &Pose {
+                        pos: death_site,
+                        look: [0.; 2],
+                    },
+                    &PlayerState::empty(),
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Traveler").await?;
+        let mut death_witness = Peer::join(game.addr, "Spotter").await?;
+        let mut at_spawn = Peer::join(game.addr, "Greeter").await?;
+        assert!(!a.loaded((0, 0)));
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        for y in [18., 31., 18., 4.] {
+            a.step([death_site[0], y, death_site[2]], y == 4.).await?;
+        }
+        assert_eq!(a.health().await?.0, 0);
+        death_witness.status(a.entity, 3).await?;
+        a.step([120.5, 1., 8.5], false).await?;
+        a.fence().await?;
+        assert_eq!(a.corrections, 0);
+        let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
+        utf(&mut request, "flat");
+        a.socket.write_all(&request).await?;
+        a.step(death_site, true).await?;
+        a.step([8.5, 1., 8.5], false).await?;
+        a.socket.write_all(&request).await?;
+        a.packet(9).await?;
+        a.socket.read_exact(&mut [0; 8]).await?;
+        assert_eq!(text(&mut a.socket).await?, "flat");
+        assert!(
+            a.loaded((0, 0)),
+            "the landing column must already be available"
+        );
+        assert_eq!(a.at(8, 3, 8).id, 2);
+        assert_eq!(
+            a.socket.read_u8().await?,
+            0x0d,
+            "no intervening terrain packets"
+        );
+        let x = a.socket.read_f64().await?;
+        let eye = a.socket.read_f64().await?;
+        let y = a.socket.read_f64().await?;
+        let z = a.socket.read_f64().await?;
+        a.socket.read_exact(&mut [0; 9]).await?;
+        assert_eq!([x, y, z], landing);
+        assert_eq!(eye - y, f64::from(1.62_f32));
+        assert_eq!(a.health().await?.0, 20);
+        a.fence().await?;
+        assert!(!a.loaded((7, 0)));
+        assert_eq!(
+            a.corrections, 0,
+            "stale input must not trigger a correction loop"
+        );
+        at_spawn.packet(0x14).await?;
+        assert_eq!(at_spawn.socket.read_i32().await?, a.entity);
+        assert_eq!(text(&mut at_spawn.socket).await?, "Traveler");
+        for expected in [272, 128, 272] {
+            assert_eq!(at_spawn.socket.read_i32().await?, expected);
+        }
+        at_spawn.socket.read_exact(&mut [0; 4]).await?;
+        a.step(landing, false).await?;
+        a.travel([9.5, 4., 8.5], false).await?;
+        at_spawn.east_of(a.entity, 304).await?;
+        a.fence().await?;
+        assert_eq!(a.corrections, 0);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Traveler").await?;
+        assert_eq!(a.pos, [9.5, 4., 8.5]);
+        assert_eq!(a.vitals.unwrap().0, 20);
         game.stop().await
     })
     .await?

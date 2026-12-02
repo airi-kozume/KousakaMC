@@ -633,6 +633,21 @@ impl World {
         self.subscriptions.remove(&player);
         self.mob_births.remove(&player);
     }
+    /// Append a whole, lit column the client needs and record its snapshot revision.
+    pub(crate) fn stream_column(
+        &mut self,
+        key: Coord,
+        view: &mut View,
+        packet: &mut Vec<u8>,
+    ) -> Result<()> {
+        if self.load(key)? {
+            self.ensure_light(key)?;
+            view.insert(key, self.revision);
+            column_allocation(packet, key, true);
+            packet.extend(self.columns[&key].level.packet()?);
+        }
+        Ok(())
+    }
     pub fn view(
         &mut self,
         player: i32,
@@ -646,15 +661,9 @@ impl World {
         self.subscriptions.insert(player, (center, distance));
         let mut new = View::new();
         let mut packet = Vec::new();
-        let allocation = |out: &mut Vec<u8>, (x, z): Coord, load: bool| {
-            out.push(0x32);
-            out.extend(x.to_be_bytes());
-            out.extend(z.to_be_bytes());
-            out.push(u8::from(load));
-        };
         for &key in previous.keys() {
             if (key.0 - center.0).abs() > distance || (key.1 - center.1).abs() > distance {
-                allocation(&mut packet, key, false);
+                column_allocation(&mut packet, key, false);
             }
         }
         for x in center.0 - distance..=center.0 + distance {
@@ -664,12 +673,7 @@ impl World {
                     new.insert(key, floor);
                     continue;
                 }
-                if self.load(key)? {
-                    self.ensure_light(key)?;
-                    new.insert(key, self.revision);
-                    allocation(&mut packet, key, true);
-                    packet.extend(self.columns[&key].level.packet()?);
-                }
+                self.stream_column(key, &mut new, &mut packet)?;
             }
         }
         let generated: Vec<_> = new
@@ -808,6 +812,13 @@ impl World {
         gz.write_all(&fastnbt::to_bytes(&record)?)?;
         Ok(gz.finish()?)
     }
+}
+
+fn column_allocation(out: &mut Vec<u8>, (x, z): Coord, load: bool) {
+    out.push(0x32);
+    out.extend(x.to_be_bytes());
+    out.extend(z.to_be_bytes());
+    out.push(u8::from(load));
 }
 
 #[derive(Serialize, Deserialize)]

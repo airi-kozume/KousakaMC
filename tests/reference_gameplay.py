@@ -51,6 +51,7 @@ class ReferencePlayer:
         self.players = {}
         self.status = {}
         self.respawns = []
+        self.packet_trace = None
         self.mobs = {}
         self.births = {}
         self.objects = {}
@@ -121,6 +122,8 @@ class ReferencePlayer:
 
     def packet(self):
         packet, = self.unpack(">B")
+        if self.packet_trace is not None:
+            self.packet_trace.append(packet)
         sizes = {5: 10, 6: 12, 26: 18,
                  29: 4, 30: 4,
                  43: 8, 50: 9, 54: 12, 61: 17,
@@ -556,6 +559,37 @@ def scenario(player):
     player.send(b"\x0b" + struct.pack(">ddddB", log[0]+.5, 4, 5.62, log[2]+.5, 1))
     player.wait(lambda: eid in player.taken)
     print(f"Survival bare-hand mining at {log}, 3.1s start/finish, one oak log spawned and collected")
+
+def respawn_transition(port, player):
+    """Record same-dimension death, the wait on the death screen and the new camera position."""
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        player.wait(lambda: player.position is not None)
+        observer.wait(lambda: observer.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        observer.wait(lambda: len(observer.corrections) >= 2)
+        for peer in (player, observer):
+            x, z = peer.position
+            peer.move(x + .5, 4, z + .5)
+        player.pump(3.5)
+        player.send(b"\x03" + string("/kill"))
+        player.wait(lambda: player.health and player.health[0] <= 0)
+        player.packet_trace = []
+        player.pump(1.5)
+        assert 9 not in player.packet_trace and 13 not in player.packet_trace
+        player.packet_trace.clear()
+        count = len(player.corrections)
+        player.send(b"\x09" + struct.pack(">ibbH", 0, 1, 0, 256) + string("flat"))
+        player.wait(lambda: player.respawns and len(player.corrections) > count)
+        first = player.packet_trace.index(9)
+        transition = player.packet_trace[first:player.packet_trace.index(13, first) + 1]
+        print("Original respawn through first position", [hex(p) for p in transition],
+              "destination", player.corrections[-1], flush=True)
+        assert transition == [9, 13], transition
+        player.wait(lambda: player.health[0] == 20)
+    finally:
+        observer.close()
+
 
 def multiplayer_combat(port, attacker):
     victim = ReferencePlayer(port, "Visitor")
@@ -1198,6 +1232,7 @@ def main():
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--water", action="store_true")
+    mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
@@ -1222,7 +1257,7 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(options.water).lower()}\n"
-            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence else 1}\n"
+            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light)).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
@@ -1238,7 +1273,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.spawn_light:
+                    if options.respawn:
+                        respawn_transition(port, player)
+                    elif options.spawn_light:
                         spawn_light_trial(port,player)
                     elif options.garden:
                         garden_trial(port,player)

@@ -69,6 +69,7 @@ pub(super) struct Peer {
     pub(super) drop_velocity: HashMap<i32, [i8; 3]>,
     pub(super) pos: [f64; 3],
     pub(super) entry_y: f64,
+    pub(super) corrections: usize,
 }
 impl Peer {
     pub(super) async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
@@ -181,6 +182,7 @@ impl Peer {
             drop_velocity: HashMap::new(),
             pos: [x, stance - f64::from(1.62_f32), z],
             entry_y: y,
+            corrections: 0,
         };
         peer.step(peer.pos, false).await?;
         if (y - 5.62).abs() < 0.00001 && peer.at(x.floor() as i32, 4, z.floor() as i32).id == 0 {
@@ -250,7 +252,10 @@ impl Peer {
                 0x12 => self
                     .animations
                     .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
-                0x0d => skip(&mut self.socket, 41).await?,
+                0x0d => {
+                    self.corrections += 1;
+                    skip(&mut self.socket, 41).await?;
+                }
                 0x67 => {
                     skip(&mut self.socket, 3).await?;
                     read_stack(&mut self.socket).await?;
