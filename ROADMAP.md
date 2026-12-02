@@ -42,3 +42,5 @@ Two-player reference and three-client regression runs cover basic unarmored play
 The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. Continue with additional species, pathfinding, environmental interactions and natural spawning.
 
 Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Vertical routing, repeaters, pistons and historical update-order quirks remain open.
+
+Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
