@@ -7,6 +7,50 @@ use anyhow::{Result, ensure};
 use fastnbt::Value;
 use std::collections::BTreeMap;
 
+#[derive(Clone)]
+pub enum Container {
+    Chest(Vec<BlockPos>),
+    Furnace(BlockPos),
+}
+impl Container {
+    pub fn positions(&self) -> &[BlockPos] {
+        match self {
+            Self::Chest(chest) => chest,
+            Self::Furnace(p) => std::slice::from_ref(p),
+        }
+    }
+    pub fn slots_per_block(&self) -> usize {
+        match self {
+            Self::Chest(_) => 27,
+            Self::Furnace(_) => 3,
+        }
+    }
+}
+
+pub(super) fn contents(tag: &Tags, count: usize) -> Result<Vec<Option<Item>>> {
+    let mut slots = vec![None; count];
+    if let Some(Value::List(items)) = tag.get("Items") {
+        for value in items {
+            let (index, item) = Item::from_native(value)?;
+            ensure!(
+                index < count && slots[index].is_none(),
+                "invalid container slot"
+            );
+            slots[index] = Some(item);
+        }
+    }
+    Ok(slots)
+}
+pub(super) fn write_contents(tag: &mut Tags, slots: &[Option<Item>]) -> Result<()> {
+    let items = slots
+        .iter()
+        .enumerate()
+        .filter_map(|(i, s)| s.as_ref().map(|v| v.native(i)))
+        .collect::<Result<Vec<_>>>()?;
+    tag.insert("Items".into(), Value::List(items));
+    Ok(())
+}
+
 impl Column {
     pub(super) fn tile(&self, p: BlockPos) -> Option<&Tags> {
         let Value::List(tiles) = self.extra.get("TileEntities")? else {
@@ -33,14 +77,18 @@ impl Column {
             tiles.push(Value::Compound(tags));
         }
     }
-    pub(super) fn new_chest(&mut self, p: BlockPos) {
-        let t = Tags::from([
-            ("id".into(), Value::String("Chest".into())),
+    pub(super) fn new_container(&mut self, p: BlockPos, id: &str) {
+        let mut t = Tags::from([
+            ("id".into(), Value::String(id.into())),
             ("x".into(), Value::Int(p.x)),
             ("y".into(), Value::Int(p.y.into())),
             ("z".into(), Value::Int(p.z)),
             ("Items".into(), Value::List(vec![])),
         ]);
+        if id == "Furnace" {
+            t.insert("CookTime".into(), Value::Short(0));
+            t.insert("BurnTime".into(), Value::Short(0));
+        }
         self.put_tile(p, t);
     }
 }
@@ -69,60 +117,67 @@ impl World {
         Ok(Some(positions))
     }
 
-    pub fn chest_items(&mut self, chest: &[BlockPos]) -> Result<Option<Vec<Option<Item>>>> {
-        if self.chest_halves(chest[0])?.as_deref() != Some(chest) {
-            return Ok(None);
-        }
-        let mut slots = vec![None; chest.len() * 27];
-        for (h, &p) in chest.iter().enumerate() {
-            if let Some(tag) = self.columns[&p.column()].level.tile(p)
-                && let Some(Value::List(items)) = tag.get("Items")
+    pub fn container_items(&mut self, container: &Container) -> Result<Option<Vec<Option<Item>>>> {
+        match container {
+            Container::Chest(chest) if self.chest_halves(chest[0])?.as_deref() != Some(chest) => {
+                return Ok(None);
+            }
+            Container::Furnace(p)
+                if !self.load(p.column())? || !matches!(self.block(*p).0, 61 | 62) =>
             {
-                for value in items {
-                    let (index, item) = Item::from_native(value)?;
-                    ensure!(
-                        index < 27 && slots[h * 27 + index].is_none(),
-                        "invalid chest slot"
-                    );
-                    slots[h * 27 + index] = Some(item);
-                }
+                return Ok(None);
+            }
+            _ => {}
+        }
+        let count = container.slots_per_block();
+        let mut slots = Vec::new();
+        for &p in container.positions() {
+            if let Some(tag) = self.columns[&p.column()].level.tile(p) {
+                slots.extend(contents(tag, count)?);
+            } else {
+                slots.extend(vec![None; count]);
             }
         }
         Ok(Some(slots))
     }
 
-    pub fn chest_click(
+    pub fn container_click(
         &mut self,
-        chest: &[BlockPos],
+        container: &Container,
         inv: &mut Inventory,
         click: &Click,
         name: &str,
         pose: &Pose,
     ) -> Result<Option<(bool, Vec<Option<Item>>)>> {
-        let Some(mut slots) = self.chest_items(chest)? else {
+        let Some(mut slots) = self.container_items(container)? else {
             return Ok(None);
         };
+        let count = container.slots_per_block();
         let mut edited = inv.clone();
-        let accepted = edited.chest_click(&mut slots, click);
+        let accepted = edited.container_click(
+            &mut slots,
+            click,
+            matches!(container, Container::Furnace(_)),
+        );
         if accepted {
             let mut staged = BTreeMap::new();
-            for (h, &p) in chest.iter().enumerate() {
+            for (h, &p) in container.positions().iter().enumerate() {
                 let key = p.column();
                 let col = &mut staged
                     .entry(key)
                     .or_insert_with(|| self.columns[&key].clone())
                     .level;
                 if col.tile(p).is_none() {
-                    col.new_chest(p);
+                    col.new_container(
+                        p,
+                        match container {
+                            Container::Chest(_) => "Chest",
+                            Container::Furnace(_) => "Furnace",
+                        },
+                    );
                 }
                 let mut tag = col.tile(p).unwrap().clone();
-                let mut items = Vec::new();
-                for (i, slot) in slots[h * 27..(h + 1) * 27].iter().enumerate() {
-                    if let Some(item) = slot {
-                        items.push(item.native(i)?);
-                    }
-                }
-                tag.insert("Items".into(), Value::List(items));
+                write_contents(&mut tag, &slots[h * count..(h + 1) * count])?;
                 col.put_tile(p, tag);
             }
             self.save_transaction(

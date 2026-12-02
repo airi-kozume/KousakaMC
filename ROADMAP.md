@@ -22,3 +22,5 @@ The door and initial-light regressions have network tests, including observer, l
 Multi-chunk loading, view-distance streaming, flat generation, persistence and seeded house construction now have multiplayer coverage. Historical default terrain, biome selection, structures and dimension-specific generation remain open.
 
 Paired beds, wooden and iron doors, mounted torches, a lever powering a door, cross-region updates and restart recovery have focused test coverage. The reproducible vanilla reference runner is in `tests/reference_gameplay.py`.
+
+Standing and wall signs, a subset of two-by-two recipes, inventory click reconciliation, shared single and double chests, and furnace smelting now have network gameplay tests. Furnaces resume after a mid-smelt restart.

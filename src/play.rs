@@ -2,7 +2,7 @@ mod window;
 use crate::{
     inventory::{Click, Inventory, Item, read_item, slot_packet, window_items},
     protocol::{message, put_string, send, string},
-    world::{BlockPos, Coord, View, World},
+    world::{BlockPos, Container, Coord, View, World},
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -15,7 +15,7 @@ use tokio::{
     sync::broadcast,
     time::{self, Instant},
 };
-use window::ChestWindow;
+use window::ContainerWindow;
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Pose {
@@ -99,7 +99,7 @@ pub struct Game {
     events: broadcast::Sender<Event>,
     origin: [i32; 3],
     distance: i32,
-    chests: broadcast::Sender<(BlockPos, Option<i32>)>,
+    containers: broadcast::Sender<(BlockPos, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
 }
@@ -108,7 +108,7 @@ impl Game {
         Self {
             origin: world.spawn,
             distance,
-            chests: broadcast::channel(256).0,
+            containers: broadcast::channel(256).0,
             age: 0.into(),
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
@@ -145,6 +145,27 @@ impl Game {
             }
         }
     }
+    pub fn furnace_ticks(&self, ticks: u32) {
+        let mut world = self.world.lock().unwrap();
+        for pos in world.loaded_furnaces() {
+            match world.heat_furnace(pos, ticks) {
+                Ok(Some(updates)) => {
+                    for (key, packet) in updates.changes {
+                        let _ = self.events.send(Event {
+                            exclude: None,
+                            only: None,
+                            column: Some((key, world.revision)),
+                            data: packet.into(),
+                        });
+                    }
+                    let _ = self.containers.send((pos, None));
+                }
+                Err(e) => eprintln!("Furnace at {pos:?}: {e}"),
+                Ok(None) => {}
+            }
+        }
+    }
+
     pub fn tick(&self, age: i64) {
         let mut avatars = self.avatars.lock().unwrap();
         self.age.store(age, std::sync::atomic::Ordering::Relaxed);
@@ -204,15 +225,15 @@ impl Game {
         p: BlockPos,
         face: Option<u8>,
         block: (u8, u8),
-    ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Vec<BlockPos>>)> {
+    ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Container>)> {
         let world = self.world.clone();
         let channel = self.events.clone();
-        let chests = self.chests.clone();
+        let containers = self.containers.clone();
         tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
             let updates = world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
             if !updates.changes.is_empty() {
-                let _ = chests.send((p, None));
+                let _ = containers.send((p, None));
             }
             for (key, packet) in updates.changes {
                 let _ = channel.send(Event {
@@ -222,7 +243,7 @@ impl Game {
                     data: packet.into(),
                 });
             }
-            Ok((updates.correction, updates.sign, updates.chest))
+            Ok((updates.correction, updates.sign, updates.container))
         })
         .await?
     }
@@ -491,9 +512,9 @@ async fn play_loop(
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut selected = 36;
-    let mut window: Option<ChestWindow> = None;
+    let mut window: Option<ContainerWindow> = None;
     let mut window_id = 0u8;
-    let mut chests = game.chests.subscribe();
+    let mut containers = game.containers.subscribe();
     let mut pending_sign = None;
     let mut rejected = None;
     let mut last_click = None;
@@ -514,7 +535,7 @@ async fn play_loop(
             tokio::select! {
                 _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(());}
                 v=&mut read => break v?,
-                event=chests.recv()=>{
+                event=containers.recv()=>{
                     if let Some(w)=&window{
                         let relevant=match event{Ok((p,except))=>except!=Some(id) && w.near(p),Err(_)=>true};
                         if relevant{
@@ -675,11 +696,11 @@ async fn play_loop(
                     .and_then(Item::block)
                     .unwrap_or((0, 0));
                 let (correction, sign, chest) = game.build(*pose, p, Some(face), held).await?;
-                if let Some(halves) = chest {
+                if let Some(container) = chest {
                     window_id = window_id % 100 + 1;
-                    let w = ChestWindow {
+                    let w = ContainerWindow {
                         id: window_id,
-                        halves,
+                        container,
                     };
                     if let Some(contents) = w.snapshot(game, inventory).await? {
                         let mut packets = w.header();

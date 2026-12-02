@@ -27,6 +27,10 @@ class ReferencePlayer:
         self.columns = {}
         self.changes = {}
         self.actions = []
+        self.window = None
+        self.slots = {}
+        self.properties = {}
+        self.acks = {}
         self.position = None
         self.socket.sendall(b"\x02" + string(f"QA;localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
@@ -47,17 +51,19 @@ class ReferencePlayer:
     def slot(self):
         item, = self.unpack(">h")
         if item >= 0:
-            self.read(3)
+            count, damage = self.unpack(">bh")
             tagged = item in (261, 346, 359) or any(lo <= item <= hi for lo, hi in
                          [(256, 259), (267, 279), (283, 286), (290, 294), (298, 317)])
             if tagged:
                 self.read(max(0, self.unpack(">h")[0]))
+            return (item, count, damage)
+        return None
 
     def packet(self):
         packet, = self.unpack(">B")
         sizes = {4: 8, 5: 10, 6: 12, 8: 8, 21: 24, 22: 8, 28: 10,
                  29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5, 38: 5,
-                 43: 8, 50: 9, 54: 12, 61: 17, 70: 2, 105: 5, 106: 4,
+                 43: 8, 50: 9, 54: 12, 61: 17, 70: 2,
                  200: 5, 202: 4}
         if packet in sizes:
             self.read(sizes[packet])
@@ -80,6 +86,7 @@ class ReferencePlayer:
             data = zlib.decompress(self.read(length))
             if whole:
                 self.columns[x, z] = (mask, data)
+                self.changes = {p: v for p, v in self.changes.items() if (p[0] // 16, p[2] // 16) != (x, z)}
         elif packet == 52:
             x, z, count, size = self.unpack(">iiHi")
             assert size == 4 * count
@@ -89,28 +96,47 @@ class ReferencePlayer:
         elif packet == 53:
             x, y, z, block, meta = self.unpack(">iBiBB")
             self.changes[x, y, z] = (block, meta)
+        elif packet == 100:
+            w, kind = self.unpack(">BB")
+            title = self.text()
+            size, = self.unpack(">B")
+            self.window = w, kind, title, size
         elif packet == 103:
-            self.read(3)
-            self.slot()
+            key = self.unpack(">Bh")
+            self.slots[key] = self.slot()
         elif packet == 104:
-            self.read(1)
-            for _ in range(self.unpack(">H")[0]):
-                self.slot()
+            w, length = self.unpack(">BH")
+            for i in range(length):
+                self.slots[w, i] = self.slot()
+        elif packet == 105:
+            w, key, value = self.unpack(">Bhh")
+            self.properties[w, key] = value
+        elif packet == 106:
+            w, seq, ok = self.unpack(">BhB")
+            self.acks[w, seq] = ok
         elif packet == 201:
             self.text()
             self.read(3)
         else:
             raise ValueError(f"unexpected packet {packet:#04x} after {self.actions}")
 
-    def wait(self, ready):
-        deadline = time.monotonic() + 6
+    def wait(self, ready, seconds=6):
+        deadline = time.monotonic() + seconds
         while not ready():
             if time.monotonic() > deadline:
                 raise TimeoutError(f"seed 12529, actions={self.actions}, changes={self.changes}")
             self.packet()
 
-    def select(self, item):
-        self.socket.sendall(b"\x6b" + struct.pack(">hhBh", 36, item, 1, 0))
+    def select(self, item, slot=36):
+        self.socket.sendall(b"\x6b" + struct.pack(">hhBh", slot, item, 1, 0))
+
+    def click(self, w, slot, seq, predicted):
+        self.actions.append(("click", w, slot, seq, predicted))
+        stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
+        self.socket.sendall(b"\x66" + struct.pack(">BhBhB", w, slot, 0, seq, 0) + stack)
+        self.wait(lambda: (w, seq) in self.acks)
+        assert self.acks[w, seq] == 1, self.actions
+
 
     def use(self, p, face, item):
         self.actions.append(("use", p, face, item))
@@ -120,8 +146,24 @@ class ReferencePlayer:
         self.actions.append(("dig", p))
         self.socket.sendall(b"\x0e" + struct.pack(">BiBiB", 0, *p, 1))
 
+    def block(self, p):
+        if p in self.changes:
+            return self.changes[p]
+        x, y, z = p
+        column = self.columns.get((x // 16, z // 16))
+        if not column:
+            return None
+        mask, data = column
+        section = 1 << (y // 16)
+        if not mask & section:
+            return 0, 0
+        rank = (mask & (section - 1)).bit_count()
+        offset = rank * 4096 + (y % 16) * 256 + (z % 16) * 16 + x % 16
+        nibble = data[mask.bit_count() * 4096 + offset // 2]
+        return data[offset], (nibble >> (4 * (offset % 2))) & 15
+
     def expect(self, state):
-        self.wait(lambda: all(self.changes.get(p) == val for p, val in state.items()))
+        self.wait(lambda: all(self.block(p) == val for p, val in state.items()))
 
     def close(self):
         self.socket.sendall(b"\xff" + string("QA complete"))
@@ -150,8 +192,8 @@ def scenario(player):
     switch = (x + 2, 4, z + 1)
     player.select(69)
     player.use((switch[0], 3, switch[2]), 1, 69)
-    player.wait(lambda: player.changes.get(switch) in [(69, 5), (69, 6)])
-    mount = player.changes[switch][1]
+    player.wait(lambda: player.block(switch) in [(69, 5), (69, 6)])
+    mount = player.block(switch)[1]
     for opened in [True, False]:
         player.use(switch, 2, 69)
         player.expect({lower: (71, 5 if opened else 1), switch: (69, mount | (8 if opened else 0))})
@@ -164,6 +206,28 @@ def scenario(player):
     player.expect({foot: (0, 0), head: (0, 0)})
     print(f"seed 12529, origin {x},{z}: wooden door 1/8 -> 5/8 -> air; "
           f"iron door 1/8 -> 5/8 -> 1/8; lever {mount} -> {mount|8} -> {mount}; bed 0/8 -> air")
+
+    furnace = (x - 2, 4, z)
+    player.select(61)
+    player.use((x - 2, 3, z), 1, 61)
+    player.expect({furnace: (61, 2)})
+    player.select(12)
+    player.select(263, 37)
+    player.use(furnace, 2, 12)
+    player.wait(lambda: player.window is not None)
+    w, kind, title, size = player.window
+    assert (kind, size) == (2, 3)
+    player.wait(lambda: player.slots.get((w, 31)) == (263, 1, 0))
+    for seq, (slot, predicted) in enumerate([(30, (12, 1, 0)), (0, None), (31, (263, 1, 0)), (1, None)], 1):
+        player.click(w, slot, seq, predicted)
+    player.wait(lambda: player.properties.get((w, 0), 0) > 0)
+    player.wait(lambda: player.properties.get((w, 2)) == 1600)
+    player.expect({furnace: (62, 2)})
+    player.wait(lambda: player.slots.get((w, 2)) == (20, 1, 0), seconds=15)
+    assert player.slots[w, 0] is None and player.slots[w, 1] is None
+    player.click(w, 2, 5, (20, 1, 0))
+    print(f"furnace {furnace}, title {title!r}, window type {kind}, {size} slots, "
+          "61:2 -> 62:2, one coal burns for 1600 ticks, sand -> collectible glass")
 
 
 def main():

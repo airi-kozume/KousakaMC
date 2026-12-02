@@ -410,8 +410,8 @@ async fn two_players_trade_through_a_double_chest_without_duplicate_pickup() -> 
         }
         a.select(264, 0).await?;
         let diamond = Some((264, 1, 0));
-        let (wa, slots) = a.open_chest([9, 4, 8], 54).await?;
-        let (wb, _) = b.open_chest([10, 4, 8], 54).await?;
+        let (wa, slots) = a.open_container([9, 4, 8], 0, 54).await?;
+        let (wb, _) = b.open_container([10, 4, 8], 0, 54).await?;
         assert_eq!(slots[81], diamond);
         assert_eq!(a.click(wa, 81, 1, diamond, false).await?.2, diamond);
         assert!(a.click(wa, 29, 2, None, false).await?.0);
@@ -425,8 +425,8 @@ async fn two_players_trade_through_a_double_chest_without_duplicate_pickup() -> 
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Sender").await?;
         let mut b = Peer::join(game.addr, "Receiver").await?;
-        let (wa, sa) = a.open_chest([9, 4, 8], 54).await?;
-        let (wb, sb) = b.open_chest([10, 4, 8], 54).await?;
+        let (wa, sa) = a.open_container([9, 4, 8], 0, 54).await?;
+        let (wb, sb) = b.open_container([10, 4, 8], 0, 54).await?;
         assert_eq!(sa[29], diamond);
         assert_eq!(sb[29], diamond);
         assert_eq!(sa[81], None);
@@ -443,6 +443,84 @@ async fn two_players_trade_through_a_double_chest_without_duplicate_pickup() -> 
         assert!(winner.click(w, 54, 2, None, false).await?.0);
         winner.socket.write_all(&[0x65, w]).await?;
         winner.fence().await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_players_fire_a_furnace_and_resume_smelting_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Glazier").await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        let pos = [9, 4, 8];
+        a.select(61, 0).await?;
+        a.use_face(9, 3, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(pos, 61, 2).await?;
+        }
+        a.select(12, 0).await?;
+        b.select(263, 0).await?;
+        let (wa, _) = a.open_container(pos, 2, 3).await?;
+        let (wb, _) = b.open_container(pos, 2, 3).await?;
+        let sand = Some((12, 1, 0));
+        let coal = Some((263, 1, 0));
+        let glass = Some((20, 1, 0));
+        assert_eq!(a.click(wa, 30, 1, sand, false).await?.2, sand);
+        assert!(a.click(wa, 0, 2, None, false).await?.0);
+        assert_eq!(b.click(wb, 30, 1, coal, false).await?.2, coal);
+        assert!(b.click(wb, 1, 2, None, false).await?.0);
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(pos, 62, 2).await?;
+            loop {
+                peer.packet(0x69).await?;
+                let _window = peer.socket.read_u8().await?;
+                let property = peer.socket.read_i16().await?;
+                let value = peer.socket.read_i16().await?;
+                if property == 0 && value > 0 {
+                    assert!(value < 200);
+                    break;
+                }
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Glazier").await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        for peer in [&a, &b] {
+            assert_eq!(
+                (
+                    peer.at(9, 4, 8).id,
+                    peer.at(9, 4, 8).meta,
+                    peer.at(10, 4, 8).light
+                ),
+                (62, 2, 12)
+            );
+        }
+        let (wa, sa) = a.open_container(pos, 2, 3).await?;
+        let (wb, sb) = b.open_container(pos, 2, 3).await?;
+        assert_eq!(&sa[..3], &[sand, None, None]);
+        assert_eq!(&sa[..3], &sb[..3]);
+        for (peer, w) in [(&mut a, wa), (&mut b, wb)] {
+            loop {
+                peer.packet(0x68).await?;
+                if peer.contents(w).await?[..3] == [None, None, glass] {
+                    break;
+                }
+            }
+        }
+        assert_eq!(b.click(wb, 2, 1, glass, false).await?.2, glass);
+        let (ok, _, cursor) = b.click(wb, 2, 2, None, false).await?;
+        assert!(!ok);
+        assert_eq!(cursor, glass);
+        loop {
+            a.packet(0x68).await?;
+            if a.contents(wa).await?[2].is_none() {
+                break;
+            }
+        }
         game.stop().await
     })
     .await?

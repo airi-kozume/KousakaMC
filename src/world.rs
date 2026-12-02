@@ -1,5 +1,8 @@
-//! A single playable Anvil column around the level spawn.
+//! Anvil world storage, streaming and simulation.
 mod chest;
+pub use chest::Container;
+mod furnace;
+pub use furnace::{fuel, smelt};
 mod interaction;
 mod light;
 mod sign;

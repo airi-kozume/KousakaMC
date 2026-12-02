@@ -2,44 +2,60 @@ use super::{Game, Pose};
 use crate::{
     inventory::{Click, Inventory, window_items},
     protocol::put_string,
-    world::BlockPos,
+    world::{BlockPos, Container},
 };
 use anyhow::Result;
 
-pub(super) struct ChestWindow {
+pub(super) struct ContainerWindow {
     pub id: u8,
-    pub halves: Vec<BlockPos>,
+    pub container: Container,
 }
-impl ChestWindow {
+impl ContainerWindow {
     pub fn near(&self, p: BlockPos) -> bool {
-        self.halves
+        self.container
+            .positions()
             .iter()
             .any(|q| (p.x - q.x).abs() <= 2 && (p.z - q.z).abs() <= 2 && p.y.abs_diff(q.y) <= 2)
     }
     pub fn usable(&self, pose: &Pose) -> bool {
-        self.halves.iter().any(|&q| pose.reaches(q))
+        self.container.positions().iter().any(|&q| pose.reaches(q))
     }
     pub fn header(&self) -> Vec<u8> {
-        let mut p = vec![0x64, self.id, 0];
-        put_string(
-            &mut p,
-            if self.halves.len() == 1 {
-                "Chest"
-            } else {
-                "Large chest"
-            },
-        );
-        p.push((self.halves.len() * 27) as u8);
+        let (kind, title) = match &self.container {
+            Container::Furnace(_) => (2, "container.furnace"),
+            Container::Chest(halves) if halves.len() == 2 => (0, "Large chest"),
+            Container::Chest(_) => (0, "Chest"),
+        };
+        let mut p = vec![0x64, self.id, kind];
+        put_string(&mut p, title);
+        p.push((self.container.slots_per_block() * self.container.positions().len()) as u8);
         p
     }
     pub async fn snapshot(&self, game: &Game, inventory: &Inventory) -> Result<Option<Vec<u8>>> {
         let world = game.world.clone();
-        let chest = self.halves.clone();
-        let slots = tokio::task::spawn_blocking(move || world.lock().unwrap().chest_items(&chest))
-            .await??;
-        Ok(slots.map(|mut s| {
-            s.extend_from_slice(&inventory.slots[9..]);
-            window_items(self.id, &s)
+        let container = self.container.clone();
+        let id = self.id;
+        let state = tokio::task::spawn_blocking(move || {
+            let mut w = world.lock().unwrap();
+            let slots = w.container_items(&container)?;
+            let properties = match container {
+                Container::Furnace(p) => w.furnace_progress(p),
+                _ => None,
+            };
+            Ok::<_, anyhow::Error>((slots, properties))
+        })
+        .await??;
+        Ok(state.0.map(|mut slots| {
+            slots.extend_from_slice(&inventory.slots[9..]);
+            let mut packet = window_items(id, &slots);
+            if let Some(properties) = state.1 {
+                for (key, value) in properties.into_iter().enumerate() {
+                    packet.extend([0x69, id]);
+                    packet.extend((key as i16).to_be_bytes());
+                    packet.extend(value.to_be_bytes());
+                }
+            }
+            packet
         }))
     }
     pub async fn click(
@@ -52,17 +68,17 @@ impl ChestWindow {
         actor: i32,
     ) -> Result<Option<(bool, Vec<u8>)>> {
         let world = game.world.clone();
-        let chest = self.halves.clone();
+        let container = self.container.clone();
         let key = name.to_ascii_lowercase();
         let mut state = inventory.clone();
-        let notify = game.chests.clone();
+        let notify = game.containers.clone();
         let (state, result) = tokio::task::spawn_blocking(move || {
             let result = world
                 .lock()
                 .unwrap()
-                .chest_click(&chest, &mut state, &click, &key, &pose)?;
+                .container_click(&container, &mut state, &click, &key, &pose)?;
             if result.as_ref().is_some_and(|r| r.0) {
-                let _ = notify.send((chest[0], Some(actor)));
+                let _ = notify.send((container.positions()[0], Some(actor)));
             }
             Ok::<_, anyhow::Error>((state, result))
         })

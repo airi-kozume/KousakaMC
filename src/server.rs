@@ -83,12 +83,21 @@ pub async fn serve<P: Provider>(
     let mut clients = tokio::task::JoinSet::new();
     let mut clock = tokio::time::interval(Duration::from_millis(50));
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let (heat, mut batches) = tokio::sync::mpsc::channel::<i64>(1);
+    let simulation = state.game.clone();
+    let worker = tokio::task::spawn_blocking(move || {
+        let mut previous = 0;
+        while let Some(age) = batches.blocking_recv() {
+            simulation.furnace_ticks((age - previous) as u32);
+            previous = age;
+        }
+    });
     let mut age = 0i64;
     tokio::pin!(stop);
     loop {
         let (stream, addr) = tokio::select! {
             _=&mut stop=>break,
-            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);continue;}
+            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);if age%10==0 {let _=heat.try_send(age);}continue;}
             Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
             res=listener.accept()=>res?,
         };
@@ -106,6 +115,9 @@ pub async fn serve<P: Provider>(
     drop(listener);
     state.game.stop.send_replace(true);
     while clients.join_next().await.is_some() {}
+    let _ = heat.send(age).await;
+    drop(heat);
+    worker.await?;
     Ok(())
 }
 

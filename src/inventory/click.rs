@@ -18,7 +18,7 @@ impl Item {
             tag: None,
         }
     }
-    pub(super) fn compatible(&self, other: &Self) -> bool {
+    pub(crate) fn compatible(&self, other: &Self) -> bool {
         self.id == other.id && self.damage == other.damage && self.tags_equal(other)
     }
     fn limit(&self) -> i8 {
@@ -218,7 +218,12 @@ fn same(a: &Option<Item>, b: &Option<Item>) -> bool {
     }
 }
 impl Inventory {
-    pub fn chest_click(&mut self, chest: &mut [Option<Item>], c: &Click) -> bool {
+    pub fn container_click(
+        &mut self,
+        chest: &mut [Option<Item>],
+        c: &Click,
+        furnace: bool,
+    ) -> bool {
         let n = usize::try_from(c.slot).unwrap_or(usize::MAX);
         if n >= chest.len() + 36 || c.right > 1 {
             return false;
@@ -233,6 +238,13 @@ impl Inventory {
             return false;
         }
         if !c.shift {
+            if furnace && n == 2 && self.cursor.is_some() {
+                return slot
+                    .as_ref()
+                    .zip(self.cursor.as_ref())
+                    .is_some_and(|(a, b)| a.compatible(b))
+                    && transfer(slot, &mut self.cursor, 64);
+            }
             return click_slot(slot, &mut self.cursor, c.right == 1);
         }
         let mut stack = slot.take();
@@ -240,7 +252,20 @@ impl Inventory {
             into_slots(&mut stack, &mut self.slots[9..], true);
             chest[n] = stack;
         } else {
-            into_slots(&mut stack, chest, false);
+            if furnace {
+                if let Some(item) = &stack {
+                    if crate::world::smelt(item.id).is_some() {
+                        transfer(&mut stack, &mut chest[0], 64);
+                    } else if crate::world::fuel(item.id) > 0 {
+                        transfer(&mut stack, &mut chest[1], 64);
+                    } else {
+                        let target = if n - chest.len() < 27 { 36..45 } else { 9..36 };
+                        into_slots(&mut stack, &mut self.slots[target], false);
+                    }
+                }
+            } else {
+                into_slots(&mut stack, chest, false);
+            }
             self.slots[9 + n - chest.len()] = stack;
         }
         true

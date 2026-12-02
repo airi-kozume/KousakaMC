@@ -1,5 +1,5 @@
 //! Plan paired and single-block changes against one authoritative world revision.
-use super::{BlockPos, Coord, World, light::opacity};
+use super::{BlockPos, Container, Coord, Tags, World, light::opacity};
 use anyhow::Result;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -23,7 +23,7 @@ pub struct Updates {
     pub changes: Vec<(Coord, Vec<u8>)>,
     pub correction: Vec<u8>,
     pub sign: Option<BlockPos>,
-    pub chest: Option<Vec<BlockPos>>,
+    pub container: Option<Container>,
 }
 impl World {
     fn correction(&self, positions: &[BlockPos]) -> Vec<u8> {
@@ -91,7 +91,13 @@ impl World {
             }
             Some(_) if clicked == 54 => {
                 return Ok(Updates {
-                    chest: self.chest_halves(p)?,
+                    container: self.chest_halves(p)?.map(Container::Chest),
+                    ..Default::default()
+                });
+            }
+            Some(_) if matches!(clicked, 61 | 62) => {
+                return Ok(Updates {
+                    container: Some(Container::Furnace(p)),
                     ..Default::default()
                 });
             }
@@ -143,6 +149,10 @@ impl World {
                                 [((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                             changes.push(Change::new(target, 54, meta));
                         }
+                    } else if id == 61 && clicked != 0 && self.block(target).0 == 0 {
+                        let facing =
+                            [2, 5, 3, 4][((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
+                        changes.push(Change::new(target, 61, facing));
                     } else if matches!(id, 63 | 68) {
                         if side != 0 && supports_door(clicked) && self.block(target).0 == 0 {
                             let (id, meta) = if side == 1 {
@@ -212,12 +222,12 @@ impl World {
                 changes: vec![],
                 correction: self.correction(&correct),
                 sign: None,
-                chest: None,
+                container: None,
             });
         }
         self.update_attachments(&mut changes);
         self.update_power(&mut changes);
-        self.commit_blocks(&changes)
+        self.commit_blocks(&changes, None)
     }
 
     fn planned(&self, changes: &[Change], p: BlockPos) -> (u16, u8) {
@@ -325,7 +335,20 @@ impl World {
         u8::from((left_door && !right_door) || r > l)
     }
 
-    fn commit_blocks(&mut self, changes: &[Change]) -> Result<Updates> {
+    pub(super) fn change_furnace(
+        &mut self,
+        p: BlockPos,
+        id: u8,
+        meta: u8,
+        tag: Tags,
+    ) -> Result<Updates> {
+        self.commit_blocks(&[Change::new(p, id, meta)], Some((p, tag)))
+    }
+    fn commit_blocks(
+        &mut self,
+        changes: &[Change],
+        tile: Option<(BlockPos, Tags)>,
+    ) -> Result<Updates> {
         let mut staged = BTreeMap::new();
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();
@@ -339,7 +362,9 @@ impl World {
             }
             next.level.set(pos, id, meta);
             if id == 54 {
-                next.level.new_chest(pos);
+                next.level.new_container(pos, "Chest");
+            } else if matches!(id, 61 | 62) && next.level.tile(pos).is_none() {
+                next.level.new_container(pos, "Furnace");
             }
             if matches!(id, 63 | 68) {
                 next.level.remove_tile_entity(pos);
@@ -349,6 +374,9 @@ impl World {
                 next.level.remove_tile_entity(pos);
             }
             packets.entry(key).or_default().extend(pos.packet(id, meta));
+        }
+        if let Some((p, tag)) = tile {
+            staged.get_mut(&p.column()).unwrap().level.put_tile(p, tag);
         }
         // Compute each affected column against the complete proposed geometry.
         // Include neighbor-only light changes in the same durable storage transaction.
@@ -380,7 +408,7 @@ impl World {
         Ok(Updates {
             changes: packets.into_iter().collect(),
             correction: vec![],
-            chest: None,
+            container: None,
             sign: changes
                 .iter()
                 .find(|c| matches!(c.id, 63 | 68))
