@@ -44,6 +44,8 @@ class ReferencePlayer:
         self.status = {}
         self.respawns = []
         self.mobs = {}
+        self.trace_entity = None
+        self.hurt_motion = []
         self.position = None
         self.mob_fields = {}
         self.corrections = []
@@ -107,7 +109,7 @@ class ReferencePlayer:
 
     def packet(self):
         packet, = self.unpack(">B")
-        sizes = {5: 10, 6: 12, 26: 18, 28: 10,
+        sizes = {5: 10, 6: 12, 26: 18,
                  29: 4, 30: 4, 32: 6, 35: 5,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
@@ -136,9 +138,15 @@ class ReferencePlayer:
             eid, = self.unpack(">i")
             self.players[self.text()] = eid
             self.read(16)
+        elif packet == 28:
+            entity, vx, vy, vz = self.unpack(">ihhh")
+            if entity == self.trace_entity:
+                self.hurt_motion.append(("velocity", (vx, vy, vz)))
         elif packet == 38:
             eid, status = self.unpack(">ib")
             self.status[eid] = status
+            if eid == self.trace_entity:
+                self.hurt_motion.append(("status", status))
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
@@ -154,6 +162,8 @@ class ReferencePlayer:
             if packet != 31:
                 self.read(2)
             self.entity_positions[eid] = coords
+            if eid == self.trace_entity:
+                self.hurt_motion.append(("move", coords))
             if eid in self.mobs:
                 kind, _, meta = self.mobs[eid]
                 self.mobs[eid] = kind, coords, meta
@@ -673,6 +683,7 @@ def zombie_survival(port, keeper):
         x, z = keeper.position
         keeper.move(x + .5, 4, z + .5)
         walker.move(x + 8.5, 4, z + .5)
+        walker.trace_entity = walker.entity
         keeper.pump(3.2)
         keeper.select(383, damage=54)
         keeper.use((x + 2, 3, z), 1, 383, 54)
@@ -683,13 +694,77 @@ def zombie_survival(port, keeper):
         keeper.wait(lambda: keeper.mobs[zombie][1][0] >= start[0] + 64, seconds=12)
         walker.wait(lambda: walker.health and walker.health[0] < 20, seconds=12)
         first = walker.health[0]
+        first_hit = time.monotonic()
         keeper.wait(lambda: keeper.status.get(walker.entity) == 2)
         walker.wait(lambda: walker.health[0] < first, seconds=8)
+        print("Zombie hit interval", round(time.monotonic()-first_hit, 3), "victim track", walker.hurt_motion, flush=True)
         assert (first, walker.health[0]) == (17, 14), (first, walker.health)
         print(f"Easy Survival zombie {zombie} pursued Walker across level ground. "
               f"Observer saw hurt, health 20 -> {first} -> {walker.health[0]}", flush=True)
     finally:
         walker.close()
+
+
+def give_items(port, operator):
+    operator.wait(lambda: operator.position is not None)
+    guest = ReferencePlayer(port, "Guest")
+    try:
+        guest.wait(lambda: guest.position is not None)
+        operator.send(b"\x03" + string("/tp Guest QA"))
+        guest.wait(lambda: len(guest.corrections) >= 2)
+        x, z = operator.position
+        operator.move(x - 4.5, 4., z + .5)
+        guest.move(x + .5, 4., z + .5)
+        operator.send(b"\x03" + string("/give Guest 383 2 92"))
+        guest.pump(1.)
+        print("give replies", operator.chats, "recipient", guest.chats, "items", guest.drops,
+              "matching slots", [(s,v) for s,v in guest.slots.items() if v and v[0]==383], flush=True)
+        operator.pump(.3)
+        print("operator result", operator.chats, operator.drops, flush=True)
+    finally:
+        guest.close()
+
+
+def knockback(port, attacker):
+    attacker.wait(lambda: attacker.position is not None)
+    x, z = attacker.position
+    observer = ReferencePlayer(port, "Stockman")
+    try:
+        observer.wait(lambda: observer.position is not None)
+        attacker.send(b"\x03" + string("/tp Stockman QA"))
+        observer.wait(lambda: len(observer.corrections) >= 2)
+        for offset, kind in enumerate((90, 91, 92, 54)):
+            if kind == 54:
+                attacker.send(b"\x03" + string("/time set 15000"))
+            base = (x + 2, 3, z + 3 * offset)
+            start = (base[0]*32 + 16, 128, base[2]*32 + 16)
+            attacker.move(base[0]-1.5, 4., base[2]+.5)
+            attacker.select(383, damage=kind)
+            attacker.use(base, 1, 383, kind)
+            attacker.wait(lambda: any(m[:2] == (kind, start) for m in attacker.mobs.values()))
+            mob = next(i for i, m in attacker.mobs.items() if m[:2] == (kind, start))
+            observer.wait(lambda: mob in observer.mobs)
+            for peer in (attacker, observer):
+                peer.trace_entity = mob
+                peer.hurt_motion.clear()
+            attacker.select(296)
+            attacker.send(b"\x07" + struct.pack(">iiB", attacker.entity, mob, 1))
+            attacker.wait(lambda: attacker.status.get(mob) == 2)
+            attacker.pump(3.)
+            observer.wait(lambda: observer.status.get(mob) == 2)
+            observer.pump(.25)
+            for peer in (attacker, observer):
+                trail = [v for event, v in peer.hurt_motion if event == "move"]
+                impulses = [v for event, v in peer.hurt_motion if event == "velocity"]
+                print(f"species {kind} start {start} impulse {impulses[:3]} positions {trail[:12]} "
+                      f"end {trail[-1:]}", flush=True)
+                assert any(vx > 2700 and vy > 2000 for vx, vy, _ in impulses), impulses
+                assert trail and max(v[1] for v in trail) > start[1], peer.hurt_motion
+                if kind in (90, 91, 92):
+                    path = sum(math.dist(a, b) / 32 for a, b in zip(trail, trail[1:]))
+                    assert path > 5 and any(p[1] == 128 for p in trail), trail
+    finally:
+        observer.close()
 
 
 def main():
@@ -701,6 +776,8 @@ def main():
     mode.add_argument("--world-entry", action="store_true")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
+    mode.add_argument("--knockback", action="store_true")
+    mode.add_argument("--give", action="store_true")
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
@@ -716,7 +793,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival else 1}\n"
             f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(options.population or options.zombie_survival).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -730,7 +807,11 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.world_entry:
+                    if options.give:
+                        give_items(port, player)
+                    elif options.knockback:
+                        knockback(port, player)
+                    elif options.world_entry:
                         world_entry(player)
                     elif options.zombie_survival:
                         zombie_survival(port, player)

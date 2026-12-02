@@ -82,6 +82,26 @@ impl Life {
         old != (self.health, self.food, self.saturation)
     }
 }
+pub(super) struct Hit {
+    pub amount: i16,
+    pub source: [f64; 3],
+}
+impl Hit {
+    pub fn velocity(&self, target: Pose) -> [f64; 3] {
+        let dx = target.pos[0] - self.source[0];
+        let dz = target.pos[2] - self.source[2];
+        let angle = if dx.hypot(dz) < 0.0001 {
+            0.
+        } else {
+            dz.atan2(dx)
+        };
+        [
+            0.4 * 0.546 * angle.cos(),
+            (0.3608 - 0.08) * 0.98,
+            0.4 * 0.546 * angle.sin(),
+        ]
+    }
+}
 pub(super) struct Survival {
     last: Instant,
     hurt_until: Option<Instant>,
@@ -245,7 +265,12 @@ impl Game {
             return false;
         }
         let amount = melee_damage(held);
-        b.hits.try_send(amount).is_ok()
+        b.hits
+            .try_send(Hit {
+                amount,
+                source: a.pose.pos,
+            })
+            .is_ok()
     }
 }
 

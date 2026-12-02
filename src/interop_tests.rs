@@ -53,6 +53,9 @@ impl Running {
         cfg.game_mode = mode;
         cfg.operators = operators.iter().map(|name| name.to_string()).collect();
         cfg.world = world.to_owned();
+        Self::listen(cfg).await
+    }
+    async fn listen(cfg: Config) -> Result<Self> {
         let state = Arc::new(Server::new(cfg, Joined)?);
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
@@ -72,6 +75,7 @@ mod courtyard;
 mod items;
 mod morning;
 mod peer;
+mod reactions;
 mod survival;
 use peer::*;
 

@@ -21,6 +21,12 @@ impl Game {
                 .iter()
                 .any(|name| s.eq_ignore_ascii_case(name))
         });
+        let can_give = privileged
+            || sender.is_some_and(|s| {
+                self.give_players
+                    .iter()
+                    .any(|name| s.eq_ignore_ascii_case(name))
+            });
         let reply = match command {
             "list" => {
                 let mut names: Vec<_> = self
@@ -35,7 +41,10 @@ impl Game {
                 lines.extend(names.chunks(6).map(|group| group.join(", ")));
                 return lines;
             }
-            "help" if privileged => "Commands: /list, /say, /time, /kick, /stop".into(),
+            "help" if privileged => "Commands: /list, /give, /say, /time, /kick, /stop".into(),
+            "help" if can_give => "Commands: /list, /help, /give".into(),
+            "give" if can_give => self.give(args),
+            "give" => "Permission denied".into(),
             "help" => "Commands: /list, /help".into(),
             "time" | "kick" | "say" | "stop" if !privileged => "Permission denied".into(),
             "time" => {
@@ -100,5 +109,44 @@ impl Game {
             _ => "Unknown command or invalid arguments. Try /help".into(),
         };
         vec![reply]
+    }
+    fn give(&self, args: &str) -> String {
+        let usage = "Usage: /give <player> <item ID> [count 1-64] [damage]";
+        let mut words = args.split_whitespace();
+        let (Some(target), Some(id)) = (words.next(), words.next()) else {
+            return usage.into();
+        };
+        let (Ok(id), Ok(count), Ok(damage)) = (
+            id.parse::<i16>(),
+            words.next().unwrap_or("1").parse::<i8>(),
+            words.next().unwrap_or("0").parse::<i16>(),
+        ) else {
+            return usage.into();
+        };
+        if !crate::inventory::known_item(id)
+            || !(1..=64).contains(&count)
+            || damage < 0
+            || words.next().is_some()
+        {
+            return usage.into();
+        }
+        let mut world = self.world.lock().unwrap();
+        let target = self
+            .avatars
+            .lock()
+            .unwrap()
+            .values()
+            .find(|a| a.name.eq_ignore_ascii_case(target))
+            .map(|a| (a.name.clone(), a.pose));
+        let Some((name, pose)) = target else {
+            return "Player is offline".into();
+        };
+        match world.give_item(&pose, crate::inventory::Item::new(id, count, damage)) {
+            Ok(()) => format!("Gave {name} {count} of {id}:{damage}"),
+            Err(e) => {
+                eprintln!("Giving item to {name}: {e}");
+                "Could not save the item".into()
+            }
+        }
     }
 }

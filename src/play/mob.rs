@@ -41,10 +41,7 @@ pub(super) async fn attack(game: &Game, pose: Pose, id: i32, held: i16) -> Resul
     let events = game.events.clone();
     tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
-        if let Some((key, status)) = w.hurt_mob(id, pose, melee_damage(held))? {
-            let mut out = vec![0x26];
-            out.extend(id.to_be_bytes());
-            out.push(status);
+        if let Some((key, out)) = w.hurt_mob(id, pose, melee_damage(held))? {
             let _ = events.send(Event {
                 exclude: None,
                 only: None,

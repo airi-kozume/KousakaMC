@@ -211,6 +211,11 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
         assert_eq!(b.mob().await?.id, pig.id);
         assert_eq!(c.mob().await?.id, pig.id);
         tokio::time::sleep(Duration::from_millis(1200)).await;
+        // Follow the fleeing pig and close melee range before the second swing.
+        a.fence().await?;
+        let position = a.movement[&pig.id].map(|n| f64::from(n) / 32.);
+        a.travel([position[0] - 1.5, 4., position[2]], false)
+            .await?;
         a.attack(pig.id).await?;
         for peer in [&mut a, &mut b, &mut c] {
             peer.status(pig.id, 3).await?;
@@ -274,9 +279,22 @@ async fn survival_zombie_pursues_a_player_hurts_them_and_resumes_after_restart()
         let seen = observer.mob().await?;
         assert_eq!((zombie.kind, seen.id), (54, zombie.id));
         observer.east_of(zombie.id, 14 * 32).await?;
+        let mut first_hit = None;
         for health in [17, 14] {
             assert_eq!(walker.health().await?.0, health);
+            let now = tokio::time::Instant::now();
+            if let Some(first) = first_hit {
+                let interval = now.duration_since(first);
+                assert!(
+                    (Duration::from_millis(850)..Duration::from_millis(1300)).contains(&interval),
+                    "{interval:?}"
+                );
+            }
+            first_hit = Some(now);
+            let velocity = walker.velocity(walker.entity).await?;
+            assert!((1700..=1750).contains(&velocity[0]) && (2150..=2250).contains(&velocity[1]));
             observer.status(walker.entity, 2).await?;
+            assert_eq!(observer.velocity(walker.entity).await?, velocity);
         }
         game.stop().await?;
         let game = Running::start(dir.path()).await?;

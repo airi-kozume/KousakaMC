@@ -269,6 +269,7 @@ pub struct World {
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
     mob_columns: HashSet<Coord>,
+    reacting_mobs: HashMap<i32, Coord>,
     next_passive: i64,
     next_hostile: i64,
     resident: VecDeque<Coord>,
@@ -368,6 +369,7 @@ impl World {
             ground: HashMap::new(),
             next_drop_id: -2,
             mob_columns: HashSet::new(),
+            reacting_mobs: HashMap::new(),
             next_passive: 0,
             next_hostile: 0,
             resident: VecDeque::new(),
@@ -517,6 +519,7 @@ impl World {
             self.columns.remove(&old);
             self.ground.remove(&old);
             self.mob_columns.remove(&old);
+            self.reacting_mobs.retain(|_, k| *k != old);
             self.lit.remove(&old);
             self.pristine.remove(&old);
         }

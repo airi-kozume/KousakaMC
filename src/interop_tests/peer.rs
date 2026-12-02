@@ -44,6 +44,7 @@ pub(super) struct Peer {
     hotbar_damage: i16,
     pigs: Vec<PeerMob>,
     pub(super) movement: HashMap<i32, [i32; 3]>,
+    pub(super) velocities: Vec<(i32, [i16; 3])>,
     pub(super) drop_velocity: HashMap<i32, [i8; 3]>,
     pub(super) pos: [f64; 3],
     pub(super) entry_y: f64,
@@ -146,6 +147,7 @@ impl Peer {
             hotbar_damage,
             pigs: vec![],
             movement: HashMap::new(),
+            velocities: vec![],
             drop_velocity: HashMap::new(),
             pos: [x, stance - f64::from(1.62_f32), z],
             entry_y: y,
@@ -242,6 +244,7 @@ impl Peer {
                 }
                 5 => skip(&mut self.socket, 10).await?,
                 0x22 => self.read_movement().await?,
+                0x1c => self.read_velocity().await?,
                 0x18 => {
                     let pig = self.read_mob().await?;
                     self.pigs.push(pig);
@@ -687,6 +690,40 @@ impl Peer {
             self.pigs.push(p);
         }
         Ok(self.pigs.remove(0))
+    }
+    async fn read_velocity(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let v = [
+            self.socket.read_i16().await?,
+            self.socket.read_i16().await?,
+            self.socket.read_i16().await?,
+        ];
+        self.velocities.push((id, v));
+        Ok(())
+    }
+    pub(super) async fn velocity(&mut self, id: i32) -> Result<[i16; 3]> {
+        loop {
+            if let Some(i) = self.velocities.iter().position(|(target, _)| *target == id) {
+                return Ok(self.velocities.remove(i).1);
+            }
+            self.packet(0x1c).await?;
+            self.read_velocity().await?;
+        }
+    }
+    pub(super) async fn mob_position(
+        &mut self,
+        id: i32,
+        ready: impl Fn([i32; 3]) -> bool,
+    ) -> Result<[i32; 3]> {
+        loop {
+            if let Some(&pos) = self.movement.get(&id)
+                && ready(pos)
+            {
+                return Ok(pos);
+            }
+            self.packet(0x22).await?;
+            self.read_movement().await?;
+        }
     }
     async fn read_movement(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;

@@ -19,6 +19,8 @@ Continue with historical entity behavior, redstone networks, terrain and dimensi
 
 Surface population, all 21 eggs, multiplayer sleep and a wider terrain horizon now have gameplay regressions. Dedicated Survival worlds now cover zombie pursuit and observer-visible damage, plus death and respawn beside a saved bed. Continue with obstacle navigation, sunlight, creeper fuses and explosions, and broader natural habitats. Preserve the Creative house for client acceptance.
 
+Melee recoil, short panic runs for livestock, the push from a zombie hit, and local `/give` now have reference and multiplayer checks. Extend collision and pathfinding around obstacles, sprinting and enchantment effects as their own historical behaviors are verified.
+
 ## Completed checkpoints
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.

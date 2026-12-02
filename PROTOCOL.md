@@ -41,7 +41,7 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
 
-Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–16, 18, 1D, 22, 26, 32, 33, 35, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, explosions, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
+Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–16, 18, 1C, 1D, 22, 26, 32, 33, 35, 64–6A, 82, CA and FF. Remaining families include additional entity types, vehicles, block events, explosions, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
 
 Window transactions now handle left/right and shift clicks on supported slots. An accepted prediction receives 6A, authoritative 68 contents, and a cursor slot update. A failed prediction waits for the client acknowledgment. Chests use 64 open, 65 close, 68 contents and 67 cursor updates. Visible players receive held-item ID and damage through 05 equipment updates.
 
@@ -62,3 +62,5 @@ The original server sends eye height as Java's float `1.62F` promoted to a doubl
 A successful bed use sends 11 with the player's i32 entity ID, a zero byte, and the bed head as i32 X, byte Y and i32 Z. Wake animation 12 carries the same ID and byte 3. The occupied bit is 4 on the head. A daytime attempt returns the chat message “You can only sleep at night”.
 
 Item 383 uses its damage value to choose among 21 egg species. All use mob spawn 18 with species-specific metadata. A fresh creeper has byte −1 at index 16 and byte 0 at index 17. The reference replay prints each species' metadata field types.
+
+Packet 1C carries an i32 entity ID followed by three signed big-endian i16 velocities in units of 1/8000 block per tick. The reference delivered hurt status 2 and a velocity impulse to the clients tracking a struck mob. Subsequent movement packets showed its rise and landing. A zombie hitting a player also sent 1C to the victim.

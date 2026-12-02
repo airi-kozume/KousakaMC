@@ -36,6 +36,8 @@ pub struct Config {
     #[serde(default)]
     pub operators: Vec<String>,
     #[serde(default)]
+    pub give_players: Vec<String>,
+    #[serde(default)]
     pub banned_players: Vec<String>,
     #[serde(default)]
     pub banned_ips: Vec<IpAddr>,

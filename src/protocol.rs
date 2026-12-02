@@ -30,6 +30,15 @@ pub fn message(id: u8, value: &str) -> Vec<u8> {
     out
 }
 
+pub fn velocity(entity: i32, motion: [f64; 3]) -> Vec<u8> {
+    let mut out = vec![0x1c];
+    out.extend(entity.to_be_bytes());
+    for speed in motion {
+        out.extend(((speed.clamp(-3.9, 3.9) * 8000.) as i16).to_be_bytes());
+    }
+    out
+}
+
 pub fn login(entity: i32, max: u8, creative: bool, level_type: &str) -> Vec<u8> {
     let mut out = vec![1];
     out.extend(entity.to_be_bytes());

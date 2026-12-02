@@ -14,5 +14,7 @@ banned_players = []
 banned_ips = []
 # Local operator names may issue time, say, kick and stop commands.
 operators = []
+# Additional verified names allowed to issue /give on this server.
+give_players = []
 # New worlds default to Creative. Existing worlds use level.dat unless overridden.
 # game_mode = "survival"

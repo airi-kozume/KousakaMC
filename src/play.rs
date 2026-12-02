@@ -73,7 +73,7 @@ struct Avatar {
     pose: Pose,
     moved: bool,
     alive: bool,
-    hits: tokio::sync::mpsc::Sender<i16>,
+    hits: tokio::sync::mpsc::Sender<life::Hit>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     hand: (i16, i16),
@@ -116,6 +116,7 @@ pub struct Game {
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
     operators: Vec<String>,
+    give_players: Vec<String>,
     pub creative: bool,
     pub level_type: &'static str,
     containers: broadcast::Sender<(BlockPos, Option<i32>)>,
@@ -136,6 +137,7 @@ impl Game {
             age: world.time().into(),
             ticks: 0.into(),
             operators: cfg.operators.clone(),
+            give_players: cfg.give_players.clone(),
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
             avatars: Mutex::default(),
@@ -201,6 +203,11 @@ impl Game {
         if let Err(e) = world.move_drops(ticks.max(0) as u32) {
             eprintln!("Item motion: {e}");
         }
+        if !positions.is_empty()
+            && let Err(e) = world.step_reactions(ticks.max(0) as u32)
+        {
+            eprintln!("Mob reactions: {e}");
+        }
         if furnace_ticks == 0 {
             return;
         }
@@ -217,9 +224,9 @@ impl Game {
         match world.step_mobs(furnace_ticks, &positions, clock) {
             Ok(victims) if !victims.is_empty() => {
                 let avatars = self.avatars.lock().unwrap();
-                for id in victims {
+                for (id, source) in victims {
                     if let Some(target) = avatars.get(&id) {
-                        let _ = target.hits.try_send(3);
+                        let _ = target.hits.try_send(life::Hit { amount: 3, source });
                     }
                 }
             }
@@ -583,7 +590,7 @@ async fn play_loop(
     inventory: &mut PlayerState,
     events: &mut broadcast::Receiver<Event>,
     view: &mut View,
-    damage: &mut tokio::sync::mpsc::Receiver<i16>,
+    damage: &mut tokio::sync::mpsc::Receiver<life::Hit>,
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
@@ -634,7 +641,12 @@ async fn play_loop(
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
-                    let packet=survival.damage(game,id,name,*pose,inventory,hit).await?;
+                    let mut packet=survival.damage(game,id,name,*pose,inventory,hit.amount).await?;
+                    if !packet.is_empty() && inventory.life.health>0 {
+                        let velocity=hit.velocity(*pose);
+                        game.player_event(id,crate::protocol::velocity(id,velocity));
+                        packet.extend(crate::protocol::velocity(id,velocity));
+                    }
                     if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                 }
                 _=pickups.tick()=>{
@@ -709,7 +721,14 @@ async fn play_loop(
             Action::Chat(s) => {
                 if !s.is_empty() && !s.chars().any(char::is_control) {
                     if let Some(command) = s.strip_prefix('/') {
-                        for line in game.command(Some(name), command) {
+                        let state = game.clone();
+                        let sender = name.to_owned();
+                        let command = command.to_owned();
+                        let replies = tokio::task::spawn_blocking(move || {
+                            state.command(Some(&sender), &command)
+                        })
+                        .await?;
+                        for line in replies {
                             send(out, &message(3, &line)).await?;
                         }
                     } else {

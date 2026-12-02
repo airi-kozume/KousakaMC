@@ -204,7 +204,7 @@ impl World {
         inv: &PlayerState,
         item: Item,
     ) -> Result<()> {
-        self.drop_stacks(pose, name, inv, vec![item], true)
+        self.drop_stacks(pose, Some((name, inv)), vec![item], true)
     }
     pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut PlayerState) -> Result<()> {
         if inv.bench.iter().all(Option::is_none) {
@@ -212,7 +212,7 @@ impl World {
         }
         let mut edited = inv.clone();
         let items = edited.bench.iter_mut().filter_map(Option::take).collect();
-        self.drop_stacks(pose, name, &edited, items, true)?;
+        self.drop_stacks(pose, Some((name, &edited)), items, true)?;
         *inv = edited;
         Ok(())
     }
@@ -226,15 +226,17 @@ impl World {
         items.extend(next.bench.iter_mut().filter_map(Option::take));
         items.extend(next.cursor.take());
         next.update_result();
-        self.drop_stacks(pose, name, &next, items, false)?;
+        self.drop_stacks(pose, Some((name, &next)), items, false)?;
         *state = next;
         Ok(())
+    }
+    pub fn give_item(&mut self, pose: &Pose, item: Item) -> Result<()> {
+        self.drop_stacks(pose, None, vec![item], true)
     }
     fn drop_stacks(
         &mut self,
         pose: &Pose,
-        name: &str,
-        inv: &PlayerState,
+        player: Option<(&str, &PlayerState)>,
         items: Vec<Item>,
         thrown: bool,
     ) -> Result<()> {
@@ -256,7 +258,11 @@ impl World {
                 motion,
             ));
         }
-        self.save_transaction([&chunk], Some((name, Self::player_bytes(pose, inv)?)))?;
+        let record = match player {
+            Some((name, inv)) => Some((name, Self::player_bytes(pose, inv)?)),
+            None => None,
+        };
+        self.save_transaction([&chunk], record)?;
         self.columns.insert(key, chunk);
         for (index, item, motion) in inserted {
             self.register_drop(key, index, pos, item, 40, motion);

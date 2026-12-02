@@ -55,17 +55,25 @@ pub(in crate::world) fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
 }
 
 impl World {
-    // Find the first blocking face crossed by one side of the moving item box.
-    fn clip_drop(&mut self, pos: [f64; 3], axis: usize, delta: f64) -> Result<f64> {
+    // Find the first blocking face crossed by one side of the moving entity box.
+    pub(in crate::world) fn clip_entity(
+        &mut self,
+        pos: [f64; 3],
+        half: [f64; 3],
+        axis: usize,
+        delta: f64,
+    ) -> Result<f64> {
         if delta == 0. {
             return Ok(0.);
         }
         let mut end = pos;
         end[axis] += delta;
-        let lo =
-            std::array::from_fn::<_, 3, _>(|i| (pos[i].min(end[i]) - HALF + 1e-9).floor() as i32);
-        let hi =
-            std::array::from_fn::<_, 3, _>(|i| (pos[i].max(end[i]) + HALF - 1e-9).floor() as i32);
+        let lo = std::array::from_fn::<_, 3, _>(|i| {
+            (pos[i].min(end[i]) - half[i] + 1e-9).floor() as i32
+        });
+        let hi = std::array::from_fn::<_, 3, _>(|i| {
+            (pos[i].max(end[i]) + half[i] - 1e-9).floor() as i32
+        });
         let mut allowed = delta;
         for x in lo[0]..=hi[0] {
             for z in lo[2]..=hi[2] {
@@ -83,15 +91,15 @@ impl World {
                     }
                     let low = [x as f64, y as f64 + bottom, z as f64];
                     let high = [low[0] + 1., y as f64 + top, low[2] + 1.];
-                    if (0..3)
-                        .any(|i| i != axis && (pos[i] + HALF <= low[i] || pos[i] - HALF >= high[i]))
-                    {
+                    if (0..3).any(|i| {
+                        i != axis && (pos[i] + half[i] <= low[i] || pos[i] - half[i] >= high[i])
+                    }) {
                         continue;
                     }
-                    if delta > 0. && pos[axis] + HALF <= low[axis] + 1e-9 {
-                        allowed = allowed.min((low[axis] - pos[axis] - HALF).max(0.));
-                    } else if delta < 0. && pos[axis] - HALF >= high[axis] - 1e-9 {
-                        allowed = allowed.max((high[axis] - pos[axis] + HALF).min(0.));
+                    if delta > 0. && pos[axis] + half[axis] <= low[axis] + 1e-9 {
+                        allowed = allowed.min((low[axis] - pos[axis] - half[axis]).max(0.));
+                    } else if delta < 0. && pos[axis] - half[axis] >= high[axis] - 1e-9 {
+                        allowed = allowed.max((high[axis] - pos[axis] + half[axis]).min(0.));
                     }
                 }
             }
@@ -124,7 +132,7 @@ impl World {
                 next.motion[1] = (next.motion[1] - 0.04).max(-3.9);
                 for axis in [1, 0, 2] {
                     let v = next.motion[axis];
-                    let traveled = self.clip_drop(next.pos, axis, v)?;
+                    let traveled = self.clip_entity(next.pos, [HALF; 3], axis, v)?;
                     next.pos[axis] += traveled;
                     if axis == 1 {
                         next.grounded = traveled != v && v < 0.;

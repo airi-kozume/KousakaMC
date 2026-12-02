@@ -19,15 +19,16 @@ pub struct Item {
 fn tagged(id: i16) -> bool {
     matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359)
 }
+pub fn known_item(id: i16) -> bool {
+    matches!(id,1..=124|256..=385|2256..=2266)
+}
+
 pub async fn read_item(r: &mut (impl AsyncRead + Unpin)) -> Result<Option<Item>> {
     let id = r.read_i16().await?;
     if id == -1 {
         return Ok(None);
     }
-    ensure!(
-        matches!(id,1..=124|256..=385|2256..=2266),
-        "Unknown 1.2.5 item ID"
-    );
+    ensure!(known_item(id), "Unknown 1.2.5 item ID");
     let count = r.read_i8().await?;
     let damage = r.read_i16().await?;
     let tag = if tagged(id) {

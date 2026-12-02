@@ -28,9 +28,17 @@ Two TCP clients checked all 21 egg types and the creeper metadata. A new client 
 
 ### Survival mob and bed replays
 
-In two runs against the original Easy Survival server, a zombie pursued an unarmored player on flat ground. Health fell from 20 to 17 to 14 and an independent observer received the hurt status. The Rust replay follows the same health sequence. It restarts the server and verifies that the zombie resumes its attack, that the spent egg stays spent, and that health carries over. Repeat the reference with `--zombie-survival` and the Rust sequence with `cargo test --release survival_zombie`. Zombie pursuit currently handles nearby visible players on level ground. Routing around obstacles, climbing, sunlight damage, knockback and creeper explosions remain open.
+In two runs against the original Easy Survival server, a zombie pursued an unarmored player on flat ground. Health fell from 20 to 17 to 14 and an independent observer received the hurt status. The Rust replay follows the same health sequence. It restarts the server and verifies that the zombie resumes its attack, that the spent egg stays spent, and that health carries over. Repeat the reference with `--zombie-survival` and the Rust sequence with `cargo test --release survival_zombie`. Zombie pursuit currently handles nearby visible players on level ground. Routing around obstacles, climbing, sunlight damage and creeper explosions remain open. See the melee results below.
 
 A second Survival replay sleeps away from world spawn, restarts, takes a lethal fall in front of an independent observer, then respawns beside the bed with restored health. Both Survival scenarios create disposable worlds.
+
+### Melee reactions and test supplies
+
+An unenchanted, standing melee hit on the original server launched a pig, sheep, cow and zombie away from the attacker. For a stationary animal due east, both network clients received velocity components (3200, 2886, 0). They saw the animal rise, land and run several more blocks, changing direction while the attacker held wheat. KousakaMC applies an impulse, clips its bounding box against terrain, saves ongoing motion and prioritizes temporary flight from the hit over following wheat. The three named livestock species and a struck zombie have two-client gameplay coverage. Exact random paths, sprinting and enchanted knockback, flying and swimming AI, and the motion of dying mobs remain open.
+
+The Easy reference zombie hit an unarmored stationary Survival player at about one-second intervals. The victim received an outward and upward velocity packet. The Rust replay checks damage, push direction, a one-second interval, independent observer packets and a restart. The actual displacement of a player depends on its client's returned movement.
+
+The period command `/give <player> <numeric ID> [count] [damage]` tosses a collectible stack in front of the recipient. Both reference clients observed item 383, count 2, damage 92. The Rust clients additionally collected the eggs, restarted, and spawned a cow from the saved stack. The process console, local operators and verified names in `give_players` can use it. The permission regression checks that a give-only name cannot stop the server and a guest cannot grant items. The original-server comparisons can be repeated with `--knockback`, `--zombie-survival` and `--give`.
 
 ## Reproduce the checks
 
@@ -82,7 +90,7 @@ Three clients exercise Survival melee, regeneration after reconnect, death, loss
 
 On native Windows the duel exposed a timing assumption in the QA client. The original trace contained the item-spawn packet before the final death-status packet. The peer now queues independent item spawns, collections and entity statuses while waiting for another event. Three consecutive native Windows duel replays and the complete Windows suite passed after the correction.
 
-Pig spawn eggs use item 383 with damage 90. Three peers see the same pig, lure it across a chunk boundary with wheat, restart, deal one sword hit, restart again, kill it and collect pork. The original server agreed on mob type 90, fixed-point spawn position, the five metadata values, following wheat and a two-hit diamond-sword kill and the possibility of raw pork. The current pig can walk over level ground and persist across regions. Pig pathfinding, panic, breeding and riding remain open.
+Pig spawn eggs use item 383 with damage 90. Three peers see the same pig, lure it across a chunk boundary with wheat, restart, deal one sword hit, restart again, kill it and collect pork. The original server agreed on mob type 90, fixed-point spawn position, the five metadata values, following wheat and a two-hit diamond-sword kill and the possibility of raw pork. The current pig can walk over level ground and persist across regions. Pig pathfinding, breeding and riding remain open.
 
 The reference and the TCP suite both measure a three-segment horizontal dust line at power 15, 14 and 13. It opens the iron door at its end. Breaking the middle segment removes downstream power and closes the door. The multiplayer run additionally reloads the powered circuit, repairs it, and checks the result with a newly connected player. The verified circuit uses flat supported dust.
 

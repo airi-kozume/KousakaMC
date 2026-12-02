@@ -1,4 +1,5 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
+mod reaction;
 mod zombie;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
@@ -216,7 +217,11 @@ impl World {
                 if let Value::Compound(t) = value
                     && matches!(t.get("id"),Some(Value::String(id)) if SPECIES.iter().any(|s|s.1==id))
                 {
-                    t.insert("KousakaRuntimeId".into(), Value::Int(self.entity_id()));
+                    let id = self.entity_id();
+                    t.insert("KousakaRuntimeId".into(), Value::Int(id));
+                    if t.contains_key("KousakaRecoil") {
+                        self.reacting_mobs.insert(id, key);
+                    }
                     self.mob_columns.insert(key);
                 }
             }
@@ -304,7 +309,12 @@ impl World {
                 .map(|(index, _, mob)| (*key, index, mob))
         })
     }
-    pub fn hurt_mob(&mut self, id: i32, pose: Pose, damage: i16) -> Result<Option<(Coord, u8)>> {
+    pub fn hurt_mob(
+        &mut self,
+        id: i32,
+        pose: Pose,
+        damage: i16,
+    ) -> Result<Option<(Coord, Vec<u8>)>> {
         let Some((key, index, mob)) = self.locate_mob(id) else {
             return Ok(None);
         };
@@ -328,11 +338,17 @@ impl World {
         }
         let hp = tag.get("Health").and_then(Value::as_i64).unwrap_or(10) - i64::from(damage);
         let mut drops = Vec::new();
+        let mut packet = vec![0x26];
+        packet.extend(id.to_be_bytes());
         let status = if hp > 0 {
+            packet.push(2);
+            let impulse = reaction::hit(tag, &mob, pose);
+            packet.extend(crate::protocol::velocity(id, impulse));
             tag.insert("Health".into(), Value::Short(hp as i16));
             tag.insert("HurtTime".into(), Value::Short(10));
             2
         } else {
+            packet.push(3);
             entities.remove(index);
             if mob.kind == 90 && mob.age >= 0 {
                 let count =
@@ -348,7 +364,10 @@ impl World {
             3
         };
         self.save_batch([&chunk])?;
-        if status == 3 {
+        if status == 2 {
+            self.reacting_mobs.insert(id, key);
+        } else {
+            self.reacting_mobs.remove(&id);
             self.entity_removed(key, index);
             for (i, pos, item) in drops {
                 self.register_drop(key, i, pos, item, 10, [0.; 3]);
@@ -359,15 +378,23 @@ impl World {
         }
         self.columns.insert(key, chunk);
         self.revision += 1;
-        Ok(Some((key, status)))
+        Ok(Some((key, packet)))
     }
-    pub fn step_mobs(&mut self, ticks: u32, players: &[MobPlayer], clock: i64) -> Result<Vec<i32>> {
+    pub fn step_mobs(
+        &mut self,
+        ticks: u32,
+        players: &[MobPlayer],
+        clock: i64,
+    ) -> Result<Vec<(i32, [f64; 3])>> {
         let mut bites = Vec::new();
         if players.is_empty() {
             return Ok(bites);
         }
         let mobs: Vec<_> = self.loaded_mobs().collect();
         for mob in mobs {
+            if self.reacting_mobs.contains_key(&mob.id) {
+                continue;
+            }
             let Some((key, index, _)) = self.locate_mob(mob.id) else {
                 continue;
             };
@@ -445,7 +472,7 @@ impl World {
             if cooldown == 0
                 && let Some(victim) = pursuit.and_then(|p| p.victim)
             {
-                bites.push(victim);
+                bites.push((victim, next));
                 cooldown = 20;
             }
             if next == mob.pos && yaw == mob.yaw && hurt == 0 && cooldown == previous_attack {
@@ -461,33 +488,37 @@ impl World {
                 "Rotation".into(),
                 Value::List(vec![Value::Float(yaw), Value::Float(0.)]),
             );
-            if dest == key {
-                self.columns.get_mut(&key).unwrap().level.entities()?[index] = Value::Compound(t);
-                self.dirty_timers.insert(key);
-            } else {
-                let mut staged = BTreeMap::from([
-                    (key, self.columns[&key].clone()),
-                    (dest, self.columns[&dest].clone()),
-                ]);
-                let src = &mut staged.get_mut(&key).unwrap().level;
-                src.entities()?.remove(index);
-                let empty = mob_list(src).next().is_none();
-                staged
-                    .get_mut(&dest)
-                    .context("destination column")?
-                    .level
-                    .entities()?
-                    .push(Value::Compound(t));
-                self.save_batch(staged.values())?;
-                self.columns.extend(staged);
-                self.entity_removed(key, index);
-                if empty {
-                    self.mob_columns.remove(&key);
-                }
-                self.mob_columns.insert(dest);
-            }
+            self.store_moved_mob(key, index, dest, t)?;
         }
         Ok(bites)
+    }
+    fn store_moved_mob(&mut self, key: Coord, index: usize, dest: Coord, t: Tags) -> Result<()> {
+        if dest == key {
+            self.columns.get_mut(&key).unwrap().level.entities()?[index] = Value::Compound(t);
+            self.dirty_timers.insert(key);
+        } else {
+            let mut staged = BTreeMap::from([
+                (key, self.columns[&key].clone()),
+                (dest, self.columns[&dest].clone()),
+            ]);
+            let src = &mut staged.get_mut(&key).unwrap().level;
+            src.entities()?.remove(index);
+            let empty = mob_list(src).next().is_none();
+            staged
+                .get_mut(&dest)
+                .context("destination column")?
+                .level
+                .entities()?
+                .push(Value::Compound(t));
+            self.save_batch(staged.values())?;
+            self.columns.extend(staged);
+            self.entity_removed(key, index);
+            if empty {
+                self.mob_columns.remove(&key);
+            }
+            self.mob_columns.insert(dest);
+        }
+        Ok(())
     }
 }
 
