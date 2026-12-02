@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## Smoother mob movement
+
+Gameplay revision `9a2d654` went live at 13:25 Eastern on December 2. The Windows player confirmed the previous head-tracking and spider-lunge fixes, then reported that walking mobs appeared to jump between positions. Mobs now walk on the game’s 50 ms tick. Each viewer receives relative steps at roughly 150 ms intervals, the cadence two independent clients measured on the original 1.2.5 server.
+
+A genuine client watched a pig follow wheat along the same route before and after the fix. The previous build left it visibly stationary for up to 400 ms at a time. On the updated build the pig advanced in every 50 ms sample during the measured stretch. Two clients also followed a zombie, three tracked a pig crossing a chunk boundary, and two watched a walking target in a herd of 40 pigs. All 64 tests passed in Linux debug, Linux release and native Windows release. Eight extended multiplayer scenarios passed. Uneven-ground movement and species-specific acceleration remain open. [Side-by-side playback](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-mob-walking/walk-comparison.webp) · [Compatibility evidence](COMPATIBILITY.md#walking-cadence)
+
+From Windows, join **127.0.0.1:25566** for Survival or **127.0.0.1:25565** for the Creative house. Watch a zombie walking across your view at night, or hold wheat and walk sideways beside a pig. Both services answered Windows probes and rejected an unjoined Ely.by session. Windows also reached Creative at the WSL address and the private LAN endpoint **192.168.68.68:25565**. Both worlds’ regions, player records and configurations matched their clean-stop backups after restart. Both running binaries matched the tested release with SHA-256 `b4d858e1086b7b431e29b53cebe49395d979c6102292a472c6cbac789d83f7c0`. [World backups](/home/peridot/kousaka-backups/pre-mob-walking-ZkcT363F)
+
 ## Spider lunges and head tracking
 
 Gameplay revision `8cd8e5c` went live at 12:47 Eastern on December 2. On the Windows host, connect to **127.0.0.1:25566** for Easy Survival or **127.0.0.1:25565** for the Creative house. To try the change, approach a naturally spawned spider on open ground at night. Strafe sideways about four blocks away, then let it close the distance. Its head should follow you through the turn and its jump should carry it forward. Zombies also turn their heads as you change sides.
