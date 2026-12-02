@@ -226,3 +226,31 @@ async fn skylight_under_a_roof_and_torch_light_on_first_entry() -> Result<()> {
 }
 
 mod house;
+
+#[tokio::test]
+async fn lamp_lights_the_other_side_of_a_chunk_boundary() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "West").await?;
+    let mut b = Peer::join(game.addr, "East").await?;
+    a.travel([15.5, 4., 8.5], false).await?;
+    b.travel([17.5, 4., 8.5], false).await?;
+    a.select(89, 0).await?;
+    a.use_face(15, 3, 8, 1).await?;
+    for p in [&mut a, &mut b] {
+        p.expect_change([15, 4, 8], 89, 0).await?;
+        while p.at(16, 4, 8).light != 14 {
+            timeout(Duration::from_secs(2), p.refresh()).await??;
+        }
+    }
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "West").await?;
+    assert_eq!(a.at(16, 4, 8).light, 14);
+    a.dig(15, 4, 8).await?;
+    a.expect_change([15, 4, 8], 0, 0).await?;
+    while a.at(16, 4, 8).light != 0 {
+        timeout(Duration::from_secs(2), a.refresh()).await??;
+    }
+    game.stop().await
+}

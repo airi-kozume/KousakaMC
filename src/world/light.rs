@@ -1,5 +1,6 @@
 //! Rebuild the two independent 4-bit light fields in an overworld column.
-use super::{Column, Section, nibble};
+use super::{Column, Coord, Section, World, nibble};
+use anyhow::Result;
 use std::collections::VecDeque;
 
 pub(super) fn opacity(id: u16) -> u8 {
@@ -51,7 +52,18 @@ fn emission(id: u16) -> u8 {
         _ => 0,
     }
 }
-fn propagate(light: &mut [u8], opacity: &[u8], queue: &mut VecDeque<usize>) {
+// A one-column border contains every possible incoming light path: a level
+// of 15 falls to zero within 15 lateral steps.
+pub(super) struct LightGrid {
+    origin: Coord,
+    width: usize,
+    sky: Vec<u8>,
+    block: Vec<u8>,
+    heights: Vec<i32>,
+}
+
+fn propagate(light: &mut [u8], opacity: &[u8], queue: &mut VecDeque<usize>, width: usize) {
+    let plane = width * width;
     while let Some(i) = queue.pop_front() {
         let level = light[i];
         if level < 2 {
@@ -64,86 +76,161 @@ fn propagate(light: &mut [u8], opacity: &[u8], queue: &mut VecDeque<usize>) {
                 queue.push_back(j);
             }
         };
-        if i % 16 > 0 {
+        if !i.is_multiple_of(width) {
             visit(i - 1)
         }
-        if i % 16 < 15 {
+        if i % width + 1 < width {
             visit(i + 1)
         }
-        if i % 256 >= 16 {
-            visit(i - 16)
+        if i % plane >= width {
+            visit(i - width)
         }
-        if i % 256 < 240 {
-            visit(i + 16)
+        if i % plane < plane - width {
+            visit(i + width)
         }
-        if i >= 256 {
-            visit(i - 256)
+        if i >= plane {
+            visit(i - plane)
         }
-        if i + 256 < opacity.len() {
-            visit(i + 256)
+        if i + plane < opacity.len() {
+            visit(i + plane)
         }
     }
 }
-impl Column {
-    pub(super) fn relight(&mut self) {
-        // Leave room above emitters for their light, including across Anvil sections.
-        let highest = self.sections.last().map_or(0, |s| s.y as usize);
-        let len = ((highest + 2).min(16)) * 4096;
+impl LightGrid {
+    fn calculate<'a>(
+        origin: Coord,
+        span: usize,
+        cols: impl Iterator<Item = &'a Column> + Clone,
+    ) -> Self {
+        let width = span * 16;
+        let plane = width * width;
+        let highest = cols
+            .clone()
+            .filter_map(|c| c.sections.last())
+            .map(|s| s.y as usize)
+            .max()
+            .unwrap_or(0);
+        let height = ((highest + 2) * 16).min(256);
+        let len = height * plane;
         let mut opacity_map = vec![0; len];
-        let mut emitted = vec![0; len];
+        let mut block = vec![0; len];
         let mut sky = vec![0; len];
-        let mut sources = VecDeque::new();
-        for s in &self.sections {
-            for (idx, &low) in s.blocks.iter().enumerate() {
-                let hi = s.add.as_ref().map_or(0, |a| nibble(a, idx));
-                let id = u16::from(low as u8) | (u16::from(hi) << 8);
-                let i = s.y as usize * 4096 + idx;
-                opacity_map[i] = opacity(id);
-                emitted[i] = emission(id);
-                if emitted[i] > 0 {
-                    sources.push_back(i);
+        let mut heights = vec![0; plane];
+        let mut queue = VecDeque::new();
+        for c in cols {
+            let base = (c.z - origin.1) as usize * 16 * width + (c.x - origin.0) as usize * 16;
+            for s in &c.sections {
+                for (k, &low) in s.blocks.iter().enumerate() {
+                    let upper = s.add.as_ref().map_or(0, |a| nibble(a, k));
+                    let id = (u16::from(upper) << 8) | u16::from(low as u8);
+                    if id == 0 {
+                        continue;
+                    }
+                    let y = s.y as usize * 16 + k / 256;
+                    let col = base + (k % 256 / 16) * width + k % 16;
+                    let i = y * plane + col;
+                    opacity_map[i] = opacity(id);
+                    if opacity_map[i] > 0 {
+                        heights[col] = heights[col].max(y as i32 + 1);
+                    }
+                    block[i] = emission(id);
+                    if block[i] > 0 {
+                        queue.push_back(i);
+                    }
                 }
             }
         }
-        propagate(&mut emitted, &opacity_map, &mut sources);
-        for horizontal in 0..256 {
+        propagate(&mut block, &opacity_map, &mut queue, width);
+        for horizontal in 0..plane {
             let mut direct = 15u8;
-            let mut height = 0;
-            for i in (horizontal..len).step_by(256).rev() {
-                let attenuation = opacity_map[i];
-                if height == 0 && attenuation > 0 {
-                    height = (i / 256 + 1) as i32;
-                }
-                direct = direct.saturating_sub(if direct == 15 {
-                    attenuation
-                } else {
-                    attenuation.max(1)
-                });
+            for i in (horizontal..len).step_by(plane).rev() {
+                let loss = opacity_map[i];
+                direct = direct.saturating_sub(if direct == 15 { loss } else { loss.max(1) });
                 sky[i] = direct;
-                if direct > 1 {
-                    sources.push_back(i);
-                }
             }
-            self.height_map[horizontal] = height;
         }
-        propagate(&mut sky, &opacity_map, &mut sources);
-        for y in 0..len / 4096 {
-            let range = y * 4096..(y + 1) * 4096;
-            let sky = &sky[range.clone()];
-            let emitted = &emitted[range];
-            let index = match self.sections.binary_search_by_key(&(y as i8), |s| s.y) {
-                Ok(i) => i,
-                Err(i) if sky.iter().any(|&v| v != 15) || emitted.iter().any(|&v| v != 0) => {
-                    self.sections.insert(i, Section::empty(y as i8));
-                    i
+        let shaded_layers = *heights.iter().max().unwrap() as usize;
+        for (i, &level) in sky[..plane * shaded_layers].iter().enumerate() {
+            if level > 1 {
+                queue.push_back(i);
+            }
+        }
+        propagate(&mut sky, &opacity_map, &mut queue, width);
+        Self {
+            origin,
+            width,
+            sky,
+            block,
+            heights,
+        }
+    }
+
+    pub(super) fn apply(&self, c: &mut Column) -> bool {
+        let plane = self.width * self.width;
+        let base =
+            (c.z - self.origin.1) as usize * 16 * self.width + (c.x - self.origin.0) as usize * 16;
+        let mut changed = false;
+        for k in 0..256 {
+            let v = self.heights[base + k / 16 * self.width + k % 16];
+            changed |= c.height_map[k] != v;
+            c.height_map[k] = v;
+        }
+        for sy in 0..self.sky.len() / plane / 16 {
+            let mut sky = [0i8; 2048];
+            let mut block = [0i8; 2048];
+            for i in 0..2048 {
+                let k = i * 2;
+                let g = base + (sy * 16 + k / 256) * plane + (k % 256 / 16) * self.width + k % 16;
+                sky[i] = (self.sky[g] | self.sky[g + 1] << 4) as i8;
+                block[i] = (self.block[g] | self.block[g + 1] << 4) as i8;
+            }
+            let s = match c.sections.binary_search_by_key(&(sy as i8), |s| s.y) {
+                Ok(i) => &mut c.sections[i],
+                Err(i) if sky.iter().any(|&v| v != -1) || block.iter().any(|&v| v != 0) => {
+                    c.sections.insert(i, Section::empty(sy as i8));
+                    &mut c.sections[i]
                 }
                 Err(_) => continue,
             };
-            let s = &mut self.sections[index];
-            for i in 0..2048 {
-                s.sky_light[i] = (sky[2 * i] | sky[2 * i + 1] << 4) as i8;
-                s.block_light[i] = (emitted[2 * i] | emitted[2 * i + 1] << 4) as i8;
-            }
+            changed |= s.sky_light[..] != sky || s.block_light[..] != block;
+            s.sky_light.copy_from_slice(&sky);
+            s.block_light.copy_from_slice(&block);
         }
+        changed
+    }
+}
+impl World {
+    pub(super) fn light_grid(
+        &mut self,
+        center: Coord,
+        radius: i32,
+        replacement: Option<&Column>,
+    ) -> Result<LightGrid> {
+        let origin = (center.0 - radius, center.1 - radius);
+        let keys: Vec<_> = (origin.0..=center.0 + radius)
+            .flat_map(|x| (origin.1..=center.1 + radius).map(move |z| (x, z)))
+            .collect();
+        for &key in &keys {
+            self.load(key)?;
+        }
+        let cols = keys.iter().filter_map(|key| {
+            replacement
+                .filter(|c| (c.x, c.z) == *key)
+                .or_else(|| self.columns.get(key).map(|c| &c.level))
+        });
+        Ok(LightGrid::calculate(
+            origin,
+            (2 * radius + 1) as usize,
+            cols,
+        ))
+    }
+
+    pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
+        if !self.lit.contains(&key) {
+            let grid = self.light_grid(key, 1, None)?;
+            grid.apply(&mut self.columns.get_mut(&key).unwrap().level);
+            self.lit.insert(key);
+        }
+        Ok(())
     }
 }

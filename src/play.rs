@@ -172,19 +172,16 @@ impl Game {
         let channel = self.events.clone();
         tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
-            let (publish, packet) =
-                world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
-            if let Some(key) = publish {
+            let updates = world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
+            for (key, packet) in updates.changes {
                 let _ = channel.send(Event {
                     exclude: None,
                     only: None,
                     column: Some((key, world.revision)),
                     data: packet.into(),
                 });
-                Ok(None)
-            } else {
-                Ok(Some(packet))
             }
+            Ok((!updates.correction.is_empty()).then_some(updates.correction))
         })
         .await?
     }

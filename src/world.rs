@@ -11,7 +11,7 @@ use flate2::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{HashMap, VecDeque},
+    collections::{HashMap, HashSet, VecDeque},
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
@@ -251,6 +251,7 @@ impl BlockPos {
 pub struct World {
     columns: HashMap<Coord, Chunk>,
     resident: VecDeque<Coord>,
+    lit: HashSet<Coord>,
     dir: PathBuf,
     flat: bool,
     pub revision: u64,
@@ -335,6 +336,7 @@ impl World {
         let mut world = Self {
             columns: HashMap::new(),
             resident: VecDeque::new(),
+            lit: HashSet::new(),
             dir: dir.to_owned(),
             flat: data.get("generatorName") == Some(&Value::String("flat".into())),
             revision: 0,
@@ -364,6 +366,10 @@ impl World {
     }
     fn load(&mut self, key: Coord) -> Result<bool> {
         if self.columns.contains_key(&key) {
+            if self.resident.back() != Some(&key) {
+                self.resident.retain(|v| *v != key);
+                self.resident.push_back(key);
+            }
             return Ok(true);
         }
         let path = self.region(key);
@@ -380,7 +386,7 @@ impl World {
                 (chunk.level.x, chunk.level.z) == key,
                 "inconsistent chunk coordinates"
             );
-            chunk.level.relight();
+
             chunk
         } else if self.flat {
             let mut level = Column::flat();
@@ -397,6 +403,7 @@ impl World {
             && let Some(old) = self.resident.pop_front()
         {
             self.columns.remove(&old);
+            self.lit.remove(&old);
         }
         self.resident.push_back(key);
         self.columns.insert(key, chunk);
@@ -455,6 +462,7 @@ impl World {
                     continue;
                 }
                 if self.load(key)? {
+                    self.ensure_light(key)?;
                     new.insert(key, self.revision);
                     allocation(&mut packet, key, true);
                     packet.extend(self.columns[&key].level.packet()?);
@@ -566,10 +574,12 @@ mod tests {
             .extra
             .insert("ForeignTag".into(), extra.clone());
         w.columns.get_mut(&(0, 0)).unwrap().level.set(p, 35, 14);
-        w.columns.get_mut(&(0, 0)).unwrap().level.relight();
+        w.lit.remove(&(0, 0));
+        w.ensure_light((0, 0))?;
         w.save(&w.columns[&(0, 0)])?;
         w.columns.get_mut(&(0, 0)).unwrap().level.set(glass, 20, 0);
-        w.columns.get_mut(&(0, 0)).unwrap().level.relight();
+        w.lit.remove(&(0, 0));
+        w.ensure_light((0, 0))?;
         w.save(&w.columns[&(0, 0)])?;
         drop(w);
         let mut w = World::open(dir.path())?;
@@ -582,7 +592,7 @@ mod tests {
         let mut reg = Region::from_stream(File::open(w.region((0, 0)))?)?;
         assert_eq!(reg.read_chunk(1, 0)?, Some(other));
         drop(reg);
-        assert!(w.interact(p, None, (0, 0), 0., true)?.0.is_some());
+        assert!(!w.interact(p, None, (0, 0), 0., true)?.changes.is_empty());
         assert_eq!(w.columns[&(0, 0)].level.height_map[6], 4);
         drop(w);
         assert_eq!(World::open(dir.path())?.block(p), (0, 0));

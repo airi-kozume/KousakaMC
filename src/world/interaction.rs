@@ -17,6 +17,11 @@ fn door(id: u16) -> bool {
     matches!(id, 64 | 71)
 }
 
+#[derive(Default)]
+pub struct Updates {
+    pub changes: Vec<(Coord, Vec<u8>)>,
+    pub correction: Vec<u8>,
+}
 impl World {
     fn correction(&self, positions: &[BlockPos]) -> Vec<u8> {
         let mut out = Vec::new();
@@ -38,9 +43,9 @@ impl World {
         held: (u8, u8),
         yaw: f32,
         in_reach: bool,
-    ) -> Result<(Option<Coord>, Vec<u8>)> {
+    ) -> Result<Updates> {
         if !in_reach || !self.load(p.column())? {
-            return Ok((None, Vec::new()));
+            return Ok(Updates::default());
         }
         let (clicked, meta) = self.block(p);
         let mut correct = vec![p];
@@ -121,7 +126,10 @@ impl World {
             _ => {}
         }
         if changes.is_empty() {
-            return Ok((None, self.correction(&correct)));
+            return Ok(Updates {
+                changes: vec![],
+                correction: self.correction(&correct),
+            });
         }
         self.commit_blocks(&changes)
     }
@@ -145,7 +153,7 @@ impl World {
         u8::from((left_door && !right_door) || r > l)
     }
 
-    fn commit_blocks(&mut self, changes: &[Change]) -> Result<(Option<Coord>, Vec<u8>)> {
+    fn commit_blocks(&mut self, changes: &[Change]) -> Result<Updates> {
         let key = changes[0].pos.column();
         anyhow::ensure!(
             changes.iter().all(|c| c.pos.column() == key),
@@ -162,14 +170,39 @@ impl World {
             }
             packet.extend(pos.packet(id, meta));
         }
-        if changed_light {
-            next.level.relight();
+        let grid = if changed_light {
+            Some(self.light_grid(key, 2, Some(&next.level))?)
+        } else {
+            None
+        };
+        if let Some(g) = &grid {
+            g.apply(&mut next.level);
             packet.extend(next.level.packet()?);
         }
         self.save(&next)?;
         self.columns.insert(key, next);
+        self.lit.insert(key);
+        let mut updates = vec![(key, packet)];
+        if let Some(grid) = grid {
+            for x in key.0 - 1..=key.0 + 1 {
+                for z in key.1 - 1..=key.1 + 1 {
+                    if (x, z) == key {
+                        continue;
+                    }
+                    if let Some(neighbor) = self.columns.get_mut(&(x, z)) {
+                        if grid.apply(&mut neighbor.level) {
+                            updates.push(((x, z), neighbor.level.packet()?));
+                        }
+                        self.lit.insert((x, z));
+                    }
+                }
+            }
+        }
         self.revision += 1;
-        Ok((Some(key), packet))
+        Ok(Updates {
+            changes: updates,
+            correction: vec![],
+        })
     }
 }
 
