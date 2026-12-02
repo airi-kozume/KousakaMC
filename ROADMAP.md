@@ -12,3 +12,7 @@
 | 7. Extensions | Evaluate scripting, WebAssembly and administrative APIs | Select a design only after profiling and compatibility tests for the core. |
 
 The first play area will be a bounded Creative overworld. Each milestone must build on Linux, with a later Windows release test and a Vista client compatibility run. See [the compatibility matrix](COMPATIBILITY.md) for current evidence.
+
+## First playable checkpoint
+
+The live Windows-to-WSL login and single-column Creative spawn have been exercised. The two-peer suite now covers building, chat, saving and restart on both server platforms. The next playable increment is view-distance-based chunk streaming and unloading, followed by differential tests for inventory transactions, block orientation and neighboring light updates. Preserve the glass-building and signed-challenge regressions while expanding the world. [Compatibility evidence](COMPATIBILITY.md)

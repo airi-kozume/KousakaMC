@@ -4,7 +4,7 @@ KousakaMC preserves the April 2012 multiplayer experience by implementing Minecr
 
 ## Development
 
-The first milestone is server discovery and authenticated login with a genuine protocol 29 client. The [roadmap](ROADMAP.md) gives the acceptance criteria. The [compatibility matrix](COMPATIBILITY.md) records what has actually been exercised.
+A Windows 1.2.5 client has completed live Ely.by login and entered a Creative overworld hosted under WSL2. The [roadmap](ROADMAP.md) gives the acceptance criteria. The [compatibility matrix](COMPATIBILITY.md) records what has actually been exercised.
 
 This repository supplies independent server software. Players obtain and license their own client. The project distributes no proprietary Minecraft binaries or game assets and grants no entitlement to them.
 
@@ -19,6 +19,14 @@ cargo run --locked --release -- server.toml
 ```
 
 On Windows, use `Copy-Item server.example.toml server.toml` for the first command. Configure your licensed Java Edition 1.2.5 client for Ely.by’s legacy join endpoint and sign in through your launcher. Add the server under Multiplayer. [Session setup and flow](AUTHENTICATION.md)
+
+## Play and storage
+
+The first play area is one 16×16 column with a 256-block build height. Open the Creative inventory to change the five starter stacks. Chat, other players, movement and basic block placement work within the column. Some block types still need their historical placement rules and simulation.
+
+The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Its overworld spawn chunk must already exist. Other dimensions, vanilla player-file migration and automatic chunk generation for existing worlds are pending.
+
+Configure the MOTD, player limit, whitelist, local player bans and IP bans in server.toml, then restart to apply changes. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
 
 ## Connect from Windows to WSL2 in NAT mode
 

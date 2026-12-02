@@ -1,10 +1,25 @@
 # Compatibility evidence
 
-| Behavior | Status | Evidence |
-| --- | --- | --- |
-| Protocol 29 ping and login layouts | Reference verified | Official 1.2.5 server, loopback, isolated offline test world. FE returned FF and the string Reference§0§20. The peer received a 02 challenge and a 01 login followed by 06 spawn, CA abilities and 04 time. |
-| Ely.by session lookup | Negative case verified | HTTPS request for an unjoined test challenge returned 200 and NO. |
-| Genuine client and successful live Ely.by join | Unverified | Requires a configured client and its own valid session. |
-| Player/world parity and administration | Planned | See the roadmap. |
+“Live” means a configured 1.2.5 client and the public Ely.by service participated. “Peer test” means the Rust implementation exchanged packets on TCP with a scripted client. “Partial” identifies a working subset of a larger feature.
 
-Reference distribution SHA-1 `d8321edc9470e56b8ad5c67bbd16beba25843336` matched the [official version metadata](https://piston-meta.mojang.com/v1/packages/5158765caf1ca14958cb6c45d52c8e09ed9b046c/1.2.5.json). The binary and generated world are outside this repository.
+| Behavior | Implementation | Verification |
+| --- | --- | --- |
+| Server discovery | Implemented | Windows PowerShell sent FE to both Windows localhost and the WSL guest IPv4 address and received FF, the configured MOTD and 0/20. Compared with vanilla 1.2.5. |
+| Authenticated login | Implemented | Live Windows client reached “Login complete” and subsequently entered the play area. The server logged successful Ely.by verification. An unjoined test challenge returned HTTP 200 and NO. |
+| Server key encoding | Implemented, corrected during live testing | The first play build intermittently produced an invalid-key error. An online vanilla server returned signed, unpadded hexadecimal challenges in 24 sampled handshakes. The regression test covers both signed limits and short values. |
+| Parser and session failure handling | Implemented for supported packets | Peer tests cover handshake fragmentation, coalesced login, version mismatch, truncated input, login deadline, partial chat across keepalive, missing echo and invalid UTF-16. HTTP contract tests include success, denial, redirect, malformed body and service error. |
+| Overworld spawn and movement | Partial | A live player entered Creative and built on the platform. The peer decodes the section masks, inflated arrays, feet/stance order and hotbar. Movement is confined to the single spawn column. |
+| Creative building and chat | Partial | Two peers observe placing, breaking and replacing glass and receive chat. The starter hotbar is editable. Block IDs and metadata persist. Directional placement, special item actions, full lighting, containers, crafting and redstone still need gameplay implementations. |
+| Player visibility and tick loop | Partial | Joining players receive named entities. Movement and time use a shared 20 Hz clock. A two-peer test consumes presence packets. Two genuine client views, collision, combat and AI remain unverified. |
+| Saving and reconnect | Partial | Restart test reloads the glass block, position and Creative slot. Region round-trip checks a neighboring chunk, unknown NBT, glass, colored wool and edits at Y=255. Provider-scoped player records currently store pose and inventory in a separate gzip NBT directory. |
+| Existing 1.2.5 worlds | Partial | Opened a copy of a vanilla flat world after pointing the copy’s spawn at a generated column. Its saved spawn pointed to a missing column, which this milestone cannot generate on import. In the reverse direction, vanilla loaded a copy of the Rust world and served all 4,096 matching block IDs from its edited bottom section. |
+| Local administration | Partial | Configured MOTD, capacity, player/IP bans and whitelist, duplicate-name checks and Ctrl+C shutdown are implemented. Runtime operator commands, roles, kick and reload remain open. |
+| Survival, dimensions and full terrain | Unimplemented | Overworld Creative construction only. The server currently has no dynamic chunk streaming, Nether/End simulation, weather, redstone, mobs or period terrain generator. |
+| Plugins | Unimplemented | Deferred to Phase 7. |
+| Dedicated server platforms | Verified subset | Linux x86-64 under WSL2 and native Windows x86-64 ran the nine automated tests. Linux and Windows release builds succeeded. The Vista client target remains open. |
+
+## Reproduce the checks
+
+Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.
+
+The official 1.2.5 reference server matched SHA-1 `d8321edc9470e56b8ad5c67bbd16beba25843336`. The loopback reference returned `Reference§0§20` to FE. In an isolated offline fixture it returned a dash for the challenge and then 01 login, 06 spawn, CA abilities and 04 time. Online reference probes stopped after receiving the challenge. All world checks used temporary copies. [Official version metadata](https://piston-meta.mojang.com/v1/packages/5158765caf1ca14958cb6c45d52c8e09ed9b046c/1.2.5.json)
