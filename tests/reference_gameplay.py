@@ -44,6 +44,8 @@ class ReferencePlayer:
         self.status = {}
         self.respawns = []
         self.mobs = {}
+        self.objects = {}
+        self.explosions = []
         self.trace_entity = None
         self.hurt_motion = []
         self.position = None
@@ -147,6 +149,15 @@ class ReferencePlayer:
             self.status[eid] = status
             if eid == self.trace_entity:
                 self.hurt_motion.append(("status", status))
+        elif packet == 23:
+            eid, kind, x, y, z, owner = self.unpack(">iBiiii")
+            velocity = self.unpack(">hhh") if owner > 0 else None
+            self.objects[eid] = kind, owner, (x, y, z), velocity
+        elif packet == 60:
+            x, y, z, strength, count = self.unpack(">dddfi")
+            assert 0 <= count <= 65536
+            blocks = list(struct.iter_unpack(">bbb", self.read(count * 3)))
+            self.explosions.append(((x, y, z), strength, blocks))
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
@@ -168,8 +179,10 @@ class ReferencePlayer:
                 kind, _, meta = self.mobs[eid]
                 self.mobs[eid] = kind, coords, meta
         elif packet == 40:
-            self.read(4)
-            self.metadata()
+            eid, = self.unpack(">i")
+            fields = self.metadata()
+            if eid in self.mobs:
+                self.mobs[eid][2].update(fields)
         elif packet == 13:
             x, stance, y, z, yaw, pitch, ground = self.unpack(">ddddffB")
             self.corrections.append((x, stance, y, z))
@@ -705,6 +718,136 @@ def zombie_survival(port, keeper):
         walker.close()
 
 
+def livestock_loot(port, player):
+    observer = ReferencePlayer(port, "Counter")
+    try:
+        player.wait(lambda: player.position is not None)
+        observer.wait(lambda: observer.position is not None)
+        x,z = player.position
+        player.send(b"\x03"+string("/tp Counter QA"))
+        observer.pump(.8)
+        observer.move(x-4.5,4,z+.5)
+        for species, guaranteed in ((93,365),(91,35)):
+            player.move(x+2.5,4,z+.5)
+            old = set(player.mobs)
+            player.select(383,damage=species)
+            player.use((x,3,z),1,383,damage=species)
+            player.wait(lambda: any(i not in old and m[0]==species for i,m in player.mobs.items()))
+            mob = next(i for i,m in player.mobs.items() if i not in old and m[0]==species)
+            observer.wait(lambda: mob in observer.mobs)
+            before = set(player.drops)
+            player.select(276)
+            player.send(b"\x03"+string("/gamemode QA 0"))
+            player.wait(lambda: player.mode==0)
+            hit = b"\x07"+struct.pack(">iiB",player.entity,mob,1)
+            player.send(hit)
+            player.wait(lambda: mob in player.status)
+            if player.status[mob] == 2:
+                player.pump(.75)
+                px,py,pz = (v/32 for v in player.mobs[mob][1])
+                player.move(px+1.5,py,pz)
+                player.send(hit)
+            player.wait(lambda: player.status.get(mob)==3)
+            for peer in (player,observer):
+                peer.wait(lambda: any(i not in before and d[0][0]==guaranteed for i,d in peer.drops.items()))
+            player.pump(1)
+            observer.pump(.2)
+            drops = [{i:d[0] for i,d in peer.drops.items() if i not in before} for peer in (player,observer)]
+            assert drops[0] == drops[1] and sum(v[1] for v in drops[0].values() if v[0]==guaranteed)==1
+            print("Species",species,"both peers saw",drops[0],flush=True)
+            player.send(b"\x03"+string("/gamemode QA 1"))
+            player.wait(lambda: player.mode==1)
+    finally:
+        observer.close()
+
+
+def pumpkin_golems(port,keeper):
+    observer=ReferencePlayer(port,"Watcher")
+    try:
+        keeper.wait(lambda:keeper.position is not None)
+        observer.wait(lambda:observer.position is not None)
+        keeper.send(b"\x03"+string("/tp Watcher QA"))
+        observer.pump(.5)
+        x,z=keeper.position
+        observer.move(x-3.5,4,z+.5)
+        for material,species,dx in [(80,97,2),(42,99,5)]:
+            cx=x+dx;cz=z+2
+            keeper.move(cx+.5,4,cz-2.5)
+            keeper.select(material,count=16)
+            for y in [3,4]:
+                keeper.use((cx,y,cz),1,material)
+                keeper.wait(lambda:keeper.block((cx,y+1,cz))==(material,0))
+            if species==99:
+                for face,off in [(4,-1),(5,1)]:
+                    keeper.use((cx,5,cz),face,material)
+                    keeper.wait(lambda:keeper.block((cx+off,5,cz))==(material,0))
+            keeper.select(86)
+            keeper.use((cx,5,cz),1,86)
+            for peer in (keeper,observer):
+                peer.wait(lambda:any(m[0]==species for m in peer.mobs.values()))
+                peer.wait(lambda:peer.block((cx,4,cz))==(0,0))
+            print("Pumpkin build",species,next(m[1:] for m in keeper.mobs.values() if m[0]==species),flush=True)
+    finally:
+        observer.close()
+
+
+def mob_encounter(port, keeper, species):
+    keeper.wait(lambda: keeper.position is not None)
+    keeper.send(b"\x03" + string("/gamemode QA 1"))
+    keeper.wait(lambda: keeper.mode == 1)
+    keeper.send(b"\x03" + string("/time set 15500"))
+    keeper.wait(lambda: 15500 <= keeper.time < 16000)
+    victim = ReferencePlayer(port, "Walker")
+    try:
+        victim.wait(lambda: victim.position is not None)
+        keeper.send(b"\x03" + string("/tp Walker QA"))
+        victim.wait(lambda: len(victim.corrections) >= 2)
+        x, z = keeper.position
+        keeper.move(x+.5, 4, z+.5)
+        victim.move(x+(4.5 if species == 50 else 9.5), 4, z+.5)
+        keeper.pump(3.2)
+        keeper.select(383, damage=species)
+        keeper.use((x+2,3,z), 1, 383, species)
+        start = ((x+2)*32+16, 128, z*32+16)
+        keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
+        mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
+        victim.wait(lambda: mob in victim.mobs)
+        if species in (56,61):
+            obj = 63 if species==56 else 64
+            for peer in (keeper,victim):
+                peer.wait(lambda:any(o[0]==obj for o in peer.objects.values()),seconds=35)
+            shot=next(o for o in keeper.objects.values() if o[0]==obj)
+            assert any(o==shot for o in victim.objects.values())
+            print("Species",species,"observed object",shot,"shooter",mob,flush=True)
+            return
+        if species == 50:
+            keeper.wait(lambda: keeper.mobs[mob][2][16] == (1,))
+            for peer in (keeper, victim):
+                peer.wait(lambda: bool(peer.explosions), seconds=12)
+            a, b = keeper.explosions[-1], victim.explosions[-1]
+            assert a[:3] == b[:3] and a[1] == 3 and a[2]
+            print("Creeper blast", a[:2], "records", len(a[2]), flush=True)
+        else:
+            for peer in (keeper,victim):
+                peer.wait(lambda: any(o[:2] == (60, mob) for o in peer.objects.values()), seconds=15)
+            print("Skeleton arrow", next(o for o in keeper.objects.values() if o[:2] == (60,mob)), flush=True)
+        victim.wait(lambda: victim.health and victim.health[0] < 20, seconds=30)
+        keeper.wait(lambda: keeper.status.get(victim.entity) in (2,3))
+        print("Walker health", victim.health[0], "observer status", keeper.status[victim.entity], flush=True)
+        if species == 51:
+            keeper.send(b"\x03" + string("/time set 6000"))
+            keeper.wait(lambda: keeper.mobs[mob][2][0][0] & 1, seconds=18)
+            print("Daylight fire metadata", keeper.mobs[mob][2][0], flush=True)
+        keeper.pump(.6)
+        if species==50:
+            victim.pump(.1)
+            dirt=[{i for i,d in peer.drops.items() if d[0][0]==3} for peer in (keeper,victim)]
+            assert dirt[0]==dirt[1],dirt
+            print("Dirt entities after blast",len(dirt[0]),flush=True)
+    finally:
+        victim.close()
+
+
 def give_items(port, operator):
     operator.wait(lambda: operator.position is not None)
     guest = ReferencePlayer(port, "Guest")
@@ -780,6 +923,9 @@ def main():
     mode.add_argument("--zombie-survival", action="store_true")
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
+    mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze"))
+    mode.add_argument("--livestock-loot", action="store_true")
+    mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
@@ -793,9 +939,9 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
-            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival else 1}\n"
+            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter else 1}\n"
             f"view-distance={6 if options.population else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(options.population or options.zombie_survival or options.mob_encounter or options.knockback).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -809,7 +955,13 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.give:
+                    if options.pumpkin_golems:
+                        pumpkin_golems(port,player)
+                    elif options.livestock_loot:
+                        livestock_loot(port, player)
+                    elif options.mob_encounter:
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56}[options.mob_encounter])
+                    elif options.give:
                         give_items(port, player)
                     elif options.knockback:
                         knockback(port, player)
