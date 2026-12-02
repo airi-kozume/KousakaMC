@@ -24,6 +24,11 @@ def string(value):
     return struct.pack(">H", len(data) // 2) + data
 
 
+def tagged_item(item):
+    return (256 <= item <= 259 or item == 261 or 267 <= item <= 279 or
+            283 <= item <= 286 or 290 <= item <= 294 or 298 <= item <= 317 or item in (346,359))
+
+
 class ReferencePlayer:
     def __init__(self, port, name="QA"):
         self.socket = socket.create_connection(("127.0.0.1", port), timeout=5)
@@ -47,6 +52,7 @@ class ReferencePlayer:
         self.status = {}
         self.respawns = []
         self.mobs = {}
+        self.births = {}
         self.objects = {}
         self.explosions = []
         self.trace_entity = None
@@ -92,9 +98,7 @@ class ReferencePlayer:
         item, = self.unpack(">h")
         if item >= 0:
             count, damage = self.unpack(">bh")
-            tagged = item in (261, 346, 359) or any(lo <= item <= hi for lo, hi in
-                         [(256, 259), (267, 279), (283, 286), (290, 294), (298, 317)])
-            if tagged:
+            if tagged_item(item):
                 self.read(max(0, self.unpack(">h")[0]))
             return (item, count, damage)
         return None
@@ -121,6 +125,8 @@ class ReferencePlayer:
                  29: 4, 30: 4,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  132: 23, 200: 5, 202: 4}
+        if packet==255:
+            raise ConnectionError(self.text())
         if packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
@@ -175,6 +181,7 @@ class ReferencePlayer:
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
+            self.births[eid] = (kind,(x//32,y//32,z//32))
             self.mob_fields[kind] = dict(self.last_types)
         elif packet in (31, 33, 34):
             eid, = self.unpack(">i")
@@ -275,14 +282,14 @@ class ReferencePlayer:
 
     def select(self, item, slot=36, count=1, damage=0):
         packet = b"\x6b" + struct.pack(">hhBh", slot, item, count, damage)
-        if 267 <= item <= 279:
+        if tagged_item(item):
             packet += struct.pack(">h", -1)
         self.send(packet)
 
     def click(self, w, slot, seq, predicted, right=False):
         self.actions.append(("click", w, slot, seq, predicted))
         stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
-        if predicted is not None and 267 <= predicted[0] <= 279:
+        if predicted is not None and tagged_item(predicted[0]):
             stack += struct.pack(">h", -1)
         self.send(b"\x66" + struct.pack(">BhBhB", w, slot, right, seq, 0) + stack)
         self.wait(lambda: (w, seq) in self.acks)
@@ -291,7 +298,8 @@ class ReferencePlayer:
 
     def use(self, p, face, item, damage=0):
         self.actions.append(("use", p, face, item))
-        self.send(b"\x0f" + struct.pack(">iBiBhBh", *p, face, item, 1, damage))
+        packet=b"\x0f"+struct.pack(">iBiBhBh",*p,face,item,1,damage)
+        self.send(packet + (struct.pack(">h",-1) if tagged_item(item) else b""))
 
     def dig(self, p):
         self.actions.append(("dig", p))
@@ -689,11 +697,121 @@ def world_entry(player):
         player.wait(lambda:any(i not in old and m[0]==kind for i,m in player.mobs.items()))
         print(f"Spawn egg {kind}, metadata types {player.mob_fields[kind]}",flush=True)
 
+def spawn_light_trial(port,player):
+    """Use the same torch-lit and roofed bays as the Rust two-player scenario."""
+    other=ReferencePlayer(port,"Watcher")
+    try:
+        for peer in (player,other):
+            peer.wait(lambda p=peer:p.position is not None and (3,0) in p.columns,seconds=35)
+        mask,data=player.columns[3,0]
+        idx=4*256+8*16+1
+        assert ((data[8192*mask.bit_count()+idx//2]>>4)&15)<=7, "fixture must include baked skylight beneath the roof"
+        def dark_births(peer):
+            return {eid:pos for eid,(kind,pos) in peer.births.items()
+                    if kind in (50,51,52,54) and 32<=pos[0]<80 and pos[1]==4 and -16<=pos[2]<32}
+        player.wait(lambda:len(dark_births(player))>=4,seconds=80)
+        other.wait(lambda:len(dark_births(other).keys() & dark_births(player).keys())>=4,seconds=60)
+        measured=[]
+        for eid,(x,y,z) in dark_births(player).items():
+            mask,data=player.columns[x//16,z//16]
+            n=mask.bit_count()
+            rank=(mask&((1<<(y//16))-1)).bit_count()
+            i=(y%16)*256+(z%16)*16+x%16
+            lights=[(data[base*n+2048*rank+i//2]>>(4*(i%2)))&15 for base in (6144,8192)]
+            assert max(lights)<=7,(eid,x,y,z,lights)
+            measured.append((x,y,z,*lights))
+        print("Original midday mob sightings as (X,Y,Z,block light,sky light)",measured)
+    finally: other.close()
+
+
+def garden_trial(port, player):
+    player.wait(lambda:player.position is not None)
+    x,z=player.position
+    other=ReferencePlayer(port,"Watcher")
+    try:
+        other.wait(lambda:other.position is not None)
+        player.send(b"\x03"+string("/tp Watcher QA"))
+        other.wait(lambda:len(other.corrections)>=2)
+        soil=(x+1,3,z)
+        player.wait(lambda:player.block(soil)==(2,0))
+        crop=(x+1,4,z)
+        player.select(292)
+        player.use(soil,1,292)
+        player.wait(lambda:player.block(soil)[0]==60)
+        player.select(295)
+        player.use(soil,1,295)
+        other.expect({crop:(59,0)})
+        player.select(351,damage=15)
+        player.use(crop,1,351,15)
+        other.expect({crop:(59,7)})
+        leaf=(x-1,4,z)
+        player.select(18,damage=2)
+        player.use((x-1,3,z),1,18,2)
+        other.expect({leaf:(18,6)})
+        player.select(359)
+        player.send(b"\x03"+string("/gamemode QA 0"))
+        player.wait(lambda:player.mode==0)
+        player.dig(crop)
+        other.expect({crop:(0,0)})
+        other.wait(lambda:any(v[0][0]==296 for v in other.drops.values()))
+        player.dig(leaf)
+        other.expect({leaf:(0,0)})
+        other.wait(lambda:any(v[0]==(18,1,2) for v in other.drops.values()))
+        print("Original two-player farm: hoe, seed, bone meal to stage 7, instant wheat harvest, and sheared birch leaves with species metadata 2.")
+    finally: other.close()
+
+
+def water_trial(port, player):
+    player.wait(lambda: player.position is not None)
+    x0,z=player.position
+    x,water=x0+2,6
+    pool=(x,water,z)
+    player.wait(lambda:player.block((x,3,z))==(2,0))
+    player.select(20)
+    for dx,dz in [(-1,0),(1,0),(0,1),(0,-1)]:
+        for y in range(3,6):
+            player.use((x+dx,y,z+dz),1,20)
+            player.expect({(x+dx,y+1,z+dz):(20,0)})
+    player.select(9)
+    for y in range(4,7):
+        player.use((x-1,y,z),5,9)
+        player.wait(lambda:player.block((x,y,z))[0] in (8,9))
+    spectator=ReferencePlayer(port,"Watcher")
+    try:
+        spectator.wait(lambda:spectator.position is not None)
+        top=14
+        for y in range(5,top+1):
+            player.move(x0+.5,y,z+.5)
+            time.sleep(.06)
+        player.move(x+.5,top,z+.5)
+        player.pump(.4)
+        player.send(b"\x03"+string("/tp Watcher QA"))
+        player.send(b"\x03"+string("/gamemode QA 0"))
+        player.wait(lambda:player.mode==0)
+        for y in range(top-1,water-2,-1):
+            player.send(b"\x0b"+struct.pack(">ddddB",x+.5,y,y+1.62,z+.5,0))
+            time.sleep(.05)
+        player.move(x+.5,water-2,z+.5)
+        start=time.monotonic()
+        player.pump(1)
+        assert player.health[0]==20,player.health
+        player.wait(lambda:player.health[0]==18,seconds=20)
+        first=time.monotonic()-start
+        player.wait(lambda:player.health[0]==16,seconds=3)
+        second=time.monotonic()-start-first
+        spectator.wait(lambda:spectator.status.get(player.entity)==2,seconds=4)
+        player.move(x+.5,water,z+.5)
+        player.pump(2)
+        assert player.health[0]>=16,player.health
+        print(f"Original pool {pool}, healthy landing, drowning 20 -> 18 at {first:.2f}s -> 16 after {second:.2f}s; observer saw hurt, damage stopped on surfacing.")
+    finally: spectator.close()
+
+
 def imported_terrain(port, player):
     """Read the landmarks of an untouched Kousaka seed 12613 save in the original server."""
     other = ReferencePlayer(port, "Surveyor")
     landmarks = {(8,110,8):(2,0), (66,72,34):(64,1), (66,73,34):(64,8),
-                 (76,71,38):(13,0), (72,71,42):(9,0), (63,71,45):(9,0),
+                 (76,71,38):(13,0), (72,71,42):(9,0), (63,72,45):(9,0),
                  (145,34,56):(16,0), (147,33,56):(66,0), (146,33,78):(54,5)}
     try:
         for observer in (player, other):
@@ -1077,6 +1195,9 @@ def main():
     mode.add_argument("--world-entry", action="store_true")
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
+    mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--garden", action="store_true")
+    mode.add_argument("--water", action="store_true")
     mode.add_argument("--terrain", action="store_true")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
@@ -1094,16 +1215,16 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import:
-            shutil.copytree(options.terrain_import, world / "world")
+        if options.terrain_import or options.spawn_light:
+            shutil.copytree(options.terrain_import or options.spawn_light, world / "world")
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(options.water).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence else 1}\n"
-            f"view-distance={12 if options.terrain_import else 6 if options.population else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(options.population or options.zombie_survival or options.knockback).lower()}\nspawn-npcs=false\n")
+            f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light)).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -1117,7 +1238,13 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.terrain_import:
+                    if options.spawn_light:
+                        spawn_light_trial(port,player)
+                    elif options.garden:
+                        garden_trial(port,player)
+                    elif options.water:
+                        water_trial(port,player)
+                    elif options.terrain_import:
                         imported_terrain(port, player)
                     elif options.terrain:
                         terrain_sample(port, player)

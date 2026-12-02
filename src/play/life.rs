@@ -10,6 +10,8 @@ use tokio::time::Instant;
 pub struct Life {
     #[serde(rename = "Health")]
     pub health: i16,
+    #[serde(rename = "Air")]
+    pub air: i16,
     #[serde(rename = "foodLevel")]
     pub food: i32,
     #[serde(rename = "foodSaturationLevel")]
@@ -23,6 +25,7 @@ impl Default for Life {
     fn default() -> Self {
         Self {
             health: 20,
+            air: 300,
             food: 20,
             saturation: 5.,
             exhaustion: 0.,
@@ -33,7 +36,8 @@ impl Default for Life {
 impl Life {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            (0..=20).contains(&self.health)
+            (-19..=300).contains(&self.air)
+                && (0..=20).contains(&self.health)
                 && (0..=20).contains(&self.food)
                 && (0.0..=20.0).contains(&self.saturation)
                 && (0.0..=40.0).contains(&self.exhaustion)
@@ -82,6 +86,45 @@ impl Life {
         old != (self.health, self.food, self.saturation)
     }
 }
+pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
+    let mut packet = vec![0x28];
+    packet.extend(actor.to_be_bytes());
+    packet.push(0x21); // short, entity metadata field 1
+    packet.extend(air.to_be_bytes());
+    packet.push(0x7f);
+    packet
+}
+
+impl Game {
+    pub(super) async fn water_contact(&self, pose: Pose) -> Result<(bool, bool)> {
+        let world = self.world.clone();
+        Ok(tokio::task::spawn_blocking(move || {
+            let w = world.lock().unwrap();
+            let [x, y, z] = pose.pos;
+            let submerged = |x: i32, height: f64, z: i32| {
+                if !(0.0..256.).contains(&height) {
+                    return false;
+                }
+                let (id, m) = w.block(crate::world::BlockPos {
+                    x,
+                    y: height.floor() as u8,
+                    z,
+                });
+                matches!(id, 8 | 9)
+                    && height.fract() < 1. - f64::from(if m >= 8 { 0 } else { m }) / 9.
+            };
+            let eye = submerged(x.floor() as i32, y + super::EYE_HEIGHT, z.floor() as i32);
+            let wet = eye
+                || ((x - 0.299).floor() as i32..=(x + 0.299).floor() as i32).any(|cx| {
+                    ((z - 0.299).floor() as i32..=(z + 0.299).floor() as i32)
+                        .any(|cz| submerged(cx, y + 0.001, cz) || submerged(cx, y + 0.9, cz))
+                });
+            (wet, eye)
+        })
+        .await?)
+    }
+}
+
 pub(crate) struct Hit {
     pub amount: i16,
     pub source: [f64; 3],
@@ -147,12 +190,49 @@ impl Survival {
             self.meal = Some((Instant::now(), selected, item.id));
         }
     }
-    pub fn tick(&mut self, state: &mut PlayerState, selected: usize, actor: i32) -> Vec<u8> {
+    pub async fn tick(
+        &mut self,
+        game: &Game,
+        state: &mut PlayerState,
+        selected: usize,
+        actor: i32,
+        name: &str,
+        pose: Pose,
+    ) -> Result<Vec<u8>> {
         let now = Instant::now();
         let ticks = (now - self.last).as_millis() / 50;
         self.last += Duration::from_millis(ticks as u64 * 50);
         let mut changed = state.life.advance(ticks as u32);
         let mut out = Vec::new();
+        if ticks > 0 && state.life.health > 0 {
+            let (wet, submerged) = game.water_contact(pose).await?;
+            if wet {
+                self.fall = 0.;
+            }
+            let old = state.life.air;
+            let remaining = if submerged {
+                i64::from(old) - ticks as i64
+            } else {
+                300
+            };
+            let drowning = remaining <= -20;
+            state.life.air = if drowning {
+                (remaining % 20) as i16
+            } else {
+                remaining as i16
+            };
+            if state.life.air != old {
+                let packet = air_packet(actor, state.life.air);
+                if let Some(av) = game.avatars.lock().unwrap().get_mut(&actor) {
+                    av.air = state.life.air;
+                }
+                game.player_event(actor, packet.clone());
+                out.extend(packet);
+            }
+            if drowning {
+                out.extend(self.damage(game, actor, name, pose, state, 2).await?);
+            }
+        }
         if let Some((since, slot, id)) = self.meal {
             if state.life.health == 0
                 || slot != selected
@@ -183,7 +263,7 @@ impl Survival {
         if changed {
             out.extend(state.life.packet());
         }
-        out
+        Ok(out)
     }
     pub fn can_take_damage(&self, game: &Game, state: &PlayerState) -> bool {
         !game.creative
@@ -342,6 +422,7 @@ impl Game {
         if let Some(a) = avatars.get_mut(&actor) {
             a.pose = spawn;
             a.alive = true;
+            a.air = next.life.air;
             a.hand = (-1, 0);
             a.seen.clear();
             a.moved = true;

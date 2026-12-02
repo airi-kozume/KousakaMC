@@ -21,6 +21,7 @@ impl Provider for Joined {
     }
 }
 struct Running {
+    state: std::sync::Weak<Server<Joined>>,
     addr: SocketAddr,
     stop: oneshot::Sender<()>,
     task: JoinHandle<Result<()>>,
@@ -60,10 +61,16 @@ impl Running {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let addr = listener.local_addr()?;
         let (stop, rx) = oneshot::channel();
+        let handle = Arc::downgrade(&state);
         let task = tokio::spawn(serve(listener, state, async {
             let _ = rx.await;
         }));
-        Ok(Self { addr, stop, task })
+        Ok(Self {
+            addr,
+            stop,
+            task,
+            state: handle,
+        })
     }
     async fn stop(self) -> Result<()> {
         self.stop.send(()).unwrap();
@@ -973,3 +980,5 @@ async fn a_lamp_relights_the_neighboring_chunk_and_resumes_four_tick_switch_off(
 }
 
 mod overworld;
+
+mod environment;

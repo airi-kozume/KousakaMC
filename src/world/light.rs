@@ -41,6 +41,31 @@ pub(super) fn opacity(id: u16) -> u8 {
         _ => 15,
     }
 }
+/// Time reduces direct and indirect skylight; torches keep their stored brightness.
+pub(super) fn sky_loss(day: i64) -> u8 {
+    let t = day.rem_euclid(24000);
+    match t {
+        0..=11000 => 0,
+        11001..=14000 => ((t - 11000) * 11 / 3000) as u8,
+        14001..=22000 => 11,
+        _ => ((24000 - t) * 11 / 2000) as u8,
+    }
+}
+impl Column {
+    pub(super) fn brightness(&self, p: super::BlockPos, day: i64) -> u8 {
+        let (block, sky) = self
+            .sections
+            .iter()
+            .find(|s| s.y == p.section())
+            .map_or((0, 15), |s| {
+                (
+                    nibble(&s.block_light, p.index()),
+                    nibble(&s.sky_light, p.index()),
+                )
+            });
+        block.max(sky.saturating_sub(sky_loss(day)))
+    }
+}
 fn emission(id: u16) -> u8 {
     match id {
         10 | 11 | 51 | 89 | 91 | 95 | 119 | 124 => 15,

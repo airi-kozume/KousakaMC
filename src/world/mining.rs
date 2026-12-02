@@ -16,7 +16,7 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
         18 | 26 | 79 => 0.2,
         54 | 58 => 2.5,
         69 | 77 | 70 | 72 => 0.5,
-        6 | 31 | 32 | 37..=40 | 50 | 55 | 75 | 76 => 0.,
+        6 | 31 | 32 | 37..=40 | 50 | 55 | 59 | 75 | 76 => 0.,
         _ => return None,
     };
     let pick = matches!(tool, 270 | 274 | 257 | 278 | 285);
@@ -27,7 +27,11 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
     let effective = rock && pick
         || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107)
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
-    let speed = if effective {
+    let speed = if id == 18 && tool == 359 {
+        15.
+    } else if id == 18 && matches!(tool, 267 | 268 | 272 | 276 | 283) {
+        1.5
+    } else if effective {
         match tool {
             269..=271 => 2.,
             273..=275 => 4.,
@@ -71,6 +75,21 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
         }));
     }
     let (item, damage) = match id {
+        59 => (if meta == 7 { 296 } else { 295 }, 0),
+        18 if tool == 359 => (18, meta & 3),
+        18 | 31 => {
+            let roll = getrandom::u32()
+                .map_err(|_| anyhow::anyhow!("plant loot randomness unavailable"))?;
+            if id == 31 && roll.is_multiple_of(8) {
+                (295, 0)
+            } else if id == 18 && roll.is_multiple_of(if meta & 3 == 3 { 40 } else { 20 }) {
+                (6, meta & 3)
+            } else if id == 18 && meta & 3 == 0 && (roll >> 12).is_multiple_of(200) {
+                (260, 0)
+            } else {
+                return Ok(None);
+            }
+        }
         2 | 60 | 110 => (3, 0),
         1 => (4, 0),
         62 => (61, 0),
@@ -85,7 +104,7 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
         75 | 76 => (76, 0),
         5 | 6 | 35 | 44 | 98 => (id, meta),
         17 => (17, meta & 3),
-        20 | 18 | 30..=32 | 51 | 79 | 89 | 102 | 92 => return Ok(None),
+        20 | 30 | 32 | 51 | 79 | 89 | 102 | 92 => return Ok(None),
         3 | 4 | 12..=15 | 24 | 37..=42 | 53 | 67 | 85 | 88 | 107..=109 | 112..=114 | 123 | 124 => {
             (if id == 124 { 123 } else { id }, 0)
         }
@@ -94,10 +113,25 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
     Ok(Some(Item::new(item as i16, 1, damage.into())))
 }
 
-pub(super) fn wear_tool(slot: &mut Option<Item>) -> bool {
+pub(super) fn wear_hoe(slot: &mut Option<Item>) -> bool {
+    wear(slot, 2, 1)
+}
+pub(super) fn wear_tool(slot: &mut Option<Item>, block: u16) -> bool {
+    if slot.as_ref().is_some_and(|i| {
+        matches!(i.id, 290..=294) || (i.id == 359 && !matches!(block, 18 | 30 | 31 | 35 | 106))
+    }) {
+        return false;
+    }
+
     wear(slot, 2, 1)
 }
 pub fn wear_in_combat(slot: &mut Option<Item>) -> bool {
+    if slot
+        .as_ref()
+        .is_some_and(|i| matches!(i.id, 290..=294 | 359))
+    {
+        return false;
+    }
     wear(slot, 1, 2)
 }
 fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
@@ -105,11 +139,12 @@ fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
         return false;
     };
     let max = match item.id {
-        268..=271 => 59,
-        272..=275 => 131,
-        256..=258 | 267 => 250,
-        276..=279 => 1561,
-        283..=286 => 32,
+        268..=271 | 290 => 59,
+        272..=275 | 291 => 131,
+        256..=258 | 267 | 292 => 250,
+        276..=279 | 293 => 1561,
+        283..=286 | 294 => 32,
+        359 => 238,
         _ => return false,
     };
     item.damage = item

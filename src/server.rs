@@ -47,6 +47,16 @@ impl<P> Server<P> {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn replay_plant_ticks(&self, seed: u64) -> Result<()> {
+        self.game.replay_plant_ticks(seed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
+        self.game.replay_hostile_spawns(seed)
+    }
+
     pub fn console(&self, line: &str) {
         for reply in self.game.command(None, line.trim_start_matches('/')) {
             eprintln!("{reply}");

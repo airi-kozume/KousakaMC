@@ -42,8 +42,8 @@ pub(super) struct Effects<'a> {
     remove_entity: Option<(Coord, usize)>,
     new_mob: Option<(Coord, Tags)>,
     tile: Option<(BlockPos, Tags)>,
-    drops: Vec<(BlockPos, Item)>,
-    player: Option<(&'a str, Vec<u8>)>,
+    pub(super) drops: Vec<(BlockPos, Item)>,
+    pub(super) player: Option<(&'a str, Vec<u8>)>,
 }
 
 #[derive(Default)]
@@ -284,11 +284,19 @@ impl World {
                 }
                 effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
             } else if face.is_none() {
+                if clicked == 59 && meta == 7 {
+                    let mut rolls = super::plants::draws()?;
+                    for _ in 0..3 {
+                        if rolls.next(15) <= 7 {
+                            effects.drops.push((p, Item::new(295, 1, 0)));
+                        }
+                    }
+                }
                 if let Some(item) = super::mining::harvest(clicked, meta, tool)? {
                     effects.drops.push((p, item));
                 }
                 if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
-                    && super::mining::wear_tool(&mut s.inventory.slots[s.selected])
+                    && super::mining::wear_tool(&mut s.inventory.slots[s.selected], clicked)
                 {
                     effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
                 }
@@ -384,7 +392,8 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
+                if face == 1 && id == 59
+                    || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72) && face == 1
                 {
                     changes.push(Change::new(q, 0, 0));

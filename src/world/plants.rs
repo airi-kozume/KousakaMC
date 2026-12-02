@@ -1,0 +1,189 @@
+//! Wheat, farmland and leaf random ticks in actively streamed columns.
+use super::{
+    BlockPos, Interaction, World,
+    interaction::{Change, Effects, Updates},
+    random::Draw,
+};
+use crate::{inventory::PlayerState, play::Pose};
+use anyhow::Result;
+use std::collections::{BTreeSet, VecDeque};
+
+pub(super) fn draws() -> Result<Draw> {
+    getrandom::u64()
+        .map(Draw)
+        .map_err(|_| anyhow::anyhow!("plant randomness unavailable"))
+}
+impl World {
+    pub(crate) fn tend(
+        &mut self,
+        action: &Interaction,
+        pose: &Pose,
+        name: &str,
+        inv: &mut PlayerState,
+        slot: usize,
+    ) -> Result<Option<Updates>> {
+        let Some(face) = action.face else {
+            return Ok(None);
+        };
+        let Some(item) = &inv.slots[slot] else {
+            return Ok(None);
+        };
+        let id = item.id;
+        if !matches!(id, 290..=295 | 351) || !action.in_reach {
+            return Ok(None);
+        }
+        let p = action.target;
+        let Some(above) = p.adjacent(1) else {
+            return Ok(None);
+        };
+        let (ground, stage) = self.block(p);
+        let change = match id {
+            290..=294 if face != 0 && matches!(ground, 2 | 3) && self.block(above).0 == 0 => {
+                Change::new(p, 60, 0)
+            }
+            295 if face == 1 && ground == 60 && self.block(above).0 == 0 => {
+                Change::new(above, 59, 0)
+            }
+            351 if item.damage == 15 && ground == 59 && stage < 7 => Change::new(p, 59, 7),
+            _ => return Ok(None),
+        };
+        let mut effects = Effects::default();
+        if !self.creative {
+            if matches!(id, 290..=294) {
+                super::mining::wear_hoe(&mut inv.slots[slot]);
+            } else if let Some(stack) = &mut inv.slots[slot] {
+                stack.count -= 1;
+                if stack.count == 0 {
+                    inv.slots[slot] = None;
+                }
+            }
+            effects.player = Some((name, Self::player_bytes(pose, inv)?));
+        }
+        Ok(Some(self.commit_blocks(&[change], effects)?))
+    }
+    fn supported_leaf(&self, leaf: BlockPos) -> bool {
+        let mut seen = BTreeSet::from([leaf]);
+        let mut queue = VecDeque::from([(leaf, 0)]);
+        while let Some((p, d)) = queue.pop_front() {
+            for q in (0..6).filter_map(|f| p.adjacent(f)) {
+                if !seen.insert(q) {
+                    continue;
+                }
+                if !self.contains(q) {
+                    return true;
+                } // Recheck after the neighboring terrain loads.
+                match self.block(q).0 {
+                    17 => return true,
+                    18 if d < 3 => queue.push_back((q, d + 1)),
+                    _ => (),
+                }
+            }
+        }
+        false
+    }
+    fn irrigated(&self, p: BlockPos) -> bool {
+        (p.x - 4..=p.x + 4).any(|x| {
+            (p.z - 4..=p.z + 4).any(|z| {
+                (p.y..=p.y.saturating_add(1))
+                    .any(|y| matches!(self.block(BlockPos { x, y, z }).0, 8 | 9))
+            })
+        })
+    }
+    fn growth_chance(&self, p: BlockPos) -> i32 {
+        let mut fertility = 1.;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                let soil = BlockPos {
+                    x: p.x + dx,
+                    y: p.y - 1,
+                    z: p.z + dz,
+                };
+                if let (60, wet) = self.block(soil) {
+                    let strength = if wet > 0 { 3. } else { 1. };
+                    fertility += if dx == 0 && dz == 0 {
+                        strength
+                    } else {
+                        strength * 0.25
+                    };
+                }
+            }
+        }
+        let wheat = |dx, dz| {
+            self.block(BlockPos {
+                x: p.x + dx,
+                z: p.z + dz,
+                ..p
+            })
+            .0 == 59
+        };
+        if (wheat(1, 0) || wheat(-1, 0)) && (wheat(0, 1) || wheat(0, -1))
+            || [-1, 1]
+                .iter()
+                .any(|&dx| [-1, 1].iter().any(|&dz| wheat(dx, dz)))
+        {
+            fertility *= 0.5;
+        }
+        (25. / fertility) as i32 + 1
+    }
+    pub(crate) fn plant_ticks(&mut self, elapsed: u32, day: i64, seed: u64) -> Result<Updates> {
+        let mut rng = Draw(seed);
+        let mut positions = BTreeSet::new();
+        for (&(cx, cz), chunk) in &self.columns {
+            if !self
+                .subscriptions
+                .values()
+                .any(|&((x, z), r)| (cx - x).abs() <= r && (cz - z).abs() <= r)
+            {
+                continue;
+            }
+            for section in chunk.level.sections.iter().filter(|s| s.plants > 0) {
+                for _ in 0..elapsed.min(200) * 3 {
+                    let i = rng.next(4096) as usize;
+                    if matches!(section.blocks[i], 18 | 59 | 60) {
+                        positions.insert(BlockPos {
+                            x: cx * 16 + (i % 16) as i32,
+                            z: cz * 16 + (i / 16 % 16) as i32,
+                            y: (section.y as usize * 16 + i / 256) as u8,
+                        });
+                    }
+                }
+            }
+        }
+        let mut changes = Vec::new();
+        let mut effects = Effects::default();
+        for p in positions {
+            let (id, m) = self.block(p);
+            match id {
+                18 if m & 4 == 0 && !self.supported_leaf(p) => {
+                    changes.push(Change::new(p, 0, 0));
+                    if let Some(stack) = super::mining::harvest(id, m, 0)? {
+                        effects.drops.push((p, stack));
+                    }
+                }
+                60 => {
+                    let wet = self.irrigated(p);
+                    if wet && m != 7 {
+                        changes.push(Change::new(p, 60, 7));
+                    } else if !wet && m > 0 {
+                        changes.push(Change::new(p, 60, m - 1));
+                    } else if !wet && p.adjacent(1).is_none_or(|q| self.block(q).0 != 59) {
+                        changes.push(Change::new(p, 3, 0));
+                    }
+                }
+                59 if m < 7
+                    && p.y > 0
+                    && self.block(p.adjacent(0).unwrap()).0 == 60
+                    && self.columns[&p.column()].level.brightness(p, day) >= 9
+                    && rng.next(self.growth_chance(p)) == 0 =>
+                {
+                    changes.push(Change::new(p, 59, m + 1))
+                }
+                _ => (),
+            }
+        }
+        if changes.is_empty() {
+            return Ok(Updates::default());
+        }
+        self.commit_blocks(&changes, effects)
+    }
+}

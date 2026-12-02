@@ -71,7 +71,10 @@ async fn hike_to_village_open_door_return_and_restart() -> Result<()> {
             assert_eq!(p.at(66, 73, 34).meta, 8);
             assert_eq!(p.at(76, 71, 38).id, 13);
             assert_eq!(p.at(72, 71, 42).id, 9); // water inside the well
-            assert_eq!(p.at(63, 71, 45).id, 9); // irrigation
+            assert_eq!(p.at(63, 72, 45).id, 9); // irrigation
+            assert_eq!(p.at(67, 72, 43).id, 17);
+            assert_eq!(p.at(73, 73, 41).id, 4);
+            assert_eq!(p.at(72, 73, 42).id, 0);
             assert!(h - surface(p, stop.0, stop.1) > 20);
         }
         let opened = b.at(66, 72, 34).meta ^ 4;

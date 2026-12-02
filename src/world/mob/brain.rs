@@ -166,7 +166,16 @@ impl World {
                 stop = range;
             }
             52 | 59 => {
-                if !self.in_sun(m, day) || m.aggro || m.kind == 59 {
+                let p = BlockPos {
+                    x: m.pos[0].floor() as i32,
+                    y: m.pos[1].floor() as u8,
+                    z: m.pos[2].floor() as i32,
+                };
+                let light = self
+                    .columns
+                    .get(&p.column())
+                    .map_or(15, |c| c.level.brightness(p, day));
+                if light < 12 || m.aggro || m.kind == 59 {
                     enemy = nearest(16., &|_| true);
                 }
                 damage = 2;

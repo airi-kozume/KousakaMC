@@ -811,26 +811,41 @@ impl World {
         if players.is_empty() {
             return Ok(());
         }
-        let night = (12542..23460).contains(&day.rem_euclid(24000));
-        let (limit, pool): (usize, &[u8]) = if night && monsters && clock >= self.next_hostile {
-            self.next_hostile = clock + 20;
-            (32, &[50, 51, 52, 54])
-        } else if !night && animals && clock >= self.next_passive {
+        if animals && clock >= self.next_passive {
             self.next_passive = clock + 400;
-            (10, &[90, 91, 92, 93])
+            self.spawn_group(players, day, false, super::random::seed()?)?;
+        }
+        if monsters && clock >= self.next_hostile {
+            self.next_hostile = clock + 20;
+            self.spawn_group(players, day, true, super::random::seed()?)?;
+        }
+        Ok(())
+    }
+    pub(crate) fn spawn_group(
+        &mut self,
+        players: &[MobPlayer],
+        day: i64,
+        hostile: bool,
+        seed: u64,
+    ) -> Result<()> {
+        let (limit, pool): (usize, &[u8]) = if hostile {
+            (32, &[50, 51, 52, 54])
         } else {
-            return Ok(());
+            (10, &[90, 91, 92, 93])
         };
         let count = self
             .loaded_mobs()
-            .filter(|m| (m.kind < 90) == night)
+            .filter(|m| (m.kind < 90) == hostile)
             .count();
         let budget = (limit * players.len()).saturating_sub(count).min(4);
         if budget == 0 {
             return Ok(());
         }
         let mut random = [0u8; 64];
-        getrandom::fill(&mut random).map_err(|_| anyhow::anyhow!("random source unavailable"))?;
+        let mut rng = super::random::Draw(seed);
+        for b in &mut random {
+            *b = rng.next(256) as u8;
+        }
         let anchor = players[usize::from(random[0]) % players.len()].pos;
         let species = SPECIES
             .iter()
@@ -838,7 +853,7 @@ impl World {
             .unwrap();
         let mut staged = BTreeMap::new();
         let mut births = Vec::new();
-        for pair in random[2..].as_chunks::<2>().0 {
+        for (trial, pair) in random[2..].as_chunks::<2>().0.iter().enumerate() {
             let x = anchor[0].floor() as i32 + (i32::from(pair[0]) % 113) - 56;
             let z = anchor[2].floor() as i32 + (i32::from(pair[1]) % 113) - 56;
             let key = (x.div_euclid(16), z.div_euclid(16));
@@ -854,10 +869,31 @@ impl World {
             }
             let col = &self.columns[&key].level;
             let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
-            if !matches!(col.biomes[horiz], 1..=4) || (!night && col.biomes[horiz] == 2) {
+            if !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
+                || (!hostile && matches!(col.biomes[horiz], 0 | 2 | 7 | 10 | 11 | 16 | 17))
+            {
                 continue;
             }
-            let y = col.height_map[horiz];
+            let surface = col.height_map[horiz];
+            // Choose an actual floor below the open surface on alternate hostile trials.
+            let y = if hostile && trial % 2 == 1 {
+                let mut candidates = Vec::new();
+                for y in 1..surface.min(253) {
+                    let p = BlockPos { x, y: y as u8, z };
+                    if col.read(p).0 == 0
+                        && col.read(p.adjacent(1).unwrap()).0 == 0
+                        && opacity(col.read(p.adjacent(0).unwrap()).0) == 15
+                    {
+                        candidates.push(y);
+                    }
+                }
+                if candidates.is_empty() {
+                    continue;
+                }
+                candidates[usize::from(random[(trial + 13) % 64]) % candidates.len()]
+            } else {
+                surface
+            };
             if !(1..=252).contains(&y) {
                 continue;
             }
@@ -872,7 +908,7 @@ impl World {
             let floor = self.block(feet.adjacent(0).unwrap()).0;
             if self.block(feet).0 != 0
                 || self.block(feet.adjacent(1).unwrap()).0 != 0
-                || if night {
+                || if hostile {
                     opacity(floor) != 15
                 } else {
                     floor != 2
@@ -880,12 +916,8 @@ impl World {
             {
                 continue;
             }
-            let light = col
-                .sections
-                .iter()
-                .find(|s| s.y == feet.section())
-                .map_or(0, |s| super::nibble(&s.block_light, feet.index()));
-            if night && light > 7 {
+            let light = col.brightness(feet, day);
+            if (hostile && light > 7) || (!hostile && light < 9) {
                 continue;
             }
             let id = self.mob_id();

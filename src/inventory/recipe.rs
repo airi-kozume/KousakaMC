@@ -11,6 +11,11 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
     {
         return Some(Item::new(5, 4, item.damage & 3));
     }
+    if let [(_, item)] = used.as_slice()
+        && item.id == 352
+    {
+        return Some(Item::new(351, 3, 15));
+    }
     let xs = used.iter().map(|(i, _)| i % width);
     let x0 = xs.clone().min()?;
     let x1 = xs.max()?;
@@ -28,6 +33,8 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         (1, [263, 280]) => (50, 4),
         (1, [280, 4]) => (69, 1),
         (3, [0, 331, 0, 331, 89, 331, 0, 331, 0]) => (123, 1),
+        (2, [0, 265, 265, 0] | [265, 0, 0, 265]) => (359, 1),
+        (2, [a, b, 0, 280, 0, 280] | [a, b, 280, 0, 280, 0]) if a == b => (tool(*a, 4)?, 1),
         (2, [5, 5, 5, 5]) => (58, 1),
         (2, [12, 12, 12, 12]) => (24, 1),
         (2, [332, 332, 332, 332]) => (80, 1),
@@ -54,11 +61,11 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
 }
 fn tool(material: i16, kind: usize) -> Option<i16> {
     let ids = match material {
-        5 => [270, 269, 268, 271],
-        4 => [274, 273, 272, 275],
-        265 => [257, 256, 267, 258],
-        264 => [278, 277, 276, 279],
-        266 => [285, 284, 283, 286],
+        5 => [270, 269, 268, 271, 290],
+        4 => [274, 273, 272, 275, 291],
+        265 => [257, 256, 267, 258, 292],
+        264 => [278, 277, 276, 279, 293],
+        266 => [285, 284, 283, 286, 294],
         _ => return None,
     };
     Some(ids[kind])

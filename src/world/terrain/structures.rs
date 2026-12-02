@@ -6,7 +6,7 @@ use crate::{
 };
 use anyhow::Result;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) struct Village {
     x: i32,
     z: i32,
@@ -21,10 +21,17 @@ impl Village {
         let t = ((self.distance(x, z) - 21) as f64 / 11.).clamp(0., 1.);
         blend(self.y as f64, h as f64, smooth(t)).round() as i32
     }
-    pub(super) fn build(self, c: &mut Column) {
+    pub(super) fn at(self, u: i32, dy: i32, v: i32) -> BlockPos {
+        BlockPos {
+            x: self.x + if self.mirrors { -u } else { u },
+            y: (self.y + dy) as u8,
+            z: self.z + v,
+        }
+    }
+    pub(super) fn build(self, c: &mut Column, raised: bool) {
         let place = |c: &mut Column, u: i32, dy: i32, v: i32, id, m| {
-            let x = self.x + if self.mirrors { -u } else { u };
-            put(c, x, self.y + dy, self.z + v, id, m)
+            let p = self.at(u, dy, v);
+            put(c, p.x, i32::from(p.y), p.z, id, m)
         };
         // Connect four plots to a gravel crossroads, with a covered well beside it.
         for t in -21..=21 {
@@ -33,17 +40,31 @@ impl Village {
                 place(c, w, 0, t, 13, 0);
             }
         }
-        for u in 3i32..=6 {
-            for v in 3i32..=6 {
+        for u in 2..=7 {
+            for v in 2..=7 {
+                if u == 2 || u == 7 || v == 2 || v == 7 {
+                    if raised {
+                        place(c, u, 1, v, 13, 0);
+                    }
+                    continue;
+                }
                 let edge = u == 3 || u == 6 || v == 3 || v == 6;
-                place(c, u, 0, v, if edge { 4 } else { 9 }, 0);
-                place(c, u, -1, v, if edge { 4 } else { 9 }, 0);
+                for dy in -1..=i32::from(raised) {
+                    place(c, u, dy, v, if edge { 4 } else { 9 }, 0);
+                }
+                if raised && edge {
+                    place(c, u, 2, v, 4, 0);
+                }
                 if (u == 3 || u == 6) && (v == 3 || v == 6) {
-                    for y in 1..=3 {
-                        place(c, u, y, v, 85, 0);
+                    for dy in (if raised { 3 } else { 1 })..=3 + i32::from(raised) {
+                        place(c, u, dy, v, 85, 0);
                     }
                 }
-                place(c, u, 4, v, 44, 3);
+                if raised {
+                    place(c, u, 5, v, 4, 0);
+                } else {
+                    place(c, u, 4, v, 44, 3);
+                }
             }
         }
         for (left, side) in [(-17, -1), (7, -1), (-14, 1)] {
@@ -92,15 +113,16 @@ impl Village {
             house(c, 5, 1, 4, 50, 5);
         }
         // An irrigated village wheat plot with a log border.
+        let bed = i32::from(raised);
         for u in 9..=17 {
             for v in 5..=12 {
                 if u == 9 || u == 17 || v == 5 || v == 12 {
-                    place(c, u, 0, v, 17, 0);
+                    place(c, u, bed, v, 17, 0);
                 } else if u == 13 {
-                    place(c, u, 0, v, 9, 0);
+                    place(c, u, bed, v, 9, 0);
                 } else {
-                    place(c, u, 0, v, 60, 7);
-                    place(c, u, 1, v, 59, 7);
+                    place(c, u, bed, v, 60, 7);
+                    place(c, u, bed + 1, v, 59, 7);
                 }
             }
         }

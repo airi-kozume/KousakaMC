@@ -69,6 +69,7 @@ impl Pose {
     }
 }
 struct Avatar {
+    air: i16,
     bed: Option<bed::Sleeper>,
     name: String,
     pose: Pose,
@@ -80,13 +81,16 @@ struct Avatar {
     hand: (i16, i16),
 }
 impl Avatar {
-    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16)) -> Vec<u8> {
+    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16), air: i16) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
         pose.fixed(&mut out);
         out.extend(hand.0.max(0).to_be_bytes());
         out.extend(equipment(id, hand));
+        if air != 300 {
+            out.extend(life::air_packet(id, air));
+        }
         out
     }
 }
@@ -174,9 +178,8 @@ impl Game {
             }
         }
     }
-    pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
-        let positions: Vec<_> = self
-            .avatars
+    fn living_players(&self) -> Vec<crate::world::MobPlayer> {
+        self.avatars
             .lock()
             .unwrap()
             .iter()
@@ -188,7 +191,20 @@ impl Game {
                 look: a.pose.look,
                 name: a.name.clone(),
             })
-            .collect();
+            .collect()
+    }
+    #[cfg(test)]
+    pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
+        let players = self.living_players();
+        self.world.lock().unwrap().spawn_group(
+            &players,
+            self.age.load(std::sync::atomic::Ordering::Relaxed),
+            true,
+            seed,
+        )
+    }
+    pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
+        let positions = self.living_players();
         let mut world = self.world.lock().unwrap();
         match world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>()) {
             Ok(changes) => {
@@ -234,6 +250,16 @@ impl Game {
         }
         if furnace_ticks == 0 {
             return;
+        }
+        if !positions.is_empty() {
+            match getrandom::u64() {
+                Ok(seed) => {
+                    if let Err(e) = self.advance_plants(&mut world, furnace_ticks, day, seed) {
+                        eprintln!("Vegetation tick: {e}");
+                    }
+                }
+                Err(e) => eprintln!("Vegetation randomness: {e}"),
+            }
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
@@ -286,18 +312,50 @@ impl Game {
             }
         }
     }
+    fn advance_plants(&self, world: &mut World, ticks: u32, day: i64, seed: u64) -> Result<()> {
+        for (key, packet) in world.plant_ticks(ticks, day, seed)?.changes {
+            let _ = self.events.send(Event {
+                exclude: None,
+                only: None,
+                column: Some((key, world.revision)),
+                data: packet.into(),
+            });
+        }
+        Ok(())
+    }
+    #[cfg(test)]
+    pub(crate) fn replay_plant_ticks(&self, seed: u64) -> Result<()> {
+        let mut w = self.world.lock().unwrap();
+        self.advance_plants(
+            &mut w,
+            200,
+            self.age.load(std::sync::atomic::Ordering::Relaxed),
+            seed,
+        )
+    }
     pub fn tick(&self, age: i64) {
         self.ticks.store(age, std::sync::atomic::Ordering::Relaxed);
         let mut avatars = self.avatars.lock().unwrap();
         let previous = self.age.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let players: Vec<_> = avatars
             .iter()
-            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone(), a.hand, a.alive, a.bed))
+            .map(|(&id, a)| {
+                (
+                    id,
+                    a.pose,
+                    a.moved,
+                    a.name.clone(),
+                    a.hand,
+                    a.alive,
+                    a.bed,
+                    a.air,
+                )
+            })
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive, bed) in &players {
+            for (id, pose, moved, name, hand, alive, bed, air) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -306,7 +364,7 @@ impl Game {
                     && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose, *hand));
+                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air));
                     if let Some(sleeper) = bed {
                         packet.extend(sleeper.packet(*id));
                     }
@@ -381,19 +439,22 @@ impl Game {
                 && action.in_reach
                 && world.load(p.column())?
                 && world.block(p).0 == 26;
-            let mut updates =
-                if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
-                    Default::default()
-                } else {
-                    let context = (!creative).then_some(SurvivalEdit {
-                        name: &name,
-                        pose: &pose,
-                        selected,
-                        inventory: &mut inv,
-                        mined,
-                    });
-                    world.interact(action, context)?
-                };
+            let mut updates = if bed
+                || world.spawn_egg(&action, &pose, &name, &mut inv, selected)?
+            {
+                Default::default()
+            } else if let Some(result) = world.tend(&action, &pose, &name, &mut inv, selected)? {
+                result
+            } else {
+                let context = (!creative).then_some(SurvivalEdit {
+                    name: &name,
+                    pose: &pose,
+                    selected,
+                    inventory: &mut inv,
+                    mined,
+                });
+                world.interact(action, context)?
+            };
             if inv.slots[selected] != old {
                 updates
                     .correction
@@ -557,6 +618,7 @@ pub async fn run(
                         &avatar.name,
                         &avatar.pose,
                         avatar.hand,
+                        avatar.air,
                     ));
                     if let Some(b) = avatar.bed {
                         init.extend(b.packet(*other));
@@ -564,7 +626,11 @@ pub async fn run(
                     seen.insert(*other);
                 }
             }
+            if !state.creative && inventory.life.air != 300 {
+                init.extend(life::air_packet(id, inventory.life.air));
+            }
             let avatar = Avatar {
+                air: inventory.life.air,
                 bed: None,
                 name: username,
                 pose,
@@ -687,7 +753,7 @@ async fn play_loop(
                     let entities=mobs.update(game,view,id).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
                     if !game.creative {
-                        let packet=survival.tick(inventory,selected,id);
+                        let packet=survival.tick(game,inventory,selected,id,name,*pose).await?;
                         if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                         if inventory.life.health==0 {continue;}
                     }
@@ -786,7 +852,9 @@ async fn play_loop(
                     inventory.life.exert(0.3);
                 }
             }
-            Action::Move(pos, look, grounded) if pos.is_some() || look.is_some() => {
+            Action::Move(pos, look, grounded)
+                if pos.is_some() || look.is_some() || (grounded && survival.fall > 0.) =>
+            {
                 let candidate = Pose {
                     pos: pos.unwrap_or(pose.pos),
                     look: look.unwrap_or(pose.look),
@@ -816,6 +884,40 @@ async fn play_loop(
                         send(out, &packets).await?;
                         *view = next;
                     }
+                    if !game.creative {
+                        survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                        if survival.fall > 0. && game.water_contact(candidate).await?.0 {
+                            survival.fall = 0.;
+                        }
+                        if grounded
+                            && survival.fall > 0.0
+                            && candidate.pos[1] >= 1.
+                            && candidate.pos[1] <= 256.
+                        {
+                            let floor = BlockPos {
+                                x: candidate.pos[0].floor() as i32,
+                                y: (candidate.pos[1] - 0.01).floor() as u8,
+                                z: candidate.pos[2].floor() as i32,
+                            };
+                            let floor_id = game.material(floor, candidate).await?.map(|v| v.0);
+                            if matches!(floor_id, Some(8 | 9)) {
+                                survival.fall = 0.;
+                            } else if floor_id.is_some_and(|id| {
+                                !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 59 | 69 | 75..=77)
+                            }) {
+                                let hit = (survival.fall - 3.).ceil() as i16;
+                                survival.fall = 0.;
+                                if hit > 0 {
+                                    let packet = survival
+                                        .damage(game, id, name, candidate, inventory, hit)
+                                        .await?;
+                                    if !packet.is_empty() {
+                                        send(out, &packet).await?;
+                                    }
+                                }
+                            }
+                        }
+                    }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
                         if let Some(w) = &window
                             && !w.usable(&candidate)
@@ -829,36 +931,6 @@ async fn play_loop(
                             let dx = candidate.pos[0] - pose.pos[0];
                             let dz = candidate.pos[2] - pose.pos[2];
                             inventory.life.exert((dx.hypot(dz) * 0.01) as f32);
-                            survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
-                            if grounded
-                                && survival.fall > 0.0
-                                && candidate.pos[1] >= 1.
-                                && candidate.pos[1] <= 256.
-                            {
-                                let floor = BlockPos {
-                                    x: candidate.pos[0].floor() as i32,
-                                    y: (candidate.pos[1] - 0.01).floor() as u8,
-                                    z: candidate.pos[2].floor() as i32,
-                                };
-                                if game
-                                    .material(floor, candidate)
-                                    .await?
-                                    .is_some_and(|(id, _)| {
-                                        !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 69 | 75..=77)
-                                    })
-                                {
-                                    let hit = (survival.fall - 3.).ceil() as i16;
-                                    survival.fall = 0.;
-                                    if hit > 0 {
-                                        let packet = survival
-                                            .damage(game, id, name, candidate, inventory, hit)
-                                            .await?;
-                                        if !packet.is_empty() {
-                                            send(out, &packet).await?;
-                                        }
-                                    }
-                                }
-                            }
                         }
                         *pose = candidate;
                         let mut avatars = game.avatars.lock().unwrap();
@@ -979,17 +1051,18 @@ async fn play_loop(
                 if !game.creative {
                     let tool = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
                     if status == 0 {
+                        let dig_received = Instant::now();
                         mining = None;
                         let Some(block) = game.material(p, *pose).await? else {
                             continue;
                         };
                         if let Some(ticks) = crate::world::break_ticks(block.0, tool) {
-                            if ticks > 0 {
+                            if ticks > 1 {
                                 mining = Some(Mining {
                                     pos: p,
                                     block,
                                     tool,
-                                    started: Instant::now(),
+                                    started: dig_received,
                                     ticks,
                                 });
                                 continue;
@@ -1000,7 +1073,9 @@ async fn play_loop(
                         && start.pos == p
                         && start.tool == tool
                         && start.started.elapsed()
-                            >= Duration::from_millis(u64::from(start.ticks.saturating_sub(1)) * 50)
+                            >= Duration::from_millis(
+                                u64::from(start.ticks.saturating_sub(1)) * 50 - 20,
+                            )
                     {
                         mined = Some(start.block);
                     }

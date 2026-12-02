@@ -12,6 +12,8 @@ mod mob;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
 pub(crate) use mob::{Mob, MobEvents, MobPlayer};
+mod plants;
+mod random;
 mod sign;
 mod storage;
 mod switch;
@@ -41,6 +43,8 @@ type Tags = HashMap<String, Value>;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "PascalCase")]
 struct Section {
+    #[serde(skip)]
+    plants: u16,
     y: i8,
     blocks: ByteArray,
     data: ByteArray,
@@ -59,6 +63,7 @@ impl Section {
         Self {
             y,
             blocks: array(4096, 0),
+            plants: 0,
             data: array(2048, 0),
             block_light: array(2048, 0),
             sky_light: array(2048, -1),
@@ -121,7 +126,12 @@ impl Column {
             self.height_map.len() == 256 && self.biomes.len() == 256,
             "invalid column arrays"
         );
-        for s in &self.sections {
+        for s in &mut self.sections {
+            s.plants = s
+                .blocks
+                .iter()
+                .filter(|b| matches!(b, 18 | 59 | 60))
+                .count() as u16;
             ensure!(
                 (0..16).contains(&s.y)
                     && s.blocks.len() == 4096
@@ -202,6 +212,12 @@ impl Column {
         };
         let s = &mut self.sections[i];
         let idx = p.index();
+        if matches!(s.blocks[idx], 18 | 59 | 60) {
+            s.plants -= 1;
+        }
+        if matches!(id, 18 | 59 | 60) {
+            s.plants += 1;
+        }
         s.blocks[idx] = id as i8;
         set_nibble(&mut s.data, idx, meta);
         if let Some(add) = &mut s.add {
@@ -603,6 +619,16 @@ impl World {
         Ok(true)
     }
 
+    #[cfg(test)]
+    pub(crate) fn fixture_blocks(&mut self, blocks: &[(BlockPos, u8, u8)]) -> Result<()> {
+        let mut changes = Vec::new();
+        for &(p, id, m) in blocks {
+            self.load(p.column())?;
+            changes.push(interaction::Change::new(p, id, m));
+        }
+        self.commit_blocks(&changes, interaction::Effects::default())?;
+        Ok(())
+    }
     pub fn leave_view(&mut self, player: i32) {
         self.subscriptions.remove(&player);
         self.mob_births.remove(&player);

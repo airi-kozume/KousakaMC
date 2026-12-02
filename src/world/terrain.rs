@@ -1,5 +1,6 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
+mod repair;
 mod structures;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
 use fastnbt::{IntArray, Value};
@@ -11,20 +12,7 @@ pub(super) struct Terrain {
     pub seed: i64,
 }
 
-fn mix(mut n: u64) -> u64 {
-    n ^= n >> 30;
-    n = n.wrapping_mul(0xbf58476d1ce4e5b9);
-    n ^= n >> 27;
-    n = n.wrapping_mul(0x94d049bb133111eb);
-    n ^ (n >> 31)
-}
-struct Draw(u64);
-impl Draw {
-    fn next(&mut self, limit: i32) -> i32 {
-        self.0 = self.0.wrapping_add(0x9e3779b97f4a7c15);
-        (mix(self.0) % limit as u64) as i32
-    }
-}
+use super::random::{Draw, mix};
 fn smooth(t: f64) -> f64 {
     t * t * (3. - 2. * t)
 }
@@ -102,6 +90,9 @@ impl Terrain {
         unreachable!()
     }
     pub(super) fn column(self, key: Coord) -> anyhow::Result<Column> {
+        self.column_layout(key, true)
+    }
+    fn column_layout(self, key: Coord, raised: bool) -> anyhow::Result<Column> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut c = Column {
             x: key.0,
@@ -179,7 +170,7 @@ impl Terrain {
         self.vegetation(&mut c, &villages);
         self.mines(&mut c)?;
         for village in villages {
-            village.build(&mut c);
+            village.build(&mut c, raised);
         }
         Ok(c)
     }

@@ -68,7 +68,14 @@ impl Item {
             1..=124 => self.id as u8,
             _ => return None,
         };
-        Some((block, self.damage as u8 & 15))
+        Some((
+            block,
+            if block == 18 {
+                4 | (self.damage as u8 & 3)
+            } else {
+                self.damage as u8 & 15
+            },
+        ))
     }
 }
 

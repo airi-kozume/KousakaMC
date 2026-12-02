@@ -13,7 +13,27 @@ use tokio::net::TcpListener;
 #[tokio::main]
 async fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
-    let cfg = config::Config::load(args.next().map(PathBuf::from))?;
+    let first = args.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new("--repair-villages")) {
+        let path = args.next().map(PathBuf::from);
+        ensure!(
+            path.is_some() && args.next().is_none(),
+            "usage: kousaka-mc --repair-villages server.toml"
+        );
+        let cfg = config::Config::load(path)?;
+        ensure!(
+            cfg.world.join("level.dat").is_file(),
+            "existing world required"
+        );
+        return world::World::open_generated(
+            &cfg.world,
+            None,
+            cfg.world_generator,
+            cfg.world_seed,
+        )?
+        .repair_villages();
+    }
+    let cfg = config::Config::load(first.map(PathBuf::from))?;
     ensure!(args.next().is_none(), "usage: kousaka-mc [server.toml]");
     let listener = TcpListener::bind(cfg.bind).await?;
     let addr = listener.local_addr()?;

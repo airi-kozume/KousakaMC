@@ -56,6 +56,8 @@ Crafting tables advertise type 1, the title Crafting and nine slots in 64. The i
 
 The server handles attacks in 07, emits 08 for health/food/saturation, and exchanges 09 for a dead Survival player's respawn. Nearby clients receive entity status 26 for hurt and death. Food use begins with 0F face 255 and may be cancelled with 0E status 5. Eating completion is reported through status 9 on the eating player.
 
+An underwater player and tracking peers receive the remaining air as signed-short metadata index 1 in packet 28. The normal surface value is 300 ticks. The Survival TCP replay tracks air exhaustion, the diver’s 08 health update, the observer’s hurt status and air restoration after surfacing. A newly tracking peer receives the current air value.
+
 Packet 18 spawns a pig with entity ID, type 90, three fixed-point coordinates, body yaw, pitch, head yaw and terminated metadata. The black-box reference returned entries 0 (flags byte), 1 (air short 300), 8 (effect color int), 12 (age int) and 16 (saddle byte). Walking pigs use 1F or 21. Larger corrections use 22, hurt and death use 26, and departing entities use 1D.
 
 The original server sends eye height as Java's float `1.62F` promoted to a double. At saved feet Y=4 the 0D stance is 5.620000004768372. Using the double literal 1.62 puts the genuine client's reconstructed feet below the floor. A fresh reference flat-world player began at feet 5.620000004768372 before settling onto Y=4.

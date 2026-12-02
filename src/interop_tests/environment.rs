@@ -1,0 +1,326 @@
+//! Multiplayer reproductions for water, vegetation and light-dependent spawning.
+use super::*;
+use crate::{
+    config::Mode,
+    inventory::{Item, PlayerState},
+    play::Pose,
+    world::{BlockPos, World},
+};
+
+fn p(x: i32, y: u8, z: i32) -> BlockPos {
+    BlockPos { x, y, z }
+}
+fn supplies(w: &World, name: &str, pos: [f64; 3], items: &[(i16, i8, i16)]) -> Result<()> {
+    let mut inv = PlayerState::empty();
+    for (i, &(id, n, m)) in items.iter().enumerate() {
+        inv.slots[36 + i] = Some(Item::new(id, n, m));
+    }
+    w.save_player(name, &Pose { pos, look: [0.; 2] }, &inv)
+}
+
+#[tokio::test]
+async fn water_landing_drowning_and_resurfacing() -> Result<()> {
+    timeout(Duration::from_secs(47), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.fixture_blocks(&(4..=6).map(|y| (p(10, y, 8), 9, 0)).collect::<Vec<_>>())?;
+            supplies(&world, "diver", [9.5, 14., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Observer").await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        for y in (5..14).rev() {
+            a.step([10.5, y as f64, 8.5], false).await?;
+        }
+        a.step([10.5, 4., 8.5], true).await?;
+        let start = std::time::Instant::now();
+        a.fence().await?;
+        assert_eq!(a.vitals.unwrap().0, 20);
+        assert_eq!(a.health().await?.0, 18);
+        assert!((15.3..17.0).contains(&start.elapsed().as_secs_f64()));
+        b.status(a.entity, 2).await?;
+        assert_eq!(a.health().await?.0, 16);
+        a.step([10.5, 6., 8.5], false).await?;
+        b.field(a.entity, 1, 300).await?;
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        a.fence().await?;
+        game.stop().await?;
+        let world = World::open(dir.path())?;
+        let (_, state) = world.player("diver")?.unwrap();
+        assert_eq!((state.life.health, state.life.air), (16, 300));
+        Ok(())
+    })
+    .await?
+}
+async fn held(peer: &mut Peer, slot: u8, item: i16, damage: i16) -> Result<()> {
+    peer.hotbar = item;
+    peer.hotbar_damage = damage;
+    peer.socket.write_all(&[0x10, 0, slot]).await?;
+    peer.fence().await
+}
+#[tokio::test]
+async fn harvest_sow_grow_and_shear_across_a_chunk_edge() -> Result<()> {
+    timeout(Duration::from_secs(55), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(13, 3, 8), 9, 0),
+                (p(12, 3, 8), 60, 7),
+                (p(12, 4, 8), 59, 7),
+                (p(15, 4, 9), 17, 0),
+                (p(16, 4, 9), 18, 2),
+                (p(16, 5, 9), 18, 2),
+                (p(15, 4, 11), 17, 0),
+                (p(16, 4, 11), 18, 0),
+                (p(15, 5, 11), 18, 0),
+                (p(17, 4, 8), 18, 4),
+                (p(14, 4, 7), 18, 2),
+            ])?;
+            supplies(
+                &w,
+                "farmer",
+                [13.5, 4., 9.5],
+                &[
+                    (292, 1, 0),
+                    (295, 2, 0),
+                    (351, 1, 15),
+                    (359, 1, 0),
+                    (258, 1, 0),
+                ],
+            )?;
+            supplies(&w, "helper", [14.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        a.dig(12, 4, 8).await?;
+        b.expect_change([12, 4, 8], 0, 0).await?;
+        b.spawned_item((296, 1, 0)).await?;
+        a.use_face(13, 3, 9, 1).await?;
+        b.expect_change([13, 3, 9], 60, 0).await?;
+        held(&mut a, 1, 295, 0).await?;
+        a.use_face(13, 3, 9, 1).await?;
+        b.expect_change([13, 4, 9], 59, 0).await?;
+        held(&mut a, 2, 351, 15).await?;
+        a.use_face(13, 4, 9, 1).await?;
+        b.expect_change([13, 4, 9], 59, 7).await?;
+        held(&mut a, 1, 295, 0).await?;
+        a.use_face(12, 3, 8, 1).await?;
+        b.expect_change([12, 4, 8], 59, 0).await?;
+        held(&mut a, 3, 359, 0).await?;
+        a.dig(14, 4, 7).await?;
+        b.expect_change([14, 4, 7], 0, 0).await?;
+        b.spawned_item((18, 1, 2)).await?;
+        held(&mut a, 5, -1, 0).await?;
+        a.dig(15, 5, 11).await?;
+        tokio::time::sleep(Duration::from_millis(275)).await;
+        a.dig_status(15, 5, 11, 2).await?;
+        b.expect_change([15, 5, 11], 0, 0).await?;
+        held(&mut a, 4, 258, 0).await?;
+        a.dig(15, 4, 9).await?;
+        tokio::time::sleep(Duration::from_millis(620)).await;
+        a.dig_status(15, 4, 9, 2).await?;
+        b.expect_change([15, 4, 9], 0, 0).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        // Replay random ticks from a recorded sequence through the normal broadcast path.
+        for seed in 0..300 {
+            game.state
+                .upgrade()
+                .unwrap()
+                .replay_plant_ticks(12529 + seed)?;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([16, 4, 9], 0, 0).await?;
+            peer.expect_change([12, 4, 8], 59, 1).await?;
+            peer.expect_change([13, 3, 9], 60, 7).await?;
+        }
+        game.stop().await?;
+        let mut w = World::open(dir.path())?;
+        w.load((1, 0))?;
+        assert_eq!(w.block(p(16, 4, 9)).0, 0);
+        assert_eq!(w.block(p(16, 4, 11)), (18, 0));
+        assert_eq!(w.block(p(17, 4, 8)), (18, 4));
+        let (_, inv) = w.player("farmer")?.unwrap();
+        assert_eq!(inv.slots[36].as_ref().unwrap().damage, 1);
+        assert_eq!(inv.slots[39].as_ref().unwrap().damage, 1);
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn daylight_cave_spawns_use_the_light_at_each_birth() -> Result<()> {
+    timeout(Duration::from_secs(49), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut roof = Vec::new();
+            // Both bays have an opaque roof. The eastern bay has floor torches
+            // every four blocks, so even its darkest walkable tile is bright.
+            for x in 32..=79 {
+                for z in -16..=31 {
+                    roof.push((p(x, 8, z), 4, 0));
+                    if x >= 56 && x % 4 == 0 && z % 4 == 0 {
+                        roof.push((p(x, 4, z), 50, 5));
+                    }
+                }
+            }
+            w.fixture_blocks(&roof)?;
+            w.save_time(6000)?;
+            for name in ["scout", "witness"] {
+                supplies(&w, name, [25.5, 4., 8.5], &[])?;
+            }
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_LIGHT_FIXTURE") {
+            let dest = std::path::PathBuf::from(dest);
+            std::fs::create_dir(&dest)?;
+            std::fs::create_dir(dest.join("region"))?;
+            std::fs::copy(dir.path().join("level.dat"), dest.join("level.dat"))?;
+            for entry in std::fs::read_dir(dir.path().join("region"))? {
+                let entry = entry?;
+                std::fs::copy(entry.path(), dest.join("region").join(entry.file_name()))?;
+            }
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.world = dir.path().to_owned();
+        cfg.view_distance = 4;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = false;
+        let game = Running::listen(cfg).await?;
+        let mut a = Peer::join(game.addr, "Scout").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        assert!(a.at(60, 4, 8).light >= 8 && b.at(60, 4, 8).light >= 8);
+        for seed in 0..100 {
+            game.state.upgrade().unwrap().replay_hostile_spawns(seed)?;
+        }
+        let mut checked = std::collections::HashSet::new();
+        while checked.len() < 4 {
+            let m = a.mob().await?;
+            let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+            assert!(matches!(m.kind, 50..=52 | 54));
+            let seen = a.at(x, y as u8, z);
+            assert!(
+                seen.sky.max(seen.light) <= 7,
+                "midday mob {} spawned at {x},{y},{z} with sky {}, block {}",
+                m.kind,
+                seen.sky,
+                seen.light
+            );
+            assert!(
+                x < 56 && y == 4,
+                "unexpected birth outside dark bay at {x},{y},{z}"
+            );
+            checked.insert(m.id);
+        }
+        while !checked.is_empty() {
+            checked.remove(&b.mob().await?.id);
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn craft_a_hoe_shears_and_bone_meal_in_survival() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(9, 4, 8), 58, 0)])?;
+            supplies(
+                &w,
+                "maker",
+                [8.5, 4., 8.5],
+                &[(5, 2, 0), (280, 2, 0), (265, 2, 0), (352, 1, 0)],
+            )?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Maker").await?;
+        let (w, _) = a.open_container([9, 4, 8], 1, 9).await?;
+        let mut seq = 0;
+        for (source, id, target) in [(37, 5, [1, 2]), (38, 280, [4, 7]), (39, 265, [3, 5])] {
+            seq += 1;
+            assert!(a.click(w, source, seq, Some((id, 2, 0)), false).await?.0);
+            for cell in target {
+                seq += 1;
+                assert!(a.click(w, cell, seq, None, true).await?.0);
+            }
+            let result = match id {
+                280 => 290,
+                265 => 359,
+                _ => continue,
+            };
+            seq += 1;
+            assert_eq!(
+                a.click(w, 0, seq, Some((result, 1, 0)), false).await?.2,
+                Some((result, 1, 0))
+            );
+            seq += 1;
+            assert!(a.click(w, source, seq, None, false).await?.0);
+        }
+        seq += 1;
+        assert!(a.click(w, 40, seq, Some((352, 1, 0)), false).await?.0);
+        seq += 1;
+        assert!(a.click(w, 2, seq, None, false).await?.0);
+        seq += 1;
+        assert_eq!(
+            a.click(w, 0, seq, Some((351, 3, 15)), false).await?.2,
+            Some((351, 3, 15))
+        );
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn noon_burns_an_exposed_zombie_and_spares_a_torch_lit_shelter() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open(dir.path())?;
+            let mut cage = vec![(p(7, 6, 8), 4, 0), (p(7, 5, 9), 50, 4)];
+            for x in [7, 11] {
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    for y in 4..=5 {
+                        if (x + dx, y, 8 + dz) != (7, 5, 9) {
+                            cage.push((p(x + dx, y, 8 + dz), 20, 0));
+                        }
+                    }
+                }
+            }
+            w.fixture_blocks(&cage)?;
+            w.save_time(18000)?;
+        }
+        let game = Running::with_operators(dir.path(), &["Keeper"]).await?;
+        let mut k = Peer::join(game.addr, "Keeper").await?;
+        let mut observer = Peer::join(game.addr, "Witness").await?;
+        k.select(383, 54).await?;
+        let mut ids = Vec::new();
+        for x in [7, 11] {
+            k.use_face(x, 3, 8, 1).await?;
+            let m = k.mob().await?;
+            assert_eq!((m.kind, m.meta[&0] & 1), (54, 0));
+            assert_eq!(observer.mob().await?.id, m.id);
+            ids.push(m.id);
+        }
+        assert!(observer.at(7, 4, 8).light >= 11);
+        k.chat("/time set 6000").await?;
+        observer.field(ids[1], 0, 1).await?;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        let mut late = Peer::join(game.addr, "Visitor").await?;
+        let mut fields = std::collections::HashMap::new();
+        for _ in 0..2 {
+            let m = late.mob().await?;
+            fields.insert(m.id, m.meta[&0] & 1);
+        }
+        assert_eq!((fields[&ids[0]], fields[&ids[1]]), (0, 1));
+        game.stop().await
+    })
+    .await?
+}
