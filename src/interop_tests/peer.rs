@@ -38,6 +38,9 @@ pub(super) struct Peer {
     pub(super) initial_time: i64,
     pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
+    hotbar_damage: i16,
+    pigs: Vec<PeerMob>,
+    movement: HashMap<i32, [i32; 3]>,
     pub(super) pos: [f64; 3],
 }
 impl Peer {
@@ -105,13 +108,14 @@ impl Peer {
         assert!((stance - y - 1.62).abs() < 0.001);
         skip(&mut s, 9).await?;
         let mut hotbar = -1;
+        let mut hotbar_damage = 0;
         for slot in 0..45 {
             assert_eq!(s.read_u8().await?, 0x67);
             assert_eq!(s.read_u8().await?, 0);
             assert_eq!(s.read_i16().await?, slot);
-            let item = read_stack(&mut s).await?.map_or(-1, |s| s.0);
+            let item = read_stack(&mut s).await?;
             if slot == 36 {
-                hotbar = item;
+                (hotbar, hotbar_damage) = item.map_or((-1, 0), |s| (s.0, s.2));
             }
         }
         Ok(Self {
@@ -127,6 +131,9 @@ impl Peer {
             vitals,
             initial_time: initial_time.expect("login time packet"),
             hotbar,
+            hotbar_damage,
+            pigs: vec![],
+            movement: HashMap::new(),
             pos: [x, y, z],
         })
     }
@@ -204,7 +211,11 @@ impl Peer {
                     }
                 }
                 5 => skip(&mut self.socket, 10).await?,
-                0x22 => skip(&mut self.socket, 18).await?,
+                0x22 => self.read_movement().await?,
+                0x18 => {
+                    let pig = self.read_mob().await?;
+                    self.pigs.push(pig);
+                }
                 0x1d => skip(&mut self.socket, 4).await?,
                 _ => anyhow::bail!("unexpected packet {id:#x}"),
             }
@@ -259,6 +270,7 @@ impl Peer {
         assert_eq!(read_stack(&mut self.socket).await?, Some((id, n, damage)));
         if slot == 36 {
             self.hotbar = id;
+            self.hotbar_damage = damage;
         }
         Ok(())
     }
@@ -274,7 +286,8 @@ impl Peer {
         packet.push(face);
         packet.extend(self.hotbar.to_be_bytes());
         if self.hotbar >= 0 {
-            packet.extend([1, 0, 0]);
+            packet.push(1);
+            packet.extend(self.hotbar_damage.to_be_bytes());
             if tagged(self.hotbar) {
                 packet.extend((-1i16).to_be_bytes());
             }
@@ -572,6 +585,84 @@ impl Peer {
             self.packet(0x26).await?;
             self.statuses
                 .push((self.socket.read_i32().await?, self.socket.read_u8().await?));
+        }
+    }
+}
+
+#[derive(Debug)]
+pub(super) struct PeerMob {
+    pub id: i32,
+    pub kind: u8,
+    pub pos: [i32; 3],
+    pub meta: HashMap<u8, i32>,
+}
+impl Peer {
+    async fn read_mob(&mut self) -> Result<PeerMob> {
+        let id = self.socket.read_i32().await?;
+        let kind = self.socket.read_u8().await?;
+        let pos = [
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+        ];
+        skip(&mut self.socket, 3).await?;
+        let mut meta = HashMap::new();
+        loop {
+            let header = self.socket.read_u8().await?;
+            if header == 127 {
+                break;
+            }
+            let val = match header >> 5 {
+                0 => i32::from(self.socket.read_i8().await?),
+                1 => i32::from(self.socket.read_i16().await?),
+                2 => self.socket.read_i32().await?,
+                t => anyhow::bail!("unexpected mob metadata type {t}"),
+            };
+            meta.insert(header & 31, val);
+        }
+        self.movement.insert(id, pos);
+        Ok(PeerMob {
+            id,
+            kind,
+            pos,
+            meta,
+        })
+    }
+    pub(super) async fn mob(&mut self) -> Result<PeerMob> {
+        if self.pigs.is_empty() {
+            self.packet(0x18).await?;
+            let p = self.read_mob().await?;
+            self.pigs.push(p);
+        }
+        Ok(self.pigs.remove(0))
+    }
+    async fn read_movement(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let pos = [
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+        ];
+        skip(&mut self.socket, 2).await?;
+        self.movement.insert(id, pos);
+        Ok(())
+    }
+    pub(super) async fn east_of(&mut self, id: i32, x: i32) -> Result<()> {
+        while !self.movement.get(&id).is_some_and(|p| p[0] >= x) {
+            self.packet(0x22).await?;
+            self.read_movement().await?;
+        }
+        Ok(())
+    }
+    pub(super) async fn drop_of_kind(&mut self, kind: i16) -> Result<(i32, i8, [i32; 3])> {
+        loop {
+            if let Some(i) = self.drops.iter().position(|v| v.stack.0 == kind) {
+                let d = self.drops.remove(i);
+                return Ok((d.id, d.stack.1, d.pos));
+            }
+            self.packet(0x15).await?;
+            let d = self.read_drop().await?;
+            self.drops.push(d);
         }
     }
 }

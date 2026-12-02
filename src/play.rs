@@ -4,6 +4,7 @@ use action::{Action, action};
 pub use life::Life;
 mod admin;
 mod ground;
+mod mob;
 mod window;
 use crate::{
     inventory::{Item, PlayerState, slot_packet, window_items},
@@ -160,17 +161,17 @@ impl Game {
             }
         }
     }
-    pub fn simulate(&self, ticks: i32, furnace_ticks: u32) {
+    pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
         let positions: Vec<_> = self
             .avatars
             .lock()
             .unwrap()
             .values()
             .filter(|a| a.alive)
-            .map(|a| a.pose.pos)
+            .map(|a| (a.pose.pos, a.hand.0))
             .collect();
         let mut world = self.world.lock().unwrap();
-        match world.switch_ticks(ticks, &positions) {
+        match world.switch_ticks(ticks, &positions.iter().map(|p| p.0).collect::<Vec<_>>()) {
             Ok(changes) => {
                 for (key, packet) in changes.changes {
                     let _ = self.events.send(Event {
@@ -185,6 +186,9 @@ impl Game {
         }
         if furnace_ticks == 0 {
             return;
+        }
+        if let Err(e) = world.step_pigs(furnace_ticks, &positions, clock) {
+            eprintln!("Pig tick: {e}");
         }
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
@@ -295,14 +299,18 @@ impl Game {
                 yaw: pose.look[0],
                 in_reach: pose.reaches(p),
             };
-            let context = (!creative).then_some(SurvivalEdit {
-                name: &name,
-                pose: &pose,
-                selected,
-                inventory: &mut inv,
-                mined,
-            });
-            let mut updates = world.interact(action, context)?;
+            let mut updates = if world.pig_egg(&action, &pose, &name, &mut inv, selected)? {
+                Default::default()
+            } else {
+                let context = (!creative).then_some(SurvivalEdit {
+                    name: &name,
+                    pose: &pose,
+                    selected,
+                    inventory: &mut inv,
+                    mined,
+                });
+                world.interact(action, context)?
+            };
             if inv.slots[selected] != old {
                 updates
                     .correction
@@ -518,6 +526,7 @@ async fn play_loop(
     let mut selected = 36;
     let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
+    let mut mobs = mob::MobView::default();
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
@@ -561,6 +570,8 @@ async fn play_loop(
                     if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                 }
                 _=pickups.tick()=>{
+                    let entities=mobs.update(game,view).await?;
+                    if !entities.is_empty(){send(out,&entities).await?;}
                     if !game.creative {
                         let packet=survival.tick(inventory,selected,id);
                         if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
@@ -621,7 +632,20 @@ async fn play_loop(
             }
             Action::Attack(target) => {
                 let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
-                if game.attack(id, target, held) {
+                let hit = if target < -1 {
+                    mob::attack(game, *pose, target, held).await?
+                } else {
+                    game.attack(id, target, held)
+                };
+                if hit && !game.creative {
+                    if crate::world::wear_in_combat(&mut inventory.slots[selected]) {
+                        send(
+                            out,
+                            &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
+                        )
+                        .await?;
+                        game.equip(id, inventory.slots[selected].as_ref());
+                    }
                     inventory.life.exert(0.3);
                 }
             }
@@ -930,6 +954,7 @@ async fn play_loop(
                     window = None;
                     rejected = None;
                     ground = Default::default();
+                    mobs = Default::default();
                     send(out, &packet).await?;
                 } else {
                     send(out, &pose.correction()).await?;

@@ -103,7 +103,7 @@ pub async fn serve<P: Provider>(
             } else {
                 0
             };
-            simulation.simulate((age - previous) as i32, heat);
+            simulation.simulate((age - previous) as i32, heat, age);
             previous = age;
         }
     });

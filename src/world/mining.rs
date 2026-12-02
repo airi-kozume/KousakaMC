@@ -86,6 +86,12 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> Option<Item> {
 }
 
 pub(super) fn wear_tool(slot: &mut Option<Item>) -> bool {
+    wear(slot, 2, 1)
+}
+pub fn wear_in_combat(slot: &mut Option<Item>) -> bool {
+    wear(slot, 1, 2)
+}
+fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
     let Some(item) = slot else {
         return false;
     };
@@ -100,9 +106,9 @@ pub(super) fn wear_tool(slot: &mut Option<Item>) -> bool {
     item.damage = item
         .damage
         .saturating_add(if matches!(item.id, 267 | 268 | 272 | 276 | 283) {
-            2
+            sword
         } else {
-            1
+            other
         });
     if item.damage > max {
         *slot = None;

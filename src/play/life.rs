@@ -242,13 +242,7 @@ impl Game {
         {
             return false;
         }
-        let amount = match held {
-            268 | 283 => 4,
-            272 => 5,
-            267 => 6,
-            276 => 7,
-            _ => 1,
-        };
+        let amount = melee_damage(held);
         b.hits.try_send(amount).is_ok()
     }
 }
@@ -311,5 +305,15 @@ impl Game {
         }
         *state = next;
         Ok((spawn, view, out))
+    }
+}
+
+pub(super) fn melee_damage(held: i16) -> i16 {
+    match held {
+        268 | 283 => 4,
+        272 => 5,
+        267 => 6,
+        276 => 7,
+        _ => 1,
     }
 }

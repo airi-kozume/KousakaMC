@@ -54,3 +54,5 @@ Login carries the actual world game mode. Survival uses mode 0, four false abili
 Crafting tables advertise type 1, the title Crafting and nine slots in 64. The inventory snapshot includes the output at index 0, nine personal input slots, the main bag and the hotbar. The reference accepted the predicted wooden pickaxe result in a 66 click.
 
 The server handles attacks in 07, emits 08 for health/food/saturation, and exchanges 09 for a dead Survival player's respawn. Nearby clients receive entity status 26 for hurt and death. Food use begins with 0F face 255 and may be cancelled with 0E status 5. Eating completion is reported through status 9 on the eating player.
+
+Packet 18 spawns a pig with entity ID, type 90, three fixed-point coordinates, body yaw, pitch, head yaw and terminated metadata. The black-box reference returned entries 0 (flags byte), 1 (air short 300), 8 (effect color int), 12 (age int) and 16 (saddle byte). Moving pigs use 22, hurt and death use 26, and departing entities use 1D.

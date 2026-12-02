@@ -163,3 +163,75 @@ async fn eat_bread_cancel_a_meal_and_take_fall_damage() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
+        let mut b = Peer::join(game.addr, "Farmer").await?;
+        a.travel([14.5, 4., 8.5], false).await?;
+        b.travel([18.5, 4., 8.5], false).await?;
+        a.select(383, 90).await?;
+        a.use_face(15, 3, 8, 1).await?;
+        let pig = a.mob().await?;
+        let observed = b.mob().await?;
+        assert_eq!((pig.kind, pig.pos), (90, [496, 128, 272]));
+        assert_eq!(
+            pig.meta,
+            std::collections::HashMap::from([(0, 0), (1, 300), (8, 0), (12, 0), (16, 0)])
+        );
+        assert_eq!((observed.id, observed.pos), (pig.id, pig.pos));
+        b.select(296, 0).await?;
+        for peer in [&mut a, &mut b] {
+            peer.east_of(pig.id, 16 * 32).await?;
+        }
+        b.select(3, 0).await?;
+        a.select(276, 0).await?;
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
+        let mut b = Peer::join(game.addr, "Farmer").await?;
+        let pig = a.mob().await?;
+        let watched = b.mob().await?;
+        assert_eq!((pig.id, pig.pos), (watched.id, watched.pos));
+        assert!(pig.pos[0] >= 512);
+        a.attack(pig.id).await?;
+        for peer in [&mut a, &mut b] {
+            peer.status(pig.id, 2).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Breeder").await?;
+        let mut b = Peer::join(game.addr, "Farmer").await?;
+        let mut c = Peer::join(game.addr, "Guest").await?;
+        c.travel([14.5, 4., 10.5], false).await?;
+        let pig = a.mob().await?;
+        assert_eq!(b.mob().await?.id, pig.id);
+        assert_eq!(c.mob().await?.id, pig.id);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        a.attack(pig.id).await?;
+        for peer in [&mut a, &mut b, &mut c] {
+            peer.status(pig.id, 3).await?;
+        }
+        let pork = a.drop_of_kind(319).await?;
+        assert!((1..=3).contains(&pork.1));
+        assert_eq!(b.drop_of_kind(319).await?, pork);
+        assert_eq!(c.drop_of_kind(319).await?, pork);
+        c.travel(pork.2.map(|n| n as f64 / 32.), false).await?;
+        let collector = c.entity;
+        for peer in [&mut a, &mut b, &mut c] {
+            peer.collected(pork.0, collector).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut c = Peer::join(game.addr, "Guest").await?;
+        assert_eq!(
+            c.click(0, 36, 1, Some((319, pork.1, 0)), false).await?.2,
+            Some((319, pork.1, 0))
+        );
+        game.stop().await
+    })
+    .await?
+}

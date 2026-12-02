@@ -38,3 +38,5 @@ Survival now has empty starter inventories, restricted Creative actions, timed b
 Three-by-three personal crafting-table windows, selected tool recipes and mining-tool wear now have multiplayer coverage. Closing a table releases leftover ingredients as native item entities. Damage, health, hunger and respawn are the next Survival systems.
 
 Two-player reference and three-client regression runs cover basic unarmored player combat, regeneration, death, dropped inventory and Overworld respawn. The suite also exercises timed eating, cancellation and fall damage. Remaining work includes armor, critical hits, movement and collision, AI, environmental damage and the full food and loot tables.
+
+The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. Continue with additional species, pathfinding, environmental interactions and natural spawning.

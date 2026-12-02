@@ -42,6 +42,7 @@ class ReferencePlayer:
         self.players = {}
         self.status = {}
         self.respawns = []
+        self.mobs = {}
         self.position = None
         self.send(b"\x02" + string(f"{name};localhost:{port}"))
         assert self.read(1) == b"\x02" and self.text() == "-"
@@ -81,10 +82,24 @@ class ReferencePlayer:
             return (item, count, damage)
         return None
 
+    def metadata(self):
+        fields = {}
+        while True:
+            header, = self.unpack(">B")
+            if header == 127:
+                return fields
+            kind, slot = header >> 5, header & 31
+            if kind == 4:
+                fields[slot] = self.text()
+            elif kind == 5:
+                fields[slot] = self.slot()
+            else:
+                fields[slot] = self.unpack({0: ">b", 1: ">h", 2: ">i", 3: ">f", 6: ">iii"}[kind])
+
     def packet(self):
         packet, = self.unpack(">B")
-        sizes = {4: 8, 5: 10, 6: 12, 18: 5, 28: 10,
-                 29: 4, 30: 4, 31: 7, 32: 6, 33: 9, 34: 18, 35: 5,
+        sizes = {4: 8, 5: 10, 6: 12, 18: 5, 26: 18, 28: 10,
+                 29: 4, 30: 4, 32: 6, 35: 5,
                  43: 8, 50: 9, 54: 12, 61: 17,
                  200: 5, 202: 4}
         if packet in sizes:
@@ -109,19 +124,25 @@ class ReferencePlayer:
         elif packet == 38:
             eid, status = self.unpack(">ib")
             self.status[eid] = status
+        elif packet == 24:
+            eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
+            self.mobs[eid] = (kind, (x, y, z), self.metadata())
+        elif packet in (31, 33, 34):
+            eid, = self.unpack(">i")
+            if packet == 34:
+                coords = self.unpack(">iii")
+            else:
+                delta = self.unpack(">bbb")
+                old = self.mobs.get(eid, (0, (0, 0, 0), {}))[1]
+                coords = tuple(a+b for a, b in zip(old, delta))
+            if packet != 31:
+                self.read(2)
+            if eid in self.mobs:
+                kind, _, meta = self.mobs[eid]
+                self.mobs[eid] = kind, coords, meta
         elif packet == 40:
             self.read(4)
-            while True:
-                header, = self.unpack(">B")
-                if header == 127:
-                    break
-                field_type = header >> 5
-                if field_type == 4:
-                    self.text()
-                elif field_type == 5:
-                    self.slot()
-                else:
-                    self.read({0: 1, 1: 2, 2: 4, 3: 4, 6: 12}[field_type])
+            self.metadata()
         elif packet == 13:
             x, stance, y, z, yaw, pitch, ground = self.unpack(">ddddffB")
             self.position = (math.floor(x), math.floor(z))
@@ -186,8 +207,8 @@ class ReferencePlayer:
                 raise TimeoutError(f"seed 12529, actions={self.actions}, changes={self.changes}")
             self.packet()
 
-    def select(self, item, slot=36, count=1):
-        packet = b"\x6b" + struct.pack(">hhBh", slot, item, count, 0)
+    def select(self, item, slot=36, count=1, damage=0):
+        packet = b"\x6b" + struct.pack(">hhBh", slot, item, count, damage)
         if 267 <= item <= 279:
             packet += struct.pack(">h", -1)
         self.send(packet)
@@ -202,9 +223,9 @@ class ReferencePlayer:
         assert self.acks[w, seq] == 1, self.actions
 
 
-    def use(self, p, face, item):
+    def use(self, p, face, item, damage=0):
         self.actions.append(("use", p, face, item))
-        self.send(b"\x0f" + struct.pack(">iBiBhBh", *p, face, item, 1, 0))
+        self.send(b"\x0f" + struct.pack(">iBiBhBh", *p, face, item, 1, damage))
 
     def dig(self, p):
         self.actions.append(("dig", p))
@@ -230,10 +251,15 @@ class ReferencePlayer:
         self.wait(lambda: all(self.block(p) == val for p, val in state.items()))
 
     def close(self):
+        if self.done.is_set():
+            return
         self.done.set()
         if self.heartbeat is not None:
             self.heartbeat.join()
-        self.send(b"\xff" + string("QA complete"))
+        try:
+            self.send(b"\xff" + string("QA complete"))
+        except OSError:
+            pass
         self.input.close()
         self.socket.close()
 
@@ -409,6 +435,36 @@ def multiplayer_combat(port, attacker):
         victim.send(b"\x09" + struct.pack(">ibbH", 0, 1, 0, 256) + string("flat"))
         victim.wait(lambda: victim.respawns and victim.health[0] == 20)
         print(f"lethal melee and respawn {victim.respawns[-1]}, restored health and food {victim.health}", flush=True)
+        victim.close()
+        attacker.send(b"\x03" + string("/gamemode QA 1"))
+        attacker.wait(lambda: attacker.mode == 1)
+        attacker.send(b"\x10" + struct.pack(">h", 0))
+        attacker.select(383, damage=90)
+        x, z = attacker.position
+        base = (x+1, 3, z+1)
+        attacker.use(base, 1, 383, damage=90)
+        center = ((base[0]*32)+16, 128, (base[2]*32)+16)
+        attacker.wait(lambda: any(v[0] == 90 and v[1] == center for v in attacker.mobs.values()))
+        pig, data = next((i, v) for i, v in attacker.mobs.items() if v[0] == 90 and v[1] == center)
+        print(f"pig egg 383:90 -> mob type 90 at {center}, metadata {data[2]}",flush=True)
+        attacker.select(296)
+        attacker.send(b"\x0b" + struct.pack(">ddddB", x+5.5, 4, 5.62, z+1.5, 1))
+        attacker.wait(lambda: attacker.mobs[pig][1][0] > center[0]+32, seconds=12)
+        print(f"pig approached player holding wheat, moved east by {(attacker.mobs[pig][1][0]-center[0])/32:.2f} blocks",flush=True)
+        attacker.select(276)
+        attacker.send(b"\x03" + string("/gamemode QA 0"))
+        attacker.wait(lambda: attacker.mode == 0)
+        hit = b"\x07" + struct.pack(">iiB", attacker.entity, pig, 1)
+        attacker.send(hit)
+        attacker.wait(lambda: attacker.status.get(pig)==2)
+        until = time.monotonic() + .75
+        attacker.wait(lambda: time.monotonic() >= until)
+        px, py, pz = (coord/32 for coord in attacker.mobs[pig][1])
+        attacker.send(b"\x0b" + struct.pack(">ddddB", px, 4, 5.62, pz+1, 1))
+        attacker.send(hit)
+        attacker.wait(lambda: attacker.status.get(pig)==3)
+        attacker.wait(lambda: any(d[0][0]==319 for d in attacker.drops.values()))
+        print("two diamond-sword hits killed the pig and produced raw pork",flush=True)
     finally:
         victim.close()
 
@@ -426,7 +482,7 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
-            "level-seed=12529\ngamemode=1\nview-distance=3\nspawn-animals=false\n"
+            "level-seed=12529\ngamemode=1\nview-distance=3\nspawn-animals=true\n"
             "spawn-monsters=false\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:

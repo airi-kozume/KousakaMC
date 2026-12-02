@@ -4,7 +4,7 @@ use crate::{
     inventory::{Item, PlayerState},
     play::Pose,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Result, ensure};
 use fastnbt::Value;
 
 #[derive(Clone)]
@@ -81,7 +81,7 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
     }))
 }
 impl Column {
-    fn entities(&mut self) -> Result<&mut Vec<Value>> {
+    pub(super) fn entities(&mut self) -> Result<&mut Vec<Value>> {
         match self
             .extra
             .entry("Entities".into())
@@ -114,16 +114,25 @@ impl Column {
 }
 
 impl World {
+    pub(super) fn entity_id(&mut self) -> i32 {
+        let id = self.next_drop_id;
+        self.next_drop_id = self.next_drop_id.checked_sub(1).unwrap_or(-2);
+        id
+    }
+    pub(super) fn entity_removed(&mut self, key: Coord, index: usize) {
+        if let Some(items) = self.ground.get_mut(&key) {
+            for item in items.iter_mut().filter(|i| i.index > index) {
+                item.index -= 1;
+            }
+        }
+    }
     pub(super) fn index_ground(&mut self, key: Coord, col: &Column) -> Result<()> {
         if let Some(Value::List(entities)) = col.extra.get("Entities") {
             for (index, v) in entities.iter().enumerate() {
                 if let Some(item) = parse(v, index, self.next_drop_id)?
                     && item.column() == key
                 {
-                    self.next_drop_id = self
-                        .next_drop_id
-                        .checked_sub(1)
-                        .context("entity IDs exhausted")?;
+                    self.entity_id();
                     self.ground.entry(key).or_default().push(item);
                 }
             }
@@ -138,11 +147,7 @@ impl World {
         item: Item,
         delay: i16,
     ) {
-        let id = self.next_drop_id;
-        self.next_drop_id = self
-            .next_drop_id
-            .checked_sub(1)
-            .expect("entity ID space exhausted");
+        let id = self.entity_id();
         self.ground.entry(key).or_default().push(GroundItem {
             id,
             index,

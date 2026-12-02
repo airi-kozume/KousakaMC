@@ -8,8 +8,9 @@ use ground::GroundItem;
 mod interaction;
 mod light;
 mod mining;
+mod pig;
 pub use interaction::{Interaction, SurvivalEdit};
-pub use mining::break_ticks;
+pub use mining::{break_ticks, wear_in_combat};
 mod sign;
 mod storage;
 mod switch;
@@ -265,6 +266,7 @@ pub struct World {
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
+    pig_columns: HashSet<Coord>,
     resident: VecDeque<Coord>,
     lit: HashSet<Coord>,
     dirty_timers: HashSet<Coord>,
@@ -359,6 +361,7 @@ impl World {
             columns: HashMap::new(),
             ground: HashMap::new(),
             next_drop_id: -2,
+            pig_columns: HashSet::new(),
             resident: VecDeque::new(),
             lit: HashSet::new(),
             dirty_timers: HashSet::new(),
@@ -450,7 +453,7 @@ impl World {
         } else {
             None
         };
-        let chunk = if let Some(bytes) = data {
+        let mut chunk = if let Some(bytes) = data {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
             chunk.level.validate()?;
             ensure!(
@@ -478,11 +481,13 @@ impl World {
                 self.dirty_timers.remove(&old);
             }
             self.columns.remove(&old);
+            self.pig_columns.remove(&old);
             self.lit.remove(&old);
         }
         if !self.ground.contains_key(&key) {
             self.index_ground(key, &chunk.level)?;
         }
+        self.index_pigs(key, &mut chunk.level)?;
         self.resident.push_back(key);
         self.columns.insert(key, chunk);
         Ok(true)
