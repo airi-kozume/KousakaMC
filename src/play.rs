@@ -1,11 +1,11 @@
 use crate::{
     inventory::{Inventory, Item, read_item, slot_packet},
     protocol::{message, put_string, send, string},
-    world::{BlockPos, World},
+    world::{BlockPos, Coord, View, World},
 };
 use anyhow::{Result, ensure};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -21,6 +21,12 @@ pub struct Pose {
     pub look: [f32; 2],
 }
 impl Pose {
+    fn column(&self) -> Coord {
+        (
+            (self.pos[0].floor() as i32).div_euclid(16),
+            (self.pos[2].floor() as i32).div_euclid(16),
+        )
+    }
     fn correction(&self) -> Vec<u8> {
         let [x, y, z] = self.pos;
         let mut out = vec![0x0d];
@@ -53,13 +59,14 @@ struct Avatar {
     name: String,
     pose: Pose,
     moved: bool,
+    seen: HashSet<i32>,
 }
 impl Avatar {
-    fn spawn(&self, id: i32) -> Vec<u8> {
+    fn spawn(id: i32, name: &str, pose: &Pose) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
-        put_string(&mut out, &self.name);
-        self.pose.fixed(&mut out);
+        put_string(&mut out, name);
+        pose.fixed(&mut out);
         out.extend([0, 0]);
         out
     }
@@ -67,6 +74,8 @@ impl Avatar {
 #[derive(Clone)]
 struct Event {
     exclude: Option<i32>,
+    only: Option<i32>,
+    column: Option<(Coord, u64)>,
     data: Arc<[u8]>,
 }
 pub struct Game {
@@ -74,12 +83,16 @@ pub struct Game {
     avatars: Mutex<HashMap<i32, Avatar>>,
     events: broadcast::Sender<Event>,
     origin: [i32; 3],
+    distance: i32,
+    age: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
 }
 impl Game {
-    pub fn new(world: World) -> Self {
+    pub fn new(world: World, distance: i32) -> Self {
         Self {
             origin: world.spawn,
+            distance,
+            age: 0.into(),
             stop: tokio::sync::watch::channel(false).0,
             world: Arc::new(Mutex::new(world)),
             avatars: Mutex::default(),
@@ -89,19 +102,49 @@ impl Game {
     fn publish(&self, exclude: Option<i32>, data: Vec<u8>) {
         let _ = self.events.send(Event {
             exclude,
+            only: None,
+            column: None,
             data: data.into(),
         });
     }
 
     pub fn tick(&self, age: i64) {
         let mut avatars = self.avatars.lock().unwrap();
-        for (id, avatar) in avatars.iter_mut() {
-            if std::mem::take(&mut avatar.moved) {
-                let mut packet = vec![0x22];
-                packet.extend(id.to_be_bytes());
-                avatar.pose.fixed(&mut packet);
-                self.publish(Some(*id), packet);
+        self.age.store(age, std::sync::atomic::Ordering::Relaxed);
+        let players: Vec<_> = avatars
+            .iter()
+            .map(|(&id, a)| (id, a.pose, a.moved, a.name.clone()))
+            .collect();
+        for (&viewer, av) in avatars.iter_mut() {
+            let center = av.pose.column();
+            let mut packet = Vec::new();
+            for (id, pose, moved, name) in &players {
+                if *id == viewer {
+                    continue;
+                }
+                let col = pose.column();
+                let visible = (center.0 - col.0).abs() <= self.distance
+                    && (center.1 - col.1).abs() <= self.distance;
+                if visible && av.seen.insert(*id) {
+                    packet.extend(Avatar::spawn(*id, name, pose));
+                } else if visible && *moved {
+                    packet.push(0x22);
+                    packet.extend(id.to_be_bytes());
+                    pose.fixed(&mut packet);
+                } else if !visible && av.seen.remove(id) {
+                    packet.push(0x1d);
+                    packet.extend(id.to_be_bytes());
+                }
             }
+            if !packet.is_empty() {
+                let _ = self.events.send(Event {
+                    exclude: None,
+                    only: Some(viewer),
+                    column: None,
+                    data: packet.into(),
+                });
+            }
+            av.moved = false;
         }
         if age % 20 == 0 && !avatars.is_empty() {
             let mut packet = vec![4];
@@ -112,10 +155,8 @@ impl Game {
 
     fn valid_pose(&self, pose: &Pose) -> bool {
         let [x, y, z] = pose.pos;
-        let x0 = f64::from(self.origin[0].div_euclid(16) * 16);
-        let z0 = f64::from(self.origin[2].div_euclid(16) * 16);
-        (x0 + 0.3..=x0 + 15.7).contains(&x)
-            && (z0 + 0.3..=z0 + 15.7).contains(&z)
+        x.abs() < 30_000_000.
+            && z.abs() < 30_000_000.
             && (0.0..=256.0).contains(&y)
             && pose.look.iter().all(|v| v.is_finite())
     }
@@ -133,9 +174,11 @@ impl Game {
             let mut world = world.lock().unwrap();
             let (publish, packet) =
                 world.interact(p, face, block, pose.look[0], pose.reaches(p))?;
-            if publish {
+            if let Some(key) = publish {
                 let _ = channel.send(Event {
                     exclude: None,
+                    only: None,
+                    column: Some((key, world.revision)),
                     data: packet.into(),
                 });
                 Ok(None)
@@ -251,7 +294,17 @@ impl Drop for Presence<'_> {
         avatars.remove(&self.id);
         let mut out = vec![0x1d];
         out.extend(self.id.to_be_bytes());
-        self.game.publish(Some(self.id), out);
+        let data: Arc<[u8]> = out.into();
+        for (&viewer, av) in avatars.iter_mut() {
+            if av.seen.remove(&self.id) {
+                let _ = self.game.events.send(Event {
+                    exclude: None,
+                    only: Some(viewer),
+                    column: None,
+                    data: data.clone(),
+                });
+            }
+        }
     }
 }
 
@@ -264,42 +317,64 @@ pub async fn run(
 ) -> Result<()> {
     let state = game.clone();
     let username = name.to_owned();
-    let (init, mut events, mut pose, mut inventory) = tokio::task::spawn_blocking(move || {
-        let world = state.world.lock().unwrap();
-        let [x, y, z] = state.origin;
-        let spawn = Pose {
-            pos: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
-            look: [0.; 2],
-        };
-        let (mut pose, inventory) = world
-            .player(&username.to_ascii_lowercase())?
-            .unwrap_or_else(|| (spawn, Inventory::starter()));
-        if !state.valid_pose(&pose) {
-            pose = spawn;
-        }
-        let mut init = vec![6];
-        for v in state.origin {
-            init.extend(v.to_be_bytes());
-        }
-        init.extend([0xca, 1, 0, 1, 1]);
-        init.extend(world.snapshot()?);
-        init.extend(pose.correction());
-        init.extend(inventory.packets());
-        let mut avatars = state.avatars.lock().unwrap();
-        let events = state.events.subscribe();
-        for (other, avatar) in avatars.iter() {
-            init.extend(avatar.spawn(*other));
-        }
-        let avatar = Avatar {
-            name: username,
-            pose,
-            moved: false,
-        };
-        state.publish(Some(id), avatar.spawn(id));
-        avatars.insert(id, avatar);
-        Ok::<_, anyhow::Error>((init, events, pose, inventory))
-    })
-    .await??;
+    let (init, mut events, mut pose, mut inventory, mut view) =
+        tokio::task::spawn_blocking(move || {
+            let mut world = state.world.lock().unwrap();
+            let [x, y, z] = state.origin;
+            let spawn = Pose {
+                pos: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
+                look: [0.; 2],
+            };
+            let (mut pose, inventory) = world
+                .player(&username.to_ascii_lowercase())?
+                .unwrap_or_else(|| (spawn, Inventory::starter()));
+            if !state.valid_pose(&pose) {
+                pose = spawn;
+            }
+            let mut init = vec![6];
+            for v in state.origin {
+                init.extend(v.to_be_bytes());
+            }
+            init.extend([0xca, 1, 0, 1, 1]);
+            init.push(4);
+            init.extend(
+                state
+                    .age
+                    .load(std::sync::atomic::Ordering::Relaxed)
+                    .to_be_bytes(),
+            );
+            let (view, chunks) = match world.view(pose.column(), state.distance, &View::new())? {
+                Some(v) => v,
+                None => {
+                    pose = spawn;
+                    world
+                        .view(spawn.column(), state.distance, &View::new())?
+                        .expect("validated spawn")
+                }
+            };
+            init.extend(chunks);
+            init.extend(pose.correction());
+            init.extend(inventory.packets());
+            let mut avatars = state.avatars.lock().unwrap();
+            let events = state.events.subscribe();
+            let mut seen = HashSet::new();
+            for (other, avatar) in avatars.iter() {
+                if view.contains_key(&avatar.pose.column()) {
+                    init.extend(Avatar::spawn(*other, &avatar.name, &avatar.pose));
+                    seen.insert(*other);
+                }
+            }
+            let avatar = Avatar {
+                name: username,
+                pose,
+                moved: false,
+                seen,
+            };
+
+            avatars.insert(id, avatar);
+            Ok::<_, anyhow::Error>((init, events, pose, inventory, view))
+        })
+        .await??;
     let _presence = Presence { game, id };
     send(out, &init).await?;
     let result = play_loop(
@@ -311,6 +386,7 @@ pub async fn run(
         &mut pose,
         &mut inventory,
         &mut events,
+        &mut view,
     )
     .await;
     let world = game.world.clone();
@@ -330,6 +406,7 @@ async fn play_loop(
     pose: &mut Pose,
     inventory: &mut Inventory,
     events: &mut broadcast::Receiver<Event>,
+    view: &mut View,
 ) -> Result<()> {
     let mut stop = game.stop.subscribe();
     let mut selected = 36;
@@ -352,7 +429,7 @@ async fn play_loop(
                 v=&mut read => break v?,
                 e=events.recv()=>{
                     let event=e?;
-                    if event.exclude!=Some(id){send(out,&event.data).await?;}
+                    if event.exclude!=Some(id) && event.only.is_none_or(|target|target==id) && event.column.is_none_or(|(col,rev)|view.get(&col).is_some_and(|&floor|rev>floor)){send(out,&event.data).await?;}
                 }
                 _=timer.tick()=>{
                     ensure!(pending.is_none(),"Keepalive timed out");
@@ -383,7 +460,31 @@ async fn play_loop(
                     pos: pos.unwrap_or(pose.pos),
                     look: look.unwrap_or(pose.look),
                 };
-                if game.valid_pose(&candidate) {
+                if game.valid_pose(&candidate)
+                    && candidate
+                        .pos
+                        .iter()
+                        .zip(pose.pos)
+                        .all(|(a, b)| (a - b).abs() <= 16.)
+                {
+                    if candidate.column() != pose.column() {
+                        let world = game.world.clone();
+                        let old = view.clone();
+                        let distance = game.distance;
+                        let updated = tokio::task::spawn_blocking(move || {
+                            world
+                                .lock()
+                                .unwrap()
+                                .view(candidate.column(), distance, &old)
+                        })
+                        .await??;
+                        let Some((next, packets)) = updated else {
+                            send(out, &pose.correction()).await?;
+                            continue;
+                        };
+                        send(out, &packets).await?;
+                        *view = next;
+                    }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
                         *pose = candidate;
                         let mut avatars = game.avatars.lock().unwrap();

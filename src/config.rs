@@ -10,6 +10,8 @@ use std::{
 pub struct Config {
     pub bind: SocketAddr,
     pub motd: String,
+    #[serde(default = "default_distance")]
+    pub view_distance: i32,
     pub max_players: u8,
     pub world: PathBuf,
     #[serde(default)]
@@ -20,6 +22,9 @@ pub struct Config {
     pub banned_ips: Vec<IpAddr>,
 }
 
+fn default_distance() -> i32 {
+    2
+}
 impl Config {
     pub fn load(path: Option<PathBuf>) -> Result<Self> {
         let default = Path::new("server.toml");
@@ -39,6 +44,10 @@ impl Config {
                 && !config.motd.contains('§')
                 && !config.motd.chars().any(char::is_control),
             "invalid MOTD"
+        );
+        ensure!(
+            (1..=6).contains(&config.view_distance),
+            "view_distance must be 1..6"
         );
         Ok(config)
     }

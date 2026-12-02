@@ -11,13 +11,15 @@ use flate2::{
 };
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, VecDeque},
     fs::{self, File},
     io::{Read, Seek, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
 
+pub type Coord = (i32, i32);
+pub type View = HashMap<Coord, u64>;
 type Tags = HashMap<String, Value>;
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -210,6 +212,9 @@ pub struct BlockPos {
     pub z: i32,
 }
 impl BlockPos {
+    pub fn column(self) -> Coord {
+        (self.x.div_euclid(16), self.z.div_euclid(16))
+    }
     fn index(self) -> usize {
         ((self.y as usize % 16) * 16 + self.z.rem_euclid(16) as usize) * 16
             + self.x.rem_euclid(16) as usize
@@ -244,8 +249,11 @@ impl BlockPos {
 }
 
 pub struct World {
-    chunk: Chunk,
-    region: PathBuf,
+    columns: HashMap<Coord, Chunk>,
+    resident: VecDeque<Coord>,
+    dir: PathBuf,
+    flat: bool,
+    pub revision: u64,
     pub spawn: [i32; 3],
     _lock: File,
 }
@@ -324,34 +332,21 @@ impl World {
         let cz = spawn[2].div_euclid(16);
         let region_dir = dir.join("region");
         fs::create_dir_all(&region_dir)?;
-        let region = region_dir.join(format!("r.{}.{}.mca", cx.div_euclid(32), cz.div_euclid(32)));
-        let mut chunk = if fresh {
-            Chunk {
-                level: Column::flat(),
-                extra: Tags::new(),
-            }
-        } else {
-            let mut input =
-                Region::from_stream(File::open(&region).context("opening spawn region")?)?;
-            let bytes = input
-                .read_chunk(cx.rem_euclid(32) as usize, cz.rem_euclid(32) as usize)?
-                .context("missing spawn chunk")?;
-            fastnbt::from_bytes(&bytes)?
-        };
-        chunk.level.validate()?;
-        chunk.level.relight();
-        ensure!(
-            chunk.level.x == cx && chunk.level.z == cz,
-            "spawn chunk has inconsistent coordinates"
-        );
-        let world = Self {
-            chunk,
-            region,
+        let mut world = Self {
+            columns: HashMap::new(),
+            resident: VecDeque::new(),
+            dir: dir.to_owned(),
+            flat: data.get("generatorName") == Some(&Value::String("flat".into())),
+            revision: 0,
             spawn,
             _lock: lock,
         };
+        ensure!(
+            world.load((cx, cz))?,
+            "spawn chunk missing for this generator"
+        );
         if fresh {
-            world.save(&world.chunk)?;
+            world.save(&world.columns[&(cx, cz)])?;
             let mut tmp = NamedTempFile::new_in(dir)?;
             let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
             gz.write_all(&fastnbt::to_bytes(&level)?)?;
@@ -362,10 +357,57 @@ impl World {
         Ok(world)
     }
 
+    fn region(&self, (cx, cz): Coord) -> PathBuf {
+        self.dir
+            .join("region")
+            .join(format!("r.{}.{}.mca", cx.div_euclid(32), cz.div_euclid(32)))
+    }
+    fn load(&mut self, key: Coord) -> Result<bool> {
+        if self.columns.contains_key(&key) {
+            return Ok(true);
+        }
+        let path = self.region(key);
+        let data = match File::open(path) {
+            Ok(file) => Region::from_stream(file)?
+                .read_chunk(key.0.rem_euclid(32) as usize, key.1.rem_euclid(32) as usize)?,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        let chunk = if let Some(bytes) = data {
+            let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
+            chunk.level.validate()?;
+            ensure!(
+                (chunk.level.x, chunk.level.z) == key,
+                "inconsistent chunk coordinates"
+            );
+            chunk.level.relight();
+            chunk
+        } else if self.flat {
+            let mut level = Column::flat();
+            level.x = key.0;
+            level.z = key.1;
+            Chunk {
+                level,
+                extra: Tags::new(),
+            }
+        } else {
+            return Ok(false);
+        };
+        if self.resident.len() == 256
+            && let Some(old) = self.resident.pop_front()
+        {
+            self.columns.remove(&old);
+        }
+        self.resident.push_back(key);
+        self.columns.insert(key, chunk);
+        Ok(true)
+    }
+
     fn save(&self, chunk: &Chunk) -> Result<()> {
-        let mut tmp = NamedTempFile::new_in(self.region.parent().unwrap())?;
-        let mut reg = if self.region.try_exists()? {
-            std::io::copy(&mut File::open(&self.region)?, tmp.as_file_mut())?;
+        let region = self.region((chunk.level.x, chunk.level.z));
+        let mut tmp = NamedTempFile::new_in(region.parent().unwrap())?;
+        let mut reg = if region.try_exists()? {
+            std::io::copy(&mut File::open(&region)?, tmp.as_file_mut())?;
             Region::from_stream(tmp.as_file_mut())?
         } else {
             Region::create(tmp.as_file_mut())?
@@ -379,35 +421,59 @@ impl World {
         let length = file.stream_position()?;
         file.set_len(length)?;
         file.sync_all()?;
-        tmp.persist(&self.region)?;
+        tmp.persist(&region)?;
         Ok(())
     }
 
-    pub fn snapshot(&self) -> Result<Vec<u8>> {
-        let mut out = vec![0x32];
-        out.extend(self.chunk.level.x.to_be_bytes());
-        out.extend(self.chunk.level.z.to_be_bytes());
-        out.push(1);
-        out.extend(self.chunk.level.packet()?);
-        Ok(out)
+    pub fn view(
+        &mut self,
+        center: Coord,
+        distance: i32,
+        previous: &View,
+    ) -> Result<Option<(View, Vec<u8>)>> {
+        if !self.load(center)? {
+            return Ok(None);
+        }
+        let mut new = View::new();
+        let mut packet = Vec::new();
+        let allocation = |out: &mut Vec<u8>, (x, z): Coord, load: bool| {
+            out.push(0x32);
+            out.extend(x.to_be_bytes());
+            out.extend(z.to_be_bytes());
+            out.push(u8::from(load));
+        };
+        for &key in previous.keys() {
+            if (key.0 - center.0).abs() > distance || (key.1 - center.1).abs() > distance {
+                allocation(&mut packet, key, false);
+            }
+        }
+        for x in center.0 - distance..=center.0 + distance {
+            for z in center.1 - distance..=center.1 + distance {
+                let key = (x, z);
+                if let Some(&floor) = previous.get(&key) {
+                    new.insert(key, floor);
+                    continue;
+                }
+                if self.load(key)? {
+                    new.insert(key, self.revision);
+                    allocation(&mut packet, key, true);
+                    packet.extend(self.columns[&key].level.packet()?);
+                }
+            }
+        }
+        Ok(Some((new, packet)))
     }
     pub fn contains(&self, p: BlockPos) -> bool {
-        p.x.div_euclid(16) == self.chunk.level.x && p.z.div_euclid(16) == self.chunk.level.z
+        self.columns.contains_key(&p.column())
     }
     pub fn block(&self, p: BlockPos) -> (u16, u8) {
-        self.chunk.level.read(p)
+        self.columns
+            .get(&p.column())
+            .map_or((0, 0), |c| c.level.read(p))
     }
-}
 
-impl World {
     fn player_dir(&self) -> PathBuf {
-        self.region
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("kousaka-players")
-            .join("ely.by")
+        self.dir.join("kousaka-players").join("ely.by")
     }
 
     pub fn player(
@@ -484,30 +550,40 @@ mod tests {
             level: other,
             extra: Tags::new(),
         })?;
-        let mut reg = Region::from_stream(File::options().read(true).write(true).open(&w.region)?)?;
+        let mut reg = Region::from_stream(
+            File::options()
+                .read(true)
+                .write(true)
+                .open(w.region((0, 0)))?,
+        )?;
         reg.write_chunk(1, 0, &other)?;
         drop(reg);
         let extra = Value::IntArray(IntArray::new(vec![3, -2, 1]));
-        w.chunk
+        w.columns
+            .get_mut(&(0, 0))
+            .unwrap()
             .level
             .extra
             .insert("ForeignTag".into(), extra.clone());
-        w.chunk.level.set(p, 35, 14);
-        w.chunk.level.relight();
-        w.save(&w.chunk)?;
-        w.chunk.level.set(glass, 20, 0);
-        w.chunk.level.relight();
-        w.save(&w.chunk)?;
+        w.columns.get_mut(&(0, 0)).unwrap().level.set(p, 35, 14);
+        w.columns.get_mut(&(0, 0)).unwrap().level.relight();
+        w.save(&w.columns[&(0, 0)])?;
+        w.columns.get_mut(&(0, 0)).unwrap().level.set(glass, 20, 0);
+        w.columns.get_mut(&(0, 0)).unwrap().level.relight();
+        w.save(&w.columns[&(0, 0)])?;
         drop(w);
         let mut w = World::open(dir.path())?;
-        assert_eq!(w.chunk.level.extra.get("ForeignTag"), Some(&extra));
+        assert_eq!(
+            w.columns[&(0, 0)].level.extra.get("ForeignTag"),
+            Some(&extra)
+        );
         assert_eq!(w.block(p), (35, 14));
         assert_eq!(w.block(glass), (20, 0));
-        let mut reg = Region::from_stream(File::open(&w.region)?)?;
+        let mut reg = Region::from_stream(File::open(w.region((0, 0)))?)?;
         assert_eq!(reg.read_chunk(1, 0)?, Some(other));
         drop(reg);
-        assert!(w.interact(p, None, (0, 0), 0., true)?.0);
-        assert_eq!(w.chunk.level.height_map[6], 4);
+        assert!(w.interact(p, None, (0, 0), 0., true)?.0.is_some());
+        assert_eq!(w.columns[&(0, 0)].level.height_map[6], 4);
         drop(w);
         assert_eq!(World::open(dir.path())?.block(p), (0, 0));
         Ok(())

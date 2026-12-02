@@ -22,9 +22,9 @@ On Windows, use `Copy-Item server.example.toml server.toml` for the first comman
 
 ## Play and storage
 
-The first play area is one 16×16 column with a 256-block build height. Open the Creative inventory to change the five starter stacks. Chat, other players, movement and basic block placement work within the column. Some block types still need their historical placement rules and simulation.
+The overworld streams 16×16 columns around each player and supports the historical 256-block build height. The default view radius is two chunks. Open the Creative inventory to change the five starter stacks. Chat, other players, movement and basic block placement work across chunk boundaries. Some block types still need their historical placement rules and simulation.
 
-The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Its overworld spawn chunk must already exist. Other dimensions, vanilla player-file migration and automatic chunk generation for existing worlds are pending.
+The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Flat worlds generate missing terrain on demand. Other historical generators can serve their existing columns. Full terrain generation, other dimensions and vanilla player-file migration are pending.
 
 Configure the MOTD, player limit, whitelist, local player bans and IP bans in server.toml, then restart to apply changes. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
 

@@ -224,3 +224,5 @@ async fn skylight_under_a_roof_and_torch_light_on_first_entry() -> Result<()> {
     })
     .await?
 }
+
+mod house;

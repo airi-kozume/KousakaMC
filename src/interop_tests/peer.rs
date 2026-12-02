@@ -93,6 +93,9 @@ impl Peer {
                 return Ok(());
             }
             match id {
+                3 => {
+                    text(&mut self.socket).await?;
+                }
                 0x33 => {
                     let (key, col) = Column::read(&mut self.socket).await?;
                     self.chunks.insert(key, col);
@@ -239,5 +242,38 @@ impl Column {
             light: nib(6144 * n + rank * 2048),
             sky: nib(8192 * n + rank * 2048),
         }
+    }
+}
+
+impl Peer {
+    pub(super) async fn travel(&mut self, pos: [f64; 3], flying: bool) -> Result<()> {
+        let [x, y, z] = pos;
+        if flying {
+            self.socket.write_all(&[0xca, 1, 1, 1, 1]).await?;
+        }
+        let mut p = vec![13];
+        for f in [x, y, y + 1.62, z] {
+            p.extend(f.to_be_bytes());
+        }
+        p.extend([0; 8]);
+        p.push(u8::from(!flying));
+        self.socket.write_all(&p).await?;
+        self.pos = pos;
+        Ok(())
+    }
+    pub(super) async fn fence(&mut self) -> Result<()> {
+        // A server chat echo orders prior movement and streaming on this connection.
+        let mut p = vec![3];
+        utf(&mut p, "checkpoint");
+        self.socket.write_all(&p).await?;
+        loop {
+            self.packet(3).await?;
+            if text(&mut self.socket).await?.ends_with("> checkpoint") {
+                return Ok(());
+            }
+        }
+    }
+    pub(super) fn loaded(&self, key: (i32, i32)) -> bool {
+        self.chunks.contains_key(&key)
     }
 }

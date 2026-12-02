@@ -18,3 +18,5 @@ The first play area will be a bounded Creative overworld. Each milestone must bu
 The live Windows-to-WSL login and single-column Creative spawn have been exercised. The two-peer suite now covers building, chat, saving and restart on both server platforms. The next playable increment is view-distance-based chunk streaming and unloading, followed by differential tests for inventory transactions, block orientation and neighboring light updates. Preserve the glass-building and signed-challenge regressions while expanding the world. [Compatibility evidence](COMPATIBILITY.md)
 
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.
+
+Multi-chunk loading, view-distance streaming, flat generation, persistence and seeded house construction now have multiplayer coverage. Historical default terrain, biome selection, structures and dimension-specific generation remain open.

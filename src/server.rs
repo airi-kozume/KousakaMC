@@ -29,9 +29,10 @@ pub struct Server<P> {
 }
 impl<P> Server<P> {
     pub fn new(cfg: Config, provider: P) -> Result<Self> {
-        let game = Arc::new(crate::play::Game::new(crate::world::World::open(
-            &cfg.world,
-        )?));
+        let game = Arc::new(crate::play::Game::new(
+            crate::world::World::open(&cfg.world)?,
+            cfg.view_distance,
+        ));
         Ok(Self {
             game,
             cfg,

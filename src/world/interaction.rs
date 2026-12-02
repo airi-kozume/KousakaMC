@@ -1,5 +1,5 @@
 //! Plan paired and single-block changes against one authoritative world revision.
-use super::{BlockPos, World, light::opacity};
+use super::{BlockPos, Coord, World, light::opacity};
 use anyhow::Result;
 
 #[derive(Clone, Copy)]
@@ -38,9 +38,9 @@ impl World {
         held: (u8, u8),
         yaw: f32,
         in_reach: bool,
-    ) -> Result<(bool, Vec<u8>)> {
-        if !self.contains(p) {
-            return Ok((false, Vec::new()));
+    ) -> Result<(Option<Coord>, Vec<u8>)> {
+        if !in_reach || !self.load(p.column())? {
+            return Ok((None, Vec::new()));
         }
         let (clicked, meta) = self.block(p);
         let mut correct = vec![p];
@@ -93,7 +93,7 @@ impl World {
             }
             Some(side) => {
                 if let Some(target) = p.adjacent(side)
-                    && self.contains(target)
+                    && self.load(target.column())?
                 {
                     correct.push(target);
                     let (id, damage) = held;
@@ -120,8 +120,8 @@ impl World {
             }
             _ => {}
         }
-        if !in_reach || changes.is_empty() {
-            return Ok((false, self.correction(&correct)));
+        if changes.is_empty() {
+            return Ok((None, self.correction(&correct)));
         }
         self.commit_blocks(&changes)
     }
@@ -145,8 +145,13 @@ impl World {
         u8::from((left_door && !right_door) || r > l)
     }
 
-    fn commit_blocks(&mut self, changes: &[Change]) -> Result<(bool, Vec<u8>)> {
-        let mut next = self.chunk.clone();
+    fn commit_blocks(&mut self, changes: &[Change]) -> Result<(Option<Coord>, Vec<u8>)> {
+        let key = changes[0].pos.column();
+        anyhow::ensure!(
+            changes.iter().all(|c| c.pos.column() == key),
+            "edit spans multiple columns"
+        );
+        let mut next = self.columns[&key].clone();
         let mut packet = Vec::new();
         let mut changed_light = false;
         for &Change { pos, id, meta } in changes {
@@ -162,8 +167,9 @@ impl World {
             packet.extend(next.level.packet()?);
         }
         self.save(&next)?;
-        self.chunk = next;
-        Ok((true, packet))
+        self.columns.insert(key, next);
+        self.revision += 1;
+        Ok((Some(key), packet))
     }
 }
 
