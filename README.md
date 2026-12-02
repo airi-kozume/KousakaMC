@@ -7,3 +7,42 @@ KousakaMC preserves the April 2012 multiplayer experience by implementing Minecr
 The first milestone is server discovery and authenticated login with a genuine protocol 29 client. The [roadmap](ROADMAP.md) gives the acceptance criteria. The [compatibility matrix](COMPATIBILITY.md) records what has actually been exercised.
 
 This repository supplies independent server software. Players obtain and license their own client. The project distributes no proprietary Minecraft binaries or game assets and grants no entitlement to them.
+
+## Run the server
+
+Install a current stable Rust toolchain. In the repository run the following commands. The example listens on the local machine. Paths in the configuration are relative to the working directory.
+
+```bash
+cp server.example.toml server.toml
+cargo test --locked
+cargo run --locked --release -- server.toml
+```
+
+On Windows, use `Copy-Item server.example.toml server.toml` for the first command. Configure your licensed Java Edition 1.2.5 client for Ely.by’s legacy join endpoint and sign in through your launcher. Add the server under Multiplayer. [Session setup and flow](AUTHENTICATION.md)
+
+## Connect from Windows to WSL2 in NAT mode
+
+On the Windows host running WSL, first try **127.0.0.1:25565** in Multiplayer. WSL2 normally forwards Windows localhost to a Linux listener. Check the port from PowerShell with `Test-NetConnection 127.0.0.1 -Port 25565`. In Linux, `ss -lnt 'sport = :25565'` shows the bound address. [WSL networking](https://learn.microsoft.com/en-us/windows/wsl/networking) · [localhostForwarding setting](https://learn.microsoft.com/en-us/windows/wsl/wsl-config)
+
+If localhost fails, set `bind = "0.0.0.0:25565"` in server.toml and restart the server. In Windows PowerShell, choose the distro shown by `wsl.exe -l -v`. Get the source IPv4 address used by its default route. Then test that address and enter it directly in Multiplayer.
+
+```powershell
+$distro = "Ubuntu"  # Replace with your distro name
+$route = wsl.exe -d $distro -- ip -4 route get 1.1.1.1
+$guestIp = [regex]::Match(($route -join ' '), '\bsrc\s+([0-9.]+)').Groups[1].Value
+if (-not $guestIp) { throw "Could not find the WSL guest IPv4 address" }
+Test-NetConnection $guestIp -Port 25565
+"${guestIp}:25565"
+```
+
+For a stable Windows loopback address when automatic forwarding is unavailable, use **elevated PowerShell** after the guest-IP test succeeds. This example reserves a different host port to avoid competing with WSL’s automatic forwarding.
+
+```powershell
+netsh interface portproxy add v4tov4 listenaddress=127.0.0.1 listenport=25566 connectaddress=$guestIp connectport=25565
+netsh interface portproxy show v4tov4
+Test-NetConnection 127.0.0.1 -Port 25566
+```
+
+Use **127.0.0.1:25566** in the Windows client. After a WSL restart, recalculate `$guestIp` and use `netsh interface portproxy set v4tov4` with the same arguments to refresh the destination. Remove the rule with `netsh interface portproxy delete v4tov4 listenaddress=127.0.0.1 listenport=25566`. The loopback rule serves clients on this Windows host.
+
+For a **separate LAN client**, use the Windows host’s LAN IPv4 address as the proxy listen address and as the Minecraft destination. In elevated PowerShell, allow the chosen host port on the private network with `New-NetFirewallRule -DisplayName "KousakaMC LAN" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 25566 -Profile Private -RemoteAddress LocalSubnet`. Remove it with `Remove-NetFirewallRule -DisplayName "KousakaMC LAN"` and delete the proxy using its LAN listen address. A TCP proxy can make multiple clients appear under one IP to the server. [Microsoft NAT forwarding instructions](https://learn.microsoft.com/en-us/windows/wsl/networking#accessing-a-wsl-2-distribution-from-your-local-area-network-lan)

@@ -1,0 +1,17 @@
+[package]
+name = "kousaka-mc"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+anyhow = "1"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "io-util", "sync", "time", "signal"] }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+getrandom = "0.3"
+serde = { version = "1", features = ["derive"] }
+toml = "0.9"
+flate2 = "1"
+fastnbt = "2"
+fastanvil = { version = "0.32", default-features = false }
+tempfile = "3"

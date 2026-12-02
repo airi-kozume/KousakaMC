@@ -1,0 +1,45 @@
+use anyhow::{Context, Result, ensure};
+use serde::Deserialize;
+use std::{
+    net::{IpAddr, SocketAddr},
+    path::{Path, PathBuf},
+};
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    pub bind: SocketAddr,
+    pub motd: String,
+    pub max_players: u8,
+    pub world: PathBuf,
+    #[serde(default)]
+    pub whitelist: Vec<String>,
+    #[serde(default)]
+    pub banned_players: Vec<String>,
+    #[serde(default)]
+    pub banned_ips: Vec<IpAddr>,
+}
+
+impl Config {
+    pub fn load(path: Option<PathBuf>) -> Result<Self> {
+        let default = Path::new("server.toml");
+        let settings = match path.as_deref() {
+            Some(path) => std::fs::read_to_string(path)
+                .with_context(|| format!("reading {}", path.display()))?,
+            None if default.try_exists()? => std::fs::read_to_string(default)?,
+            None => include_str!("../server.example.toml").to_owned(),
+        };
+        let config: Self = toml::from_str(&settings)?;
+        ensure!(
+            config.max_players > 0 && config.max_players <= 127,
+            "max_players must be 1..127"
+        );
+        ensure!(
+            config.motd.encode_utf16().count() <= 59
+                && !config.motd.contains('§')
+                && !config.motd.chars().any(char::is_control),
+            "invalid MOTD"
+        );
+        Ok(config)
+    }
+}

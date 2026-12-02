@@ -1,0 +1,59 @@
+use anyhow::{Result, ensure};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
+pub async fn string(r: &mut (impl AsyncRead + Unpin), max: usize) -> Result<String> {
+    let len = r.read_u16().await? as usize;
+    ensure!(len <= max, "String too long");
+    let mut bytes = vec![0; len * 2];
+    r.read_exact(&mut bytes).await?;
+    let units = bytes
+        .chunks_exact(2)
+        .map(|b| u16::from_be_bytes([b[0], b[1]]))
+        .collect::<Vec<_>>();
+    Ok(String::from_utf16(&units)?)
+}
+
+pub fn put_string(bytes: &mut Vec<u8>, value: &str) {
+    let n = i16::try_from(value.encode_utf16().count()).expect("bounded outbound string");
+    bytes.extend(n.to_be_bytes());
+    for unit in value.encode_utf16() {
+        bytes.extend(unit.to_be_bytes());
+    }
+}
+
+pub fn message(id: u8, value: &str) -> Vec<u8> {
+    let mut out = vec![id];
+    put_string(&mut out, value);
+    out
+}
+
+pub fn login(entity: i32, max: u8) -> Vec<u8> {
+    let mut out = vec![1];
+    out.extend(entity.to_be_bytes());
+    put_string(&mut out, "");
+    put_string(&mut out, "flat");
+    out.extend(1i32.to_be_bytes()); // Creative
+    out.extend(0i32.to_be_bytes()); // Overworld
+    out.extend([1, 0, max]);
+    out
+}
+
+pub async fn send(w: &mut (impl AsyncWrite + Unpin), packet: &[u8]) -> Result<()> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), w.write_all(packet)).await??;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn strings_count_utf16_units() {
+        let packet = message(2, "A🌙");
+        assert_eq!(packet, [2, 0, 3, 0, 65, 0xd8, 0x3c, 0xdf, 0x19]);
+        assert_eq!(string(&mut &packet[1..], 3).await.unwrap(), "A🌙");
+        for bytes in [&[255, 255][..], &[0, 1, 0xd8, 0], &[0, 2, 0]] {
+            assert!(string(&mut &*bytes, 16).await.is_err());
+        }
+    }
+}

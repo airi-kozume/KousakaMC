@@ -1,0 +1,217 @@
+use crate::{
+    auth::{self, Provider},
+    config::Config,
+    protocol::{login, message, send, string},
+};
+use anyhow::{Result, ensure};
+use std::{
+    collections::HashSet,
+    net::IpAddr,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicI32, Ordering},
+    },
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, BufReader},
+    net::{TcpListener, TcpStream},
+    sync::Semaphore,
+    time::timeout,
+};
+
+pub struct Server<P> {
+    pub cfg: Config,
+    provider: P,
+    names: Mutex<HashSet<String>>,
+    next_id: AtomicI32,
+}
+impl<P> Server<P> {
+    pub fn new(cfg: Config, provider: P) -> Self {
+        Self {
+            cfg,
+            provider,
+            names: Mutex::default(),
+            next_id: AtomicI32::new(1),
+        }
+    }
+
+    fn admit(&self, name: &str, ip: IpAddr) -> Result<Admission<'_>, &'static str> {
+        let matches = |list: &[String]| list.iter().any(|n| n.eq_ignore_ascii_case(name));
+        if self.cfg.banned_ips.contains(&ip) || matches(&self.cfg.banned_players) {
+            return Err("Banned");
+        }
+        if !self.cfg.whitelist.is_empty() && !matches(&self.cfg.whitelist) {
+            return Err("Not whitelisted");
+        }
+        let key = name.to_ascii_lowercase();
+        let mut names = self.names.lock().unwrap();
+        if names.len() >= usize::from(self.cfg.max_players) {
+            return Err("Server full");
+        }
+        if !names.insert(key.clone()) {
+            return Err("Already connected");
+        }
+        Ok(Admission {
+            names: &self.names,
+            key,
+        })
+    }
+}
+struct Admission<'a> {
+    names: &'a Mutex<HashSet<String>>,
+    key: String,
+}
+impl Drop for Admission<'_> {
+    fn drop(&mut self) {
+        self.names.lock().unwrap().remove(&self.key);
+    }
+}
+
+pub async fn serve<P: Provider>(listener: TcpListener, state: Arc<Server<P>>) -> Result<()> {
+    let limit = Arc::new(Semaphore::new(usize::from(state.cfg.max_players) + 32));
+    loop {
+        let (stream, addr) = listener.accept().await?;
+        let Ok(permit) = limit.clone().try_acquire_owned() else {
+            continue;
+        };
+        let state = state.clone();
+        tokio::spawn(async move {
+            let _permit = permit;
+            if let Err(e) = connection(stream, addr.ip(), state).await {
+                eprintln!("Connection from {} closed: {e}", addr.ip());
+            }
+        });
+    }
+}
+
+async fn connection<P: Provider>(
+    stream: TcpStream,
+    ip: IpAddr,
+    state: Arc<Server<P>>,
+) -> Result<()> {
+    stream.set_nodelay(true)?;
+    let (input, mut output) = stream.into_split();
+    let mut input = BufReader::new(input);
+    let negotiation = async {
+        match input.read_u8().await? {
+            0xfe => {
+                let online = state.names.lock().unwrap().len();
+                let reply = format!("{}§{}§{}", state.cfg.motd, online, state.cfg.max_players);
+                send(&mut output, &message(0xff, &reply)).await?;
+                return Ok(None);
+            }
+            2 => (),
+            _ => anyhow::bail!("Expected handshake"),
+        }
+        let handshake = string(&mut input, 255).await?;
+        let name = handshake.split(';').next().unwrap_or("");
+        ensure!(
+            !name.is_empty()
+                && name.len() <= 16
+                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
+            "Invalid player name"
+        );
+        let challenge = auth::challenge()?;
+        send(&mut output, &message(2, &challenge)).await?;
+        ensure!(input.read_u8().await? == 1, "Expected login");
+        ensure!(
+            input.read_i32().await? == 29,
+            "Requires Minecraft 1.2.5 (protocol 29)"
+        );
+        ensure!(string(&mut input, 16).await? == name, "Login name changed");
+        string(&mut input, 16).await?;
+        let mut unused = [0; 11];
+        input.read_exact(&mut unused).await?;
+        match state.provider.verify(name, &challenge).await {
+            Ok(true) => Ok(Some(name.to_owned())),
+            Ok(false) => anyhow::bail!("Ely.by did not verify this session"),
+            Err(_) => anyhow::bail!("Ely.by session service unavailable"),
+        }
+    };
+    let name = match timeout(Duration::from_secs(30), negotiation).await {
+        Ok(Ok(Some(name))) => name,
+        Ok(Ok(None)) => return Ok(()),
+        Ok(Err(e)) => {
+            send(&mut output, &message(0xff, &e.to_string())).await?;
+            return Ok(());
+        }
+        Err(_) => {
+            send(&mut output, &message(0xff, "Login timed out")).await?;
+            return Ok(());
+        }
+    };
+    let _admission = match state.admit(&name, ip) {
+        Ok(slot) => slot,
+        Err(reason) => return send(&mut output, &message(0xff, reason)).await,
+    };
+    let entity = state.next_id.fetch_add(1, Ordering::Relaxed);
+    send(&mut output, &login(entity, state.cfg.max_players)).await?;
+    eprintln!("Verified {name} joined as entity {entity}");
+    send(&mut output, &message(0xff, "Login complete")).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    struct Session(bool);
+    impl Provider for Session {
+        async fn verify(&self, name: &str, challenge: &str) -> Result<bool> {
+            assert_eq!(name, "Probe");
+            assert_eq!(challenge.len(), 16);
+            assert!(challenge.bytes().all(|c| c.is_ascii_hexdigit()));
+            Ok(self.0)
+        }
+    }
+
+    async fn endpoint(accept: bool) -> (std::net::SocketAddr, tokio::task::JoinHandle<Result<()>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let cfg = toml::from_str(include_str!("../server.example.toml")).unwrap();
+        (
+            addr,
+            tokio::spawn(serve(listener, Arc::new(Server::new(cfg, Session(accept))))),
+        )
+    }
+
+    #[tokio::test]
+    async fn fragmented_handshake_and_coalesced_login() {
+        for accept in [true, false] {
+            let (addr, task) = endpoint(accept).await;
+            let mut client = TcpStream::connect(addr).await.unwrap();
+            // The second half of the handshake and the complete login share one write.
+            let mut bytes = message(2, "Probe;localhost:25565");
+            send(&mut client, &bytes[..2]).await.unwrap();
+            bytes.drain(..2);
+            bytes.extend([1, 0, 0, 0, 29]);
+            crate::protocol::put_string(&mut bytes, "Probe");
+            bytes.extend([0; 13]);
+            send(&mut client, &bytes).await.unwrap();
+            assert_eq!(client.read_u8().await.unwrap(), 2);
+            let challenge = string(&mut client, 16).await.unwrap();
+            assert_ne!(challenge, "-");
+            assert_eq!(
+                client.read_u8().await.unwrap(),
+                if accept { 1 } else { 0xff }
+            );
+            task.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn ping_and_reject_bad_version() {
+        let (addr, task) = endpoint(false).await;
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        send(&mut c, &[0xfe]).await.unwrap();
+        assert_eq!(c.read_u8().await.unwrap(), 0xff);
+        assert_eq!(string(&mut c, 64).await.unwrap(), "KousakaMC§0§20");
+        let mut c = TcpStream::connect(addr).await.unwrap();
+        send(&mut c, &message(2, "Probe;host:1")).await.unwrap();
+        assert_eq!(c.read_u8().await.unwrap(), 2);
+        string(&mut c, 16).await.unwrap();
+        send(&mut c, &[1, 0, 0, 0, 30]).await.unwrap();
+        assert_eq!(c.read_u8().await.unwrap(), 255);
+        assert!(string(&mut c, 100).await.unwrap().contains("protocol 29"));
+        task.abort();
+    }
+}
