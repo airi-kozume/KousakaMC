@@ -1,6 +1,7 @@
 //! Plan paired and single-block changes against one authoritative world revision.
 use super::{BlockPos, Coord, World, light::opacity};
 use anyhow::Result;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy)]
 struct Change {
@@ -47,13 +48,26 @@ impl World {
         if !in_reach || !self.load(p.column())? {
             return Ok(Updates::default());
         }
+        // Interactions may use neighboring blocks after their view cache entries were evicted.
+        for dx in [-3, 3] {
+            for dz in [-3, 3] {
+                self.load(((p.x + dx).div_euclid(16), (p.z + dz).div_euclid(16)))?;
+            }
+        }
         let (clicked, meta) = self.block(p);
         let mut correct = vec![p];
         let mut changes = Vec::new();
         match face {
             None if clicked != 0 => {
                 changes.push(Change::new(p, 0, 0));
-                if door(clicked) {
+                if clicked == 26 {
+                    let other_face = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
+                    if let Some(other) = p.adjacent(other_face)
+                        && self.block(other) == (26, meta ^ 8)
+                    {
+                        changes.push(Change::new(other, 0, 0));
+                    }
+                } else if door(clicked) {
                     let top = meta & 8 != 0;
                     if let Some(other) = p.adjacent(if top { 0 } else { 1 }) {
                         let (id, m) = self.block(other);
@@ -72,6 +86,9 @@ impl World {
                         }
                     }
                 }
+            }
+            Some(_) if clicked == 69 => {
+                changes.push(Change::new(p, 69, meta ^ 8));
             }
             Some(_) if door(clicked) => {
                 let bottom = if meta & 8 == 0 {
@@ -102,7 +119,39 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if door(u16::from(id)) {
+                    if id == 26 {
+                        let facing = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8) % 4;
+                        let head = target.adjacent([3, 4, 2, 5][usize::from(facing)]).unwrap();
+                        correct.push(head);
+                        if side == 1
+                            && supports_door(clicked)
+                            && self.contains(head)
+                            && self.block(target).0 == 0
+                            && self.block(head).0 == 0
+                            && head
+                                .adjacent(0)
+                                .is_some_and(|base| supports_door(self.block(base).0))
+                        {
+                            changes.extend([
+                                Change::new(target, 26, facing),
+                                Change::new(head, 26, facing | 8),
+                            ]);
+                        }
+                    } else if matches!(id, 50 | 69 | 75 | 76 | 77) {
+                        if side != 0
+                            && (id != 77 || side != 1)
+                            && supports_door(clicked)
+                            && self.block(target).0 == 0
+                        {
+                            let mut mount = [0, 5, 4, 3, 2, 1][side as usize];
+                            if side == 1 && id == 69 {
+                                mount += (getrandom::u32()
+                                    .map_err(|_| anyhow::anyhow!("random source unavailable"))?
+                                    & 1) as u8;
+                            }
+                            changes.push(Change::new(target, id, mount));
+                        }
+                    } else if door(u16::from(id)) {
                         if let Some(top) = target.adjacent(1) {
                             correct.push(top);
                             if side == 1
@@ -131,7 +180,95 @@ impl World {
                 correction: self.correction(&correct),
             });
         }
+        self.update_attachments(&mut changes);
+        self.update_power(&mut changes);
         self.commit_blocks(&changes)
+    }
+
+    fn planned(&self, changes: &[Change], p: BlockPos) -> (u16, u8) {
+        changes
+            .iter()
+            .rev()
+            .find(|c| c.pos == p)
+            .map_or_else(|| self.block(p), |c| (u16::from(c.id), c.meta))
+    }
+
+    fn update_attachments(&self, changes: &mut Vec<Change>) {
+        for i in 0..changes.len() {
+            let c = changes[i];
+            if c.id != 0 {
+                continue;
+            }
+            for face in 0..6 {
+                let Some(q) = c.pos.adjacent(face) else {
+                    continue;
+                };
+                let (id, meta) = self.planned(changes, q);
+                if matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face) {
+                    changes.push(Change::new(q, 0, 0));
+                } else if face == 1 && id == 26 {
+                    changes.push(Change::new(q, 0, 0));
+                    let direction = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
+                    if let Some(other) = q.adjacent(direction)
+                        && self.planned(changes, other) == (26, meta ^ 8)
+                    {
+                        changes.push(Change::new(other, 0, 0));
+                    }
+                }
+            }
+        }
+    }
+
+    fn update_power(&self, changes: &mut Vec<Change>) {
+        let mut candidates = Vec::new();
+        for c in changes.iter() {
+            let (old, meta) = self.block(c.pos);
+            if c.id == 69 || old == 69 || c.id == 77 || old == 77 {
+                candidates.extend((0..6).filter_map(|f| c.pos.adjacent(f)));
+                if let Some(mount) = mount_face(if c.id == 0 { meta } else { c.meta })
+                    && let Some(support) = c.pos.adjacent(mount ^ 1)
+                {
+                    candidates.extend((0..6).filter_map(|f| support.adjacent(f)));
+                }
+            } else if door(u16::from(c.id)) && old == 0 && c.meta & 8 == 0 {
+                candidates.push(c.pos);
+            }
+        }
+        for p in candidates {
+            let (id, meta) = self.planned(changes, p);
+            if !door(id) {
+                continue;
+            }
+            let base = if meta & 8 == 0 {
+                p
+            } else if let Some(b) = p.adjacent(0) {
+                b
+            } else {
+                continue;
+            };
+            let Some(top) = base.adjacent(1) else {
+                continue;
+            };
+            let power = [base, top].into_iter().any(|q| {
+                (0..6).filter_map(|f| q.adjacent(f)).any(|n| {
+                    let (id, m) = self.planned(changes, n);
+                    if matches!(id, 69 | 77) && m & 8 != 0 {
+                        return true;
+                    }
+                    supports_door(id)
+                        && (0..6).any(|f| {
+                            n.adjacent(f).is_some_and(|source| {
+                                let (id, m) = self.planned(changes, source);
+                                matches!(id, 69 | 77) && m & 8 != 0 && mount_face(m) == Some(f)
+                            })
+                        })
+                })
+            });
+            let (id, m) = self.planned(changes, base);
+            if (m & 4 != 0) != power {
+                changes.push(Change::new(base, id as u8, m ^ 4));
+            }
+        }
     }
 
     fn hinge(&self, p: BlockPos, id: u8, facing: u8) -> u8 {
@@ -154,53 +291,52 @@ impl World {
     }
 
     fn commit_blocks(&mut self, changes: &[Change]) -> Result<Updates> {
-        let key = changes[0].pos.column();
-        anyhow::ensure!(
-            changes.iter().all(|c| c.pos.column() == key),
-            "edit spans multiple columns"
-        );
-        let mut next = self.columns[&key].clone();
-        let mut packet = Vec::new();
-        let mut changed_light = false;
+        let mut staged = BTreeMap::new();
+        let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
+        let mut lighting = BTreeSet::new();
         for &Change { pos, id, meta } in changes {
-            changed_light |= next.level.read(pos).0 != u16::from(id);
+            let key = pos.column();
+            let next = staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone());
+            if next.level.read(pos).0 != u16::from(id) {
+                lighting.insert(key);
+            }
             next.level.set(pos, id, meta);
             if id == 0 {
                 next.level.remove_tile_entity(pos);
             }
-            packet.extend(pos.packet(id, meta));
+            packets.entry(key).or_default().extend(pos.packet(id, meta));
         }
-        let grid = if changed_light {
-            Some(self.light_grid(key, 2, Some(&next.level))?)
-        } else {
-            None
-        };
-        if let Some(g) = &grid {
-            g.apply(&mut next.level);
-            packet.extend(next.level.packet()?);
-        }
-        self.save(&next)?;
-        self.columns.insert(key, next);
-        self.lit.insert(key);
-        let mut updates = vec![(key, packet)];
-        if let Some(grid) = grid {
+        // Compute each affected column against the complete proposed geometry.
+        // Include neighbor-only light changes in the same durable storage transaction.
+        let mut refreshed = BTreeSet::new();
+        for &key in &lighting {
+            let grid = self.light_grid(key, 2, &staged)?;
             for x in key.0 - 1..=key.0 + 1 {
                 for z in key.1 - 1..=key.1 + 1 {
-                    if (x, z) == key {
+                    let k = (x, z);
+                    if !refreshed.insert(k) {
                         continue;
                     }
-                    if let Some(neighbor) = self.columns.get_mut(&(x, z)) {
-                        if grid.apply(&mut neighbor.level) {
-                            updates.push(((x, z), neighbor.level.packet()?));
+                    if let Some(mut chunk) =
+                        staged.get(&k).or_else(|| self.columns.get(&k)).cloned()
+                    {
+                        let changed = grid.apply(&mut chunk.level);
+                        if changed || lighting.contains(&k) {
+                            packets.entry(k).or_default().extend(chunk.level.packet()?);
+                            staged.insert(k, chunk);
                         }
-                        self.lit.insert((x, z));
                     }
                 }
             }
         }
+        self.save_batch(staged.values())?;
+        self.columns.extend(staged);
+        self.lit.extend(refreshed);
         self.revision += 1;
         Ok(Updates {
-            changes: updates,
+            changes: packets.into_iter().collect(),
             correction: vec![],
         })
     }
@@ -208,4 +344,15 @@ impl World {
 
 fn supports_door(id: u16) -> bool {
     opacity(id) == 15 && !matches!(id, 44 | 53 | 60 | 67 | 85 | 108 | 109 | 114)
+}
+
+fn mount_face(meta: u8) -> Option<u8> {
+    match meta & 7 {
+        1 => Some(5),
+        2 => Some(4),
+        3 => Some(3),
+        4 => Some(2),
+        5 | 6 => Some(1),
+        _ => None,
+    }
 }

@@ -20,3 +20,5 @@ The live Windows-to-WSL login and single-column Creative spawn have been exercis
 The door and initial-light regressions have network tests, including observer, late-join and clean-restart cases. The gameplay peer now decodes whole columns, section masks, metadata, block light and skylight, and can select, use and dig through the TCP listener.
 
 Multi-chunk loading, view-distance streaming, flat generation, persistence and seeded house construction now have multiplayer coverage. Historical default terrain, biome selection, structures and dimension-specific generation remain open.
+
+Paired beds, wooden and iron doors, mounted torches, a lever powering a door, cross-region updates and restart recovery have focused test coverage. The reproducible vanilla reference runner is in `tests/reference_gameplay.py`.

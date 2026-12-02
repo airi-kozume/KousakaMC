@@ -211,7 +211,7 @@ async fn skylight_under_a_roof_and_torch_light_on_first_entry() -> Result<()> {
         a.expect_change([10, 6, 8], 1, 0).await?;
         a.select(50, 0).await?;
         a.use_face(10, 3, 8, 1).await?;
-        a.expect_change([10, 4, 8], 50, 0).await?;
+        a.expect_change([10, 4, 8], 50, 5).await?;
         let b = Peer::join(game.addr, "NewArrival").await?;
         assert_eq!(b.at(10, 5, 8).sky, 14);
         assert_eq!(b.at(10, 4, 8).light, 14);
@@ -252,5 +252,64 @@ async fn lamp_lights_the_other_side_of_a_chunk_boundary() -> Result<()> {
     while a.at(16, 4, 8).light != 0 {
         timeout(Duration::from_secs(2), a.refresh()).await??;
     }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn lever_powers_iron_door_across_two_region_files() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Engineer").await?;
+    let mut b = Peer::join(game.addr, "Observer").await?;
+    a.travel([0.5, 4., 8.5], false).await?;
+    b.travel([-0.5, 4., 8.5], false).await?;
+    a.select(330, 0).await?;
+    a.use_face(-1, 3, 8, 1).await?;
+    for p in [&mut a, &mut b] {
+        p.expect_change([-1, 4, 8], 71, 1).await?;
+        p.expect_change([-1, 5, 8], 71, 8).await?;
+    }
+    b.select(69, 0).await?;
+    b.use_face(0, 3, 8, 1).await?;
+    let mount = a.change_at([0, 4, 8], 69).await?;
+    assert!(matches!(mount, 5 | 6));
+    b.expect_change([0, 4, 8], 69, mount).await?;
+    b.use_face(0, 4, 8, 4).await?;
+    for p in [&mut a, &mut b] {
+        p.expect_change([-1, 4, 8], 71, 5).await?;
+        p.expect_change([0, 4, 8], 69, mount | 8).await?;
+    }
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let mut b = Peer::join(game.addr, "Observer").await?;
+    assert_eq!(b.at(-1, 4, 8).meta, 5);
+    assert_eq!(b.at(0, 4, 8).meta, mount | 8);
+    b.use_face(0, 4, 8, 4).await?;
+    b.expect_change([-1, 4, 8], 71, 1).await?;
+    b.expect_change([0, 4, 8], 69, mount).await?;
+    game.stop().await
+}
+
+#[tokio::test]
+async fn bed_straddles_region_boundary_and_both_parts_break() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Builder").await?;
+    let mut b = Peer::join(game.addr, "Observer").await?;
+    a.travel([8.5, 4., 0.5], false).await?;
+    a.select(355, 0).await?;
+    a.use_face(8, 3, -1, 1).await?;
+    for p in [&mut a, &mut b] {
+        p.expect_change([8, 4, -1], 26, 0).await?;
+        p.expect_change([8, 4, 0], 26, 8).await?;
+    }
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Builder").await?;
+    assert_eq!(a.at(8, 4, -1).id, 26);
+    assert_eq!(a.at(8, 4, 0).meta, 8);
+    a.dig(8, 4, 0).await?;
+    a.expect_change([8, 4, -1], 0, 0).await?;
+    a.expect_change([8, 4, 0], 0, 0).await?;
     game.stop().await
 }

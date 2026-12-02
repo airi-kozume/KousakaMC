@@ -1,6 +1,7 @@
 //! Rebuild the two independent 4-bit light fields in an overworld column.
-use super::{Column, Coord, Section, World, nibble};
+use super::{Chunk, Column, Coord, Section, World, nibble};
 use anyhow::Result;
+use std::collections::BTreeMap;
 use std::collections::VecDeque;
 
 pub(super) fn opacity(id: u16) -> u8 {
@@ -204,7 +205,7 @@ impl World {
         &mut self,
         center: Coord,
         radius: i32,
-        replacement: Option<&Column>,
+        replacements: &BTreeMap<Coord, Chunk>,
     ) -> Result<LightGrid> {
         let origin = (center.0 - radius, center.1 - radius);
         let keys: Vec<_> = (origin.0..=center.0 + radius)
@@ -214,9 +215,10 @@ impl World {
             self.load(key)?;
         }
         let cols = keys.iter().filter_map(|key| {
-            replacement
-                .filter(|c| (c.x, c.z) == *key)
-                .or_else(|| self.columns.get(key).map(|c| &c.level))
+            replacements
+                .get(key)
+                .or_else(|| self.columns.get(key))
+                .map(|c| &c.level)
         });
         Ok(LightGrid::calculate(
             origin,
@@ -227,7 +229,7 @@ impl World {
 
     pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
         if !self.lit.contains(&key) {
-            let grid = self.light_grid(key, 1, None)?;
+            let grid = self.light_grid(key, 1, &BTreeMap::new())?;
             grid.apply(&mut self.columns.get_mut(&key).unwrap().level);
             self.lit.insert(key);
         }

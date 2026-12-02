@@ -37,3 +37,9 @@ The TCP gameplay scenario with seed 12529 assigns two builders to a house spanni
 The server generates the four-layer historical flat terrain profile and reads existing Anvil columns. Unedited flat terrain can be regenerated after cache eviction. Edits are flushed to their region. The server loads and unloads a square view per client and limits its resident column cache to 256. Cross-column light propagation is tracked separately from streaming.
 
 The lighting solver now includes neighboring columns. Two network peers see glowstone at X=15 illuminate X=16, reload the same light after restart, and see it disappear when the emitter is removed. This checks boundary propagation for emitted light. Exact opacity and emission of every period block have not been compared against vanilla.
+
+### Paired blocks and direct power
+
+Two independent peers verify a lever controlling an iron door across a region boundary. The lever's mounted and powered bits and the door's open bit survive a restart. A second scenario places a bed with its head and foot in different region files and breaks the head after restart. The region writer stages related updates together and can finish an interrupted installation at next startup. A storage test reopens a half-installed two-region transaction.
+
+Run `python3 tests/reference_gameplay.py /path/to/server.jar` with a locally supplied original 1.2.5 jar. This starts a disposable loopback server and a synthetic Creative player. It checks wooden door placement, upper-half use, paired removal, iron doors opened and closed by an adjacent floor lever, and bed placement/removal. Vanilla returned both observed floor-lever orientations 5 and 6 in separate runs. Sleeping, redstone wire networks and timed buttons are separate gameplay features.

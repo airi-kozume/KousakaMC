@@ -1,6 +1,7 @@
 //! A single playable Anvil column around the level spawn.
 mod interaction;
 mod light;
+mod storage;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
 use fastnbt::{ByteArray, IntArray, Value};
@@ -13,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     fs::{self, File},
-    io::{Read, Seek, Write},
+    io::{Read, Write},
     path::{Path, PathBuf},
 };
 use tempfile::NamedTempFile;
@@ -343,12 +344,13 @@ impl World {
             spawn,
             _lock: lock,
         };
+        world.finish_pending()?;
         ensure!(
             world.load((cx, cz))?,
             "spawn chunk missing for this generator"
         );
         if fresh {
-            world.save(&world.columns[&(cx, cz)])?;
+            world.save_batch([&world.columns[&(cx, cz)]])?;
             let mut tmp = NamedTempFile::new_in(dir)?;
             let mut gz = GzEncoder::new(tmp.as_file_mut(), Compression::fast());
             gz.write_all(&fastnbt::to_bytes(&level)?)?;
@@ -373,11 +375,11 @@ impl World {
             return Ok(true);
         }
         let path = self.region(key);
-        let data = match File::open(path) {
-            Ok(file) => Region::from_stream(file)?
-                .read_chunk(key.0.rem_euclid(32) as usize, key.1.rem_euclid(32) as usize)?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-            Err(e) => return Err(e.into()),
+        let data = if let Some(file) = self.read_region(&path)? {
+            Region::from_stream(file)?
+                .read_chunk(key.0.rem_euclid(32) as usize, key.1.rem_euclid(32) as usize)?
+        } else {
+            None
         };
         let chunk = if let Some(bytes) = data {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
@@ -408,28 +410,6 @@ impl World {
         self.resident.push_back(key);
         self.columns.insert(key, chunk);
         Ok(true)
-    }
-
-    fn save(&self, chunk: &Chunk) -> Result<()> {
-        let region = self.region((chunk.level.x, chunk.level.z));
-        let mut tmp = NamedTempFile::new_in(region.parent().unwrap())?;
-        let mut reg = if region.try_exists()? {
-            std::io::copy(&mut File::open(&region)?, tmp.as_file_mut())?;
-            Region::from_stream(tmp.as_file_mut())?
-        } else {
-            Region::create(tmp.as_file_mut())?
-        };
-        reg.write_chunk(
-            chunk.level.x.rem_euclid(32) as usize,
-            chunk.level.z.rem_euclid(32) as usize,
-            &fastnbt::to_bytes(chunk)?,
-        )?;
-        let file = reg.into_inner()?;
-        let length = file.stream_position()?;
-        file.set_len(length)?;
-        file.sync_all()?;
-        tmp.persist(&region)?;
-        Ok(())
     }
 
     pub fn view(
@@ -576,11 +556,11 @@ mod tests {
         w.columns.get_mut(&(0, 0)).unwrap().level.set(p, 35, 14);
         w.lit.remove(&(0, 0));
         w.ensure_light((0, 0))?;
-        w.save(&w.columns[&(0, 0)])?;
+        w.save_batch([&w.columns[&(0, 0)]])?;
         w.columns.get_mut(&(0, 0)).unwrap().level.set(glass, 20, 0);
         w.lit.remove(&(0, 0));
         w.ensure_light((0, 0))?;
-        w.save(&w.columns[&(0, 0)])?;
+        w.save_batch([&w.columns[&(0, 0)]])?;
         drop(w);
         let mut w = World::open(dir.path())?;
         assert_eq!(

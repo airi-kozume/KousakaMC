@@ -124,21 +124,19 @@ impl Peer {
     }
 
     pub(super) async fn expect_change(&mut self, p: [i32; 3], id: u8, meta: u8) -> Result<()> {
+        let actual = self.change_at(p, id).await?;
+        assert_eq!(actual, meta, "metadata for {id} at {p:?}");
+        Ok(())
+    }
+    pub(super) async fn change_at(&mut self, p: [i32; 3], id: u8) -> Result<u8> {
         self.packet(0x35).await?;
         let actual = [
             self.socket.read_i32().await?,
             i32::from(self.socket.read_u8().await?),
             self.socket.read_i32().await?,
         ];
-        assert_eq!(
-            (
-                actual,
-                self.socket.read_u8().await?,
-                self.socket.read_u8().await?
-            ),
-            (p, id, meta)
-        );
-        Ok(())
+        assert_eq!((actual, self.socket.read_u8().await?), (p, id));
+        Ok(self.socket.read_u8().await?)
     }
     pub(super) fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
         self.chunks[&(x.div_euclid(16), z.div_euclid(16))].at(x, y, z)

@@ -56,6 +56,7 @@ impl Item {
         }
         let block = match self.id {
             324 => 64,
+            355 => 26,
             330 => 71,
             1..=124 => self.id as u8,
             _ => return None,
