@@ -458,6 +458,23 @@ def scenario(player):
     player.send(bytes([0x65, w]))
     print("workbench crafted three planks and two sticks into one wooden pickaxe")
 
+    player.select(331,count=4)
+    player.select(89,slot=37)
+    player.window=None
+    player.use(bench,1,331)
+    player.wait(lambda:player.window is not None)
+    w=player.window[0]
+    player.wait(lambda:player.slots.get((w,37))==(331,4,0))
+    player.click(w,37,1,(331,4,0))
+    for seq,slot in [(2,2),(3,4),(4,6),(5,8)]:
+        player.click(w,slot,seq,None,right=seq<5)
+    player.click(w,38,6,(89,1,0))
+    player.click(w,5,7,None)
+    player.click(w,0,8,(123,1,0))
+    player.click(w,37,9,None)
+    player.send(bytes([0x65,w]))
+    print("workbench crafted one redstone lamp from four dust and one glowstone",flush=True)
+
     log = (x + 1, 4, z - 1)
     player.select(17)
     player.use((log[0], 3, log[2]), 1, 17)

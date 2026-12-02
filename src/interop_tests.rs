@@ -882,7 +882,24 @@ async fn a_lamp_relights_the_neighboring_chunk_and_resumes_four_tick_switch_off(
         a.travel([15.5, 4., 8.5], false).await?;
         b.travel([17.5, 4., 8.5], false).await?;
         let lamp = [15, 4, 9];
-        a.select(123, 0).await?;
+        a.select(58, 0).await?;
+        a.use_face(15, 3, 7, 1).await?;
+        b.expect_change([15, 4, 7], 58, 0).await?;
+        a.set_stack(36, 331, 4, 0).await?;
+        a.set_stack(37, 89, 1, 0).await?;
+        let (w, _) = a.open_container([15, 4, 7], 1, 9).await?;
+        assert!(a.click(w, 37, 1, Some((331, 4, 0)), false).await?.0);
+        for (seq, slot) in [(2, 2), (3, 4), (4, 6), (5, 8)] {
+            assert!(a.click(w, slot, seq, None, seq < 5).await?.0);
+        }
+        assert!(a.click(w, 38, 6, Some((89, 1, 0)), false).await?.0);
+        let (_, grid, _) = a.click(w, 5, 7, None, false).await?;
+        let crafted = Some((123, 1, 0));
+        assert_eq!(grid[0], crafted);
+        assert_eq!(a.click(w, 0, 8, crafted, false).await?.2, crafted);
+        assert!(a.click(w, 37, 9, None, false).await?.0);
+        a.socket.write_all(&[0x65, w]).await?;
+        a.hotbar = 123;
         a.use_face(15, 3, 9, 1).await?;
         a.select(331, 0).await?;
         a.use_face(14, 3, 9, 1).await?;
