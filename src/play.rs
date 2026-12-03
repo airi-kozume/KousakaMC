@@ -1254,7 +1254,7 @@ async fn play_loop(
                     if !packet.is_empty(){send(out,&packet).await?;}
                 }
                 Some(mut hit)=damage.recv()=>{
-                    if credits {continue;}
+                    if credits || hit.damage.resisted_by(inventory) {continue;}
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }

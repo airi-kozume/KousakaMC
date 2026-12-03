@@ -3,7 +3,7 @@ use super::{environment::supplies, *};
 use crate::world::World;
 
 // With the local players in chunk (0, 0), the first selected cell is (15, 8).
-const STRIKE: u64 = 0x2983_451e_d110_0a5a;
+pub(super) const STRIKE: u64 = 0x2983_451e_d110_0a5a;
 
 #[tokio::test]
 async fn storm_over_two_pens_changes_the_pig_and_creeper_then_survivors_face_the_charged_blast()

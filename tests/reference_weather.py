@@ -14,14 +14,14 @@ def stage_level(world, scenario):
     def number(name, value):
         return tag(3, name, struct.pack(">i", value))
 
-    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab", "lightning", "lightning-life", "lightning-injury", "storm-rescue")
+    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire")
     fields = [
         number("version", 19133), number("GameType", 1), number("SpawnX", 8),
         number("SpawnY", 4), number("SpawnZ", 8), number("generatorVersion", 0),
         tag(8, "generatorName", b"\x00\x04flat"), tag(8, "LevelName", b"\x00\x07Weather"),
         tag(4, "Time", struct.pack(">q", 6000)), tag(4, "RandomSeed", struct.pack(">q", 12529)),
         tag(1, "raining", bytes([rain])), number("rainTime", 140 if scenario == "cycle" else 6000),
-        tag(1, "thundering", bytes([scenario in ("storm", "thunder-off", "lightning", "lightning-life", "lightning-injury", "storm-rescue")])), number("thunderTime", 30 if scenario.startswith("thunder-") else 7000),
+        tag(1, "thundering", bytes([scenario in ("storm", "thunder-off", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire")])), number("thunderTime", 30 if scenario.startswith("thunder-") else 7000),
     ]
     world.mkdir(exist_ok=True)
     (world / "level.dat").write_bytes(gzip.compress(tag(10, "", tag(10, "Data", b"".join(fields) + b"\x00") + b"\x00")))
@@ -88,7 +88,7 @@ def bed(actor, watcher, string, scenario):
     print("After rising", actor.time, actor.reasons, "lightning", actor.lightning, flush=True)
 
 
-def trial(port, actor, string, scenario, directory, console, roof, strike_offset):
+def trial(port, actor, string, scenario, directory, console, roof, strike_offset, canopy):
     watcher = type(actor)(port, "Watcher")
     try:
         for peer in (actor, watcher):
@@ -96,9 +96,15 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario == "storm-fire":
+            from reference_lightning import watch
+            for peer in (actor, watcher):
+                peer.watch_fires = True
+            watch(actor, watcher, fire=True)
+            return
         if scenario == "storm-rescue":
             from reference_lightning import rescue
-            rescue(port, actor, watcher, string, directory, strike_offset)
+            rescue(port, actor, watcher, string, directory, strike_offset, canopy)
             return
         if scenario in ("ordinary-fuse", "charged-fuse"):
             from reference_lightning import fuse

@@ -128,6 +128,7 @@ mod record_hunt;
 mod records;
 mod redstone;
 mod splash;
+mod storm_damage;
 mod strikes;
 mod survival;
 mod tnt;

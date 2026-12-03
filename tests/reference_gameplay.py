@@ -42,6 +42,7 @@ class ReferencePlayer:
         self.high_ids = {}
         self.changes = {}
         self.watched_blocks = set()
+        self.watch_fires = False
         self.block_events = []
         self.block_actions = []
         self.actions = []
@@ -433,6 +434,8 @@ class ReferencePlayer:
                         if (p[0] // 16, p[2] // 16) != (x, z) or not (whole or mask & (1 << (p[1] // 16)))}
 
     def record_block(self, p, value):
+        if self.watch_fires and value[0] == 51:
+            self.watched_blocks.add(p)
         if p in self.watched_blocks and self.block(p) != value:
             self.block_events.append((time.monotonic(), p, value))
         self.changes[p] = value
@@ -2060,11 +2063,13 @@ def main():
     args.add_argument("--bolt-listener", type=int, default=3)
     args.add_argument("--bolt-nether", action="store_true")
     args.add_argument("--strike-offset", type=float, default=.2)
+    args.add_argument("--storm-difficulty", type=int, choices=range(4), default=1)
+    args.add_argument("--storm-canopy", action="store_true")
     args.add_argument("--storm-iron", action="store_true")
     args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2203,6 +2208,9 @@ def main():
                     stage_herd(world / "world", injury=options.weather == "lightning-injury")
                 stage_visitors(world / "world", (8,4,8), offsets=(.5, options.bolt_listener+.5))
             elif options.weather == "storm-rescue":
+                if options.storm_canopy:
+                    from reference_lightning import stage_herd
+                    stage_herd(world / "world", canopy=True)
                 armor = [(100+i, 309-i, 0, 0) for i in range(4)] if options.storm_iron else ()
                 stage_visitors(world / "world", (8,4,8), target_equipment=armor, target_fireproof=options.storm_resistance)
             elif options.weather in ("fields", "sunburn"):
@@ -2312,8 +2320,8 @@ def main():
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else 1}\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
         with (world / "console.log").open("w") as log:
@@ -2330,7 +2338,7 @@ def main():
                 try:
                     if options.weather:
                         import reference_weather
-                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset)
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy)
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)

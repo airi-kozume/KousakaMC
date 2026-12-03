@@ -104,7 +104,10 @@ async fn a_bottle_saved_in_flight_reloads_with_the_period_servers_empty_value() 
     .await?
 }
 
-fn saved_creatures(dir: &Path) -> Result<std::collections::HashMap<String, (i16, Vec<u8>)>> {
+pub(super) fn saved_creatures(
+    dir: &Path,
+    column: (usize, usize),
+) -> Result<std::collections::HashMap<String, (i16, Vec<u8>)>> {
     #[derive(serde::Deserialize)]
     struct Creature {
         id: String,
@@ -115,7 +118,7 @@ fn saved_creatures(dir: &Path) -> Result<std::collections::HashMap<String, (i16,
     }
     let mut reg =
         fastanvil::Region::from_stream(std::fs::File::open(dir.join("region/r.0.0.mca"))?)?;
-    let chunk: fastnbt::Value = fastnbt::from_bytes(&reg.read_chunk(0, 0)?.unwrap())?;
+    let chunk: fastnbt::Value = fastnbt::from_bytes(&reg.read_chunk(column.0, column.1)?.unwrap())?;
     let fastnbt::Value::Compound(root) = chunk else {
         unreachable!()
     };
@@ -180,7 +183,7 @@ async fn two_keepers_treat_a_cow_a_spider_and_a_zombie_then_resume_their_care() 
         b.status(ids[&54], 2).await?;
         impact(&mut b, 16389).await?;
         g.stop().await?;
-        let saved = saved_creatures(dir.path())?;
+        let saved = saved_creatures(dir.path(), (0, 0))?;
         assert!(saved["Cow"].0 > 5 && saved["Zombie"].0 < 18);
         let zombie_hp = saved["Zombie"].0;
         let g = Running::start(dir.path()).await?;
@@ -210,7 +213,7 @@ async fn two_keepers_treat_a_cow_a_spider_and_a_zombie_then_resume_their_care() 
             assert_eq!(m.meta[&8], b.fields[&m.id][&8]);
         }
         g.stop().await?;
-        let saved = saved_creatures(dir.path())?;
+        let saved = saved_creatures(dir.path(), (0, 0))?;
         assert_eq!(saved["Zombie"].0, zombie_hp);
         assert_eq!(saved["Zombie"].1, [1]);
         assert_eq!(saved["Spider"].1, [1]);

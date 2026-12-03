@@ -14,6 +14,22 @@ fn fuel(id: u16) -> bool {
 }
 
 impl World {
+    pub(super) fn ignite_storm_cell(
+        &mut self,
+        [x, y, z]: [i32; 3],
+        events: &mut super::MobEvents,
+    ) -> Result<()> {
+        let Ok(y) = u8::try_from(y) else {
+            return Ok(());
+        };
+        let pos = BlockPos { x, y, z };
+        if self.load(pos.column())? && self.block(pos).0 == 0 && self.supported_flame(pos) {
+            let updates = self.commit_blocks(&[Change::new(pos, 51, 0)], Effects::default())?;
+            events.packets.extend(updates.changes);
+        }
+        Ok(())
+    }
+
     fn supported_flame(&self, p: BlockPos) -> bool {
         p.adjacent(0)
             .is_some_and(|q| super::interaction::supports_door(self.block(q).0))
@@ -96,7 +112,7 @@ impl World {
                     |i| i == 51,
                 );
                 self.dirty_timers.insert(p.column());
-            } else if !self.supported_flame(p) || age >= 12 {
+            } else if !self.supported_flame(p) || self.rained_on(p) || age >= 12 {
                 changes.push(Change::new(p, 0, 0));
             } else {
                 changes.push(Change::new(p, 51, age + 1));

@@ -51,6 +51,7 @@ pub(crate) struct Weather {
     thunder: Cycle,
     draw: Draw,
     last_tick: i64,
+    flashes: Vec<(i32, [i32; 3])>,
 }
 
 impl Weather {
@@ -60,6 +61,7 @@ impl Weather {
             thunder: Cycle::load(tags, "thundering", "thunderTime"),
             draw: Draw(super::random::seed()?),
             last_tick: 0,
+            flashes: Vec::new(),
         })
     }
 

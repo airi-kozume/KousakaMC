@@ -186,6 +186,11 @@ pub(crate) struct Damage {
     amount: i16,
     cause: Cause,
 }
+impl Damage {
+    pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
+        matches!(self.cause, Cause::FireContact | Cause::Burning) && state.potency(12) > 0
+    }
+}
 impl Cause {
     pub(crate) fn hit(self, amount: i16) -> Damage {
         Damage {

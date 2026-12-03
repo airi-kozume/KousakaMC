@@ -4,9 +4,9 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 
-def watch(actor, watcher, herd=False, injury=False):
+def watch(actor, watcher, herd=False, injury=False, fire=False):
     def sample(peer):
-        end = time.monotonic() + (160 if herd else 70)
+        end = time.monotonic() + (160 if herd or fire else 70)
         seen = 0
         if injury:
             peer.status_events = []
@@ -32,6 +32,11 @@ def watch(actor, watcher, herd=False, injury=False):
                     flush=True,
                 )
             seen = len(peer.lightning)
+        if fire:
+            for when, cell, value in peer.block_events:
+                print(
+                    "Strike block", peer.entity, round(when, 3), cell, value, flush=True
+                )
         if injury:
             for when, eid, status in peer.status_events:
                 if status in (2, 3) and eid in peer.births:
@@ -93,7 +98,7 @@ def watch(actor, watcher, herd=False, injury=False):
         assert common
 
 
-def stage_herd(world, fuse=None, injury=False):
+def stage_herd(world, fuse=None, injury=False, canopy=False):
     """Build a private flat Anvil fixture with alternating pig and creeper pens."""
     import struct
     import zlib
@@ -142,7 +147,9 @@ def stage_herd(world, fuse=None, injury=False):
     blocks = bytearray(4096)
     for y, block in enumerate([7, 3, 3, 2]):
         blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
-    for x in (() if fuse else (2, 6, 10, 14)):
+    if canopy:
+        blocks[6 * 256 : 7 * 256] = bytes([20]) * 256
+    for x in (() if fuse or canopy else (2, 6, 10, 14)):
         for z in (2, 6, 10, 14):
             for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                 for y in (4, 5):
@@ -168,7 +175,11 @@ def stage_herd(world, fuse=None, injury=False):
     directory = world / "region"
     directory.mkdir(exist_ok=False)
     regions = {}
-    columns = [0] if fuse else range(-6, 7) if injury else range(-4, 5)
+    columns = (
+        [0]
+        if fuse
+        else range(-8, 9) if canopy else range(-6, 7) if injury else range(-4, 5)
+    )
     species = (b"Cow", b"Sheep") if injury else (b"Pig", b"Creeper")
     for cx in columns:
         for cz in columns:
@@ -181,6 +192,8 @@ def stage_herd(world, fuse=None, injury=False):
                 for x in (2, 6, 10, 14)
                 for z in (2, 6, 10, 14)
             ]
+            if canopy:
+                herd = []
             if fuse:
                 herd = [flat_mob(2, 2, b"Creeper")]
             entities = tag(
@@ -241,7 +254,7 @@ def fuse(actor, watcher, string, charged):
     assert actor.explosions[-1][1] == (6.0 if charged else 3.0)
 
 
-def rescue(port, keeper, survivor, string, directory, offset):
+def rescue(port, keeper, survivor, string, directory, offset, canopy=False):
     """Use the period operator teleport to move a Survival player to a fresh flash."""
     import math
     from reference_gameplay import stage_visitors
@@ -268,9 +281,16 @@ def rescue(port, keeper, survivor, string, directory, offset):
         seen = len(keeper.lightning)
         eid, _, x, y, z = keeper.lightning[-1]
         cell = (x // 32, y // 32, z // 32)
+        if canopy and cell[1] != 7:
+            continue
         name = f"Lookout{trials}"
         trials += 1
-        stage_visitors(directory, cell, offsets=(offset,), names=(name,))
+        stage_visitors(
+            directory,
+            (cell[0], 4 if canopy else cell[1], cell[2]),
+            offsets=(offset,),
+            names=(name,),
+        )
         began = time.monotonic()
         relay = type(keeper)(port, name)
         try:
@@ -290,7 +310,7 @@ def rescue(port, keeper, survivor, string, directory, offset):
                 lambda: survivor.position == (math.floor(cell[0] + offset), cell[2])
             )
             paid = time.monotonic() - began
-            survivor.pump(2.0)
+            survivor.pump(9.0 if canopy else 2.0)
             keeper.pump(0.2)
             relay.pump(0.2)
             print(
