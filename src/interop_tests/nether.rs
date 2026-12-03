@@ -440,3 +440,193 @@ async fn nether_explorers_sample_the_bedrock_caverns_and_three_native_species() 
     })
     .await?
 }
+
+#[tokio::test]
+async fn soul_sand_gardeners_harvest_and_replant_wart_and_observe_its_stages() -> Result<()> {
+    use crate::{
+        inventory::{Item, PlayerState},
+        play::Pose,
+        world::Dimension,
+    };
+    timeout(Duration::from_secs(75), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut root = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut n = World::open_realm(dir.path(), Some(Mode::Survival), Dimension::Nether)?;
+            let mut garden = vec![];
+            for x in 0..32 {
+                for z in 0..32 {
+                    for (y, id, m) in [
+                        (69, 88, 0),
+                        (70, 115, if (x, z) == (9, 10) { 3 } else { 0 }),
+                        (71, 0, 0),
+                        (72, 0, 0),
+                    ] {
+                        garden.push((environment::p(x, y, z), id, m));
+                    }
+                }
+            }
+            for w in [&mut root, &mut n] {
+                w.fixture_blocks(&garden)?;
+            }
+            for (name, dimension, x) in [
+                ("grower", Dimension::Nether, 9.5),
+                ("watcher", Dimension::Nether, 11.5),
+                ("surface", Dimension::Overworld, 9.5),
+            ] {
+                let mut inv = PlayerState::empty();
+                inv.dimension = dimension;
+                inv.slots[36] = Some(Item::new(372, 3, 0));
+                root.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 70., 8.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_WART_GARDENS") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Grower", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Watcher", "flat", -1).await?;
+        let mut surface = Peer::join(game.addr, "Surface").await?;
+        assert_eq!(a.at(9, 70, 10).meta, 3);
+        a.dig(9, 70, 10).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([9, 70, 10], 0, 0).await?;
+        }
+        let mut drops = std::collections::HashSet::new();
+        for _ in 0..2 {
+            let (eid, loot) = a.drop_of_kind(372).await?;
+            assert_eq!(loot, (372, 1, 0));
+            drops.insert(eid);
+            assert_eq!(b.drop_of_kind(372).await?.0, eid);
+        }
+        assert_eq!(drops.len(), 2);
+        a.use_face(9, 69, 10, 1).await?;
+        b.expect_change([9, 70, 10], 115, 0).await?;
+        for seed in 0..8 {
+            game.state.upgrade().unwrap().replay_plant_ticks(seed)?;
+        }
+        for p in [&mut a, &mut b, &mut surface] {
+            p.fence().await?;
+        }
+        let mut advanced = 0;
+        let mut sample = None;
+        for x in 0..32 {
+            for z in 0..32 {
+                let v = a.at(x, 70, z);
+                if v.meta > 0 {
+                    advanced += 1;
+                    sample = Some((x, z, v.meta));
+                }
+                assert_eq!((v.id, v.meta), (b.at(x, 70, z).id, b.at(x, 70, z).meta));
+                assert_eq!(
+                    surface.at(x, 70, z).meta,
+                    if (x, z) == (9, 10) { 3 } else { 0 }
+                );
+            }
+        }
+        assert!(advanced > 8);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let p = Peer::join_dimension(game.addr, "Watcher", "flat", -1).await?;
+        let (x, z, m) = sample.unwrap();
+        assert!(p.at(x, 70, z).meta >= m);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn walk_a_generated_nether_fortress_from_its_garden_to_a_working_blaze_balcony() -> Result<()>
+{
+    use crate::{inventory::PlayerState, play::Pose, world::Dimension};
+    timeout(Duration::from_secs(60), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            for (name, x) in [("explorer", -64.5), ("builder", -63.5)] {
+                let mut inv = PlayerState::empty();
+                inv.dimension = Dimension::Nether;
+                w.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 58., -98.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        let game = Running::settings(dir.path(), &[], Some(Mode::Creative), 3, true).await?;
+        let mut a = Peer::join_dimension(game.addr, "Explorer", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Builder", "flat", -1).await?;
+        for p in [&mut a, &mut b] {
+            for x in [-67, -66, -62, -61] {
+                for z in -98..=-94 {
+                    assert_eq!((p.at(x, 57, z).id, p.at(x, 58, z).id), (88, 115));
+                }
+            }
+            assert_eq!(p.at(-64, 58, -95).id, 114);
+            assert_eq!(p.at(-64, 62, -96).id, 112);
+        }
+        for z in [-92., -84., -76., -68., -63.5] {
+            for p in [&mut a, &mut b] {
+                p.travel([p.pos[0], 58., z], false).await?;
+                p.fence().await?;
+            }
+        }
+        // Mark the crossing where both world axes pass through a chunk edge.
+        a.select(20, 0).await?;
+        a.use_face(-65, 57, -65, 1).await?;
+        b.expect_change([-65, 58, -65], 20, 0).await?;
+        for x in [-70., -78., -86., -94., -98., -101.] {
+            let y = if x <= -98. { 60. } else { 58. };
+            for p in [&mut a, &mut b] {
+                p.travel([x, y, -63.5], false).await?;
+                p.fence().await?;
+            }
+        }
+        let cage = [-105, 60, -64];
+        for p in [&mut a, &mut b] {
+            assert_eq!(p.at(cage[0], 60, cage[2]).id, 52);
+            assert_eq!(p.cages.get(&cage), Some(&61));
+            assert_eq!(p.at(-105, 61, -67).id, 113);
+        }
+        let blaze = loop {
+            let m = a.mob().await?;
+            if m.kind == 61 {
+                break m.id;
+            }
+        };
+        loop {
+            let m = b.mob().await?;
+            if m.id == blaze {
+                assert_eq!(m.kind, 61);
+                break;
+            }
+        }
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_FORTRESS") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Explorer", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Builder", "flat", -1).await?;
+        assert_eq!(a.at(-65, 58, -65).id, 20);
+        a.dig(-105, 60, -64).await?;
+        b.expect_change(cage, 0, 0).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let b = Peer::join_dimension(game.addr, "Builder", "flat", -1).await?;
+        assert_eq!(b.at(-105, 60, -64).id, 0);
+        assert!(!b.cages.contains_key(&cage));
+        game.stop().await
+    })
+    .await?
+}

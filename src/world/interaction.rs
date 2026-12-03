@@ -287,11 +287,18 @@ impl World {
         }
         self.update_attachments(&mut changes);
         for c in &changes {
-            if c.pos != p
-                && c.id == 0
-                && let (6, m) = self.block(c.pos)
-            {
-                effects.drops.push((c.pos, Item::new(6, 1, (m & 3).into())));
+            if c.pos != p && c.id == 0 {
+                let (id, meta) = self.block(c.pos);
+                if id == 6 {
+                    effects
+                        .drops
+                        .push((c.pos, Item::new(6, 1, (meta & 3).into())));
+                }
+                if id == 115
+                    && let Some(item) = super::mining::harvest(id, meta, 0)?
+                {
+                    effects.drops.push((c.pos, item));
+                }
             }
         }
         self.update_wires(&mut changes)?;
@@ -415,7 +422,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 59)
+                if face == 1 && matches!(id, 6 | 59 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72) && face == 1
                 {
@@ -674,7 +681,16 @@ impl World {
                     .set_switch_tick(p, schedule.then_some((124, 4)));
             }
         }
-        for (pos, item) in effects.drops {
+        for (pos, item) in effects.drops.into_iter().flat_map(|(p, mut item)| {
+            let stacks = if item.id == 372 {
+                let n = item.count;
+                item.count = 1;
+                n
+            } else {
+                1
+            };
+            std::iter::repeat_n((p, item), stacks as usize)
+        }) {
             let key = pos.column();
             let location = [
                 pos.x as f64 + 0.5,

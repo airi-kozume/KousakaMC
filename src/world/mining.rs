@@ -18,7 +18,7 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
         18 | 26 | 79 => 0.2,
         54 | 58 => 2.5,
         69 | 77 | 70 | 72 => 0.5,
-        6 | 31 | 32 | 37..=40 | 50 | 55 | 59 | 75 | 76 => 0.,
+        6 | 31 | 32 | 37..=40 | 50 | 55 | 59 | 75 | 76 | 115 => 0.,
         _ => return None,
     };
     let pick = matches!(tool, 270 | 274 | 257 | 278 | 285);
@@ -80,6 +80,14 @@ fn can_harvest(id: u16, tool: i16) -> bool {
 pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Item>> {
     if !can_harvest(id, tool) {
         return Ok(None);
+    }
+    if id == 115 {
+        let n = if meta >= 3 {
+            2 + super::plants::draws()?.next(3) as i8
+        } else {
+            1
+        };
+        return Ok(Some(Item::new(372, n, 0)));
     }
     if matches!(id, 21 | 73 | 74) {
         let roll =

@@ -1971,7 +1971,7 @@ def main():
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
     args.add_argument("--nether-import",type=Path,help="copy a prepared portal or fluid range for a Nether trial")
     args.add_argument("--export-nether", type=Path, help="copy the newly generated Nether trial world to a new local directory")
-    mode.add_argument("--nether", choices=("frame-x","frame-z","creative-x","survival-x","survey","return","return-short","environment","linked","ecology"))
+    mode.add_argument("--nether", choices=("frame-x","frame-z","creative-x","survival-x","survey","return","return-short","environment","ecology","blaze","wart","overworld-wart","linked-roundtrip","growth","overworld-growth"))
     mode.add_argument("--archery", choices=("shots","recipes"))
     mode.add_argument("--recover-arrow", type=Path, metavar="WORLD")
     mode.add_argument("--mob-experience", action="store_true")
@@ -1991,7 +1991,9 @@ def main():
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
         if options.nether_import:
             shutil.copytree(options.nether_import, world / "world")
-            stage_visitors(world / "world", tuple(options.cage), -1, offsets=(-.5,-1.5) if options.nether=="linked" else (.5,2.5))
+            starting = list(options.cage)
+            if options.nether=="linked-roundtrip":starting[2]-=1
+            stage_visitors(world / "world", tuple(starting), 0 if options.nether in ("overworld-wart","linked-roundtrip","growth","overworld-growth") else -1, offsets=(.5,2.5))
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
         if options.recover_arrow:
@@ -2021,8 +2023,8 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light or options.nether=='ecology' else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.nether=='ecology')).lower()}\nspawn-npcs=false\n")
+            f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],

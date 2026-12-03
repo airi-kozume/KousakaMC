@@ -16,16 +16,20 @@ pub(in crate::world) struct Features {
     pub(super) ravines: i8,
     #[serde(default, rename = "KousakaStrongholds")]
     pub(in crate::world) strongholds: i8,
+    #[serde(default, rename = "KousakaFortresses")]
+    pub(in crate::world) fortresses: i8,
 }
 
 impl Features {
     pub(super) const CURRENT: Self = Self {
         ravines: 1,
         strongholds: 1,
+        fortresses: 1,
     };
     pub(super) const LEGACY: Self = Self {
         ravines: 0,
         strongholds: 0,
+        fortresses: 0,
     };
 }
 impl World {

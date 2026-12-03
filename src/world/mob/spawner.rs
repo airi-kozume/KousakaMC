@@ -102,7 +102,7 @@ impl World {
             let supported = if passive {
                 animals
             } else {
-                monsters && matches!(s.0, 51 | 52 | 54 | 59 | 60)
+                monsters && matches!(s.0, 51 | 52 | 54 | 59 | 60 | 61)
             };
             let mut births = Vec::new();
             let mut staged = BTreeMap::new();
@@ -138,7 +138,12 @@ impl World {
                         || if passive {
                             light < 9 || foot.adjacent(0).is_none_or(|q| self.block(q).0 != 2)
                         } else {
-                            light > if s.0 == 60 { 11 } else { 7 }
+                            light
+                                > match s.0 {
+                                    60 => 11,
+                                    61 => 11,
+                                    _ => 7,
+                                }
                         }
                     {
                         continue;

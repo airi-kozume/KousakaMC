@@ -29,7 +29,7 @@ impl World {
             return Ok(None);
         };
         let id = item.id;
-        if !matches!(id, 290..=295 | 351) || !action.in_reach {
+        if !matches!(id, 290..=295 | 351 | 372) || !action.in_reach {
             return Ok(None);
         }
         let p = action.target;
@@ -44,6 +44,9 @@ impl World {
             }
             295 if face == 1 && ground == 60 && self.block(above).0 == 0 => {
                 changes.push(Change::new(above, 59, 0))
+            }
+            372 if face == 1 && ground == 88 && self.block(above).0 == 0 => {
+                changes.push(Change::new(above, 115, 0))
             }
             351 if item.damage == 15 && ground == 59 && stage < 7 => {
                 changes.push(Change::new(p, 59, 7))
@@ -148,7 +151,7 @@ impl World {
             for section in chunk.level.sections.iter().filter(|s| s.plants > 0) {
                 for _ in 0..elapsed.min(200) * 3 {
                     let i = draws.next(4096) as usize;
-                    if matches!(section.blocks[i], 6 | 18 | 59 | 60) {
+                    if matches!(section.blocks[i], 6 | 18 | 59 | 60 | 115) {
                         positions.insert(BlockPos {
                             x: cx * 16 + (i % 16) as i32,
                             z: cz * 16 + (i / 16 % 16) as i32,
@@ -179,6 +182,9 @@ impl World {
                     if let Some(stack) = super::mining::harvest(id, m, 0)? {
                         effects.drops.push((p, stack));
                     }
+                }
+                115 if self.dimension == super::Dimension::Nether && m < 3 && rng.next(10) == 0 => {
+                    changes.push(Change::new(p, 115, m + 1));
                 }
                 60 => {
                     let wet = self.irrigated(p);

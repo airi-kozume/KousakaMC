@@ -171,7 +171,7 @@ mod tests {
             true,
             Features {
                 ravines: 1,
-                strongholds: 0,
+                ..Features::LEGACY
             },
         )?;
         original.extra.remove("KousakaStrongholds");

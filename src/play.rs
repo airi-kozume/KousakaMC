@@ -408,13 +408,16 @@ impl Game {
     }
     #[cfg(test)]
     pub(crate) fn replay_plant_ticks(&self, seed: u64) -> Result<()> {
-        let mut w = self.world.lock().unwrap();
-        self.advance_plants(
-            &mut w,
-            200,
-            self.age.load(std::sync::atomic::Ordering::Relaxed),
-            seed,
-        )
+        for game in self.dimensions() {
+            let mut w = game.world.lock().unwrap();
+            game.advance_plants(
+                &mut w,
+                200,
+                game.age.load(std::sync::atomic::Ordering::Relaxed),
+                seed,
+            )?;
+        }
+        Ok(())
     }
     pub fn tick(&self, age: i64) {
         self.ticks.store(age, std::sync::atomic::Ordering::Relaxed);

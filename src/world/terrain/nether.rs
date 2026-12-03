@@ -3,7 +3,7 @@
 use super::{Column, Coord, IntArray, Section, Tags, Terrain, Value, array};
 
 impl Terrain {
-    pub(in crate::world) fn nether_column(self, key: Coord) -> Column {
+    pub(in crate::world) fn nether_column(self, key: Coord, fortresses: bool) -> Column {
         let mut sections: Vec<_> = (0..8).map(Section::empty).collect();
         for s in &mut sections {
             s.sky_light.fill(0);
@@ -55,7 +55,7 @@ impl Terrain {
                 }
             }
         }
-        Column {
+        let mut column = Column {
             x: key.0,
             z: key.1,
             sections,
@@ -64,9 +64,17 @@ impl Terrain {
             extra: Tags::from([
                 ("LastUpdate".into(), Value::Long(0)),
                 ("TerrainPopulated".into(), Value::Byte(1)),
+                (
+                    "KousakaFortresses".into(),
+                    Value::Byte(i8::from(fortresses)),
+                ),
                 ("Entities".into(), Value::List(vec![])),
                 ("TileEntities".into(), Value::List(vec![])),
             ]),
+        };
+        if fortresses {
+            self.build_fortress(key, &mut column);
         }
+        column
     }
 }

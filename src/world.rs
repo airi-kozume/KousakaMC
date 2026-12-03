@@ -148,7 +148,7 @@ impl Column {
             s.plants = s
                 .blocks
                 .iter()
-                .filter(|b| matches!(b, 6 | 18 | 59 | 60))
+                .filter(|b| matches!(b, 6 | 18 | 59 | 60 | 115))
                 .count() as u16;
             ensure!(
                 (0..16).contains(&s.y)
@@ -230,10 +230,10 @@ impl Column {
         };
         let s = &mut self.sections[i];
         let idx = p.index();
-        if matches!(s.blocks[idx], 6 | 18 | 59 | 60) {
+        if matches!(s.blocks[idx], 6 | 18 | 59 | 60 | 115) {
             s.plants -= 1;
         }
-        if matches!(id, 6 | 18 | 59 | 60) {
+        if matches!(id, 6 | 18 | 59 | 60 | 115) {
             s.plants += 1;
         }
         s.blocks[idx] = id as i8;
@@ -643,7 +643,7 @@ impl World {
                 level: if self.dimension == Dimension::End {
                     terrain.end_column(key)
                 } else {
-                    terrain.nether_column(key)
+                    terrain.nether_column(key, self.terrain_features(key)?.fortresses == 1)
                 },
                 extra: Tags::new(),
             }
