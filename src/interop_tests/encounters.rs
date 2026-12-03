@@ -526,6 +526,17 @@ async fn enderman_escapes_water_and_pursues_a_player_who_looks_at_it() -> Result
         for p in [&mut a, &mut b] {
             p.mob_position(m.id, moved).await?;
         }
+        // Drain the source before testing pursuit. A flowing sheet can otherwise sweep
+        // across the randomly chosen escape point or separate Keeper from the mob.
+        a.select(325, 0).await?;
+        a.travel([9.5, 4., 8.5], false).await?;
+        let mut aim = vec![0x0c];
+        aim.extend((-90_f32).to_be_bytes());
+        aim.extend(40_f32.to_be_bytes());
+        aim.push(1);
+        a.socket.write_all(&aim).await?;
+        a.use_face(-1, 255, -1, 255).await?;
+        b.expect_change([10, 4, 8], 0, 0).await?;
         game.stop().await?;
         let game =
             Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
@@ -534,7 +545,8 @@ async fn enderman_escapes_water_and_pursues_a_player_who_looks_at_it() -> Result
         let m = a.mob().await?;
         let [x, _, z] = m.pos.map(|v| f64::from(v) / 32.);
         b.travel([-5.5, 4., 8.5], false).await?;
-        a.travel([x, 4., z - 5.], false).await?;
+        let stand_z = if z >= 8.5 { z + 5. } else { z - 5. };
+        a.travel([x, 4., stand_z], false).await?;
         tokio::time::sleep(Duration::from_millis(3100)).await;
         a.fence().await?;
         let mpos = a.movement[&m.id].map(|v| f64::from(v) / 32.);
