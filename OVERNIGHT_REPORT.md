@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, livestock standing in fire
+
+Build `c325868` went live at 14:51 Eastern. An exposed cow in rain lost health while standing in a fire. Under glass it continued burning after the keepers extinguished the fire block. Kousaka reopened a burning cow saved by the original 1.2.5 server, and a network player collected its cooked beef in front of a witness. [Original trials and TCP regressions](COMPATIBILITY.md#livestock-standing-in-fire)
+
+All 250 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer construction runs passed. All three Ely.by servers were empty for deployment and their saves matched the stopped backups. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.68:25567**. The Creative house is on **25565** and flat Survival on **25566**. The LAN check originated on the Windows host. [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-mob-fire/certified) · [World backups](/home/peridot/kousaka-backups/pre-mob-fire-caPmp8An)
+
 ## December 3, lightning injuries and fires
 
 Build `9a10b32` went live at 14:41 Eastern. A strike can injure nearby players and livestock more than once and kindle the grass beneath it. The rain extinguishes exposed fire. An unarmored player lost five health, a player in iron lost two, and a player who drank Fire Resistance stayed at full health. A genuine 1.2.5 client under glass showed seven and a half hearts. Two field observers saw a fire resume after a clean restart and then extinguish. [Storm trials and genuine-client screenshots](COMPATIBILITY.md#storm-damage-fire-and-shelter)
