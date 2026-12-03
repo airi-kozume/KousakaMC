@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, finding a stronghold
+
+Revision `dfa6330` went live at 05:17 Eastern. On the generated Survival server, throw an Eye of Ender to find one of the three strongholds. A distant eye travels twelve blocks in the direction of the structure and rises about eight. Near the portal room the eye dives. It can return as an item or shatter. A genuine 1.2.5 graphical client threw one, saw its flight and particles, and had three of its original four eyes in its saved inventory. [Flight and client evidence](COMPATIBILITY.md#following-eyes-of-ender)
+
+Two network players followed an eye across a chunk boundary, restarted midway through flight, and reunited with the eye at its destination. A second pair exercised both terminal outcomes and the surviving item through pickup and restart. Original-server players saw approximately four seconds of flight. A single-session triangulation recorded downward travel from five to eleven blocks according to the throwing position. Exact recovery odds and steering remain open. [Flight observations](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-eyes)
+
+All 95 tests passed on Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. The three live save directories matched their stopped backups. Windows localhost and LAN forwarding reached Ely.by on **127.0.0.1:25567** and **192.168.68.68:25567**. The original Creative house remains on port **25565**. [Complete regression results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-eyes/certified) · [Stopped world backup](/home/peridot/kousaka-backups/pre-eyes-00Va6Z5G)
+
 ## December 3, strongholds and Survival fire
 
 Revision `94a0c25` went live at 05:09 Eastern. The generated Survival Overworld has three candidate stronghold sites. In seed 12613, the portal we tested is at X 447, Y 27, Z −449. The room has a silverfish cage and a library down the corridor. Craft blaze powder from a blaze rod, combine it with an ender pearl, and place the eye in a frame. Completing the ring opens the portal surface. Travel through it is still in development. The live seed had no saved columns in any of its three candidate areas before deployment. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
