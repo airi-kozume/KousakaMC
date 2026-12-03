@@ -254,7 +254,14 @@ async fn a_rail_washes_away_and_both_builders_see_the_recovered_track() -> Resul
         place(&mut a, 8, [16, 3, 10], 1).await?;
         let (item, pos) = a.spawned_item((66, 1, 0)).await?;
         assert_eq!(b.spawned_item((66, 1, 0)).await?.0, item);
-        assert_eq!(a.at(15, 4, 10).id, 8);
+        // Entity and block updates travel independently. Each builder must see
+        // water in place of the rail as well as the recovered rail item.
+        for p in [&mut a, &mut b] {
+            if !matches!(p.at(15, 4, 10).id, 8 | 9) {
+                p.change_at([15, 4, 10], 8).await?;
+            }
+            assert!(matches!(p.at(15, 4, 10).id, 8 | 9));
+        }
         b.travel(
             [f64::from(pos[0]) / 32., 4., f64::from(pos[2]) / 32.],
             false,
