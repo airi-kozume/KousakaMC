@@ -439,6 +439,10 @@ async fn climb_a_generated_obsidian_spire_relight_its_fire_and_shatter_the_cryst
         assert_eq!(b.blast().await?, blast);
         for v in [&mut a, &mut b] {
             v.wait_destroyed(id).await?;
+            // Entity tracking and block broadcasts can arrive in either order.
+            v.expect_change([p.x + 1, i32::from(p.y), p.z], 0, 0)
+                .await?;
+            v.fence().await?;
             assert_eq!(v.at(p.x, p.y, p.z).id, 0);
             assert_eq!(v.at(p.x + 1, p.y, p.z).id, 0);
             assert_eq!(v.at(p.x + 1, p.y - 1, p.z).id, 20);
