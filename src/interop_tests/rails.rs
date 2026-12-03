@@ -25,6 +25,7 @@ async fn track_builders_craft_three_tracks_and_throw_a_cross_chunk_junction() ->
         b.expect_change([15, 4, 6], 58, 0).await?;
         let sides: &[i16] = &[1, 3, 4, 6, 7, 9];
         craft_stack(&mut a, &[(265, &[1, 3, 4, 5, 6])], 328, 1).await?;
+        craft_stack(&mut a, &[(61, &[2]), (328, &[5])], 343, 1).await?;
         for (id, count, material, center) in
             [(28, 6, 265, 70), (27, 6, 266, 280), (66, 16, 265, 280)]
         {

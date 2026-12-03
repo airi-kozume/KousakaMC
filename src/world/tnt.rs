@@ -67,6 +67,7 @@ impl Primed {
             out,
             (self.update_age >= 10).then_some(4),
             end,
+            &[],
         );
         if self.update_age >= 10 {
             self.update_age = 0;

@@ -75,7 +75,7 @@ async fn two_survivors_recover_a_saved_cart_and_keep_one_item_when_the_seat_is_d
         for p in [&a, &b] {
             assert_eq!((p.at(x, 4, z).meta, p.at(x + 1, 4, z).id), (8, 124));
         }
-        a.board(cart.id).await?;
+        a.use_entity(cart.id).await?;
         a.mounted(cart.id).await?;
         b.field(a.entity, 0, 4).await?;
         for _ in 0..6 {
@@ -232,10 +232,10 @@ async fn a_passenger_rides_through_a_chunk_boundary_then_gives_up_the_seat_at_th
         if let Some(path) = std::env::var_os("KOUSAKA_QA_CART_STATION") {
             export_region_fixture(temp.path(), Path::new(&path))?;
         }
-        a.board(cart.id).await?;
+        a.use_entity(cart.id).await?;
         a.mounted(cart.id).await?;
         b.field(a.entity, 0, 4).await?;
-        b.board(cart.id).await?;
+        b.use_entity(cart.id).await?;
         b.fence().await?;
         assert!(b.mounts.is_empty());
         // The legacy client encodes vehicle input in the horizontal coordinates at Y -999.
@@ -264,14 +264,14 @@ async fn a_passenger_rides_through_a_chunk_boundary_then_gives_up_the_seat_at_th
         late.mob_position(a.entity, |p| p == [stopped[0], 118, stopped[2]])
             .await?;
         assert_eq!(late.object(10, 0).await?.pos, stopped);
-        a.board(cart.id).await?;
+        a.use_entity(cart.id).await?;
         a.mounted(-1).await?;
         b.field(a.entity, 0, 0).await?;
         b.mob_position(a.entity, |pos| pos[0] == stopped[0] && pos[1] == 155)
             .await?;
         b.travel([f64::from(stopped[0]) / 32., 4., 11.5], false)
             .await?;
-        b.board(cart.id).await?;
+        b.use_entity(cart.id).await?;
         b.mounted(cart.id).await?;
         game.stop().await?;
         let game = Running::start(temp.path()).await?;
@@ -279,7 +279,7 @@ async fn a_passenger_rides_through_a_chunk_boundary_then_gives_up_the_seat_at_th
         let cart = b.object(10, 0).await?;
         assert_eq!(cart.pos, stopped);
         assert!((b.pos[1] - 4.85).abs() < 1e-8);
-        b.board(cart.id).await?;
+        b.use_entity(cart.id).await?;
         b.mounted(cart.id).await?;
         game.stop().await
     })

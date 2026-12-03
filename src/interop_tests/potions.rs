@@ -207,11 +207,7 @@ async fn a_fireproof_explorer_can_drink_milk_in_a_burning_hearth() -> Result<()>
 async fn dairy_farmers_collect_milk_and_stew_from_the_same_observed_animals() -> Result<()> {
     timeout(Duration::from_secs(22), async {
         async fn use_animal(p: &mut Peer, id: i32) -> Result<Vec<Stack>> {
-            let mut use_entity = vec![7];
-            use_entity.extend(p.entity.to_be_bytes());
-            use_entity.extend(id.to_be_bytes());
-            use_entity.push(0);
-            p.socket.write_all(&use_entity).await?;
+            p.use_entity(id).await?;
             p.packet(0x68).await?;
             p.contents(0).await
         }

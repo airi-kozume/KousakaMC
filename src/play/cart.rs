@@ -1,6 +1,8 @@
 //! The seated client follows the cart locally. Other clients track the rider as a player.
 use super::{Event, Game, Pose};
+use crate::inventory::PlayerState;
 use crate::world::World;
+use anyhow::Result;
 
 fn attach(player: i32, cart: Option<i32>) -> Vec<u8> {
     let mut pkt = vec![0x27];
@@ -10,6 +12,32 @@ fn attach(player: i32, cart: Option<i32>) -> Vec<u8> {
 }
 
 impl Game {
+    pub(super) async fn tend_engine(
+        &self,
+        target: i32,
+        pose: Pose,
+        name: &str,
+        inventory: &mut PlayerState,
+        slot: usize,
+    ) -> Result<bool> {
+        let world = self.world.clone();
+        let key = name.to_ascii_lowercase();
+        let mut state = inventory.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let handled = world
+                .lock()
+                .unwrap()
+                .tend_engine(target, pose, &key, &mut state, slot)?;
+            Ok::<_, anyhow::Error>(handled.then_some(state))
+        })
+        .await??;
+        if let Some(state) = result {
+            *inventory = state;
+            Ok(true)
+        } else {
+            Ok(false)
+        }
+    }
     pub(super) fn use_cart(&self, player: i32, target: i32) -> Vec<u8> {
         let mut world = self.world.lock().unwrap();
         let mut avatars = self.avatars.lock().unwrap();

@@ -2053,7 +2053,7 @@ def main():
     args.add_argument("--export-dispenser",type=Path)
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
-    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft"))
+    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight"))
     args.add_argument("--rail-world",type=Path)
     args.add_argument("--export-rails",type=Path)
     mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen","person","person-load","person-top","person-lift","person-retract","person-wall","item","pig"))

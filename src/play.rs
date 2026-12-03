@@ -1337,6 +1337,16 @@ async fn play_loop(
                 let packet = game.use_cart(id, target);
                 if !packet.is_empty() {
                     send(out, &packet).await?;
+                } else if game
+                    .tend_engine(target, *pose, name, inventory, selected)
+                    .await?
+                {
+                    game.equip(id, inventory, selected);
+                    send(
+                        out,
+                        &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
+                    )
+                    .await?;
                 }
             }
             Action::UseEntity(target) if window.is_none() => {

@@ -33,6 +33,7 @@ impl MovingObject {
         out: &mut MobEvents,
         minimum: Option<i32>,
         end: bool,
+        initial_metadata: &[u8],
     ) {
         let (cx, cz) = column(self.pos);
         let sees = |viewer: &i32| {
@@ -63,6 +64,7 @@ impl MovingObject {
                         pkt.extend(n.to_be_bytes());
                     }
                     pkt.extend(0i32.to_be_bytes());
+                    pkt.extend_from_slice(initial_metadata);
                     v.insert(pos);
                 }
                 Entry::Occupied(mut v) => {

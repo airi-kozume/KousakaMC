@@ -154,3 +154,7 @@ A junction switch uses ordinary block metadata updates. On normal rails (66), 0 
 ## Minecart passengers
 
 Placing item 328 on rail sends object spawn 17, kind 10, with a zero data field. Right-clicking the cart sends entity use 07, action 0. The ascending and descending passenger receives attachment 27 with two signed big-endian entity IDs. A second ID of −1 detaches. The original also sent a position correction on each transition. Observers received the rider flag (mask 0x04, metadata field 0) and the rider’s position. A hit produces integer fields 17–19 for rocking time, direction and accumulated damage. A detector broadcasts its powered bit through ordinary block changes and resumes its scheduled check from native TileTicks. [Station and shaft trials](COMPATIBILITY.md#minecarts-and-detector-rails)
+
+## Furnace minecarts
+
+Placing item 343 on rail produces object 17, type 12, with zero data. Entity use 07, action 0, supplies coal or charcoal from the selected slot. Byte field 16 of metadata packet 28 carries the burning flag in its low bit. The original sent this change when the engine began smoking and again when it ran out of fuel. Native Minecart Type 2 records carry a signed-short Fuel and double PushX and PushZ. [Fuel, travel and native interoperability](COMPATIBILITY.md#furnace-minecarts)

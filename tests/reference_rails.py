@@ -16,6 +16,8 @@ def run(port, builder, trial, origin):
                 ((27, 6, 0), [(266, sides), (280, [5]), (331, [8])]),
                 ((28, 6, 0), [(265, sides), (70, [5]), (331, [8])]),
                 ((328, 1, 0), [(265, [1, 3, 4, 5, 6])]),
+                ((343, 1, 0), [(61, [2]), (328, [5])]),
+                ((342, 1, 0), [(54, [2]), (328, [5])]),
             ],
         )
         return
@@ -53,6 +55,26 @@ def run(port, builder, trial, origin):
         center = (x, y, z)
         neighbors = {name: (x + dx, y, z + dz) for name, (dx, dz) in directions.items()}
         if trial in (
+            "engine-resume",
+            "engine-burnout",
+            "engine-overflow",
+            "engine-relight",
+        ):
+            from reference_minecart import resume_engine
+
+            resume_engine(builder, witness, origin, trial)
+        elif trial in (
+            "engine",
+            "engine-reverse",
+            "engine-creative",
+            "charcoal",
+            "engine-stack",
+            "engine-dismantle",
+        ):
+            from reference_minecart import locomotive
+
+            locomotive(builder, witness, origin, trial, place)
+        elif trial in (
             "cart",
             "ride",
             "push",

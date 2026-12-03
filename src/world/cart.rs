@@ -1,4 +1,5 @@
 //! Native 1.2.5 minecarts and their protocol-29 object identities.
+mod engine;
 mod motion;
 use super::{
     BlockPos, Column, Coord, Interaction, MobEvents, MobPlayer, Tags, World,
@@ -12,8 +13,26 @@ use crate::{
     play::Pose,
 };
 use anyhow::{Context, Result};
+use engine::Engine;
 use fastnbt::Value;
 use std::collections::{BTreeSet, HashMap};
+
+#[derive(Clone, Copy, PartialEq)]
+enum CartBody {
+    Passenger,
+    Furnace(Engine),
+}
+impl CartBody {
+    fn kind(self) -> u8 {
+        match self {
+            Self::Passenger => 0,
+            Self::Furnace(_) => 2,
+        }
+    }
+    fn burning(self) -> bool {
+        matches!(self, Self::Furnace(engine) if engine.fuel > 0)
+    }
+}
 
 #[derive(Clone)]
 pub(super) struct Cart {
@@ -22,6 +41,8 @@ pub(super) struct Cart {
     motion: [f64; 3],
     grounded: bool,
     rider: Option<i32>,
+    body: CartBody,
+    lit: bool,
     damage: i32,
     rocking: i32,
     direction: i32,
@@ -29,13 +50,15 @@ pub(super) struct Cart {
     viewers: HashMap<i32, [i32; 3]>,
 }
 impl Cart {
-    fn new(id: i32, pos: [f64; 3]) -> Self {
+    fn new(id: i32, pos: [f64; 3], body: CartBody) -> Self {
         Self {
             id,
             pos,
             motion: [0.; 3],
             grounded: false,
             rider: None,
+            body,
+            lit: body.burning(),
             damage: 0,
             rocking: 0,
             direction: 1,
@@ -43,17 +66,31 @@ impl Cart {
             viewers: HashMap::new(),
         }
     }
+    fn in_reach(&self, [x, y, z]: [f64; 3]) -> bool {
+        (self.pos[0] - x)
+            .hypot(self.pos[1] - y - 1.)
+            .hypot(self.pos[2] - z)
+            <= 5.
+    }
+    fn burn_flag(&self) -> [u8; 8] {
+        let mut packet = [0x28, 0, 0, 0, 0, 16, u8::from(self.body.burning()), 0x7f];
+        packet[1..5].copy_from_slice(&self.id.to_be_bytes());
+        packet
+    }
     fn update_tag(&self, tag: &mut Tags) {
         for (key, v) in [("Pos", self.pos), ("Motion", self.motion)] {
             tag.insert(key.into(), Value::List(v.map(Value::Double).to_vec()));
         }
         tag.insert("OnGround".into(), Value::Byte(i8::from(self.grounded)));
         tag.insert("KousakaRuntimeId".into(), Value::Int(self.id));
+        if let CartBody::Furnace(engine) = self.body {
+            engine.write(tag);
+        }
     }
     fn native(&self) -> Value {
         let mut tag = Tags::from([
             ("id".into(), Value::String("Minecart".into())),
-            ("Type".into(), Value::Int(0)),
+            ("Type".into(), Value::Int(i32::from(self.body.kind()))),
             ("Air".into(), Value::Short(300)),
             ("Fire".into(), Value::Short(-1)),
             ("FallDistance".into(), Value::Float(0.)),
@@ -63,9 +100,10 @@ impl Cart {
         Value::Compound(tag)
     }
     fn sync(&mut self, world: &World, out: &mut MobEvents, end: bool) {
+        let flag = self.burn_flag();
         MovingObject {
             id: self.id,
-            kind: 10,
+            kind: 10 + self.body.kind(),
             pos: self.pos,
             motion: self.motion,
         }
@@ -75,7 +113,12 @@ impl Cart {
             out,
             (self.ticks >= 3).then_some(1),
             end,
+            if self.body.burning() { &flag } else { &[] },
         );
+        if !end && self.lit != self.body.burning() {
+            out.packets.push((column(self.pos), flag.to_vec()));
+            self.lit = self.body.burning();
+        }
         if self.ticks >= 3 {
             self.ticks = 0;
         }
@@ -100,11 +143,14 @@ impl World {
             let Value::Compound(tag) = row else {
                 continue;
             };
-            if !matches!(tag.get("id"),Some(Value::String(s)) if s=="Minecart")
-                || tag.get("Type").and_then(Value::as_i64) != Some(0)
-            {
+            if !matches!(tag.get("id"),Some(Value::String(s)) if s=="Minecart") {
                 continue;
             }
+            let body = match tag.get("Type").and_then(Value::as_i64) {
+                Some(0) => CartBody::Passenger,
+                Some(2) => CartBody::Furnace(Engine::read(tag)),
+                _ => continue,
+            };
             let (Some(pos), Some(motion)) = (read_vector(tag, "Pos"), read_vector(tag, "Motion"))
             else {
                 continue;
@@ -113,7 +159,7 @@ impl World {
                 continue;
             }
             let id = self.entity_id();
-            let mut cart = Cart::new(id, pos);
+            let mut cart = Cart::new(id, pos, body);
             cart.motion = motion.map(|n| n.clamp(-3.9, 3.9));
             cart.grounded = tag.get("OnGround").and_then(Value::as_i64) == Some(1);
             tag.insert("KousakaRuntimeId".into(), Value::Int(id));
@@ -131,10 +177,12 @@ impl World {
         state: &mut PlayerState,
         slot: usize,
     ) -> Result<bool> {
-        if state.slots[slot].as_ref().is_none_or(|i| i.id != 328)
-            || !action.in_reach
-            || action.face.is_none()
-        {
+        let body = match state.slots[slot].as_ref().map(|i| i.id) {
+            Some(328) => CartBody::Passenger,
+            Some(343) => CartBody::Furnace(Engine::default()),
+            _ => return Ok(false),
+        };
+        if !action.in_reach || action.face.is_none() {
             return Ok(false);
         }
         let p = action.target;
@@ -149,6 +197,7 @@ impl World {
                 f64::from(p.y) + 0.85,
                 f64::from(p.z) + 0.5,
             ],
+            body,
         );
         let mut chunk = self.columns[&key].clone();
         chunk.level.entities()?.push(cart.native());
@@ -205,7 +254,7 @@ impl World {
             let Some(mut c) = self.carts.get(&id).cloned() else {
                 continue;
             };
-            let before = (c.pos, c.motion, c.grounded);
+            let before = (c.pos, c.motion, c.grounded, c.body);
             c.sync(self, &mut events, false);
             if c.viewers.is_empty() && c.rider.is_none() {
                 self.carts.insert(id, c);
@@ -213,11 +262,14 @@ impl World {
             }
             for _ in 0..ticks.min(32) {
                 c.move_tick(self, players)?;
+                if let CartBody::Furnace(ref mut engine) = c.body {
+                    engine.tick();
+                }
                 c.damage = (c.damage - 1).max(0);
                 c.rocking = (c.rocking - 1).max(0);
                 c.ticks += 1;
             }
-            if before != (c.pos, c.motion, c.grounded) {
+            if before != (c.pos, c.motion, c.grounded, c.body) {
                 let old = column(before.0);
                 let index =
                     object::record(&self.columns[&old].level, id).context("missing minecart")?;
@@ -248,12 +300,7 @@ impl World {
             return Ok(None);
         };
         let mut events = MobEvents::default();
-        let [x, y, z] = feet;
-        if (cart.pos[0] - x)
-            .hypot(cart.pos[1] - y - 1.)
-            .hypot(cart.pos[2] - z)
-            > 5.
-        {
+        if !cart.in_reach(feet) {
             return Ok(Some(events));
         }
         cart.damage += i32::from(damage).max(1) * 10;
@@ -263,17 +310,27 @@ impl World {
         if cart.damage > 40 {
             let index =
                 object::record(&self.columns[&key].level, id).context("missing broken cart")?;
-            let item = Item::new(328, 1, 0);
             let mut draw = Draw(random::seed()?);
             let mut scatter = || f64::from(draw.next(2001) - 1000) / 10000.;
-            let motion = [scatter(), 0.2, scatter()];
             let mut chunk = self.columns[&key].clone();
             chunk.level.entities()?.remove(index);
-            let dropped = chunk.level.append_drop(cart.pos, &item, 10, motion)?;
+            let pieces: &[i16] = match cart.body {
+                CartBody::Passenger => &[328],
+                CartBody::Furnace(_) => &[328, 61],
+            };
+            let mut drops = Vec::new();
+            for &id in pieces {
+                let motion = [scatter(), 0.2, scatter()];
+                let item = Item::new(id, 1, 0);
+                let index = chunk.level.append_drop(cart.pos, &item, 10, motion)?;
+                drops.push((index, item, motion));
+            }
             self.save_batch([&chunk])?;
             self.entity_removed(key, index);
             self.columns.insert(key, chunk);
-            self.register_drop(key, dropped, cart.pos, item, 10, motion);
+            for (index, item, motion) in drops {
+                self.register_drop(key, index, cart.pos, item, 10, motion);
+            }
             cart.sync(self, &mut events, true);
             self.carts.remove(&id);
         } else {
@@ -292,13 +349,7 @@ impl World {
         feet: [f64; 3],
     ) -> Option<[f64; 3]> {
         let cart = self.carts.get_mut(&cart_id)?;
-        let [x, y, z] = feet;
-        if cart.rider.is_some()
-            || (cart.pos[0] - x)
-                .hypot(cart.pos[1] - y - 1.)
-                .hypot(cart.pos[2] - z)
-                > 5.
-        {
+        if cart.rider.is_some() || cart.body != CartBody::Passenger || !cart.in_reach(feet) {
             return None;
         }
         cart.rider = Some(player);

@@ -885,10 +885,10 @@ impl Peer {
         self.vitals = Some(values);
         Ok(values)
     }
-    pub(super) async fn board(&mut self, cart: i32) -> Result<()> {
+    pub(super) async fn use_entity(&mut self, target: i32) -> Result<()> {
         let mut packet = vec![7];
         packet.extend(self.entity.to_be_bytes());
-        packet.extend(cart.to_be_bytes());
+        packet.extend(target.to_be_bytes());
         packet.push(0);
         self.socket.write_all(&packet).await?;
         Ok(())

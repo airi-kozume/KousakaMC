@@ -1,5 +1,5 @@
 //! Travel along the line between the two connected edges of a protocol-29 track.
-use super::{Cart, World};
+use super::{Cart, CartBody, World};
 use crate::world::{BlockPos, MobPlayer, rail};
 use anyhow::Result;
 
@@ -137,6 +137,15 @@ impl Cart {
         }
         self.pos = next;
         self.grounded = false;
+        if let CartBody::Furnace(engine) = &self.body {
+            let drive = engine.thrust([speed * dx, speed * dz]);
+            let magnitude = drive[0].hypot(drive[1]);
+            speed = if drive[0] * dx + drive[1] * dz < 0. {
+                -magnitude
+            } else {
+                magnitude
+            };
+        }
         speed *= if self.rider.is_some() { 0.997 } else { 0.96 };
         if speed != 0. {
             speed += speed.signum() * (start[1] - next[1]) * 0.05;
@@ -171,6 +180,9 @@ impl Cart {
             }
         }
         self.motion = [speed * dx, 0., speed * dz];
+        if let CartBody::Furnace(ref mut engine) = self.body {
+            engine.follow([self.motion[0], self.motion[2]]);
+        }
         Ok(())
     }
 }
