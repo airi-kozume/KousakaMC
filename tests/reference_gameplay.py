@@ -2051,8 +2051,11 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--rare-bow-import",type=Path,metavar="WORLD",help="recover an exported skeleton bow on the original server")
     mode.add_argument("--melee-weapon",nargs=3,type=int,metavar=("ITEM","EFFECT","LEVEL"))
     args.add_argument("--melee-rounds",type=int,default=1)
+    args.add_argument("--melee-save-power-bow",action="store_true",help="drop a recovered enchanted skeleton bow and finish the survey for export")
+    args.add_argument("--melee-loot-survey",action="store_true",help="collect uncommon skeleton, zombie or pigman drops and record their inventory NBT")
     args.add_argument("--melee-creative",action="store_true",help="leave the mob hunter in Creative")
     args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing","blind-fall","water-fall","ladder-fall","flight-fall"))
     args.add_argument("--melee-mob",type=int)
@@ -2158,6 +2161,9 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.rare_bow_import:
+            shutil.copytree(options.rare_bow_import,world/"world")
+            stage_visitors(world/"world",(8,4,5),offsets=(.5,3.5))
         if options.dispenser:
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2302,13 +2308,16 @@ def main():
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.rare_bow_import:
+                        import reference_loot
+                        reference_loot.recover_bow(port,player,string)
                     elif options.melee_weapon:
                         import reference_melee
                         if options.armor_trial:
                             import reference_armor
                             reference_armor.trial(port,player,string,options.melee_rounds,options.armor_trial,options.armor_height,options.dive_tool,options.dive_floating)
                         elif options.melee_mob:
-                            reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once,options.melee_movement,options.melee_creative)
+                            reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once,options.melee_movement,options.melee_creative,options.melee_loot_survey,options.melee_save_power_bow)
                         else: reference_melee.duel(port,player,string,options.melee_rounds,options.melee_weapon[1],options.melee_movement)
                     elif options.enchanted_bow:
                         import reference_enchanted_bows

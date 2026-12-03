@@ -230,14 +230,13 @@ impl World {
             motion,
             grounded: false,
         };
-        if motion != [0.; 3] {
-            let shared = std::sync::Arc::new(launch.clone());
-            for (&viewer, &((x, z), distance)) in &self.subscriptions {
-                if (key.0 - x).abs() <= distance && (key.1 - z).abs() <= distance {
-                    let pending = self.drop_launches.entry(viewer).or_default();
-                    if pending.len() < 256 {
-                        pending.insert(id, shared.clone());
-                    }
+        // Gravity moves even an item born with zero velocity before every subscriber polls.
+        let shared = std::sync::Arc::new(launch.clone());
+        for (&viewer, &((x, z), distance)) in &self.subscriptions {
+            if (key.0 - x).abs() <= distance && (key.1 - z).abs() <= distance {
+                let pending = self.drop_launches.entry(viewer).or_default();
+                if pending.len() < 256 {
+                    pending.insert(id, shared.clone());
                 }
             }
         }

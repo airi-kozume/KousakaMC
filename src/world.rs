@@ -308,6 +308,7 @@ impl BlockPos {
 }
 
 pub struct World {
+    pub(crate) equipment_loot_rng: random::Draw,
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
@@ -496,6 +497,7 @@ impl World {
         let region_dir = dir.join("region");
         fs::create_dir_all(&region_dir)?;
         let mut world = Self {
+            equipment_loot_rng: random::Draw(random::seed()?),
             columns: HashMap::new(),
             ground: HashMap::new(),
             next_drop_id: -2,

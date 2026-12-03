@@ -32,7 +32,7 @@ fn setup(w: &World, name: &str, x: f64, level: i32, supplies: &[(i16, i8)]) -> R
         &player,
     )
 }
-fn decoded(peer: &Peer, w: u8, slot: i16) -> Result<Vec<(i16, i16)>> {
+pub(super) fn decoded(peer: &Peer, w: u8, slot: i16) -> Result<Vec<(i16, i16)>> {
     let bytes = peer
         .slot_tags
         .get(&(w, slot))

@@ -632,7 +632,13 @@ impl World {
                     tag.insert("KousakaDeathExperience".into(), Value::Short(xp));
                 }
             }
-            for item in loot::loot(mob, credited || attacker.is_some(), burning, weapon.looting)? {
+            for item in loot::loot(
+                mob,
+                credited || attacker.is_some(),
+                burning,
+                weapon.looting,
+                &mut self.equipment_loot_rng,
+            )? {
                 let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
                 drops.push((i, pos, item));
             }

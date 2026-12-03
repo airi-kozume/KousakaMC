@@ -171,40 +171,47 @@ impl World {
         {
             return Ok(false);
         }
-        let mut stack = item.native_stack()?;
-        let Value::Compound(tag) = stack
-            .entry("tag".to_string())
-            .or_insert_with(|| Value::Compound(HashMap::new()))
-        else {
+        let Some(enchanted) = enchant_equipment(item, cost, &mut Draw(random::seed()?))? else {
             return Ok(false);
         };
-        if tag.contains_key("ench") {
-            return Ok(false);
-        }
-        let effects = roll(item, cost, &mut Draw(random::seed()?));
-        if effects.is_empty() {
-            return Ok(false);
-        }
-        tag.insert(
-            "ench".into(),
-            Value::List(
-                effects
-                    .into_iter()
-                    .map(|(id, lvl)| {
-                        Value::Compound(HashMap::from([
-                            ("id".into(), Value::Short(id)),
-                            ("lvl".into(), Value::Short(lvl)),
-                        ]))
-                    })
-                    .collect(),
-            ),
-        );
         let mut next = inv.clone();
-        next.enchant_item = Some(Item::from_stack(&stack)?);
+        next.enchant_item = Some(enchanted);
         next.enchant_costs = [0; 3];
         next.life.xp.level = (next.life.xp.level - i32::from(cost)).max(0);
         self.save_player(name, pose, &next)?;
         *inv = next;
         Ok(true)
     }
+}
+
+pub(super) fn enchant_equipment(item: &Item, cost: i16, rng: &mut Draw) -> Result<Option<Item>> {
+    let mut stack = item.native_stack()?;
+    let Value::Compound(tag) = stack
+        .entry("tag".to_string())
+        .or_insert_with(|| Value::Compound(HashMap::new()))
+    else {
+        return Ok(None);
+    };
+    if tag.contains_key("ench") {
+        return Ok(None);
+    }
+    let effects = roll(item, cost, rng);
+    if effects.is_empty() {
+        return Ok(None);
+    }
+    tag.insert(
+        "ench".into(),
+        Value::List(
+            effects
+                .into_iter()
+                .map(|(id, lvl)| {
+                    Value::Compound(HashMap::from([
+                        ("id".into(), Value::Short(id)),
+                        ("lvl".into(), Value::Short(lvl)),
+                    ]))
+                })
+                .collect(),
+        ),
+    );
+    Ok(Some(Item::from_stack(&stack)?))
 }

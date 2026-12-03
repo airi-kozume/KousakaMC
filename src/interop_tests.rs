@@ -112,6 +112,7 @@ mod experience;
 mod freight;
 mod items;
 mod locomotives;
+mod loot;
 mod minecarts;
 mod morning;
 mod nether;

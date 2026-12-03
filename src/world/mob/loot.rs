@@ -1,4 +1,4 @@
-//! Ordinary adult death drops in protocol 29. Each roll creates a separate item entity.
+//! Adult death drops and player-earned equipment in protocol 29.
 use super::{Item, Mob};
 use anyhow::Result;
 
@@ -15,7 +15,13 @@ pub(super) fn experience(mob: &Mob) -> Result<i16> {
     })
 }
 
-pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool, looting: u8) -> Result<Vec<Item>> {
+pub(super) fn loot(
+    mob: &Mob,
+    player_kill: bool,
+    burning: bool,
+    looting: u8,
+    rng: &mut crate::world::random::Draw,
+) -> Result<Vec<Item>> {
     let mut rolls = [0u32; 4];
     for roll in &mut rolls {
         *roll = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
@@ -76,5 +82,31 @@ pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool, looting: u8) -> 
         }
         _ => {}
     }
+    if player_kill && let Some(item) = equipment(mob.kind, looting, rng)? {
+        out.push(item);
+    }
     Ok(out)
+}
+
+fn equipment(kind: u8, looting: u8, rng: &mut crate::world::random::Draw) -> Result<Option<Item>> {
+    if !matches!(kind, 51 | 54 | 57) {
+        return Ok(None);
+    }
+    // Relative odds are provisional. The original trials establish the item families
+    // and distinguish enchanted pickups from plain ones via the recipient's slot.
+    let roll = rng.next(200);
+    if roll >= 5 + i32::from(looting) {
+        return Ok(None);
+    }
+    let id = match kind {
+        51 => 261,
+        54 => [256, 265, 267, 306][rng.next(4) as usize],
+        57 => [266, 283][rng.next(2) as usize],
+        _ => unreachable!(),
+    };
+    let item = Item::new(id, 1, 0);
+    if roll <= i32::from(looting) && id == 261 {
+        return crate::world::enchanting::enchant_equipment(&item, 5, rng);
+    }
+    Ok(Some(item))
 }

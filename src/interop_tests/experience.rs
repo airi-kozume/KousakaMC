@@ -212,6 +212,7 @@ async fn sunlight_kills_only_reward_a_recent_player_hit() -> Result<()> {
                 export_region_fixture(dir.path(), Path::new(&dest))?;
             }
             let game = Running::configured(dir.path(), &["Duelist"], Some(Mode::Survival)).await?;
+            game.state.upgrade().unwrap().seed_equipment_loot(1224);
             let mut a = Peer::join(game.addr, "Duelist").await?;
             let mut b = Peer::join(game.addr, "Ranger").await?;
             let id = a.mob().await?.id;
@@ -228,6 +229,9 @@ async fn sunlight_kills_only_reward_a_recent_player_hit() -> Result<()> {
             // Loose orbs are sent on the entity view clock.
             tokio::time::sleep(Duration::from_millis(400)).await;
             b.fence().await?;
+            a.fence().await?;
+            assert_eq!(a.saw_drop(267), recent);
+            assert_eq!(b.saw_drop(267), recent);
             assert_eq!(
                 b.orbs.values().map(|(_, v)| v).sum::<i16>(),
                 if recent { 5 } else { 0 }

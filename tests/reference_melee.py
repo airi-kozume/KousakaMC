@@ -2,6 +2,7 @@
 import struct
 import time
 
+import reference_loot
 import reference_strikes
 
 
@@ -66,7 +67,7 @@ def duel(port,actor,string,rounds,effect,movement=None):
         target.close()
 
 
-def hunt(port, actor, string, species, rounds, once, movement=None, creative=False):
+def hunt(port, actor, string, species, rounds, once, movement=None, creative=False, survey=False, save_bow=False):
     """Both clients watch each numbered egg, strike and roll of dropped items."""
     watcher = type(actor)(port, "Watcher")
     command = lambda line: actor.send(bytes([3]) + string(line))
@@ -82,11 +83,19 @@ def hunt(port, actor, string, species, rounds, once, movement=None, creative=Fal
             command("/gamemode QA 0")
             actor.wait(lambda: actor.mode == 0)
         for encounter in range(rounds):
+            if survey:
+                assert species in reference_loot.COMMON
+                if encounter % 30 == 0:
+                    command("/time set 15500")
+                before = {p.entity: p.slots.copy() for p in (actor, watcher)}
             previous = set(watcher.mobs)
             old_drops = set(watcher.drops)
             watcher.use((x, 3, z+2), 1, 383, damage=species)
-            watcher.wait(lambda: any(i not in previous and r[0] == species for i,r in watcher.mobs.items()))
-            mob = next(i for i,r in watcher.mobs.items() if i not in previous and r[0] == species)
+            def egg_spawns():
+                return [i for i, (kind, pos) in watcher.births.items()
+                        if i not in previous and kind == species and pos == (x, 4, z+2)]
+            watcher.wait(egg_spawns)
+            mob = egg_spawns()[0]
             actor.wait(lambda: mob in actor.mobs)
             for peer in (actor, watcher):
                 peer.trace_entity = mob
@@ -115,5 +124,9 @@ def hunt(port, actor, string, species, rounds, once, movement=None, creative=Fal
             drops=[{i:v[0] for i,v in p.drops.items() if i not in old_drops} for p in (actor,watcher)]
             assert drops[0] == drops[1],drops
             print("Loot",encounter,list(drops[0].values()),flush=True)
+            if survey and reference_loot.collect(actor, watcher, species, encounter, drops[0], before, save_bow):
+                return
+        if save_bow:
+            raise RuntimeError("No enchanted bow recovered in this sample")
     finally:
         watcher.close()
