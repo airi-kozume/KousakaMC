@@ -51,6 +51,7 @@ class ReferencePlayer:
         self.mode = None
         self.health = None
         self.players = {}
+        self.flags = {}
         self.status = {}
         self.respawns = []
         self.spawners = {}
@@ -217,6 +218,8 @@ class ReferencePlayer:
         elif packet == 40:
             eid, = self.unpack(">i")
             fields = self.metadata()
+            if 0 in fields:
+                self.flags[eid] = fields[0][0]
             if eid in self.mobs:
                 self.mobs[eid][2].update(fields)
         elif packet == 13:
@@ -910,6 +913,125 @@ def orchard_trial(port, player):
         observer.close()
 
 
+def fire_trial(port, player):
+    player.wait(lambda: player.position is not None)
+    x, z = player.position
+    watcher = ReferencePlayer(port, "Watcher")
+    try:
+        watcher.wait(lambda: watcher.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) >= 2)
+        hearth = (x + 2, 4, z)
+        flame = (x + 2, 5, z)
+        player.select(87)
+        player.use((x + 2, 3, z), 1, 87)
+        watcher.expect({hearth: (87, 0)})
+        bench = (x, 4, z + 2)
+        player.select(58)
+        player.use((x, 3, z + 2), 1, 58)
+        watcher.expect({bench: (58, 0)})
+        player.select(265)
+        player.select(318, slot=37)
+        player.use(bench, 1, 265)
+        player.wait(lambda: player.window is not None)
+        w = player.window[0]
+        player.wait(lambda: player.slots.get((w,37))==(265,1,0))
+        for seq, (slot, predicted) in enumerate([(37,(265,1,0)),(1,None),(38,(318,1,0)),(5,None),(0,(259,1,0)),(37,None)],1):
+            player.click(w,slot,seq,predicted)
+        player.send(bytes([0x65,w]))
+        print("Original iron and flint diagonal crafted flint and steel",flush=True)
+        player.send(b"\x03" + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        player.use(hearth, 1, 259)
+        watcher.expect({flame: (51, 0)})
+        player.wait(lambda: player.slots.get((0, 36)) == (259, 1, 1))
+        player.pump(3.1)
+        player.move(x + 2.5, 5., z + .5)
+        player.wait(lambda: player.health and player.health[0] <= 19)
+        watcher.wait(lambda: watcher.flags.get(player.entity, 0) & 1)
+        player.move(x + .5, 4., z + .5)
+        left = time.monotonic()
+        watcher.wait(lambda: not watcher.flags.get(player.entity, 0) & 1, seconds=18)
+        elapsed = time.monotonic() - left
+        print("Original flint and steel spent one use on netherrack; dry flame afterburn lasted", elapsed, "seconds",flush=True)
+        # The client digs the support face behind the non-collidable flame.
+        player.send(b"\x0e" + struct.pack(">BiBiB", 0, *hearth, 1))
+        watcher.expect({flame: (0, 0)})
+        assert watcher.block(hearth) == (87, 0)
+        print("Digging the top face extinguished the flame and preserved the netherrack", flush=True)
+        player.send(b"\x03" + string("/gamemode QA 1"))
+        player.wait(lambda: player.mode == 1)
+        base = (x - 2, 4, z)
+        fire = (x - 2, 5, z)
+        player.select(1)
+        player.use((x - 2, 3, z), 1, 1)
+        watcher.expect({base:(1,0)})
+        player.select(259)
+        player.use(base, 1, 259)
+        watcher.expect({fire:(51,0)})
+        start=time.monotonic()
+        ages=[(0,0.)]
+        while watcher.block(fire)[0] == 51:
+            previous=watcher.block(fire)
+            watcher.wait(lambda: watcher.block(fire)!=previous, seconds=25)
+            ages.append((watcher.block(fire),round(time.monotonic()-start,2)))
+        print("Reference fire ages on isolated stone",ages,flush=True)
+    finally:
+        watcher.close()
+
+
+def heat_trial(port, player):
+    player.wait(lambda: player.position is not None)
+    x, z = player.position
+    watcher = ReferencePlayer(port, "Watcher")
+    try:
+        watcher.wait(lambda: watcher.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) >= 2)
+        for dx, item in [(2, 10), (-2, 8)]:
+            player.dig((x + dx, 3, z))
+            player.expect({(x + dx, 3, z): (0, 0)})
+            player.select(item)
+            player.use((x + dx, 2, z), 1, item)
+            watcher.wait(lambda: watcher.block((x + dx, 3, z)) in ((item,0), (item+1,0)))
+        player.send(b"\x03" + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        player.pump(3.1)
+        start = time.monotonic()
+        player.move(x + 2.5, 3., z + .5)
+        player.wait(lambda: player.health and player.health[0] < 20)
+        first = player.health[0], time.monotonic() - start
+        intermediate = []
+        while player.health[0] > 12:
+            last = player.health[0]
+            player.wait(lambda: player.health[0] < last)
+            intermediate.append((player.health[0], time.monotonic() - start))
+        second = player.health[0], time.monotonic() - start
+        print("Original intermediate contact updates", intermediate, flush=True)
+        player.move(x + .5, 4., z + .5)
+        watcher.wait(lambda: watcher.flags.get(player.entity, 0) & 1)
+        player.wait(lambda: player.health[0] < second[0])
+        third = player.health[0], time.monotonic() - start
+        assert [first[0], second[0], third[0]] == [16, 12, 11], (first,second,third)
+        player.move(x - 1.5, 3., z + .5)
+        watcher.wait(lambda: not (watcher.flags.get(player.entity, 0) & 1))
+        player.pump(1.5)
+        assert player.health[0] >= third[0]
+        print("Original lava damage, second contact, and afterburn (health, seconds)", first,second,third,flush=True)
+        print("Water cleared the observer-visible burning flag and stopped fire damage",flush=True)
+        player.send(b"\x03" + string("/gamemode Watcher 0"))
+        watcher.wait(lambda: watcher.mode == 0)
+        watcher.move(x+2.5,3.,z+.5)
+        watcher.wait(lambda: watcher.health and watcher.health[0] < 20)
+        watcher.move(x+.5,4.,z+.5)
+        player.wait(lambda: player.flags.get(watcher.entity, 0) & 1)
+        left = time.monotonic()
+        player.wait(lambda: not player.flags.get(watcher.entity,0) & 1, seconds=20)
+        print("Original dry afterburn lasted", time.monotonic()-left, "seconds", flush=True)
+    finally:
+        watcher.close()
+
+
 def fluid_trial(port, player):
     player.wait(lambda: player.position is not None)
     x, z = player.position
@@ -1468,6 +1590,8 @@ def main():
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--orchard", action="store_true")
+    mode.add_argument("--fire", action="store_true")
+    mode.add_argument("--heat", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
@@ -1526,6 +1650,10 @@ def main():
                         fluid_trial(port,player)
                     elif options.orchard:
                         orchard_trial(port, player)
+                    elif options.fire:
+                        fire_trial(port, player)
+                    elif options.heat:
+                        heat_trial(port, player)
                     elif options.water:
                         water_trial(port,player)
                     elif options.terrain_import:

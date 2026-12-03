@@ -10,7 +10,7 @@ pub(super) enum Action {
     Attack(i32),
     Chat(String),
     Move(Option<[f64; 3]>, Option<[f32; 2]>, bool),
-    Dig(u8, BlockPos),
+    Dig(u8, BlockPos, u8),
     Place(BlockPos, u8),
     Select(i16),
     Creative(i16, Option<Item>),
@@ -83,8 +83,8 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         0x0e => {
             let status = r.read_u8().await?;
             let pos = block_pos(r).await?;
-            r.read_u8().await?;
-            Action::Dig(status, pos)
+            let face = r.read_u8().await?;
+            Action::Dig(status, pos, face)
         }
         0x0f => {
             let pos = block_pos(r).await?;

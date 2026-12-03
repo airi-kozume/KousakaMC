@@ -1,6 +1,7 @@
 //! Anvil world storage, streaming and simulation.
 mod chest;
 pub use chest::Container;
+mod fire;
 mod fluid;
 mod furnace;
 mod ground;

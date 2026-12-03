@@ -219,7 +219,7 @@ On the original 1.2.5 server, a targeted-face use on grass left the ground dry. 
 
 A genuine graphical Minecraft 1.2.5 client on a disposable Survival world poured a bucket, drifted downstream, swam back and collected the source. The filled hotbar bucket and dry grass were visible afterwards. The saved inventory contained item 326. This run used an isolated session service. [Poured water](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fluids/poured-water.png) · [Collected source](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fluids/collected-water.png)
 
-The Overworld scheduler stores pending flow in Anvil `TileTicks`. It resumes work at a chunk border when adjacent terrain is loaded. Lava damage, ignition, exact delay variation, thin-block ray hits, all material interactions and Nether behavior still need coverage. The visible current displaced the genuine player. Server-driven currents for loose items and mobs need separate verification.
+The Overworld scheduler stores pending flow in Anvil `TileTicks`. It resumes work at a chunk border when adjacent terrain is loaded. Exact delay variation, thin-block ray hits, all material interactions and Nether behavior still need coverage. Player contact damage and hearths are covered below. The visible current displaced the genuine player. Server-driven currents for loose items and mobs need separate verification.
 
 
 ## Saplings and grown trees
@@ -229,3 +229,12 @@ Oak, spruce, birch and jungle saplings retain their species in the trunk and can
 Two Survival players planted and fertilized an orchard, then grew a large jungle tree with its four trunk columns in four different chunks. They observed the trunks and leaves, and a returning player inspected the grove after restart. A second pair kept a stone roof intact over a fertilized birch sapling, collected a sapling after removing its soil, and observed a separate daylit birch pass through metadata 10 before becoming a tree. That replay accelerates normal random-tick selection with recorded seeds.
 
 Two players on the original server grew all four species with bone meal. One jungle square produced trunk heights of 25, 24, 24 and 24. An oak under a low roof stayed a sapling and the Survival player's bone meal was spent. Large native trees generated partial-section updates; the reference peer now merges those sections and preserves the others. Tree shapes are independently generated. Large branching oaks, giant jungle branches and vines, and statistical growth and canopy distributions remain open. The orchard checks used protocol clients. [Reference runner](tests/reference_gameplay.py) · [Multiplayer orchard](src/interop_tests/orchard.rs)
+
+
+## Lava, fire and flint and steel
+
+On the original 1.2.5 server, an unarmored player entering lava went from 20 health to 16. Continued contact brought health to 12 about half a second later. The reference delivered that second loss in two packets, first 15 and then 12. Dry afterburn cost another health point; immersion cleared the burning flag seen by the observer. Staying dry after a brief dip left the flag set for about 15 seconds. A separate original-server player spent one use of crafted flint and steel on netherrack, and remained on fire for about eight seconds after leaving the flame. Digging the supporting face extinguished the hearth. Isolated stone fires went out after approximately 24 and 25 seconds in two runs.
+
+On Kousaka, independent Survival players observed health, burning metadata, a late observer, dry damage and water extinguishing after a restart. The player’s native `Fire` field carries the remaining duration. Another player crafted flint and steel, ignited stone and netherrack, took damage from the flame and extinguished the netherrack by hand after restarting. Both observers saw the stone fire expire and the netherrack remain intact. These were TCP replays. Genuine graphical verification of fire remains open.
+
+The current contact sampler applies the second four-point lava hit together. Random fire aging, combustible-block consumption and spread, lava ignition, weather, armor and fire resistance are still incomplete. [Reference scenarios](tests/reference_gameplay.py) · [Survival replays](src/interop_tests/environment.rs)

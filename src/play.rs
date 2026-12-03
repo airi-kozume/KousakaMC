@@ -69,6 +69,7 @@ impl Pose {
     }
 }
 struct Avatar {
+    burning: bool,
     air: i16,
     bed: Option<bed::Sleeper>,
     name: String,
@@ -81,13 +82,23 @@ struct Avatar {
     hand: (i16, i16),
 }
 impl Avatar {
-    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16), air: i16) -> Vec<u8> {
+    fn spawn(
+        id: i32,
+        name: &str,
+        pose: &Pose,
+        hand: (i16, i16),
+        air: i16,
+        burning: bool,
+    ) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
         pose.fixed(&mut out);
         out.extend(hand.0.max(0).to_be_bytes());
         out.extend(equipment(id, hand));
+        if burning {
+            out.extend(life::fire_packet(id, true));
+        }
         if air != 300 {
             out.extend(life::air_packet(id, air));
         }
@@ -222,6 +233,8 @@ impl Game {
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
+        let fires = world.fire_ticks(ticks);
+        publish("Fire", world.revision, fires);
         let fluids = world.fluid_ticks(ticks);
         publish("Fluid", world.revision, fluids);
         if let Err(e) = world.move_drops(ticks.max(0) as u32) {
@@ -376,13 +389,14 @@ impl Game {
                     a.alive,
                     a.bed,
                     a.air,
+                    a.burning,
                 )
             })
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive, bed, air) in &players {
+            for (id, pose, moved, name, hand, alive, bed, air, burning) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -391,7 +405,7 @@ impl Game {
                     && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air));
+                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *burning));
                     if let Some(sleeper) = bed {
                         packet.extend(sleeper.packet(*id));
                     }
@@ -470,6 +484,8 @@ impl Game {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
                 Default::default()
+            } else if let Some(result) = world.ignite(&action, &pose, &name, &mut inv, selected)? {
+                result
             } else if let Some(result) = world.tend(&action, &pose, &name, &mut inv, selected)? {
                 result
             } else {
@@ -507,14 +523,36 @@ impl Game {
         *inventory = edited;
         Ok(result)
     }
-    async fn material(&self, p: BlockPos, pose: Pose) -> Result<Option<(u16, u8)>> {
+    async fn material(
+        &self,
+        p: BlockPos,
+        pose: Pose,
+        dig_face: Option<u8>,
+    ) -> Result<Option<(u16, u8)>> {
         if !pose.reaches(p) {
             return Ok(None);
         }
         let world = self.world.clone();
+        let events = self.events.clone();
         tokio::task::spawn_blocking(move || {
             let mut w = world.lock().unwrap();
-            Ok(w.load(p.column())?.then(|| w.block(p)))
+            if !w.load(p.column())? {
+                return Ok(None);
+            }
+            if let Some(face) = dig_face
+                && let Some(updates) = w.extinguish(p, face)?
+            {
+                for (key, data) in updates.changes {
+                    let _ = events.send(Event {
+                        exclude: None,
+                        only: None,
+                        column: Some((key, w.revision)),
+                        data: data.into(),
+                    });
+                }
+                return Ok(None);
+            }
+            Ok(Some(w.block(p)))
         })
         .await?
     }
@@ -646,6 +684,7 @@ pub async fn run(
                         &avatar.pose,
                         avatar.hand,
                         avatar.air,
+                        avatar.burning,
                     ));
                     if let Some(b) = avatar.bed {
                         init.extend(b.packet(*other));
@@ -656,7 +695,12 @@ pub async fn run(
             if !state.creative && inventory.life.air != 300 {
                 init.extend(life::air_packet(id, inventory.life.air));
             }
+            let burning = !state.creative && inventory.life.health > 0 && inventory.life.fire > 0;
+            if burning {
+                init.extend(life::fire_packet(id, true));
+            }
             let avatar = Avatar {
+                burning,
                 air: inventory.life.air,
                 bed: None,
                 name: username,
@@ -924,7 +968,7 @@ async fn play_loop(
                     }
                     if !game.creative {
                         survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
-                        if survival.fall > 0. && game.water_contact(candidate).await?.0 {
+                        if survival.fall > 0. && game.contact(candidate).await?.wet {
                             survival.fall = 0.;
                         }
                         if grounded
@@ -937,7 +981,8 @@ async fn play_loop(
                                 y: (candidate.pos[1] - 0.01).floor() as u8,
                                 z: candidate.pos[2].floor() as i32,
                             };
-                            let floor_id = game.material(floor, candidate).await?.map(|v| v.0);
+                            let floor_id =
+                                game.material(floor, candidate, None).await?.map(|v| v.0);
                             if matches!(floor_id, Some(8 | 9)) {
                                 survival.fall = 0.;
                             } else if floor_id.is_some_and(|id| {
@@ -1054,10 +1099,10 @@ async fn play_loop(
                 packet.extend(inventory.cursor_packet());
                 send(out, &packet).await?;
             }
-            Action::Dig(5, _) => {
+            Action::Dig(5, _, _) => {
                 survival.meal = None;
             }
-            Action::Dig(4, _) if window.is_none() => {
+            Action::Dig(4, _, _) if window.is_none() => {
                 if let Some(mut item) = inventory.slots[selected].clone() {
                     let mut edited = inventory.clone();
                     if item.count == 1 {
@@ -1081,42 +1126,41 @@ async fn play_loop(
             {
                 ground::drop_item(game, *pose, name, inventory, item).await?;
             }
-            Action::Dig(1, _) => {
+            Action::Dig(1, _, _) => {
                 mining = None;
             }
-            Action::Dig(status @ (0 | 2), p) => {
+            Action::Dig(status @ (0 | 2), p, face) => {
                 let mut mined = None;
-                if !game.creative {
-                    let tool = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
-                    if status == 0 {
-                        let dig_received = Instant::now();
-                        mining = None;
-                        let Some(block) = game.material(p, *pose).await? else {
-                            continue;
-                        };
-                        if let Some(ticks) = crate::world::break_ticks(block.0, tool) {
-                            if ticks > 1 {
-                                mining = Some(Mining {
-                                    pos: p,
-                                    block,
-                                    tool,
-                                    started: dig_received,
-                                    ticks,
-                                });
-                                continue;
-                            }
-                            mined = Some(block);
-                        }
-                    } else if let Some(start) = mining.take()
-                        && start.pos == p
-                        && start.tool == tool
-                        && start.started.elapsed()
-                            >= Duration::from_millis(
-                                u64::from(start.ticks.saturating_sub(1)) * 50 - 20,
-                            )
+                let tool = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
+                if status == 0 {
+                    let received = Instant::now();
+                    mining = None;
+                    let Some(block) = game.material(p, *pose, Some(face)).await? else {
+                        continue;
+                    };
+                    if !game.creative
+                        && let Some(ticks) = crate::world::break_ticks(block.0, tool)
                     {
-                        mined = Some(start.block);
+                        if ticks > 1 {
+                            mining = Some(Mining {
+                                pos: p,
+                                block,
+                                tool,
+                                started: received,
+                                ticks,
+                            });
+                            continue;
+                        }
+                        mined = Some(block);
                     }
+                } else if !game.creative
+                    && let Some(start) = mining.take()
+                    && start.pos == p
+                    && start.tool == tool
+                    && start.started.elapsed()
+                        >= Duration::from_millis(u64::from(start.ticks.saturating_sub(1)) * 50 - 20)
+                {
+                    mined = Some(start.block);
                 }
                 let (correction, _, _, _) = game
                     .build(

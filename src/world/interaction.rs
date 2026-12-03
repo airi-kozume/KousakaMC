@@ -593,6 +593,10 @@ impl World {
                 }
             }
             next.level.set(pos, id, meta);
+            if id == 51 || old_id == 51 {
+                next.level
+                    .set_tick(pos, (id == 51).then_some((51, 35)), |i| i == 51);
+            }
             if matches!(old_id, 70 | 72 | 77) || matches!(id, 70 | 72 | 77) {
                 next.level
                     .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));

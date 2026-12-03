@@ -517,3 +517,129 @@ async fn channel_water_descends_through_a_hole_and_two_sources_refill_a_bucket()
     })
     .await?
 }
+
+#[tokio::test]
+async fn survival_lava_burns_after_exit_and_water_extinguishes_after_a_restart() -> Result<()> {
+    timeout(Duration::from_secs(27), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(10, 3, 8), 11, 0), (p(6, 3, 8), 9, 0)])?;
+            supplies(&w, "diver", [8.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.step([10.5, 3., 8.5], true).await?;
+        let start = std::time::Instant::now();
+        assert_eq!(a.health().await?.0, 16);
+        b.field(a.entity, 0, 1).await?;
+        b.status(a.entity, 2).await?;
+        assert_eq!(a.health().await?.0, 12);
+        assert!(start.elapsed().as_secs_f64() < 1.3);
+        a.step([8.5, 4., 8.5], true).await?;
+        let mut c = Peer::join(game.addr, "Onlooker").await?;
+        c.field(a.entity, 0, 1).await?;
+        assert_eq!(a.health().await?.0, 11);
+        game.stop().await?;
+        {
+            let w = World::open(dir.path())?;
+            let (_, state) = w.player("diver")?.unwrap();
+            assert!(state.life.fire > 0 && state.life.fire < 300);
+            assert_eq!(state.life.health, 11);
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        a.field(a.entity, 0, 1).await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        b.field(a.entity, 0, 1).await?;
+        a.step([6.5, 3., 8.5], true).await?;
+        a.field(a.entity, 0, 0).await?;
+        b.field(a.entity, 0, 0).await?;
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        a.fence().await?;
+        assert_eq!(a.vitals.unwrap().0, 11);
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert_eq!(w.player("diver")?.unwrap().1.life.fire, 0);
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_netherrack_hearth_burns_a_player_while_a_stone_hearth_goes_out() -> Result<()> {
+    timeout(Duration::from_secs(48), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(10, 4, 8), 87, 0), (p(12, 4, 8), 1, 0)])?;
+            supplies(&w, "tender", [10.5, 4., 10.5], &[(265, 1, 0), (318, 1, 0)])?;
+            supplies(&w, "spotter", [10.5, 4., 11.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        for (seq, (slot, predicted)) in [
+            (36, Some((265, 1, 0))),
+            (1, None),
+            (37, Some((318, 1, 0))),
+            (4, None),
+            (0, Some((259, 1, 0))),
+            (36, None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(
+                a.click(0, slot, (seq + 1) as i16, predicted, false)
+                    .await?
+                    .0
+            );
+        }
+        held(&mut a, 0, 259, 0).await?;
+        for x in [10, 12] {
+            a.use_face(x, 4, 8, 1).await?;
+            b.expect_change([x, 5, 8], 51, 0).await?;
+            a.hotbar_damage += 1;
+        }
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        a.step([10.5, 5., 8.5], true).await?;
+        b.field(a.entity, 0, 1).await?;
+        assert_eq!(a.health().await?.0, 19);
+        a.step([10.5, 4., 10.5], true).await?;
+        let start = std::time::Instant::now();
+        assert_eq!(a.health().await?.0, 18);
+        b.field(a.entity, 0, 0).await?;
+        assert!((7.3..9.2).contains(&start.elapsed().as_secs_f64()));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Spotter").await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.at(10, 5, 8).id, 51);
+            assert_eq!(peer.at(12, 5, 8).id, 51);
+        }
+        tokio::try_join!(
+            a.expect_change([12, 5, 8], 0, 0),
+            b.expect_change([12, 5, 8], 0, 0)
+        )?;
+        b.dig(10, 4, 8).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([10, 5, 8], 0, 0).await?;
+        }
+        game.stop().await?;
+        let mut w = World::open(dir.path())?;
+        w.load((0, 0))?;
+        assert_eq!(w.block(p(10, 4, 8)), (87, 0));
+        assert_eq!(w.block(p(10, 5, 8)), (0, 0));
+        assert_eq!(
+            w.player("tender")?.unwrap().1.slots[36],
+            Some(Item::new(259, 1, 2))
+        );
+        Ok(())
+    })
+    .await?
+}

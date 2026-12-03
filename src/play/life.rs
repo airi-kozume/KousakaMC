@@ -10,6 +10,8 @@ use tokio::time::Instant;
 pub struct Life {
     #[serde(rename = "Health")]
     pub health: i16,
+    #[serde(rename = "Fire")]
+    pub fire: i16,
     #[serde(rename = "Air")]
     pub air: i16,
     #[serde(rename = "foodLevel")]
@@ -25,6 +27,7 @@ impl Default for Life {
     fn default() -> Self {
         Self {
             health: 20,
+            fire: 0,
             air: 300,
             food: 20,
             saturation: 5.,
@@ -95,31 +98,56 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
     packet
 }
 
+pub(super) fn fire_packet(actor: i32, burning: bool) -> Vec<u8> {
+    let mut packet = vec![0x28];
+    packet.extend(actor.to_be_bytes());
+    packet.extend([0, u8::from(burning), 0x7f]);
+    packet
+}
+
+#[derive(Default)]
+pub(super) struct Contact {
+    pub wet: bool,
+    submerged: bool,
+    lava: bool,
+    flame: bool,
+}
 impl Game {
-    pub(super) async fn water_contact(&self, pose: Pose) -> Result<(bool, bool)> {
+    pub(super) async fn contact(&self, pose: Pose) -> Result<Contact> {
         let world = self.world.clone();
         Ok(tokio::task::spawn_blocking(move || {
             let w = world.lock().unwrap();
             let [x, y, z] = pose.pos;
-            let submerged = |x: i32, height: f64, z: i32| {
-                if !(0.0..256.).contains(&height) {
-                    return false;
+            let eye = y + super::EYE_HEIGHT;
+            let mut contact = Contact::default();
+            for cx in (x - 0.299).floor() as i32..=(x + 0.299).floor() as i32 {
+                for cz in (z - 0.299).floor() as i32..=(z + 0.299).floor() as i32 {
+                    for cy in
+                        (y + 0.001).floor().max(0.) as i32..=(y + 1.799).floor().min(255.) as i32
+                    {
+                        let (id, m) = w.block(crate::world::BlockPos {
+                            x: cx,
+                            y: cy as u8,
+                            z: cz,
+                        });
+                        let surface =
+                            f64::from(cy) + 1. - f64::from(if m >= 8 { 0 } else { m }) / 9.;
+                        match id {
+                            8 | 9 if y + 0.001 < surface => {
+                                contact.wet = true;
+                                contact.submerged |= cx == x.floor() as i32
+                                    && cz == z.floor() as i32
+                                    && eye >= f64::from(cy)
+                                    && eye < surface;
+                            }
+                            10 | 11 if y + 0.001 < surface => contact.lava = true,
+                            51 => contact.flame = true,
+                            _ => (),
+                        }
+                    }
                 }
-                let (id, m) = w.block(crate::world::BlockPos {
-                    x,
-                    y: height.floor() as u8,
-                    z,
-                });
-                matches!(id, 8 | 9)
-                    && height.fract() < 1. - f64::from(if m >= 8 { 0 } else { m }) / 9.
-            };
-            let eye = submerged(x.floor() as i32, y + super::EYE_HEIGHT, z.floor() as i32);
-            let wet = eye
-                || ((x - 0.299).floor() as i32..=(x + 0.299).floor() as i32).any(|cx| {
-                    ((z - 0.299).floor() as i32..=(z + 0.299).floor() as i32)
-                        .any(|cz| submerged(cx, y + 0.001, cz) || submerged(cx, y + 0.9, cz))
-                });
-            (wet, eye)
+            }
+            contact
         })
         .await?)
     }
@@ -205,12 +233,12 @@ impl Survival {
         let mut changed = state.life.advance(ticks as u32);
         let mut out = Vec::new();
         if ticks > 0 && state.life.health > 0 {
-            let (wet, submerged) = game.water_contact(pose).await?;
-            if wet {
+            let contact = game.contact(pose).await?;
+            if contact.wet {
                 self.fall = 0.;
             }
             let old = state.life.air;
-            let remaining = if submerged {
+            let remaining = if contact.submerged {
                 i64::from(old) - ticks as i64
             } else {
                 300
@@ -229,8 +257,42 @@ impl Survival {
                 game.player_event(actor, packet.clone());
                 out.extend(packet);
             }
-            if drowning {
-                out.extend(self.damage(game, actor, name, pose, state, 2).await?);
+            let previous_fire = state.life.fire.max(0);
+            state.life.fire = if contact.wet {
+                0
+            } else if contact.lava {
+                300
+            } else if contact.flame {
+                previous_fire.max(160)
+            } else {
+                previous_fire
+                    .saturating_sub(ticks.min(i16::MAX as u128) as i16)
+                    .max(0)
+            };
+            if (previous_fire > 0) != (state.life.fire > 0) {
+                let burning = state.life.fire > 0;
+                let flags = fire_packet(actor, burning);
+                if let Some(av) = game.avatars.lock().unwrap().get_mut(&actor) {
+                    av.burning = burning;
+                }
+                game.player_event(actor, flags.clone());
+                out.extend(flags);
+            }
+            let amount = if contact.lava {
+                4
+            } else if drowning {
+                2
+            } else if contact.flame
+                || (!contact.wet
+                    && previous_fire > 0
+                    && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20))
+            {
+                1
+            } else {
+                0
+            };
+            if amount > 0 {
+                out.extend(self.damage(game, actor, name, pose, state, amount).await?);
             }
         }
         if let Some((since, slot, id)) = self.meal {
@@ -425,6 +487,7 @@ impl Game {
             a.pose = spawn;
             a.alive = true;
             a.air = next.life.air;
+            a.burning = false;
             a.hand = (-1, 0);
             a.seen.clear();
             a.moved = true;

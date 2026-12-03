@@ -65,6 +65,38 @@ impl Column {
     }
 }
 impl World {
+    pub(super) fn due_ticks(
+        &mut self,
+        elapsed: i32,
+        accepts: impl Fn(u8) -> bool,
+    ) -> Vec<(BlockPos, u8)> {
+        let mut due = Vec::new();
+        for (&key, chunk) in &mut self.columns {
+            let Some(Value::List(ticks)) = chunk.level.extra.get_mut("TileTicks") else {
+                continue;
+            };
+            for tick in ticks {
+                let Some((p, id, time)) = tick_entry(tick) else {
+                    continue;
+                };
+                if !accepts(id) || p.column() != key {
+                    continue;
+                }
+                let left = time.saturating_sub(elapsed).max(0);
+                if time != left
+                    && let Value::Compound(t) = tick
+                {
+                    t.insert("t".into(), Value::Int(left));
+                    self.dirty_timers.insert(key);
+                }
+                if left == 0 {
+                    due.push((p, id));
+                }
+            }
+        }
+        due.sort_unstable();
+        due
+    }
     pub fn switch_ticks(&mut self, elapsed: i32, players: &[[f64; 3]]) -> Result<Updates> {
         let players = players.iter().map(|&p| (p, 0.3, 1.8, true));
         let mobs = self.loaded_mobs().map(|p| (p.pos, 0.45, 0.9, true));

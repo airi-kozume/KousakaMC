@@ -264,31 +264,7 @@ impl World {
     }
 
     pub(crate) fn fluid_ticks(&mut self, elapsed: i32) -> Result<Updates> {
-        let mut due = Vec::new();
-        for (&key, chunk) in &mut self.columns {
-            let Some(Value::List(ticks)) = chunk.level.extra.get_mut("TileTicks") else {
-                continue;
-            };
-            for tick in ticks {
-                let Some((p, id, time)) = tick_entry(tick) else {
-                    continue;
-                };
-                if !matches!(id, 8..=11) || p.column() != key {
-                    continue;
-                }
-                let left = time.saturating_sub(elapsed).max(0);
-                if time != left
-                    && let Value::Compound(t) = tick
-                {
-                    t.insert("t".into(), Value::Int(left));
-                    self.dirty_timers.insert(key);
-                }
-                if left == 0 {
-                    due.push((p, id));
-                }
-            }
-        }
-        due.sort_unstable();
+        let due = self.due_ticks(elapsed, |id| matches!(id, 8..=11));
         let mut plan = BTreeMap::new();
         let mut done = Vec::new();
         for (p, id) in due {

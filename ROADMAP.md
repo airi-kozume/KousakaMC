@@ -13,6 +13,8 @@
 
 ## Current priorities
 
+Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Continue with spread through combustible blocks, ignition from nearby lava, fire resistance, armor and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
+
 Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Continue with branching canopy variants, giant-tree vines and additional crops. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
 
 Water and lava buckets now feed scheduled liquid flow. A Survival player can craft a bucket, pour it, follow the stream and recover its source. Replays cover spreading across a chunk boundary, a restart in mid-flow, waterfalls, renewable water, cobblestone and obsidian. Continue with fluid damage, fire, full block-shape interactions and dimension-specific behavior. [Fluid evidence](COMPATIBILITY.md#buckets-and-flowing-liquids)
