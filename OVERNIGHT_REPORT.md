@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, splash potions
+
+Revision `6a2ac4b` went live at 08:19 Eastern with splash potions from `e86e2ef`. Three network players compared a direct hit, a nearby recipient and a player beyond the splash radius. The original server supplied duration and immunity comparisons and reloaded a projectile saved by Kousaka. Both servers lose the contents of a bottle saved in flight. A genuine 1.2.5 client threw a swiftness potion and displayed the resulting effect. [Splash tests and screenshot](COMPATIBILITY.md#splash-potions)
+
+All 137 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. Each of the three live world directories matched its stopped backup. Windows reached the services over loopback and the host LAN address. The generated Survival world is **127.0.0.1:25567** from Windows and **192.168.68.68:25567** on the LAN. For a client check, throw a splash potion between yourself and a mob and compare the particles on both. [Deployment checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-splashfix/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-splashfix-qqO0BzZZ)
+
 ## December 3, drinking and dairy
 
 Revision `76c9acf` went live at 08:04 Eastern with drinking and dairy from `3ee6376`. A genuine Survival client drank Speed II and Fire Resistance, saw both timers and cleared them with milk. Network players exercised those effects across reconnects and restarts, dueled with strength and weakness, treated poison, and filled buckets and bowls from cows and mooshrooms. On the original server, milk ended fire resistance and immediately exposed a player standing in lava to four points of damage. [Potion and dairy evidence](COMPATIBILITY.md#drinking-milk-and-potion-effects)
