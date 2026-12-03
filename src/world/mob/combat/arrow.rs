@@ -18,6 +18,13 @@ pub(super) struct Arrow {
 }
 
 impl Projectile {
+    fn write_record(&self, tag: &mut Tags) {
+        if self.splash.is_some() {
+            self.splash_record(tag);
+        } else {
+            self.arrow_record(tag);
+        }
+    }
     fn arrow_record(&self, tag: &mut Tags) {
         let a = self.arrow.as_ref().unwrap();
         let vector = |p: [f64; 3]| Value::List(p.map(Value::Double).to_vec());
@@ -103,6 +110,7 @@ impl Projectile {
             lodged,
             acceleration: [0.; 3],
             viewers: HashSet::new(),
+            splash: None,
             arrow: Some(Arrow {
                 shooter: match t.get("KousakaShooter") {
                     Some(Value::String(s)) => s.clone(),
@@ -137,14 +145,18 @@ impl Projectile {
 }
 
 impl World {
-    pub(in crate::world) fn index_arrows(&mut self, key: Coord, col: &mut Column) {
+    pub(in crate::world) fn index_projectiles(&mut self, key: Coord, col: &mut Column) {
         let Some(Value::List(entities)) = col.extra.get_mut("Entities") else {
             return;
         };
         for v in entities {
             if let Value::Compound(t) = v
-                && matches!(t.get("id"),Some(Value::String(s)) if s=="Arrow")
-                && let Some(shot) = Projectile::native_arrow(t, self.next_drop_id)
+                && let Some(Value::String(kind)) = t.get("id")
+                && let Some(shot) = (match kind.as_str() {
+                    "Arrow" => Projectile::native_arrow(t, self.next_drop_id),
+                    "ThrownPotion" => Projectile::native_splash(t, self.next_drop_id),
+                    _ => None,
+                })
                 && column(shot.pos) == key
             {
                 t.insert("KousakaRuntimeId".into(), Value::Int(self.entity_id()));
@@ -152,27 +164,27 @@ impl World {
             }
         }
     }
-    pub(in crate::world) fn forget_arrows(&mut self, key: Coord) {
+    pub(in crate::world) fn forget_projectiles(&mut self, key: Coord) {
         self.projectiles
-            .retain(|s| s.arrow.is_none() || column(s.pos) != key);
+            .retain(|s| (s.arrow.is_none() && s.splash.is_none()) || column(s.pos) != key);
     }
-    fn arrow_index(&self, key: Coord, id: i32) -> Result<usize> {
+    fn projectile_index(&self, key: Coord, id: i32) -> Result<usize> {
         let Some(Value::List(entities)) = self
             .columns
             .get(&key)
             .and_then(|c| c.level.extra.get("Entities"))
         else {
-            anyhow::bail!("missing arrow column {key:?}")
+            anyhow::bail!("missing projectile column {key:?}")
         };
-        entities.iter().position(|v| matches!(v,Value::Compound(t) if t.get("KousakaRuntimeId")==Some(&Value::Int(id)))).context("missing native arrow")
+        entities.iter().position(|v| matches!(v,Value::Compound(t) if t.get("KousakaRuntimeId")==Some(&Value::Int(id)))).context("missing native projectile")
     }
-    pub(super) fn save_arrow_motion(
+    pub(super) fn save_projectile_motion(
         &mut self,
         shot: &Projectile,
         old: Coord,
         ended: bool,
     ) -> Result<()> {
-        let i = self.arrow_index(old, shot.id)?;
+        let i = self.projectile_index(old, shot.id)?;
         let new = column(shot.pos);
         if !ended && old == new {
             let Value::Compound(tag) =
@@ -180,7 +192,7 @@ impl World {
             else {
                 unreachable!()
             };
-            shot.arrow_record(tag);
+            shot.write_record(tag);
             self.dirty_timers.insert(old);
             return Ok(());
         }
@@ -192,9 +204,9 @@ impl World {
         if !ended {
             ensure!(
                 self.columns.contains_key(&new),
-                "unloaded arrow destination"
+                "unloaded projectile destination"
             );
-            shot.arrow_record(&mut tag);
+            shot.write_record(&mut tag);
             chunks.insert(new, self.columns[&new].clone());
             chunks
                 .get_mut(&new)
@@ -273,6 +285,7 @@ impl World {
             lodged: None,
             acceleration: [0.; 3],
             viewers: HashSet::new(),
+            splash: None,
             arrow: Some(Arrow {
                 shooter: name.to_owned(),
                 collectible: !self.creative,
@@ -283,6 +296,21 @@ impl World {
         };
         let key = column(pos);
         ensure!(self.load(key)?, "missing bow launch column");
+        self.save_launch(&shot, key, &pose, name, &edited)?;
+        *inv = edited;
+        shot.update_viewers(&self.subscriptions, &mut events);
+        self.projectiles.push(shot);
+        Ok(events)
+    }
+
+    pub(super) fn save_launch(
+        &mut self,
+        shot: &Projectile,
+        key: Coord,
+        pose: &Pose,
+        name: &str,
+        inv: &PlayerState,
+    ) -> Result<()> {
         let mut c = self.columns[&key].clone();
         let mut t = Tags::from([
             ("Fire".into(), Value::Short(0)),
@@ -290,14 +318,11 @@ impl World {
             ("OnGround".into(), Value::Byte(0)),
             ("FallDistance".into(), Value::Float(0.)),
         ]);
-        shot.arrow_record(&mut t);
+        shot.write_record(&mut t);
         c.level.entities()?.push(Value::Compound(t));
-        self.save_transaction([&c], Some((name, Self::player_bytes(&pose, &edited)?)))?;
+        self.save_transaction([&c], Some((name, Self::player_bytes(pose, inv)?)))?;
         self.columns.insert(key, c);
-        *inv = edited;
-        shot.update_viewers(&self.subscriptions, &mut events);
-        self.projectiles.push(shot);
-        Ok(events)
+        Ok(())
     }
 
     pub(crate) fn has_lodged_arrow(&self, pose: &Pose) -> bool {
@@ -323,7 +348,7 @@ impl World {
                 break;
             }
             let key = column(s.pos);
-            let index = self.arrow_index(key, s.id)?;
+            let index = self.projectile_index(key, s.id)?;
             let mut c = self.columns[&key].clone();
             c.level.entities()?.remove(index);
             self.save_transaction([&c], Some((name, Self::player_bytes(pose, &edited)?)))?;

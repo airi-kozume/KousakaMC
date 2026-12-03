@@ -687,7 +687,7 @@ impl World {
                 self.dirty_timers.remove(&old);
             }
             self.forget_eyes(old);
-            self.forget_arrows(old);
+            self.forget_projectiles(old);
             self.forget_crystals(old);
             self.columns.remove(&old);
             self.ground.remove(&old);
@@ -701,7 +701,7 @@ impl World {
             self.index_ground(key, &chunk.level)?;
         }
         self.index_eyes(key, &chunk.level);
-        self.index_arrows(key, &mut chunk.level);
+        self.index_projectiles(key, &mut chunk.level);
         self.index_crystals(key, &mut chunk.level);
         self.index_mobs(key, &mut chunk.level)?;
         self.resident.push_back(key);

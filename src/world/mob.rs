@@ -4,6 +4,7 @@ mod combat;
 pub(super) mod dragon;
 mod ecology;
 mod loot;
+mod potion;
 mod reaction;
 pub(super) mod spawner;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
@@ -56,6 +57,7 @@ const SPECIES: &[(u8, &str, i16)] = &[
 pub struct Mob {
     pub id: i32,
     pub kind: u8,
+    effects: Vec<crate::play::Effect>,
     variant: u8,
     flags: u8,
     owner: String,
@@ -116,6 +118,7 @@ impl Mob {
             id,
             kind,
             variant,
+            effects: potion::read(tag),
             flags: u8::from(num("Sitting") != 0)
                 | (u8::from(num("Angry") != 0) * 2)
                 | (u8::from(!owner.is_empty()) * 4),
@@ -189,7 +192,7 @@ impl Mob {
         out.extend([0, u8::from(self.fire), 33]);
         out.extend(300i16.to_be_bytes());
         out.push(72);
-        out.extend(0i32.to_be_bytes());
+        out.extend(crate::play::Effect::color(&self.effects).to_be_bytes());
         if matches!(self.kind, 90..=93 | 95 | 96 | 98 | 120) {
             out.push(76);
             out.extend(self.age.to_be_bytes());
@@ -231,18 +234,20 @@ impl Mob {
         out.push(127);
         out
     }
-    pub fn state(&self) -> (bool, bool, u8, i32) {
+    pub fn state(&self) -> (bool, bool, u8, i32, i32) {
         (
             self.fire,
             self.swelling,
             self.flags,
             if self.kind == 63 { self.health } else { 0 },
+            crate::play::Effect::color(&self.effects),
         )
     }
     pub fn metadata(&self) -> Vec<u8> {
         let mut p = vec![0x28];
         p.extend(self.id.to_be_bytes());
-        p.extend([0, u8::from(self.fire)]);
+        p.extend([0, u8::from(self.fire), 72]);
+        p.extend(crate::play::Effect::color(&self.effects).to_be_bytes());
         if self.kind == 63 {
             p.push(80);
             p.extend(self.health.to_be_bytes());
@@ -698,6 +703,13 @@ impl World {
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
             let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
+            if !mob.effects.is_empty() {
+                let amount = mob.tick_effects(&mut t, ticks);
+                if amount > 0 {
+                    strikes.push((mob.id, amount));
+                }
+                changed = true;
+            }
             if credit > 0 {
                 if credit <= dt {
                     t.remove("KousakaPlayerHitTicks");
@@ -875,7 +887,8 @@ impl World {
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
             }
-            if burning_damage > 0 && !matches!(mob.kind, 56 | 57 | 61 | 62) {
+            if burning_damage > 0 && mob.potency(12) == 0 && !matches!(mob.kind, 56 | 57 | 61 | 62)
+            {
                 strikes.push((mob.id, burning_damage.min(20) as i16));
             }
         }

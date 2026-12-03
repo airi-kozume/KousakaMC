@@ -58,7 +58,7 @@ pub(super) struct Peer {
     pub(super) experience: Option<(f32, i16, i16)>,
     pub(super) blasts: Vec<Blast>,
     pub(super) cages: HashMap<[i32; 3], i32>,
-    pub(super) effects: Vec<(i32, [i32; 3])>,
+    pub(super) effects: Vec<(i32, [i32; 3], i32)>,
     pub(super) fields: HashMap<i32, HashMap<u8, i32>>,
     pub(super) removed: Vec<i32>,
     drops: Vec<DropSpawn>,
@@ -253,8 +253,8 @@ impl Peer {
                         i32::from(self.socket.read_u8().await?),
                         self.socket.read_i32().await?,
                     ];
-                    let _ = self.socket.read_i32().await?;
-                    self.effects.push((kind, p));
+                    let data = self.socket.read_i32().await?;
+                    self.effects.push((kind, p, data));
                 }
                 0x82 => {
                     let (p, lines) = sign(&mut self.socket).await?;

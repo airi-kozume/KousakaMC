@@ -43,6 +43,8 @@ class ReferencePlayer:
         self.actions = []
         self.window = None
         self.slots = {}
+        self.slot_tags = {}
+        self.last_item_tag = None
         self.properties = {}
         self.acks = {}
         self.drops = {}
@@ -111,11 +113,14 @@ class ReferencePlayer:
         return self.read(2 * self.unpack(">H")[0]).decode("utf-16-be")
 
     def slot(self):
+        self.last_item_tag = None
         item, = self.unpack(">h")
         if item >= 0:
             count, damage = self.unpack(">bh")
             if tagged_item(item):
-                self.read(max(0, self.unpack(">h")[0]))
+                length, = self.unpack(">h")
+                if length >= 0:
+                    self.last_item_tag = self.read(length)
             return (item, count, damage)
         return None
 
@@ -295,10 +300,12 @@ class ReferencePlayer:
         elif packet == 103:
             key = self.unpack(">Bh")
             self.slots[key] = self.slot()
+            self.slot_tags[key] = self.last_item_tag
         elif packet == 104:
             w, length = self.unpack(">BH")
             for i in range(length):
                 self.slots[w, i] = self.slot()
+                self.slot_tags[w,i] = self.last_item_tag
         elif packet == 105:
             w, key, value = self.unpack(">Bhh")
             self.properties[w, key] = value
@@ -335,7 +342,8 @@ class ReferencePlayer:
         self.actions.append(("click", w, slot, seq, predicted))
         stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
         if predicted is not None and tagged_item(predicted[0]):
-            stack += struct.pack(">h", -1)
+            tag = self.slot_tags.get((w,slot))
+            stack += struct.pack(">h", len(tag) if tag is not None else -1) + (tag or b"")
         self.send(b"\x66" + struct.pack(">BhBhB", w, slot, right, seq, 0) + stack)
         self.wait(lambda: (w, seq) in self.acks)
         assert self.acks[w, seq] == 1, self.actions
@@ -1623,7 +1631,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5)):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1637,6 +1645,9 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5)):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
+        if xp_level and name=="QA":
+            total=sum(7 + 7*level//2 for level in range(xp_level))
+            fields+=named(3,"XpLevel",struct.pack(">i",xp_level))+named(3,"XpTotal",struct.pack(">i",total))+named(5,"XpP",struct.pack(">f",0.))
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
 
 
@@ -1975,9 +1986,17 @@ def main():
     mode.add_argument("--potion-course", choices=("milk", "poison", "regen", "poison-strong", "regen-strong", "weakness", "strength", "cancel", "lava"))
     mode.add_argument("--drink", type=int)
     mode.add_argument("--splash", type=int)
+    args.add_argument("--splash-pitch", type=float, default=65.)
+    args.add_argument("--potion-distance", type=float, default=2.)
+    mode.add_argument("--splash-resume", type=Path)
+    mode.add_argument("--splash-hunt", action="store_true")
+    mode.add_argument("--splash-mob", nargs=2, type=int, metavar=("MOB","DAMAGE"))
     mode.add_argument("--splash-flight", type=int, help="save a throw before impact")
     args.add_argument("--potion-creative", action="store_true", help="drink or throw in Creative")
     args.add_argument("--export-potion", type=Path, help="save the stopped potion trial in a new directory")
+    args.add_argument("--enchant-samples", type=int, default=1)
+    args.add_argument("--enchant-blocked", action="store_true")
+    mode.add_argument("--enchant", nargs=3, type=int, metavar=("ITEM","SHELVES","CHOICE"))
     mode.add_argument("--brew-bottles", action="store_true")
     mode.add_argument("--brew-import", type=Path, help="resume a Kousaka brewing stand on the original server")
     mode.add_argument("--brew-matrix", type=int, nargs=4, metavar=("INGREDIENT", "FIRST", "SECOND", "THIRD"))
@@ -2008,7 +2027,7 @@ def main():
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
-    if options.export_potion and (options.export_potion.exists() or (options.drink is None and options.splash is None and options.splash_flight is None)):
+    if options.export_potion and (options.export_potion.exists() or (options.drink is None and options.splash is None and options.splash_flight is None and options.splash_mob is None)):
         args.error("--export-potion requires a potion trial and a new destination")
     if options.export_brew and (not (options.brewing or options.brew_matrix) or options.export_brew.exists()):
         args.error("--export-brew requires a brewing trial and a new destination")
@@ -2021,6 +2040,14 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.enchant:
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),xp_level=60)
+        if options.splash_resume:
+            shutil.copytree(options.splash_resume,world/"world")
+        if options.splash_flight is not None or options.splash_resume:
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world", (1032,4,1032), offsets=(.5,2.5))
         if options.brew_import:
             shutil.copytree(options.brew_import,world/"world")
             stage_visitors(world/"world",(9,4,8),offsets=(.5,2.5))
@@ -2059,7 +2086,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -2082,13 +2109,25 @@ def main():
                     elif options.potion_course:
                         import reference_potions
                         reference_potions.course(port, player, string, options.potion_course)
+                    elif options.splash_hunt:
+                        import reference_potions
+                        reference_potions.hunt(port,player,string)
+                    elif options.splash_mob:
+                        import reference_potions
+                        reference_potions.splash_mob(port,player,string,*options.splash_mob)
+                    elif options.splash_resume:
+                        import reference_potions
+                        reference_potions.resume_flight(port, player)
                     elif options.splash_flight is not None:
                         import reference_potions
                         reference_potions.flight(port, player, string, options.splash_flight)
                     elif options.drink is not None or options.splash is not None:
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
-                        reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative)
+                        reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.enchant:
+                        import reference_enchanting
+                        reference_enchanting.trial(port,player,string,*options.enchant, options.enchant_samples, options.enchant_blocked)
                     elif options.brew_bottles:
                         import reference_brewing
                         reference_brewing.bottles(port, player, string)

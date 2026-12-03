@@ -5,7 +5,7 @@ mod potion;
 use action::{Action, action};
 pub(crate) use life::Hit;
 pub use life::Life;
-pub(crate) use potion::Effect;
+pub(crate) use potion::{Dose, Effect, SplashHit};
 mod admin;
 mod ground;
 mod mob;
@@ -80,6 +80,7 @@ struct Avatar {
     moved: bool,
     alive: bool,
     hits: tokio::sync::mpsc::Sender<life::Hit>,
+    splashes: tokio::sync::mpsc::Sender<SplashHit>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     hand: (i16, i16),
@@ -410,8 +411,13 @@ impl Game {
                 data: data.into(),
             });
         }
-        if !events.hits.is_empty() {
+        if !events.hits.is_empty() || !events.doses.is_empty() {
             let avatars = self.avatars.lock().unwrap();
+            for (id, dose) in events.doses {
+                if let Some(target) = avatars.get(&id) {
+                    let _ = target.splashes.try_send(dose);
+                }
+            }
             for (id, hit) in events.hits {
                 if let Some(target) = avatars.get(&id) {
                     let _ = target.hits.try_send(hit);
@@ -733,6 +739,7 @@ pub async fn run(
     let selected = arrival.as_ref().map_or(36, |t| t.selected);
     let username = name.to_owned();
     let (hits, mut damage) = tokio::sync::mpsc::channel(16);
+    let (splashes, mut doses) = tokio::sync::mpsc::channel(32);
     let (init, mut events, mut pose, mut inventory, mut view) =
         tokio::task::spawn_blocking(move || {
             let mut world = state.world.lock().unwrap();
@@ -897,6 +904,7 @@ pub async fn run(
                 moved: false,
                 alive: inventory.life.health > 0,
                 hits,
+                splashes,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
                 hand: hand(inventory.slots[selected].as_ref()),
@@ -919,6 +927,7 @@ pub async fn run(
         &mut events,
         &mut view,
         &mut damage,
+        &mut doses,
         transferred,
         portal_arrival,
         selected,
@@ -959,6 +968,7 @@ async fn play_loop(
     events: &mut broadcast::Receiver<Event>,
     view: &mut View,
     damage: &mut tokio::sync::mpsc::Receiver<life::Hit>,
+    doses: &mut tokio::sync::mpsc::Receiver<SplashHit>,
     mut awaiting_respawn_position: bool,
     portal_arrival: bool,
     mut selected: usize,
@@ -1011,6 +1021,11 @@ async fn play_loop(
                             else{send(out,&[0x65,w.id]).await?;ground::release_grid(game,*pose,name,inventory).await?;window=None;rejected=None;}
                         }
                     }
+                }
+                Some(dose)=doses.recv()=>{
+                    if credits || inventory.life.health==0 {continue;}
+                    let packet=survival.receive_splash(game,inventory,id,name,*pose,dose).await?;
+                    if !packet.is_empty(){send(out,&packet).await?;}
                 }
                 Some(hit)=damage.recv()=>{
                     if credits {continue;}
@@ -1511,6 +1526,27 @@ async fn play_loop(
                 }
             }
             Action::Place(p, face) if face < 6 || face == 255 => {
+                if face == 255
+                    && window.is_none()
+                    && inventory.slots[selected]
+                        .as_ref()
+                        .is_some_and(|s| s.id == 373 && s.damage & 0x4000 != 0)
+                {
+                    let state = game.clone();
+                    let mut inv = inventory.clone();
+                    let key = name.to_ascii_lowercase();
+                    let aim = *pose;
+                    *inventory = tokio::task::spawn_blocking(move || {
+                        let mut w = state.world.lock().unwrap();
+                        let events = w.throw_potion(id, &key, aim, &mut inv, selected)?;
+                        state.mob_events(&mut w, events);
+                        Ok::<_, anyhow::Error>(inv)
+                    })
+                    .await??;
+                    game.equip(id, inventory.slots[selected].as_ref());
+                    send(out, &window_items(0, &inventory.slots)).await?;
+                    continue;
+                }
                 if face == 255
                     && window.is_none()
                     && inventory.slots[selected]

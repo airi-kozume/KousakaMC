@@ -1,5 +1,6 @@
 //! Protocol 29 projectile flight, collision and explosion effects.
 mod arrow;
+mod splash;
 use super::{BlockPos, Coord, Mob, MobPlayer, World, mob_list};
 use crate::play::Hit;
 use crate::world::ground::motion::extent;
@@ -9,6 +10,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 #[derive(Default)]
 pub(crate) struct MobEvents {
     pub hits: Vec<(i32, Hit)>,
+    pub doses: Vec<(i32, crate::play::SplashHit)>,
     pub targeted: Vec<(i32, Vec<u8>)>,
     pub packets: Vec<(Coord, Vec<u8>)>,
 }
@@ -37,6 +39,7 @@ pub(crate) struct Projectile {
     age: u16,
     lodged: Option<BlockPos>,
     arrow: Option<arrow::Arrow>,
+    splash: Option<i16>,
     acceleration: [f64; 3],
     viewers: HashSet<i32>,
 }
@@ -75,8 +78,9 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        p.extend(self.owner.to_be_bytes());
-        if self.owner == 0 {
+        let data = self.splash.map_or(self.owner, i32::from);
+        p.extend(data.to_be_bytes());
+        if data == 0 {
             p.extend(crate::protocol::velocity(self.id, self.velocity));
             return p;
         }
@@ -143,6 +147,7 @@ impl World {
             },
             lodged: None,
             arrow: None,
+            splash: None,
             viewers: HashSet::new(),
         };
         shot.update_viewers(&self.subscriptions, out);
@@ -183,6 +188,8 @@ impl World {
                         continue;
                     }
                 }
+                let tick_origin = shot.pos;
+                let mut struck = None;
                 let steps = (distance(shot.velocity, [0.; 3]) * 12.).ceil().max(1.) as usize;
                 for _ in 0..steps {
                     for a in 0..3 {
@@ -224,11 +231,15 @@ impl World {
                                     .arrow
                                     .as_ref()
                                     .is_some_and(|a| a.shooter.eq_ignore_ascii_case(&p.name))))
-                            && (p.pos[0] - shot.pos[0]).abs() <= 0.4
-                            && (p.pos[2] - shot.pos[2]).abs() <= 0.4
-                            && (p.pos[1] - 0.1..p.pos[1] + 1.9).contains(&shot.pos[1])
+                            && {
+                                let pad = if shot.splash.is_some() { 0.3 } else { 0.1 };
+                                (p.pos[0] - shot.pos[0]).abs() <= 0.3 + pad
+                                    && (p.pos[2] - shot.pos[2]).abs() <= 0.3 + pad
+                                    && (p.pos[1] - pad..p.pos[1] + 1.8 + pad).contains(&shot.pos[1])
+                            }
                     }) {
-                        if !self.creative && shot.kind != 61 {
+                        struck = Some(p.id);
+                        if !self.creative && shot.kind != 61 && shot.splash.is_none() {
                             out.hits.push((
                                 p.id,
                                 Hit {
@@ -255,12 +266,15 @@ impl World {
                                 .map(|part| (m, part));
                         }
                         let [w, h, _] = m.half_size();
-                        ((m.pos[0] - shot.pos[0]).abs() <= w + 0.1
-                            && (m.pos[2] - shot.pos[2]).abs() <= w + 0.1
-                            && (m.pos[1] - 0.1..m.pos[1] + 2. * h + 0.1).contains(&shot.pos[1]))
+                        let pad = if shot.splash.is_some() { 0.3 } else { 0.1 };
+                        ((m.pos[0] - shot.pos[0]).abs() <= w + pad
+                            && (m.pos[2] - shot.pos[2]).abs() <= w + pad
+                            && (m.pos[1] - pad..m.pos[1] + 2. * h + pad).contains(&shot.pos[1]))
                         .then_some((m, 0))
                     }) {
+                        struck = Some(m.id);
                         let mut amount = match shot.kind {
+                            73 => 0,
                             61 if m.kind == 61 => 3,
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
@@ -301,6 +315,18 @@ impl World {
                 }
                 shot.age += 1;
                 if ended {
+                    if let Some(damage) = shot.splash
+                        && cell(shot.pos).is_some_and(|p| self.contains(p))
+                    {
+                        self.splash_impact(
+                            tick_origin,
+                            damage,
+                            struck,
+                            shot.owner,
+                            players,
+                            &mut out,
+                        )?;
+                    }
                     if shot.kind == 63 && cell(shot.pos).is_some_and(|p| self.contains(p)) {
                         self.explode(shot.pos, 1., None, players, &mut out)?;
                     }
@@ -309,7 +335,7 @@ impl World {
                 if shot.lodged.is_some() {
                     continue;
                 }
-                if matches!(shot.kind, 60 | 61) {
+                if matches!(shot.kind, 60 | 61 | 73) {
                     shot.velocity = shot.velocity.map(|v| v * 0.99);
                     shot.velocity[1] -= 0.05;
                 } else {
@@ -321,8 +347,8 @@ impl World {
                     break;
                 }
             }
-            if shot.arrow.is_some() {
-                self.save_arrow_motion(&shot, original, ended)?;
+            if shot.arrow.is_some() || shot.splash.is_some() {
+                self.save_projectile_motion(&shot, original, ended)?;
                 if !ended
                     && (was_lodged != shot.lodged
                         || (shot.lodged.is_none() && old_age / 5 != shot.age / 5))

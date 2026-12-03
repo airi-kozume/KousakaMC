@@ -12,6 +12,19 @@ pub(crate) struct Effect {
     pub duration: i32,
 }
 
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum Dose {
+    Timed(Effect),
+    /// Positive values heal and negative values harm living recipients.
+    Instant(i16),
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct SplashHit {
+    pub dose: Dose,
+    pub source: Option<[f64; 3]>,
+}
+
 impl Effect {
     pub(crate) fn bottled(damage: i16) -> Option<Self> {
         let (id, basic, extended, can_strengthen) = match damage & 15 {
@@ -60,23 +73,23 @@ impl Effect {
             _ => return None,
         })
     }
-    fn pulses(self, elapsed: i32, period: i32) -> i32 {
+    pub(crate) fn pulses(self, elapsed: i32, period: i32) -> i32 {
         let period = (period >> self.amplifier.min(7)).max(1);
         self.duration / period - (self.duration - elapsed).max(0) / period
     }
 }
 
-impl PlayerState {
-    pub(crate) fn potency(&self, id: u8) -> i16 {
-        self.effects
+impl Effect {
+    pub(crate) fn potency(effects: &[Self], id: u8) -> i16 {
+        effects
             .iter()
             .find(|e| e.id == id)
             .map_or(0, |e| i16::from(e.amplifier) + 1)
     }
-    pub(super) fn potion_color(&self) -> i32 {
+    pub(crate) fn color(effects: &[Self]) -> i32 {
         let mut channels = [0u32; 3];
         let mut weights = 0;
-        for &effect in &self.effects {
+        for &effect in effects {
             if let Some(color) = effect.rgb() {
                 let weight = u32::from(effect.amplifier) + 1;
                 for (c, shift) in channels.iter_mut().zip([16, 8, 0]) {
@@ -92,18 +105,34 @@ impl PlayerState {
             .into_iter()
             .fold(0, |packed, value| (packed << 8) | (value / weights) as i32)
     }
-    pub(super) fn add_effect(&mut self, actor: i32, new: Effect) -> Vec<u8> {
-        if let Some(old) = self.effects.iter_mut().find(|e| e.id == new.id) {
+    pub(crate) fn merge(effects: &mut Vec<Self>, new: Self) -> bool {
+        if let Some(old) = effects.iter_mut().find(|e| e.id == new.id) {
             if old.amplifier > new.amplifier
                 || (old.amplifier == new.amplifier && old.duration >= new.duration)
             {
-                return Vec::new();
+                return false;
             }
             *old = new;
         } else {
-            self.effects.push(new);
+            effects.push(new);
         }
-        new.packet(actor)
+        true
+    }
+}
+
+impl PlayerState {
+    pub(crate) fn potency(&self, id: u8) -> i16 {
+        Effect::potency(&self.effects, id)
+    }
+    pub(super) fn potion_color(&self) -> i32 {
+        Effect::color(&self.effects)
+    }
+    pub(super) fn add_effect(&mut self, actor: i32, e: Effect) -> Vec<u8> {
+        if Effect::merge(&mut self.effects, e) {
+            e.packet(actor)
+        } else {
+            Vec::new()
+        }
     }
     pub(super) fn drink(&mut self, actor: i32, slot: usize, item: Item) -> Vec<u8> {
         let mut out = Vec::new();
@@ -154,6 +183,48 @@ impl Game {
 }
 
 impl Survival {
+    pub(super) async fn receive_splash(
+        &mut self,
+        game: &Game,
+        state: &mut PlayerState,
+        actor: i32,
+        name: &str,
+        pose: Pose,
+        splash: SplashHit,
+    ) -> Result<Vec<u8>> {
+        if state.life.health <= 0 {
+            return Ok(Vec::new());
+        }
+        match splash.dose {
+            Dose::Timed(e) => {
+                let mut out = state.add_effect(actor, e);
+                out.extend(game.update_color(actor, state.potion_color()));
+                Ok(out)
+            }
+            Dose::Instant(n) if n < 0 => {
+                let mut packet = self.damage(game, actor, name, pose, state, -n).await?;
+                if !packet.is_empty()
+                    && state.life.health > 0
+                    && let Some(source) = splash.source
+                {
+                    let hit = super::Hit {
+                        amount: -n,
+                        source,
+                        impulse: None,
+                    };
+                    let motion = crate::protocol::velocity(actor, hit.velocity(pose));
+                    game.player_event(actor, motion.clone());
+                    packet.extend(motion);
+                }
+                Ok(packet)
+            }
+            Dose::Instant(n) => {
+                state.life.health = (state.life.health + n).min(20);
+                Ok(state.life.packet())
+            }
+        }
+    }
+
     pub(super) async fn tick_effects(
         &mut self,
         game: &Game,

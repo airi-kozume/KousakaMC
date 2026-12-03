@@ -336,6 +336,7 @@ impl World {
                 m.pos[2] + 8. * angle.sin(),
             ]
         };
+        speed *= (1. + 0.2 * f64::from(m.potency(1)) - 0.15 * f64::from(m.potency(2))).max(0.);
         let dx = t[0] - m.pos[0];
         let dz = t[2] - m.pos[2];
         let d = dx.hypot(dz);
@@ -390,6 +391,9 @@ impl World {
             return result;
         }
         let d = distance(result.pos, t);
+        if damage > 0 {
+            damage = (damage + 3 * m.potency(5) - 2 * m.potency(18)).max(0);
+        }
         if m.kind == 50 && enemy.is_some() && d < if m.swelling { 7. } else { 3. } {
             result.action = Some(Action::Swell);
         } else if let Some(kind) = ranged

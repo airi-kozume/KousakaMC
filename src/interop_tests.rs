@@ -108,6 +108,7 @@ mod orchard;
 mod peer;
 mod potions;
 mod reactions;
+mod splash;
 mod survival;
 use peer::*;
 

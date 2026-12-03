@@ -4,7 +4,9 @@ import struct
 import time
 
 
-def use(port, actor, string, damage, splash, creative=False):
+def use(
+    port, actor, string, damage, splash, creative=False, pitch=65.0, separation=2.0
+):
     viewer = type(actor)(port, "Watcher")
     try:
         for p in (actor, viewer):
@@ -13,7 +15,7 @@ def use(port, actor, string, damage, splash, creative=False):
         viewer.wait(lambda: len(viewer.corrections) > 1)
         x, z = actor.position
         actor.move(x + 0.5, 4.0, z + 0.5)
-        viewer.move(x + 0.5, 4.0, z + 2.5)
+        viewer.move(x + 0.5, 4.0, z + 0.5 + separation)
         actor.select(373, damage=damage)
         viewer.select(276)
         for p, n in ((actor, "QA"), (viewer, "Watcher")):
@@ -21,7 +23,7 @@ def use(port, actor, string, damage, splash, creative=False):
                 continue
             actor.send(bytes([3]) + string("/gamemode " + n + " 0"))
             p.wait(lambda: p.mode == 0)
-        actor.send(bytes([12]) + struct.pack(">ffB", 0.0, 65.0 if splash else 0.0, 1))
+        actor.send(bytes([12]) + struct.pack(">ffB", 0.0, pitch if splash else 0.0, 1))
         # Let login protection expire before the two clients measure health effects.
         for p in (actor, viewer):
             p.pump(1.8)
@@ -268,5 +270,132 @@ def flight(port, actor, string, damage):
         actor.wait(lambda: any(v[0] == 73 for v in actor.objects.values()))
         viewer.wait(lambda: any(v[0] == 73 for v in viewer.objects.values()))
         print("Airborne splash", actor.objects, viewer.objects, flush=True)
+    finally:
+        viewer.close()
+
+
+def resume_flight(port, actor):
+    viewer = type(actor)(port, "Watcher")
+    try:
+        for p in (actor, viewer):
+            p.wait(lambda: p.position is not None)
+        for p in (actor, viewer):
+            p.pump(1.3)
+        print(
+            "Native potion after restart",
+            actor.objects,
+            viewer.objects,
+            "impacts",
+            actor.effects,
+            viewer.effects,
+            "active",
+            actor.potion_events,
+            viewer.potion_events,
+            flush=True,
+        )
+    finally:
+        viewer.close()
+
+
+def splash_mob(port, actor, string, kind, damage):
+    viewer = type(actor)(port, "Watcher")
+    try:
+        for p in (actor, viewer):
+            p.wait(lambda: p.position is not None)
+        actor.send(bytes([3]) + string("/time set 17000"))
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        viewer.wait(lambda: len(viewer.corrections) > 1)
+        x, z = actor.position
+        viewer.move(x - 0.5, 4, z + 0.5)
+        actor.move(x + 0.5, 4, z + 0.5)
+        actor.select(383, damage=kind)
+        actor.use((x, 3, z + 2), 1, 383, damage=kind)
+        actor.wait(
+            lambda: any(
+                m[0] == kind and abs(m[1][0] / 32 - x) < 2 and abs(m[1][2] / 32 - z) < 4
+                for m in actor.mobs.values()
+            )
+        )
+        eid = next(
+            i
+            for i, m in actor.mobs.items()
+            if m[0] == kind and abs(m[1][0] / 32 - x) < 2 and abs(m[1][2] / 32 - z) < 4
+        )
+        actor.trace_entity = eid
+        viewer.trace_entity = eid
+        actor.select(373, damage=damage)
+        actor.send(bytes([12]) + struct.pack(">ffB", 0.0, 27.0, 1))
+        actor.use((-1, 255, -1), 255, 373, damage=damage)
+        viewer.wait(lambda: any(v[0] == 2002 for v in viewer.effects))
+        for p in (actor, viewer):
+            p.pump(0.35)
+        print(
+            "Splash on species",
+            kind,
+            "mob",
+            eid,
+            "native metadata",
+            viewer.mobs.get(eid),
+            "last status",
+            viewer.status.get(eid),
+            "effects",
+            actor.potion_events,
+            viewer.potion_events,
+            "colors",
+            viewer.potion_colors,
+            "motion",
+            viewer.hurt_motion,
+            "effect position",
+            viewer.effects[-1],
+            flush=True,
+        )
+    finally:
+        viewer.close()
+
+
+def hunt(port, actor, string):
+    viewer = type(actor)(port, "Watcher")
+    try:
+        for p in (actor, viewer):
+            p.wait(lambda: p.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        viewer.wait(lambda: len(viewer.corrections) > 1)
+        x, z = actor.position
+        actor.move(x + 0.5, 4.0, z + 0.5)
+        viewer.move(x + 6.5, 4.0, z + 0.5)
+        actor.select(383, damage=93)
+        actor.use((x, 3, z + 2), 1, 383, damage=93)
+        actor.wait(
+            lambda: any(
+                m[0] == 93 and abs(m[1][0] / 32 - x) < 2 and abs(m[1][2] / 32 - z) < 4
+                for m in actor.mobs.values()
+            )
+        )
+        eid = next(
+            i
+            for i, m in actor.mobs.items()
+            if m[0] == 93 and abs(m[1][0] / 32 - x) < 2 and abs(m[1][2] / 32 - z) < 4
+        )
+        actor.select(373, damage=16428)
+        actor.send(bytes([3]) + string("/gamemode QA 0"))
+        actor.wait(lambda: actor.mode == 0)
+        actor.send(bytes([12]) + struct.pack(">ffB", 0.0, 35.0, 1))
+        actor.use((-1, 255, -1), 255, 373, damage=16428)
+        viewer.wait(lambda: viewer.status.get(eid) == 3)
+        actor.move(x - 6.5, 4.0, z + 0.5)
+        viewer.wait(lambda: eid in viewer.destroyed)
+        for p in (actor, viewer):
+            p.pump(0.6)
+        print(
+            "Splash chicken kill",
+            eid,
+            "drops",
+            viewer.drops,
+            "orbs",
+            viewer.orbs,
+            "effects",
+            viewer.effects,
+            flush=True,
+        )
     finally:
         viewer.close()

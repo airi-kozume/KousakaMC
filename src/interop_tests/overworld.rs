@@ -501,7 +501,7 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
             }
             observed.extend(ids);
             peer.fence().await?;
-            assert!(peer.effects.contains(&(2004, cage)));
+            assert!(peer.effects.contains(&(2004, cage, 0)));
         }
         a.dig(cage[0], 29, cage[2]).await?;
         tokio::time::sleep(Duration::from_millis(1400)).await;
@@ -934,7 +934,7 @@ async fn both_delvers_see_the_silverfish_cage_activate_in_a_generated_portal_roo
                 }
             }
             peer.fence().await?;
-            assert!(peer.effects.contains(&(2004, cage)));
+            assert!(peer.effects.contains(&(2004, cage, 0)));
         }
         game.stop().await
     })
@@ -1015,8 +1015,11 @@ async fn surveyors_follow_an_eye_over_a_chunk_edge_restart_and_throw_above_the_r
         for p in [&mut a, &mut b] {
             p.fence().await?;
         }
-        let shattered = a.effects.iter().any(|(kind, _)| *kind == 2003);
-        assert_eq!(shattered, b.effects.iter().any(|(kind, _)| *kind == 2003));
+        let shattered = a.effects.iter().any(|(kind, _, _)| *kind == 2003);
+        assert_eq!(
+            shattered,
+            b.effects.iter().any(|(kind, _, _)| *kind == 2003)
+        );
         if !shattered {
             let (item, stack) = a.drop_of_kind(381).await?;
             assert_eq!(stack, (381, 1, 0));
@@ -1121,7 +1124,7 @@ async fn two_saved_eyes_finish_once_and_the_returned_item_can_be_collected() -> 
             for id in ids {
                 p.wait_destroyed(id).await?;
             }
-            assert!(p.effects.contains(&(2003, [6, 5, 8])));
+            assert!(p.effects.contains(&(2003, [6, 5, 8], 0)));
             let (id, stack) = p.drop_of_kind(381).await?;
             assert_eq!(stack, (381, 1, 0));
             assert_eq!(*returned.get_or_insert(id), id);
