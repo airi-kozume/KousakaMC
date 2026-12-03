@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, redstone circuits
+
+Revision `b2ca1d5` went live at 10:10 Eastern. Players can now craft torch inverters and repeaters, set all four delays, run dust up and down solid steps and operate lamps across chunk boundaries. An eighth rapid switch-off burned out a torch in both servers. A brief pulse into a fourth-delay repeater produced a full-length output pulse. Two original clients opened the Kousaka-built save and operated its circuit. A genuine graphical client also clicked the lever and saw the dust, repeater and lamp go dark and light again. [Measurements, network trials and screenshots](COMPATIBILITY.md#redstone-torches-repeaters-and-wire-steps)
+
+All 167 tests passed in Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. All three deployed worlds matched their stopped backups, and Windows connected through loopback and its LAN-facing address with Ely.by enabled. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. To try the new behavior, build a wire up one block and place stone above the lower wire. The lamp should go out. Replacing that stone with glass should restore it. [Suite and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-circuits/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-circuits-2JCjkTxA)
+
 ## December 3, protective armor enchantments and underwater play
 
 Revision `35a7ace` went live at 10:05 Eastern with protective enchantments from `ac8bf78`. Protection, Fire Protection, Blast Protection, Projectile Protection and Feather Falling now affect their respective damage sources. Respiration preserves air longer, and Aqua Affinity restores mining speed while standing underwater. The original seabed trials measured 1.45 seconds to mine stone with an ordinary helmet and 0.34 seconds with Aqua Affinity. Both servers also applied an additional penalty while floating. A genuine client broke submerged stone with a 0.46-second click while wearing the enchanted helmet. [Armor comparisons and graphical evidence](COMPATIBILITY.md#protective-enchantments-and-underwater-tools)
