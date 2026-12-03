@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, dispensers
+
+Dispensers went live at 11:12 Eastern on revision `ee780a7`. Two players stocked and fired a shared dispenser across a chunk boundary. The original server and Kousaka each resumed a pending shot saved by the other. A genuine 1.2.5 client loaded blue wool, watched one piece leave the machine and found the other in its inventory. The Windows run caught two viewers receiving different launch positions for the same item. They now receive the same initial position and velocity. [Dispenser comparisons and six multiplayer scenarios](COMPATIBILITY.md#dispensers)
+
+All 184 tests passed on Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. All three live saves matched the backups taken with the servers stopped. Windows reached the services on loopback and through the host’s LAN address. Ely.by rejected an unjoined session. Generated Survival is **127.0.0.1:25567** from Windows and **192.168.68.68:25567** on the LAN. The Creative house is on **25565** and flat Survival QA is on **25566**. A separate physical LAN client remains untested for this build. [Suite and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-stockroom/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-stockroom-QESdB8JD)
+
 ## December 3, pistons
 
 Normal and sticky pistons went live at 10:45 Eastern on build `09e0bbf`. Two builders crafted the pistons and operated a wool press across a chunk boundary. Both servers resumed a moving piston saved by the other. A genuine 1.2.5 client exposed a brief disappearance of the wool on retraction. Removing a redundant air update restored continuous movement in a repeat comparison with the same client on the original server. Pushing players and mobs remains open. [Piston evidence](COMPATIBILITY.md#normal-and-sticky-pistons)
