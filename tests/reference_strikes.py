@@ -5,6 +5,10 @@ import time
 
 
 def begin(actor, witness, x, z, movement):
+    if movement == "blind-fall":
+        actor.wait(
+            lambda: any(row[:2] == (actor.entity, 15) for row in actor.potion_events)
+        )
     actor.grounded = True
     actor.move(x, 4.0, z)
     actor.pump(0.12)
@@ -16,7 +20,7 @@ def begin(actor, witness, x, z, movement):
         if movement == "stop":
             actor.send(bytes([19]) + struct.pack(">iB", actor.entity, 5))
             witness.wait(lambda: not witness.flags.get(actor.entity, 0) & 8)
-    if movement in ("ascending", "falling", "sprint-fall"):
+    if movement in ("ascending", "falling", "sprint-fall", "blind-fall"):
         actor.grounded = False
         heights = [4.42, 4.75, 5.0, 5.15, 5.20]
         if movement != "ascending":
@@ -67,11 +71,12 @@ def retry(actor, target, attack):
         target.flag_events,
         flush=True,
     )
-    assert target.health[0] == previous
+    assert target.health[0] == previous and target.flags.get(actor.entity, 0) & 8
     target.pump(0.45)
     actor.send(attack)
     target.wait(lambda: target.health[0] < previous)
     target.pump(0.15)
+    target.wait(lambda: not target.flags.get(actor.entity, 0) & 8)
     print(
         "second hit",
         target.health,

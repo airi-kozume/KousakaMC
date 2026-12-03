@@ -1670,7 +1670,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1684,6 +1684,9 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",target_health if name=="Watcher" else 20)) + named(3,"playerGameType",struct.pack(">i",1)))
+        if blindness and name=="QA":
+            effect = named(1,"Id",bytes([15])) + named(1,"Amplifier",bytes([0])) + named(3,"Duration",struct.pack(">i",1600)) + bytes(1)
+            fields += named(9,"ActiveEffects",struct.pack(">Bi",10,1)+effect)
         if target_health!=20 and name=="Watcher": fields+=named(3,"foodLevel",struct.pack(">i",16))
         kit = equipment if name=="QA" else target_equipment
         if kit:
@@ -2050,7 +2053,7 @@ def main():
     args.add_argument("--enchant-progress", type=float, default=0.)
     mode.add_argument("--melee-weapon",nargs=3,type=int,metavar=("ITEM","EFFECT","LEVEL"))
     args.add_argument("--melee-rounds",type=int,default=1)
-    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing"))
+    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing","blind-fall"))
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
@@ -2189,7 +2192,7 @@ def main():
         if options.melee_weapon:
             (world/"world").mkdir(exist_ok=True)
             armor=[(103-(item-298)%4,item,effect,level,options.armor_wear) for item,effect,level in options.armor_piece]
-            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,*options.melee_weapon)],target_equipment=armor,target_health=options.armor_health)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,*options.melee_weapon)],target_equipment=armor,target_health=options.armor_health,blindness=options.melee_movement=="blind-fall")
         if options.enchanted_bow:
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
