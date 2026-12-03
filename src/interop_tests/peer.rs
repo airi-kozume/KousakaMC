@@ -246,16 +246,7 @@ impl Peer {
                     let (p, k) = spawner(&mut self.socket).await?;
                     self.cages.insert(p, k);
                 }
-                0x3d => {
-                    let kind = self.socket.read_i32().await?;
-                    let p = [
-                        self.socket.read_i32().await?,
-                        i32::from(self.socket.read_u8().await?),
-                        self.socket.read_i32().await?,
-                    ];
-                    let data = self.socket.read_i32().await?;
-                    self.effects.push((kind, p, data));
-                }
+                0x3d => self.read_world_effect().await?,
                 0x82 => {
                     let (p, lines) = sign(&mut self.socket).await?;
                     self.signs.insert(p, lines);
@@ -561,6 +552,37 @@ impl Peer {
         utf(&mut p, line);
         self.socket.write_all(&p).await?;
         Ok(())
+    }
+
+    async fn read_world_effect(&mut self) -> Result<()> {
+        let kind = self.socket.read_i32().await?;
+        let p = [
+            self.socket.read_i32().await?,
+            i32::from(self.socket.read_u8().await?),
+            self.socket.read_i32().await?,
+        ];
+        let data = self.socket.read_i32().await?;
+        self.effects.push((kind, p, data));
+        Ok(())
+    }
+
+    pub(super) async fn world_effect(
+        &mut self,
+        kind: i32,
+        data: i32,
+        at: Option<[i32; 3]>,
+    ) -> Result<[i32; 3]> {
+        loop {
+            if let Some((_, p, _)) = self
+                .effects
+                .iter()
+                .find(|(k, p, d)| *k == kind && *d == data && at.is_none_or(|target| target == *p))
+            {
+                return Ok(*p);
+            }
+            self.packet(0x3d).await?;
+            self.read_world_effect().await?;
+        }
     }
 
     pub(super) async fn fence(&mut self) -> Result<()> {

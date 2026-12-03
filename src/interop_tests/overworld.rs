@@ -500,8 +500,7 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
                 }
             }
             observed.extend(ids);
-            peer.fence().await?;
-            assert!(peer.effects.contains(&(2004, cage, 0)));
+            peer.world_effect(2004, 0, Some(cage)).await?;
         }
         a.dig(cage[0], 29, cage[2]).await?;
         tokio::time::sleep(Duration::from_millis(1400)).await;
@@ -933,8 +932,7 @@ async fn both_delvers_see_the_silverfish_cage_activate_in_a_generated_portal_roo
                     break;
                 }
             }
-            peer.fence().await?;
-            assert!(peer.effects.contains(&(2004, cage, 0)));
+            peer.world_effect(2004, 0, Some(cage)).await?;
         }
         game.stop().await
     })

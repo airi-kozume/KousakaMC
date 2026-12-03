@@ -12,20 +12,7 @@ async fn toss(p: &mut Peer, slot: u8, damage: i16, pitch: f32) -> Result<()> {
     p.use_face(-1, 255, -1, 255).await
 }
 async fn impact(p: &mut Peer, value: i32) -> Result<[i32; 3]> {
-    loop {
-        if let Some((_, where_, _)) = p.effects.iter().find(|(e, _, d)| *e == 2002 && *d == value) {
-            return Ok(*where_);
-        }
-        p.packet(0x3d).await?;
-        let kind = p.socket.read_i32().await?;
-        let pos = [
-            p.socket.read_i32().await?,
-            i32::from(p.socket.read_u8().await?),
-            p.socket.read_i32().await?,
-        ];
-        let data = p.socket.read_i32().await?;
-        p.effects.push((kind, pos, data));
-    }
+    p.world_effect(2002, value, None).await
 }
 
 #[tokio::test]
