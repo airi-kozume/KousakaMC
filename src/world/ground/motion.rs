@@ -154,7 +154,12 @@ impl World {
                     (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
                 for axis in [1, 0, 2] {
                     let v = next.motion[axis];
-                    let traveled = self.clip_entity(next.pos, [HALF; 3], axis, v)?;
+                    let mut center = next.pos;
+                    if next.is_orb() {
+                        // A mob releases experience at its feet. Keep the lower face at that height.
+                        center[1] += HALF;
+                    }
+                    let traveled = self.clip_entity(center, [HALF; 3], axis, v)?;
                     next.pos[axis] += traveled;
                     if axis == 1 {
                         next.grounded = traveled != v && v < 0.;

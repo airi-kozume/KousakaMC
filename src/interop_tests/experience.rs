@@ -238,3 +238,64 @@ async fn sunlight_kills_only_reward_a_recent_player_hit() -> Result<()> {
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn an_orb_released_at_foot_height_stays_on_grass_until_a_player_returns() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        super::encounters::seed_entities(
+            dir.path(),
+            vec![super::encounters::native_mob(
+                "XPOrb",
+                [8.5, 4., 8.5],
+                &[
+                    ("Value", Value::Short(3)),
+                    (
+                        "Motion",
+                        Value::List([0.06, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                ],
+            )],
+        )?;
+        {
+            let w = World::open(dir.path())?;
+            environment::supplies(&w, "farmer", [-6.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "rider", [22.5, 4., 8.5], &[])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        let mut b = Peer::join(game.addr, "Rider").await?;
+        for p in [&mut a, &mut b] {
+            p.packet(0x1a).await?;
+            p.read_orb().await?;
+        }
+        let id = *a.orbs.keys().next().unwrap();
+        assert!(b.orbs.contains_key(&id));
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(
+                p.movement[&id][1] >= 128,
+                "orb sank through grass: {:?}",
+                p.movement[&id]
+            );
+        }
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        let mut b = Peer::join(game.addr, "Rider").await?;
+        a.packet(0x1a).await?;
+        a.read_orb().await?;
+        let (&id, &(pos, value)) = a.orbs.iter().next().unwrap();
+        assert_eq!(value, 3);
+        assert!(pos[1] >= 128);
+        b.travel([pos[0] as f64 / 32., 4., pos[2] as f64 / 32.], false)
+            .await?;
+        a.collected(id, b.entity).await?;
+        b.packet(0x2b).await?;
+        b.read_xp().await?;
+        assert_eq!(b.experience.unwrap().2, 3);
+        game.stop().await
+    })
+    .await?
+}
