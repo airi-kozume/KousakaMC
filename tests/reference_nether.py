@@ -10,6 +10,9 @@ def portal(port, player, string, trial, at):
         for p in (player, other):
             p.wait(lambda: p.position is not None)
         if trial in ("growth", "overworld-growth"):
+            dimension = -1 if trial == "growth" else 0
+            assert player.login_dimension == other.login_dimension == dimension
+            print("Both original players joined dimension", dimension, flush=True)
             x, y, z = at
             sample = [(a, y, b) for a in range(32) for b in range(32)]
             for p in (player, other):
@@ -47,8 +50,6 @@ def portal(port, player, string, trial, at):
                     if (player.block(k) or v)[1] > v[1]
                     and other.block(k) == player.block(k)
                 }
-                if len(updates) >= 12:
-                    break
             other.close()
             time.sleep(0.4)
             visitor = type(player)(port, "Watcher")
@@ -56,7 +57,9 @@ def portal(port, player, string, trial, at):
                 visitor.wait(
                     lambda: all((visitor.block(k) or (0,))[0] == 115 for k in sample)
                 )
+                assert visitor.login_dimension == dimension
                 fresh = {k for k, v in start.items() if visitor.block(k)[1] > v[1]}
+                assert bool(updates) == bool(fresh) == (dimension == -1), (trial, updates, fresh)
                 print(
                     trial,
                     "1024 crops, live observers saw",

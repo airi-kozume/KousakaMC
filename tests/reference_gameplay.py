@@ -2097,7 +2097,7 @@ def main():
             shutil.copytree(options.nether_import, world / "world")
             starting = list(options.cage)
             if options.nether=="linked-roundtrip":starting[2]-=1
-            stage_visitors(world / "world", tuple(starting), 0 if options.nether in ("overworld-wart","linked-roundtrip","growth","overworld-growth") else -1, offsets=(.5,2.5))
+            stage_visitors(world / "world", tuple(starting), 0 if options.nether in ("overworld-wart","linked-roundtrip","overworld-growth") else -1, offsets=(.5,2.5))
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
         if options.recover_arrow:

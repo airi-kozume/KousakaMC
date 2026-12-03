@@ -1,5 +1,9 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, Nether wart reference correction
+
+The original-server comparison had staged both gardens in dimension 0. After checking the dimension on each login, two observers saw 67 of 1,024 wart plants advance in the Nether over 45 seconds. Rejoining showed 69. The identical Overworld garden had zero changes. This confirms the dimension rule already running on Kousaka. [Corrected trials](COMPATIBILITY.md#nether-fortresses-and-wart)
+
 ## December 3, enchanted bows
 
 Revision `1d14266` went live at 09:18 Eastern with Power, Punch, Flame and Infinity from `3b3324a`. A genuine client exposed an arrow lodging inside a wall. After correction, the flame remained visible when the player approached, and both servers saved the arrow two position units in front of the wall. Two hunters also found cooked chicken after rejoining a hunt interrupted by a restart. [Range trials, original imports and screenshots](COMPATIBILITY.md#enchanted-bows)
