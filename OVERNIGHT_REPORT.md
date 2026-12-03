@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, lightning injuries and fires
+
+Build `9a10b32` went live at 14:41 Eastern. A strike can injure nearby players and livestock more than once and kindle the grass beneath it. The rain extinguishes exposed fire. An unarmored player lost five health, a player in iron lost two, and a player who drank Fire Resistance stayed at full health. A genuine 1.2.5 client under glass showed seven and a half hearts. Two field observers saw a fire resume after a clean restart and then extinguish. [Storm trials and genuine-client screenshots](COMPATIBILITY.md#storm-damage-fire-and-shelter)
+
+All 247 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer construction runs passed. All three Ely.by services were empty for deployment, and their saves matched their stopped backups byte for byte. Windows reached generated Survival at **127.0.0.1:25567** and the host LAN endpoint **192.168.68.68:25567**. The Creative house remains on **25565**. An independent physical LAN device remains untested. [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-storm-damage/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-storm-damage-ycZw7c2R)
+
 ## December 3, lightning and charged creepers
 
 Build `44faee5` went live at 14:24 Eastern. Thunderstorms can strike a field or the top of a structure. Nearby pigs turn into zombie pigmen and creepers become charged. The original server reopened a creeper charged on Kousaka and both players saw its strength-6 explosion. An ordinary creeper measured 3. A genuine 1.2.5 player saw lightning strike the glass tower built by the automated players. Direct lightning injury and ignition remain in development. [Gameplay and original-server measurements](COMPATIBILITY.md#lightning-and-charged-creepers) · [Client screenshot](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-lightning/genuine-bolt.png)
