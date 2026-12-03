@@ -55,7 +55,12 @@ impl World {
             }
             effects.player = Some((name, Self::player_bytes(pose, inv)?));
         }
-        Ok(Some(self.commit_blocks(&[Change::new(p, 51, 0)], effects)?))
+        let changes = if let Some(frame) = self.ignite_frame(p)? {
+            frame.interior().map(|q| Change::new(q, 90, 0)).collect()
+        } else {
+            vec![Change::new(p, 51, 0)]
+        };
+        Ok(Some(self.commit_blocks(&changes, effects)?))
     }
     pub(crate) fn extinguish(&mut self, base: BlockPos, face: u8) -> Result<Option<Updates>> {
         let Some(p) = base.adjacent(face) else {

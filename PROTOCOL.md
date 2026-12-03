@@ -108,3 +108,7 @@ Spawn experience orb 1A carries an entity ID, three fixed-point i32 coordinates 
 ## Bows and arrows
 
 Using a held bow sends 0F with face 255. Releasing it sends digging packet 0E with status 5. Player metadata byte 0 sets bit 4 while drawing. Original observers saw object 17 type 60 with the shooter’s entity ID and a velocity vector when that ID was positive. A zero data field omits the appended velocity shorts. The flight uses fixed-point movement and velocity packets. An embedded collectible arrow uses pickup 16 and entity removal 1D. Native Arrow records include the short block coordinates, byte block ID and data, in-ground and pickup flags, a double damage value, position and motion. [Original and genuine gameplay](COMPATIBILITY.md#bows-and-player-fired-arrows)
+
+## Obsidian portal frames
+
+The original 1.2.5 server transmitted block 90 with metadata zero in both orientations. Its six portal cells disappeared when an observer removed a supporting obsidian edge. A Nether transition uses respawn packet 09 with signed dimension −1. Both Creative and Survival reference players spent about four seconds in the portal before the transition. [Frame observations](COMPATIBILITY.md#obsidian-portal-frames)

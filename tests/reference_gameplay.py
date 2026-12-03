@@ -1969,6 +1969,8 @@ def main():
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
+    args.add_argument("--export-nether", type=Path, help="copy the newly generated Nether trial world to a new local directory")
+    mode.add_argument("--nether", choices=("frame-x","frame-z","creative-x","survival-x","survey","return"))
     mode.add_argument("--archery", choices=("shots","recipes"))
     mode.add_argument("--recover-arrow", type=Path, metavar="WORLD")
     mode.add_argument("--mob-experience", action="store_true")
@@ -1977,6 +1979,8 @@ def main():
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
+    if options.export_nether and (not options.nether or options.export_nether.exists()):
+        args.error("--export-nether requires a Nether trial and a new destination")
     jar = options.jar.resolve()
     if hashlib.sha1(jar.read_bytes()).hexdigest() != "d8321edc9470e56b8ad5c67bbd16beba25843336":
         raise ValueError("This reference test expects the original 1.2.5 server")
@@ -2028,7 +2032,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.archery:
+                    if options.nether:
+                        import reference_nether
+                        reference_nether.portal(port,player,string,options.nether)
+                    elif options.archery:
                         import reference_archery as bows
                         if options.archery == "shots": bows.bow_trial(port,player,string)
                         else: bows.recipes(port,player)
@@ -2113,6 +2120,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_nether:
+                shutil.copytree(world / "world", options.export_nether)
 
 
 if __name__ == "__main__":

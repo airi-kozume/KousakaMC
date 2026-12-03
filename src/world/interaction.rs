@@ -540,6 +540,14 @@ impl World {
         changes: &[Change],
         effects: Effects<'_>,
     ) -> Result<Updates> {
+        let collapse = self.portal_collapses(changes)?;
+        let combined;
+        let changes = if collapse.is_empty() {
+            changes
+        } else {
+            combined = changes.iter().copied().chain(collapse).collect::<Vec<_>>();
+            &combined
+        };
         let mut staged = BTreeMap::new();
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();

@@ -15,6 +15,7 @@ mod interaction;
 mod light;
 mod mining;
 mod mob;
+mod nether;
 pub(crate) use interaction::Updates;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
