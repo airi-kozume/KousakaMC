@@ -124,6 +124,7 @@ mod redstone;
 mod splash;
 mod survival;
 mod tnt;
+mod trains;
 use peer::*;
 
 #[tokio::test]

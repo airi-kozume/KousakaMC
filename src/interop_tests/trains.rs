@@ -1,0 +1,391 @@
+//! Independent players drive trains across chunk seams and reopen their native saves.
+use super::*;
+use crate::world::World;
+use environment::{p, supplies};
+use fastnbt::Value;
+use std::collections::HashMap;
+
+#[tokio::test]
+async fn two_observers_recover_carts_with_large_native_motion() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let lanes = [
+            (2, 4.),
+            (4, 10.),
+            (6, 10.0001),
+            (8, -10.),
+            (10, -10.0001),
+            (12, 1e100),
+        ];
+        {
+            let mut w = World::open(dir.path())?;
+            let mut track = Vec::new();
+            for (z, _) in lanes {
+                track.extend((-35..=55).map(|x| (p(x, 4, z), 66, 1)));
+            }
+            w.fixture_blocks(&track)?;
+            for name in ["driver", "guard"] {
+                supplies(&w, name, [12., 4., 14.5], &[])?;
+            }
+        }
+        encounters::seed_entities(
+            dir.path(),
+            lanes
+                .iter()
+                .map(|&(z, speed)| {
+                    encounters::native_mob(
+                        "Minecart",
+                        [10.5, 4.5, f64::from(z) + 0.5],
+                        &[
+                            ("Type", Value::Int(0)),
+                            (
+                                "Motion",
+                                Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                            ),
+                            ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                        ],
+                    )
+                })
+                .collect(),
+        )?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_TRAIN_LANES") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Guard").await?;
+        for peer in [&mut a, &mut b] {
+            for (z, speed) in lanes {
+                let fixed_z = z * 32 + 16;
+                while !peer
+                    .objects
+                    .iter()
+                    .any(|o| o.kind == 10 && o.pos[2] == fixed_z)
+                {
+                    peer.packet(0x17).await?;
+                    peer.read_object().await?;
+                }
+                let id = peer
+                    .objects
+                    .iter()
+                    .find(|o| o.kind == 10 && o.pos[2] == fixed_z)
+                    .unwrap()
+                    .id;
+                if speed.abs() <= 10. {
+                    peer.mob_position(id, |v| {
+                        if speed == 10. {
+                            v[0] > 44 * 32
+                        } else if speed < 0. {
+                            v[0] < -23 * 32
+                        } else {
+                            v[0] > 16 * 32
+                        }
+                    })
+                    .await?;
+                } else {
+                    peer.fence().await?;
+                    assert_eq!(peer.movement[&id], [336, 144, fixed_z]);
+                }
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_furnace_cart_pushes_a_passenger_past_a_parked_cart_on_the_parallel_line() -> Result<()> {
+    timeout(Duration::from_secs(21), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open(dir.path())?;
+            let track = [9, 10]
+                .into_iter()
+                .flat_map(|z| (10..42).map(move |x| (p(x, 4, z), 66, 1)))
+                .collect::<Vec<_>>();
+            w.fixture_blocks(&track)?;
+            for (name, x, z) in [
+                ("passenger", 17., 7.),
+                ("stoker", 12.5, 11.5),
+                ("clerk", 22., 12.5),
+            ] {
+                supplies(&w, name, [x, 4., z], &[])?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Passenger").await?;
+        let mut a = Peer::join(game.addr, "Stoker").await?;
+        b.select(328, 0).await?;
+        b.use_face(17, 4, 9, 1).await?;
+        let coach = b.object(10, 0).await?.id;
+        b.use_entity(coach).await?;
+        b.mounted(coach).await?;
+        a.field(b.entity, 0, 4).await?;
+        a.travel([21.5, 4., 12.5], false).await?;
+        a.select(342, 0).await?;
+        a.use_face(21, 4, 10, 1).await?;
+        let parked = a.object(11, 0).await?.id;
+        a.travel([12.5, 4., 11.5], false).await?;
+        a.select(343, 0).await?;
+        a.use_face(14, 4, 9, 1).await?;
+        let engine = a.object(12, 0).await?.id;
+        a.select(263, 0).await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_UNLIT_TRAIN") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        a.use_entity(engine).await?;
+        for peer in [&mut a, &mut b] {
+            peer.field(engine, 16, 1).await?;
+            peer.mob_position(coach, |v| v[0] >= 22 * 32).await?;
+            peer.mob_position(engine, |v| v[0] >= 21 * 32).await?;
+            assert_eq!(peer.movement[&parked], [688, 144, 336]);
+        }
+        let mut late = Peer::join(game.addr, "Clerk").await?;
+        late.field(b.entity, 0, 4).await?;
+        late.mob_position(b.entity, |v| v[0] >= 22 * 32 && v[1] == 118)
+            .await?;
+        for (kind, id) in [(10, coach), (11, parked), (12, engine)] {
+            assert_eq!(late.object(kind, 0).await?.id, id);
+        }
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_TRAIN_EXPORT") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Passenger").await?;
+        let coach = b.object(10, 0).await?;
+        let engine = b.object(12, 0).await?;
+        assert!(coach.pos[0] > engine.pos[0] && engine.pos[0] >= 21 * 32);
+        assert_eq!(b.object(11, 0).await?.pos, [688, 144, 336]);
+        b.travel([f64::from(coach.pos[0]) / 32., 4., 7.5], false)
+            .await?;
+        b.use_entity(coach.id).await?;
+        b.mounted(coach.id).await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_opposing_furnace_carts_hold_their_spacing_across_restart() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open(dir.path())?;
+            w.fixture_blocks(&(8..27).map(|x| (p(x, 4, 9), 66, 1)).collect::<Vec<_>>())?;
+            for (name, x) in [("east", 12.5), ("west", 19.5)] {
+                supplies(&w, name, [x, 4., 11.5], &[])?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "East").await?;
+        let mut b = Peer::join(game.addr, "West").await?;
+        b.select(343, 0).await?;
+        b.use_face(17, 4, 9, 1).await?;
+        let lead = b.object(12, 0).await?.id;
+        a.select(343, 0).await?;
+        a.use_face(14, 4, 9, 1).await?;
+        let rear = a.object_at(12, [464, 155, 304]).await?.id;
+        a.select(263, 0).await?;
+        b.select(263, 0).await?;
+        b.use_entity(lead).await?;
+        a.use_entity(rear).await?;
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(rear, |v| v[0] > 475).await?;
+            peer.mob_position(lead, |v| v[0] < 551).await?;
+        }
+        tokio::time::sleep(Duration::from_millis(1700)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let (back, front) = (peer.movement[&rear][0], peer.movement[&lead][0]);
+            assert!(
+                (465..529).contains(&back) && (30..45).contains(&(front - back)),
+                "opposing engines at {back} and {front}"
+            );
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "West").await?;
+        while b.objects.iter().filter(|o| o.kind == 12).count() < 2 {
+            b.packet(0x17).await?;
+            b.read_object().await?;
+        }
+        let cars: Vec<_> = b
+            .objects
+            .iter()
+            .filter(|o| o.kind == 12)
+            .map(|o| o.id)
+            .collect();
+        for id in &cars {
+            b.field(*id, 16, 1).await?;
+        }
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        b.fence().await?;
+        assert!((30..45).contains(&(b.movement[&cars[0]][0] - b.movement[&cars[1]][0]).abs()));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_survivors_launch_a_loaded_wagon_with_an_ordinary_booster_cart() -> Result<()> {
+    use crate::config::Mode;
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        let wool = (35, 23, 11);
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut line: Vec<_> = (11..50)
+                .map(|x| (p(x, 4, 9), if x < 16 { 27 } else { 66 }, 1))
+                .collect();
+            line.extend([
+                (p(10, 4, 9), 1, 0),
+                (p(50, 4, 9), 1, 0),
+                (p(11, 4, 10), 69, 5),
+            ]);
+            w.fixture_blocks(&line)?;
+            supplies(&w, "switchman", [11.5, 4., 12.5], &[(328, 1, 0)])?;
+            supplies(&w, "clerk", [17.5, 4., 12.5], &[(342, 1, 0), wool])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut b = Peer::join(game.addr, "Clerk").await?;
+        let mut a = Peer::join(game.addr, "Switchman").await?;
+        b.use_face(17, 4, 9, 1).await?;
+        let wagon = b.object(11, 0).await?.id;
+        let (window, _) = freight::open(&mut b, wagon).await?;
+        assert!(b.click(window, 55, 1, Some(wool), false).await?.0);
+        assert!(b.click(window, 26, 2, None, false).await?.0);
+        b.socket.write_all(&[0x65, window]).await?;
+        a.use_face(11, 4, 9, 1).await?;
+        let rear = a.object(10, 0).await?.id;
+        a.use_face(11, 4, 10, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(wagon, |v| v[0] >= 30 * 32).await?;
+            peer.mob_position(rear, |v| v[0] >= 29 * 32).await?;
+            assert!(
+                peer.velocities
+                    .iter()
+                    .any(|(id, velocity)| *id == wagon && velocity[0] == 31200),
+                "wagon reached the packet speed limit"
+            );
+        }
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut b = Peer::join(game.addr, "Clerk").await?;
+        let mut a = Peer::join(game.addr, "Switchman").await?;
+        let wagon = b.object(11, 0).await?;
+        eprintln!("reloaded wagon {:?}", wagon.pos);
+        let rear = a.object(10, 0).await?;
+        eprintln!("reloaded rear {:?}", rear.pos);
+        assert!(wagon.pos[0] > rear.pos[0] && rear.pos[0] >= 29 * 32);
+        tokio::time::sleep(Duration::from_millis(1100)).await;
+        b.fence().await?;
+        let finish = b.movement[&wagon.id][0];
+        assert!(
+            (finish - wagon.pos[0]).abs() < 3 * 32,
+            "excess native motion carried over at restart"
+        );
+        let x = f64::from(finish) / 32.;
+        for peer in [&mut a, &mut b] {
+            while (peer.pos[0] - x).abs() > 4. {
+                let step = (x - peer.pos[0]).clamp(-4., 4.);
+                peer.travel([peer.pos[0] + step, 4., 12.], false).await?;
+                peer.fence().await?;
+            }
+            peer.travel([x, 4., 12.], false).await?;
+            peer.fence().await?;
+            eprintln!("player {} inspects freight at {x}", peer.entity);
+            let (_, goods) = freight::open(peer, wagon.id).await?;
+            assert_eq!(goods[26], Some(wool));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_porters_unload_a_saved_engine_driven_freight_train_at_its_stop() -> Result<()> {
+    use crate::config::Mode;
+    timeout(Duration::from_secs(21), async {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("yard");
+        let (end, z) = if let Some(source) = std::env::var_os("KOUSAKA_QA_ORIGINAL_TRAIN") {
+            export_region_fixture(Path::new(&source), &dir)?;
+            (1057, 1032)
+        } else {
+            let mut w = World::open(&dir)?;
+            let mut track: Vec<_> = (10..32).map(|x| (p(x, 4, 9), 66, 1)).collect();
+            track.push((p(32, 4, 9), 1, 0));
+            w.fixture_blocks(&track)?;
+            drop(w);
+            let cart = |x, speed, kind, mut extra: Vec<(&str, Value)>| {
+                extra.push(("Type", Value::Int(kind)));
+                extra.push((
+                    "Motion",
+                    Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                ));
+                encounters::native_mob("Minecart", [x, 4.5, 9.5], &extra)
+            };
+            let wool = Value::Compound(HashMap::from([
+                ("Slot".into(), Value::Byte(26)),
+                ("id".into(), Value::Short(35)),
+                ("Count".into(), Value::Byte(23)),
+                ("Damage".into(), Value::Short(11)),
+            ]));
+            encounters::seed_entities(
+                &dir,
+                vec![
+                    cart(14.5, 0., 1, vec![("Items", Value::List(vec![wool]))]),
+                    cart(
+                        11.5,
+                        0.16,
+                        2,
+                        vec![
+                            ("Fuel", Value::Short(2100)),
+                            ("PushX", Value::Double(0.16)),
+                            ("PushZ", Value::Double(0.)),
+                        ],
+                    ),
+                ],
+            )?;
+            (32, 9)
+        };
+        {
+            let w = World::open(&dir)?;
+            for (name, dz) in [("clerk", 2.5), ("porter", -1.5)] {
+                supplies(&w, name, [f64::from(end) - 1., 4., f64::from(z) + dz], &[])?;
+            }
+        }
+        let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Clerk").await?;
+        let mut b = Peer::join(game.addr, "Porter").await?;
+        let wagon = a.object(11, 0).await?;
+        let engine = b.object(12, 0).await?;
+        for peer in [&mut a, &mut b] {
+            peer.field(engine.id, 16, 1).await?;
+            peer.mob_position(wagon.id, |v| v[0] == end * 32 - 16)
+                .await?;
+            peer.mob_position(engine.id, |v| v[0] > (end - 2) * 32)
+                .await?;
+        }
+        let (wa, goods) = freight::open(&mut a, wagon.id).await?;
+        assert_eq!(goods[26], Some((35, 23, 11)));
+        let (wb, _) = freight::open(&mut b, wagon.id).await?;
+        assert!(a.click(wa, 26, 1, Some((35, 23, 11)), false).await?.0);
+        assert!(a.click(wa, 54, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[26].is_none() {
+                break;
+            }
+        }
+        game.stop().await?;
+        let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Clerk").await?;
+        assert_eq!(a.initial_inventory[36], Some((35, 23, 11)));
+        let wagon = a.object(11, 0).await?;
+        assert_eq!(freight::open(&mut a, wagon.id).await?.1[26], None);
+        game.stop().await
+    })
+    .await?
+}

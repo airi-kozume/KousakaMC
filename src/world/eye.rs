@@ -29,6 +29,9 @@ fn vector(v: [f64; 3]) -> Value {
     Value::List(v.map(Value::Double).to_vec())
 }
 pub(super) fn read_vector(tag: &Tags, field: &str) -> Option<[f64; 3]> {
+    vector_components(tag, field).filter(|v| v.iter().all(|n| n.abs() <= 30_000_015.))
+}
+pub(super) fn vector_components(tag: &Tags, field: &str) -> Option<[f64; 3]> {
     let Value::List(values) = tag.get(field)? else {
         return None;
     };
@@ -36,9 +39,7 @@ pub(super) fn read_vector(tag: &Tags, field: &str) -> Option<[f64; 3]> {
         return None;
     };
     let v = [*x, *y, *z];
-    v.iter()
-        .all(|n| n.is_finite() && n.abs() <= 30_000_015.)
-        .then_some(v)
+    v.iter().all(|n| n.is_finite()).then_some(v)
 }
 fn effect(kind: i32, pos: [f64; 3]) -> Vec<u8> {
     let mut p = vec![0x3d];

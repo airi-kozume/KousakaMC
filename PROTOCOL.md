@@ -162,3 +162,7 @@ Placing item 343 on rail produces object 17, type 12, with zero data. Entity use
 ## Storage minecarts
 
 Using a storage cart (object 17, type 11) sends a chest window 64, kind 0, title `container.minecart`, with 27 slots. Window items 68 contains those 27 followed by the player’s 36 inventory slots. Left, right and shift clicks use the existing transaction acknowledgment. Packet 65 closes a distant or destroyed cart. Type 1 Minecart records keep the native Items list on the entity in its current column. [Cargo, range and interchange evidence](COMPATIBILITY.md#storage-minecarts)
+
+## Cart collisions
+
+Observers receive ordinary entity movement and velocity updates when carts push one another. A seated player continues to receive movement for the occupied cart. On level straight track, two ordinary carts can build up far more native horizontal motion than either can travel in a tick. The 1C velocity packet saturates at ±31,200 while the native doubles and the positions on the wire retain their own ranges. [Multiplayer and original-server comparisons](COMPATIBILITY.md#cart-collisions)

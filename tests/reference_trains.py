@@ -27,28 +27,33 @@ def compare(driver, observer, origin, trial, place):
         driver.move(x + dx + 0.5, y, z + 2.5)
         track = 27 if powered and 0 <= dx < 5 else 66
         place((x + dx, y, z), 1 if dx in (-1, 25) else track)
-    for dx in range(22, 0, -3):
-        driver.move(x + dx + 0.5, y, z + 2.5)
-        driver.pump(0.08)
+    if trial == "bump-parallel":
+        for dx in range(25, -2, -1):
+            driver.move(x + dx + 0.5, y, z + 3.5)
+            place((x + dx, y, z + 1), 1 if dx in (-1, 25) else 66)
+    else:
+        for dx in range(22, 0, -3):
+            driver.move(x + dx + 0.5, y, z + 2.5)
+            driver.pump(0.08)
     if powered:
         place((x, y, z + 1), 69)
     back_item = 328 if powered else 343
     lead_item = (
-        342 if trial == "bump-storage" else 343 if trial == "bump-headon" else 328
+        342 if trial in ("bump-storage", "bump-engine-storage") else 343 if trial == "bump-headon" else 328
     )
     gap = 6 if powered else 3
 
-    def spawn(dx, item):
+    def spawn(dx, item, lane=0):
         driver.move(x + dx + 0.5, y, z + 2.5)
         driver.select(item)
-        driver.use((x + dx, y, z), 1, item)
-        at = ((x + dx) * 32 + 16, (z * 32) + 16)
+        driver.use((x + dx, y, z + lane), 1, item)
+        at = ((x + dx) * 32 + 16, ((z + lane) * 32) + 16)
         observer.wait(
             lambda: any((v[2][0], v[2][2]) == at for v in observer.objects.values())
         )
         return next(i for i, v in observer.objects.items() if (v[2][0], v[2][2]) == at)
 
-    lead = spawn(gap, lead_item)
+    lead = spawn(gap, lead_item, int(trial == "bump-parallel"))
     back = spawn(0, back_item)
 
     def use(peer, cart):
@@ -63,6 +68,15 @@ def compare(driver, observer, origin, trial, place):
         observer.wait(lambda: (observer.entity, lead) in observer.mounts)
         observer.pump(0.35)
         observer.vehicle_input = True
+    elif trial == "bump-engine-storage":
+        observer.select(35, slot=37, count=23, damage=11)
+        use(observer, lead)
+        observer.wait(lambda: observer.window is not None)
+        window = observer.window[0]
+        observer.wait(lambda: observer.slots.get((window, 55)) == (35, 23, 11))
+        observer.click(window, 55, 1, (35, 23, 11))
+        observer.click(window, 26, 2, None)
+        observer.send(bytes([101, window]))
     elif trial == "bump-headon":
         observer.select(263)
         use(observer, lead)
@@ -85,3 +99,10 @@ def compare(driver, observer, origin, trial, place):
         )
     print("train sample (seconds, rear, front)", samples, flush=True)
     print("observer", observer.mounts, "back", back, "front", lead, flush=True)
+    _, rear, front = samples[-1]
+    if trial == "bump-parallel":
+        assert rear[0] > front[0] and front[0] == (x + gap) * 32 + 16
+    elif trial == "bump-headon":
+        assert 28 <= front[0] - rear[0] <= 48
+    else:
+        assert rear[0] < front[0] and front[0] > (x + gap + 3) * 32

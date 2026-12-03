@@ -3,7 +3,7 @@ use super::*;
 use crate::{config::Mode, world::World};
 use environment::{p, supplies};
 
-async fn open(peer: &mut Peer, cart: i32) -> Result<(u8, Vec<Stack>)> {
+pub(super) async fn open(peer: &mut Peer, cart: i32) -> Result<(u8, Vec<Stack>)> {
     peer.use_entity(cart).await?;
     peer.packet(0x64).await?;
     let w = peer.socket.read_u8().await?;

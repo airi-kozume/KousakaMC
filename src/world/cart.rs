@@ -1,10 +1,11 @@
 //! Native 1.2.5 minecarts and their protocol-29 object identities.
 mod cargo;
+mod contact;
 mod engine;
 mod motion;
 use super::{
     BlockPos, Column, Coord, Interaction, MobEvents, MobPlayer, Tags, World,
-    eye::read_vector,
+    eye::{read_vector, vector_components},
     object::{self, MovingObject, column},
     rail,
 };
@@ -154,7 +155,8 @@ impl World {
                 Some(2) => CartBody::Furnace(Engine::read(tag)),
                 _ => continue,
             };
-            let (Some(pos), Some(motion)) = (read_vector(tag, "Pos"), read_vector(tag, "Motion"))
+            let (Some(pos), Some(motion)) =
+                (read_vector(tag, "Pos"), vector_components(tag, "Motion"))
             else {
                 continue;
             };
@@ -163,7 +165,7 @@ impl World {
             }
             let id = self.entity_id();
             let mut cart = Cart::new(id, pos, body);
-            cart.motion = motion.map(|n| n.clamp(-3.9, 3.9));
+            cart.motion = motion.map(|n| if n.abs() <= 10. { n } else { 0. });
             cart.grounded = tag.get("OnGround").and_then(Value::as_i64) == Some(1);
             tag.insert("KousakaRuntimeId".into(), Value::Int(id));
             self.carts.insert(id, cart);
@@ -254,17 +256,22 @@ impl World {
     }
     pub(crate) fn step_carts(&mut self, ticks: u32, players: &[MobPlayer]) -> Result<MobEvents> {
         let mut events = MobEvents::default();
-        for id in self.carts.keys().copied().collect::<Vec<_>>() {
-            let Some(mut c) = self.carts.get(&id).cloned() else {
-                continue;
-            };
-            let before = (c.pos, c.motion, c.grounded, c.body);
-            c.sync(self, &mut events, false);
-            if c.viewers.is_empty() && c.rider.is_none() {
-                self.carts.insert(id, c);
-                continue;
+        let mut active = Vec::new();
+        for mut cart in self.carts.values().cloned().collect::<Vec<_>>() {
+            cart.sync(self, &mut events, false);
+            if cart.viewers.is_empty() && cart.rider.is_none() {
+                self.carts.insert(cart.id, cart);
+            } else {
+                active.push(cart);
             }
-            for _ in 0..ticks.min(32) {
+        }
+        // Runtime IDs descend in insertion order. A later vehicle sees earlier movement.
+        active.sort_unstable_by_key(|c| std::cmp::Reverse(c.id));
+        let mut nearby = contact::Neighborhood::new(&active);
+        for _ in 0..ticks.min(32) {
+            for i in 0..active.len() {
+                let c = &mut active[i];
+                let old = column(c.pos);
                 c.move_tick(self, players)?;
                 if let CartBody::Furnace(ref mut engine) = c.body {
                     engine.tick();
@@ -272,7 +279,15 @@ impl World {
                 c.damage = (c.damage - 1).max(0);
                 c.rocking = (c.rocking - 1).max(0);
                 c.ticks += 1;
+                nearby.resolve(self, &mut active, i, old);
             }
+        }
+        for mut c in active {
+            let id = c.id;
+            let Some(saved) = self.carts.get(&id) else {
+                continue;
+            };
+            let before = (saved.pos, saved.motion, saved.grounded, saved.body);
             if before != (c.pos, c.motion, c.grounded, c.body) {
                 let old = column(before.0);
                 let index =

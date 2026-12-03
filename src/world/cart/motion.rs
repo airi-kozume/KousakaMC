@@ -65,6 +65,19 @@ impl Track {
 }
 
 impl Cart {
+    pub(super) fn heading(&self, world: &World) -> [f64; 2] {
+        if let Some(track) = Track::at(world, self.pos) {
+            let length = track.distance();
+            [track.span[0] / length, track.span[2] / length]
+        } else {
+            let norm = self.motion[0].hypot(self.motion[2]);
+            if norm > 0. {
+                [self.motion[0] / norm, self.motion[2] / norm]
+            } else {
+                [1., 0.]
+            }
+        }
+    }
     pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {
             self.motion[1] = (self.motion[1] - 0.04).max(-3.9);
