@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, rain shelter and field irrigation
+
+Build `908359e` went live at 14:15 Eastern. Rain waters exposed plains farmland and puts out burning players and mobs. Glass shelters a player from rain even though it admits sunlight. Two farmers opened a hole in a greenhouse and returned after restart to find moisture beneath it. A genuine Survival client walked out from under glass and saw the fire overlay clear. The original-server trials included four zombie pens, 64 planted cells and an uncovered lower slab on which a player continued burning. [Shelter comparisons and genuine-client screenshots](COMPATIBILITY.md#rain-exposure-shelter-and-farmland)
+
+Release testing caught delayed simulation ticks advancing newly toggled weather. The server now accounts for elapsed ticks before an operator changes the weather or sleepers clear it. All 241 tests passed on Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer construction runs. The three Ely.by servers were empty for deployment. All three worlds, including the Creative house, matched their stopped backups. Windows reached **127.0.0.1:25567** and **192.168.68.68:25567** for generated Survival. Creative remains on **25565** and flat Survival QA on **25566**. A second physical LAN device has yet to be tested. [Release results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-shelter/certified) · [World backups](/home/peridot/kousaka-backups/pre-shelter-9FhKfdzL)
+
 ## December 3, rain and thunderstorms
 
 Build `e7c7202` went live at 14:00 Eastern. Rain now begins and clears during play, persists across clean restarts and appears on joining an already wet world. Operators can use `/toggledownfall`. Two players can sleep through a daytime thunderstorm or an ordinary rainy night. A genuine 1.2.5 client showed rain on arrival and clear skies from the same position after the console toggle. The original server reopened a Kousaka wet save. [Weather measurements and screenshots](COMPATIBILITY.md#overworld-weather-and-sleep)
