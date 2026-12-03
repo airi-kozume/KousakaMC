@@ -363,11 +363,15 @@ impl Peer {
             i32::from(self.socket.read_u8().await?),
             self.socket.read_i32().await?,
         ];
-        Ok((
-            p,
-            self.socket.read_u8().await?,
-            self.socket.read_u8().await?,
-        ))
+        let id = self.socket.read_u8().await?;
+        let meta = self.socket.read_u8().await?;
+        if let Some(column) = self
+            .chunks
+            .get_mut(&(p[0].div_euclid(16), p[2].div_euclid(16)))
+        {
+            column.edits.insert((p[0], p[1] as u8, p[2]), (id, meta));
+        }
+        Ok((p, id, meta))
     }
     pub(super) fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
         self.chunks[&(x.div_euclid(16), z.div_euclid(16))].at(x, y, z)
@@ -444,6 +448,7 @@ pub(super) struct Voxel {
     pub light: u8,
 }
 struct Column {
+    edits: HashMap<(i32, u8, i32), (u8, u8)>,
     mask: u16,
     add: u16,
     data: Vec<u8>,
@@ -465,14 +470,23 @@ impl Column {
             data.len(),
             mask.count_ones() as usize * 10240 + add.count_ones() as usize * 2048 + 256
         );
-        Ok((key, Self { mask, add, data }))
+        Ok((
+            key,
+            Self {
+                mask,
+                add,
+                data,
+                edits: HashMap::new(),
+            },
+        ))
     }
     fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
+        let edit = self.edits.get(&(x, y, z)).copied();
         let bit = 1u16 << (y / 16);
         if self.mask & bit == 0 {
             return Voxel {
-                id: 0,
-                meta: 0,
+                id: edit.map_or(0, |(id, _)| id.into()),
+                meta: edit.map_or(0, |(_, m)| m),
                 sky: 15,
                 light: 0,
             };
@@ -488,8 +502,11 @@ impl Column {
             0
         };
         Voxel {
-            id: (u16::from(hi) << 8) | u16::from(self.data[rank * 4096 + offset]),
-            meta: nib(4096 * n + rank * 2048),
+            id: edit.map_or(
+                (u16::from(hi) << 8) | u16::from(self.data[rank * 4096 + offset]),
+                |(id, _)| id.into(),
+            ),
+            meta: edit.map_or(nib(4096 * n + rank * 2048), |(_, m)| m),
             light: nib(6144 * n + rank * 2048),
             sky: nib(8192 * n + rank * 2048),
         }

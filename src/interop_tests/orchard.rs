@@ -51,6 +51,9 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
                     .count();
                 assert!(trunk >= if width == 2 { 12 } else { 4 });
                 assert_eq!(peer.at(x, 3, z).id, 3);
+                // The crown can arrive in a later column update than the trunk.
+                peer.expect_change([x + 1, 4 + trunk as i32 - 1, z], 18, species)
+                    .await?;
                 let leaves = (4..=40)
                     .filter(|&y| {
                         let v = peer.at(x + 1, y, z);
