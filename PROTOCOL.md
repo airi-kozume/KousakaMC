@@ -12,6 +12,7 @@ All packet IDs occupy one byte. Integers and IEEE floating-point values are big-
 | 0F block placement and item use | i32 X, byte Y, i32 Z, byte face and held slot. A Survival bucket acts on face 255 at X −1, Y 255, Z −1, using the player’s look. The reference returned changed hotbar contents with 67. |
 | 32 column allocation | i32 chunk X and Z, boolean load |
 | 33 map chunk | i32 chunk X and Z, whole-column flag, two u16 section masks, i32 compressed length, unused i32, zlib bytes. Arrays are grouped by kind across sections from low to high, followed by biomes for a whole column. The original server also sent partial-section replacements for large tree growth; these omit the biome tail and leave unlisted sections intact. |
+| 47 thunderbolt | i32 entity ID, byte 1, then X, Y and Z as three signed i32 coordinates in units of 1/32 block. The original sent the same entity ID and position to two Overworld observers, including outside streamed columns. |
 | 35 block change | i32 X, byte Y, i32 Z, byte ID, byte metadata |
 | 84 update tile entity | i32 X, i16 Y, i32 Z, byte action and three i32 parameters. Native skeleton and generated zombie spawners from the original server used action 1, mob type 51 or 54 and two zeroes. Successful spawns produced effect 2004 in packet 3D. |
 | FF disconnect | Reason string |
@@ -67,7 +68,7 @@ The original server sends eye height as Java's float `1.62F` promoted to a doubl
 
 A successful bed use sends 11 with the player's i32 entity ID, a zero byte, and the bed head as i32 X, byte Y and i32 Z. Wake animation 12 carries the same ID and byte 3. The occupied bit is 4 on the head. A daytime attempt returns the chat message “You can only sleep at night”.
 
-Item 383 uses its damage value to choose among 21 egg species. All use mob spawn 18 with species-specific metadata. A fresh creeper has byte −1 at index 16 and byte 0 at index 17. The reference replay prints each species' metadata field types.
+Item 383 uses its damage value to choose among 21 egg species. All use mob spawn 18 with species-specific metadata. A fresh creeper has byte −1 at index 16 and byte 0 at index 17. Lightning charges the creeper and changes index 17 to byte 1. In original-server trials packet 3C reported explosion strength 3 for an ordinary creeper and 6 for a charged creeper. The reference replay prints each species' metadata field types.
 
 Packet 1C carries an i32 entity ID followed by three signed big-endian i16 velocities in units of 1/8000 block per tick. The reference delivered hurt status 2 and a velocity impulse to the clients tracking a struck mob. Subsequent movement packets showed its rise and landing. A zombie hitting a player also sent 1C to the victim.
 

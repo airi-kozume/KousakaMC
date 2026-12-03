@@ -14,14 +14,14 @@ def stage_level(world, scenario):
     def number(name, value):
         return tag(3, name, struct.pack(">i", value))
 
-    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab")
+    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab", "lightning", "lightning-life")
     fields = [
         number("version", 19133), number("GameType", 1), number("SpawnX", 8),
         number("SpawnY", 4), number("SpawnZ", 8), number("generatorVersion", 0),
         tag(8, "generatorName", b"\x00\x04flat"), tag(8, "LevelName", b"\x00\x07Weather"),
         tag(4, "Time", struct.pack(">q", 6000)), tag(4, "RandomSeed", struct.pack(">q", 12529)),
         tag(1, "raining", bytes([rain])), number("rainTime", 140 if scenario == "cycle" else 6000),
-        tag(1, "thundering", bytes([scenario in ("storm", "thunder-off")])), number("thunderTime", 30 if scenario.startswith("thunder-") else 7000),
+        tag(1, "thundering", bytes([scenario in ("storm", "thunder-off", "lightning", "lightning-life")])), number("thunderTime", 30 if scenario.startswith("thunder-") else 7000),
     ]
     world.mkdir(exist_ok=True)
     (world / "level.dat").write_bytes(gzip.compress(tag(10, "", tag(10, "Data", b"".join(fields) + b"\x00") + b"\x00")))
@@ -96,6 +96,14 @@ def trial(port, actor, string, scenario, directory, console, roof):
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario in ("ordinary-fuse", "charged-fuse"):
+            from reference_lightning import fuse
+            fuse(actor, watcher, string, charged=scenario == "charged-fuse")
+            return
+        if scenario in ("lightning", "lightning-life"):
+            from reference_lightning import watch
+            watch(actor, watcher, scenario == "lightning-life")
+            return
         if scenario in ("fields", "sunburn"):
             import reference_precipitation
             if scenario == "fields":

@@ -111,6 +111,7 @@ mod encounters;
 mod experience;
 mod freight;
 mod items;
+mod lightning;
 mod locomotives;
 mod loot;
 mod minecarts;

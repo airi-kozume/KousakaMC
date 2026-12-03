@@ -317,6 +317,12 @@ impl Game {
         let positions = self.living_players();
         let mut world = self.world.lock().unwrap();
         self.sync_weather(&mut world, clock);
+        if self.dimension == Dimension::Overworld {
+            match world.lightning_ticks(ticks, &positions) {
+                Ok(events) => self.mob_events(&mut world, events),
+                Err(e) => eprintln!("Lightning tick: {e}"),
+            }
+        }
         let publish = |step, revision, result: Result<crate::world::Updates>| match result {
             Ok(updates) => {
                 for (key, packet) in updates.changes {
@@ -555,6 +561,16 @@ impl Game {
         }
         Ok(())
     }
+    #[cfg(test)]
+    pub(crate) fn replay_lightning(&self, seed: u64) -> Result<()> {
+        let players = self.living_players();
+        let mut w = self.world.lock().unwrap();
+        w.seed_storm(seed);
+        let events = w.lightning_ticks(1, &players)?;
+        self.mob_events(&mut w, events);
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn seed_equipment_loot(&self, seed: u64) {
         self.world.lock().unwrap().equipment_loot_rng = crate::world::random::Draw(seed);

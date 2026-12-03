@@ -82,6 +82,7 @@ pub(super) struct Peer {
     pub(super) initial_inventory: Vec<Stack>,
     pub(super) initial_time: i64,
     pub(super) weather: Vec<(u8, u8)>,
+    pub(super) lightning: Vec<(i32, [i32; 3])>,
     pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
     pub(super) hotbar_damage: i16,
@@ -230,6 +231,7 @@ impl Peer {
             mode,
             vitals,
             weather,
+            lightning: Vec::new(),
             initial_time: initial_time.expect("login time packet"),
             hotbar,
             hotbar_damage,
@@ -351,6 +353,10 @@ impl Peer {
                 .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
             0x65 => self.closed_windows.push(self.socket.read_u8().await?),
             0x69 => self.read_property().await?,
+            0x47 => {
+                let bolt = self.read_bolt().await?;
+                self.lightning.push(bolt);
+            }
             0x46 => self
                 .weather
                 .push((self.socket.read_u8().await?, self.socket.read_u8().await?)),
@@ -403,6 +409,31 @@ impl Peer {
         }
         Ok(())
     }
+    async fn read_bolt(&mut self) -> Result<(i32, [i32; 3])> {
+        let id = self.socket.read_i32().await?;
+        ensure!(self.socket.read_u8().await? == 1);
+        Ok((
+            id,
+            [
+                self.socket.read_i32().await?,
+                self.socket.read_i32().await?,
+                self.socket.read_i32().await?,
+            ],
+        ))
+    }
+
+    pub(super) async fn bolt(&mut self, pos: [i32; 3]) -> Result<i32> {
+        let fixed = pos.map(|v| v * 32);
+        loop {
+            if let Some(i) = self.lightning.iter().position(|(_, p)| *p == fixed) {
+                return Ok(self.lightning.remove(i).0);
+            }
+            self.packet(0x47).await?;
+            let bolt = self.read_bolt().await?;
+            self.lightning.push(bolt);
+        }
+    }
+
     pub(super) async fn change(&mut self, id: u8) -> Result<()> {
         self.expect_change([9, 4, 8], id, 0).await
     }

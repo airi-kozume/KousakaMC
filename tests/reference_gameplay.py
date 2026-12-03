@@ -2054,9 +2054,11 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    args.add_argument("--bolt-listener", type=int, default=3)
+    args.add_argument("--bolt-nether", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2183,11 +2185,22 @@ def main():
                 reference_weather.stage_level(world / "world", options.weather)
             if options.weather in ("exposure", "slab", "dry-control"):
                 stage_visitors(world / "world", (options.weather_site,4,8), offsets=(.5,2.5), equipment=[(0,267,20,2)])
+            elif options.weather in ("ordinary-fuse", "charged-fuse"):
+                from reference_lightning import stage_herd
+                if not options.weather_world:
+                    stage_herd(world / "world", options.weather)
+                center = options.cage if options.weather_world else (2, 4, 2)
+                stage_visitors(world / "world", center, offsets=(.5, 8.5))
+            elif options.weather in ("lightning", "lightning-life"):
+                if options.weather == "lightning-life" and not options.weather_world:
+                    from reference_lightning import stage_herd
+                    stage_herd(world / "world")
+                stage_visitors(world / "world", (8,4,8), offsets=(.5, options.bolt_listener+.5))
             elif options.weather in ("fields", "sunburn"):
                 stage_visitors(world / "world", (8,4,8), offsets=(.5,2.5))
             else:
                 stage_visitors(world / "world", (8,4,8))
-            if options.weather in ("nether", "nether-rain"):
+            if options.weather in ("nether", "nether-rain") or options.bolt_nether:
                 target = world / "world" / "players" / "Watcher.dat"
                 data = gzip.decompress(target.read_bytes())
                 field = bytes([3,0,9]) + b"Dimension" + bytes(4)
@@ -2291,8 +2304,8 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.weather == 'sunburn' or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+            f"view-distance={8 if options.weather == 'lightning-life' else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],

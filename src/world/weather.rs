@@ -1,5 +1,6 @@
 //! The Overworld owns the native rain and thunder clocks. Each has its own duration.
-use super::{BlockPos, Dimension, Tags, World, random::Draw};
+mod lightning;
+use super::{BlockPos, Column, Dimension, Tags, World, random::Draw};
 use fastnbt::Value;
 
 struct Cycle {
@@ -118,27 +119,36 @@ impl World {
         };
         let col = &chunk.level;
         let index = p.index() % 256;
-        if matches!(col.biomes[index], 2 | 5 | 8..=13 | 17 | 19)
-            || i32::from(p.y) < col.height_map[index]
-        {
-            return false;
-        }
-        for section in col.sections.iter().rev().take_while(|s| s.y >= p.section()) {
-            let bottom = if section.y == p.section() {
-                p.y % 16
-            } else {
-                0
-            };
-            // Air, rails, plants and thin decorations let rainfall through.
-            for y in (bottom..16).rev() {
-                let id = section.block_id(index + usize::from(y) * 256);
+        col.rain_biome(index) && i32::from(p.y) >= col.rain_surface(index)
+    }
+}
+
+impl Column {
+    fn rain_biome(&self, index: usize) -> bool {
+        !matches!(self.biomes[index], 2 | 5 | 8..=13 | 17 | 19)
+    }
+
+    fn rain_surface(&self, index: usize) -> i32 {
+        let lit_height = self.height_map[index];
+        for section in self.sections.iter().rev() {
+            let base = i32::from(section.y) * 16;
+            if base + 16 <= lit_height {
+                break;
+            }
+            for local_y in (0..16).rev() {
+                let y = base + local_y;
+                if y < lit_height {
+                    return lit_height;
+                }
+                let id = section.block_id(index + local_y as usize * 256);
+                // Air, rails, plants and thin decorations let rainfall through.
                 if !matches!(id, 0 | 6 | 27 | 28 | 30..=32 | 37..=40 | 50 | 51 | 55 | 59 | 65 | 66 | 69 | 75..=78 | 83 | 90 | 93 | 94 | 104..=106 | 111 | 115 | 119)
                 {
-                    return false;
+                    return y + 1;
                 }
             }
         }
-        true
+        lit_height
     }
 }
 

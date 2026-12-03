@@ -3,6 +3,7 @@ mod brain;
 mod combat;
 pub(super) mod dragon;
 mod ecology;
+mod lightning;
 mod loot;
 mod potion;
 mod reaction;
@@ -86,6 +87,7 @@ impl Mob {
             _ => String::new(),
         };
         let variant = match kind {
+            50 => u8::from(num("powered") != 0),
             55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
             91 => num("Color") as u8 & 15 | if num("Sheared") != 0 { 16 } else { 0 },
             98 => num("CatType") as u8,
@@ -198,7 +200,7 @@ impl Mob {
             out.extend(self.age.to_be_bytes());
         }
         match self.kind {
-            50 => out.extend([16, if self.swelling { 1 } else { 255 }, 17, 0]),
+            50 => out.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]),
             99 => out.extend([16, self.variant]),
             63 => {
                 out.push(80);
@@ -238,7 +240,11 @@ impl Mob {
         (
             self.fire,
             self.swelling,
-            self.flags,
+            if self.kind == 50 {
+                self.variant
+            } else {
+                self.flags
+            },
             if self.kind == 63 { self.health } else { 0 },
             crate::play::Effect::color(&self.effects),
         )
@@ -253,7 +259,7 @@ impl Mob {
             p.extend(self.health.to_be_bytes());
         }
         if self.kind == 50 {
-            p.extend([16, if self.swelling { 1 } else { 255 }]);
+            p.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]);
         }
         if self.kind == 95 {
             p.extend([16, self.flags]);
@@ -876,7 +882,14 @@ impl World {
                     (old_fuse - dt).max(0)
                 };
                 if fuse >= 30 {
-                    self.explode(mob.pos, 3., Some((key, index, mob.id)), players, &mut out)?;
+                    let strength = if mob.variant == 0 { 3. } else { 6. };
+                    self.explode(
+                        mob.pos,
+                        strength,
+                        Some((key, index, mob.id)),
+                        players,
+                        &mut out,
+                    )?;
                     continue;
                 }
                 if fuse != old_fuse || mob.swelling != swelling {
