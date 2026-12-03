@@ -1,0 +1,189 @@
+//! First-pass End flight, vulnerable body parts, crystal healing and the exit fountain.
+use super::{
+    Mob, MobPlayer, Tags, World,
+    brain::{Action, Decision},
+    combat,
+};
+use crate::world::{
+    BlockPos, MobEvents,
+    interaction::{Change, Effects},
+};
+use anyhow::Result;
+use fastnbt::Value;
+use std::f64::consts::{PI, TAU};
+
+pub(in crate::world) fn newborn() -> Value {
+    let species = super::SPECIES
+        .iter()
+        .find(|s| s.0 == 63)
+        .expect("dragon species");
+    let mut data = super::tag([0., 128., 0.], 0, species);
+    data.insert("OnGround".into(), Value::Byte(0));
+    Value::Compound(data)
+}
+impl Mob {
+    pub(super) fn dragon_part_in_reach(&self, part: i32, feet: [f64; 3]) -> bool {
+        let yaw = f64::from(self.yaw).to_radians();
+        // Offsets along the body and across its wings, with a reach check from the player's eyes.
+        let (forward, side, width) = match part {
+            1 => (5., 0., 1.5),
+            2 => (0., 0., 3.),
+            3 => (-3., 0., 1.5),
+            4 => (-5.5, 0., 1.5),
+            5 => (-8., 0., 1.5),
+            6 => (0., 4.5, 2.),
+            7 => (0., -4.5, 2.),
+            _ => return false,
+        };
+        let center = [
+            self.pos[0] - yaw.sin() * forward + yaw.cos() * side,
+            self.pos[1] + 1.5,
+            self.pos[2] + yaw.cos() * forward + yaw.sin() * side,
+        ];
+        let eye = [feet[0], feet[1] + 1.62, feet[2]];
+        center
+            .iter()
+            .zip(eye)
+            .map(|(c, p)| ((c - p).abs() - width).max(0.).powi(2))
+            .sum::<f64>()
+            < 36.
+    }
+}
+impl World {
+    pub(super) fn dragon_flight(
+        &self,
+        mob: &Mob,
+        players: &[MobPlayer],
+        clock: i64,
+        ticks: u32,
+    ) -> Decision {
+        let phase = clock as f64 * 0.006;
+        let quarry = (!self.creative && clock.rem_euclid(200) < 110)
+            .then(|| {
+                players
+                    .iter()
+                    .filter(|p| combat::distance(mob.pos, p.pos) < 96.)
+                    .min_by(|a, b| {
+                        combat::distance(mob.pos, a.pos)
+                            .total_cmp(&combat::distance(mob.pos, b.pos))
+                    })
+            })
+            .flatten();
+        let target = quarry.map_or(
+            [
+                45. * phase.cos(),
+                84. + 10. * (phase * 1.7).sin(),
+                39. * phase.sin(),
+            ],
+            |p| [p.pos[0], p.pos[1] + 2., p.pos[2]],
+        );
+        let mut pos = mob.pos;
+        let mut yaw = f64::from(mob.yaw).to_radians();
+        for _ in 0..ticks.min(20) {
+            let heading = (-(target[0] - pos[0])).atan2(target[2] - pos[2]);
+            yaw += ((heading - yaw + PI).rem_euclid(TAU) - PI).clamp(-0.11, 0.11);
+            let next = [
+                pos[0] - 0.64 * yaw.sin(),
+                pos[1] + ((target[1] - pos[1]) * 0.08).clamp(-0.48, 0.48),
+                pos[2] + 0.64 * yaw.cos(),
+            ];
+            if !self.columns.contains_key(&combat::column(next)) {
+                break;
+            }
+            pos = next;
+        }
+        let contact = (!self.creative)
+            .then(|| players.iter().find(|p| combat::distance(pos, p.pos) < 4.5))
+            .flatten();
+        Decision {
+            pos,
+            yaw: yaw.to_degrees() as f32,
+            action: contact.map(|p| Action::Melee(p.id, 6)),
+            gaze: None,
+            watch: quarry.map(|p| (p.id, p.pos)),
+        }
+    }
+
+    pub(super) fn nearest_crystal(&self, pos: [f64; 3]) -> Option<i32> {
+        self.crystals
+            .values()
+            .map(|c| (c.id, combat::distance(pos, c.pos)))
+            .filter(|(_, d)| *d < 32.)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
+    pub(super) fn dragon_death(
+        &mut self,
+        index: usize,
+        mob: &Mob,
+        mut tag: Tags,
+        age: i64,
+        ticks: u32,
+        events: &mut MobEvents,
+    ) -> Result<()> {
+        let key = combat::column(mob.pos);
+        if age < 200 {
+            let mut pos = mob.pos;
+            pos[1] = (pos[1] + 0.1 * f64::from(ticks)).min(254.);
+            tag.insert("DeathTime".into(), Value::Short(age as i16));
+            tag.insert("Pos".into(), Value::List(pos.map(Value::Double).to_vec()));
+            let yaw = (mob.yaw + 20. * ticks as f32).rem_euclid(360.);
+            tag.insert(
+                "Rotation".into(),
+                Value::List(vec![Value::Float(yaw), Value::Float(0.)]),
+            );
+            return self.store_moved_mob(key, index, key, tag);
+        }
+        let x = mob.pos[0].floor() as i32;
+        let z = mob.pos[2].floor() as i32;
+        let mut changes = Vec::new();
+        for dx in -3..=3 {
+            for dz in -3..=3 {
+                let r = dx * dx + dz * dz;
+                if r > 12 {
+                    continue;
+                }
+                let mut p = BlockPos {
+                    x: x + dx,
+                    y: 63,
+                    z: z + dz,
+                };
+                self.load(p.column())?;
+                for y in 63..=96 {
+                    p.y = y;
+                    let (id, meta) = match y {
+                        63 if r <= 6 => (7, 0),
+                        64 if r == 0 || r > 6 => (7, 0),
+                        64 => (119, 0),
+                        65..=67 if r == 0 => (7, 0),
+                        66 if r == 1 => (
+                            50,
+                            match (dx, dz) {
+                                (1, 0) => 1,
+                                (-1, 0) => 2,
+                                (0, 1) => 3,
+                                _ => 4,
+                            },
+                        ),
+                        68 if r == 0 => (122, 0),
+                        65.. => (0, 0),
+                        _ => continue,
+                    };
+                    if self.block(p) != (u16::from(id), meta) {
+                        changes.push(Change::new(p, id, meta));
+                    }
+                }
+            }
+        }
+        let mut effects = Effects::default();
+        effects.remove_entity = Some((key, index));
+        let updates = self.commit_blocks(&changes, effects)?;
+        self.reacting_mobs.remove(&mob.id);
+        if super::mob_list(&self.columns[&key].level).next().is_none() {
+            self.mob_columns.remove(&key);
+        }
+        events.packets.extend(updates.changes);
+        Ok(())
+    }
+}

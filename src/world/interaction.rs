@@ -40,7 +40,7 @@ pub struct SurvivalEdit<'a> {
 pub(super) struct Effects<'a> {
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
-    remove_entity: Option<(Coord, usize)>,
+    pub(super) remove_entity: Option<(Coord, usize)>,
     new_mob: Option<(Coord, Tags)>,
     tile: Option<(BlockPos, Tags)>,
     pub(super) drops: Vec<(BlockPos, Item)>,

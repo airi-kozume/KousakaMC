@@ -7,7 +7,7 @@ struct SeenMob {
     position: [i32; 3],
     look: [u8; 2],
     head: u8,
-    state: (bool, bool, u8),
+    state: (bool, bool, u8, i32),
     motion: Option<[f64; 3]>,
 }
 
@@ -192,7 +192,7 @@ mod tests {
             position,
             look,
             head: 0,
-            state: (false, false, 0),
+            state: (false, false, 0, 0),
             motion: None,
         };
         let mut old = seen([-32, 128, 0], [0; 2]);

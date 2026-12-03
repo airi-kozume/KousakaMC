@@ -41,6 +41,11 @@ impl Terrain {
             }
         }
         self.end_spire(key, &mut col);
+        if key == (0, 0)
+            && let Some(Value::List(list)) = col.extra.get_mut("Entities")
+        {
+            list.push(crate::world::mob::dragon::newborn());
+        }
         for section in &mut col.sections {
             section.sky_light.fill(0);
         }

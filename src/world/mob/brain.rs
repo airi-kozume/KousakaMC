@@ -115,6 +115,9 @@ impl World {
         clock: i64,
         ticks: u32,
     ) -> Decision {
+        if m.kind == 63 && self.dimension == crate::world::Dimension::End {
+            return self.dragon_flight(m, players, clock, ticks);
+        }
         let mut result = Decision {
             pos: m.pos,
             yaw: m.yaw,

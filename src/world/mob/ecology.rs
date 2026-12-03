@@ -37,7 +37,11 @@ impl World {
             f64::from(base.y) + 0.05,
             f64::from(base.z) + 0.5,
         ];
-        let mut mob = tag(pos, self.mob_id(), SPECIES.iter().find(|s| s.0 == kind)?);
+        let mut mob = tag(
+            pos,
+            self.mob_id(kind),
+            SPECIES.iter().find(|s| s.0 == kind)?,
+        );
         if kind == 99 {
             mob.insert("PlayerCreated".into(), Value::Byte(1));
         }
@@ -59,7 +63,7 @@ impl World {
             if !self.load(dest)? {
                 continue;
             }
-            let mut child = tag(pos, self.mob_id(), species);
+            let mut child = tag(pos, self.mob_id(species.0), species);
             child.insert("Size".into(), Value::Int(i32::from(size) - 1));
             child.insert("Health".into(), Value::Short(i16::from(size).pow(2)));
             births.push((dest, Mob::from_tag(&child).context("new slime")?));

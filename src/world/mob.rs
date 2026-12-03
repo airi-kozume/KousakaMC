@@ -1,6 +1,7 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
 mod brain;
 mod combat;
+pub(super) mod dragon;
 mod ecology;
 mod loot;
 mod reaction;
@@ -230,13 +231,22 @@ impl Mob {
         out.push(127);
         out
     }
-    pub fn state(&self) -> (bool, bool, u8) {
-        (self.fire, self.swelling, self.flags)
+    pub fn state(&self) -> (bool, bool, u8, i32) {
+        (
+            self.fire,
+            self.swelling,
+            self.flags,
+            if self.kind == 63 { self.health } else { 0 },
+        )
     }
     pub fn metadata(&self) -> Vec<u8> {
         let mut p = vec![0x28];
         p.extend(self.id.to_be_bytes());
         p.extend([0, u8::from(self.fire)]);
+        if self.kind == 63 {
+            p.push(80);
+            p.extend(self.health.to_be_bytes());
+        }
         if self.kind == 50 {
             p.extend([16, if self.swelling { 1 } else { 255 }]);
         }
@@ -283,20 +293,23 @@ fn tag(pos: [f64; 3], id: i32, species: &(u8, &str, i16)) -> Tags {
     t
 }
 impl World {
-    fn mob_id(&mut self) -> i32 {
+    fn mob_id(&mut self, kind: u8) -> i32 {
         // Object spawn transmits a velocity only when the owner ID is positive.
         let id = self.next_mob_id;
-        self.next_mob_id = id.checked_add(1).unwrap_or(1 << 30);
+        self.next_mob_id = id
+            .checked_add(if kind == 63 { 8 } else { 1 })
+            .unwrap_or(1 << 30);
         id
     }
     pub(super) fn index_mobs(&mut self, key: Coord, col: &mut Column) -> Result<()> {
         if let Some(Value::List(entities)) = col.extra.get_mut("Entities") {
             for value in entities {
                 if let Value::Compound(t) = value
-                    && matches!(t.get("id"),Some(Value::String(id)) if SPECIES.iter().any(|s|s.1==id))
+                    && let Some(Value::String(name)) = t.get("id")
+                    && let Some(species) = SPECIES.iter().find(|s| s.1 == name)
                 {
                     t.remove("KousakaMotionTicks");
-                    let id = self.mob_id();
+                    let id = self.mob_id(species.0);
                     t.insert("KousakaRuntimeId".into(), Value::Int(id));
                     if t.contains_key("KousakaRecoil") {
                         self.reacting_mobs.insert(id, key);
@@ -339,7 +352,7 @@ impl World {
         }
         let key = p.column();
         let mut chunk = self.columns[&key].clone();
-        let id = self.mob_id();
+        let id = self.mob_id(species.0);
         let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
         let entity = tag(pos, id, species);
         let newborn = Mob::from_tag(&entity).context("new egg creature")?;
@@ -433,8 +446,25 @@ impl World {
         damage: i16,
     ) -> Result<Option<(Coord, Vec<u8>)>> {
         let Some((key, index, mob)) = self.locate_mob(id) else {
+            let parent = self
+                .loaded_mobs()
+                .find(|m| m.kind == 63 && (1..=7).contains(&(id - m.id)));
+            if let Some(dragon) = parent
+                && dragon.dragon_part_in_reach(id - dragon.id, pose.pos)
+                && let Some((key, index, mob)) = self.locate_mob(dragon.id)
+            {
+                let amount = if id == dragon.id + 1 {
+                    damage
+                } else {
+                    1 + damage / 4
+                };
+                return self.damage_mob(key, index, &mob, amount, Some((pose, name)));
+            }
             return Ok(None);
         };
+        if mob.kind == 63 {
+            return Ok(None);
+        }
         if mob
             .pos
             .iter()
@@ -473,7 +503,9 @@ impl World {
         packet.extend(id.to_be_bytes());
         let status = if hp > 0 {
             packet.push(2);
-            if let Some((pose, name)) = attacker {
+            if let Some((pose, name)) = attacker
+                && mob.kind != 63
+            {
                 let impulse = reaction::hit(tag, mob, pose);
                 packet.extend(crate::protocol::velocity(id, impulse));
                 if matches!(mob.kind, 52 | 57 | 58 | 59 | 95) {
@@ -506,7 +538,7 @@ impl World {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
         }
-        if status == 2 && attacker.is_some() {
+        if status == 2 && attacker.is_some() && mob.kind != 63 {
             self.reacting_mobs.insert(id, key);
         } else if status == 3 {
             self.reacting_mobs.remove(&id);
@@ -534,10 +566,9 @@ impl World {
         let mut strikes = Vec::new();
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);
-            if !players
-                .iter()
-                .any(|p| combat::distance(p.pos, snapshot.pos) < 56.)
-            {
+            if !players.iter().any(|p| {
+                combat::distance(p.pos, snapshot.pos) < if snapshot.kind == 63 { 160. } else { 56. }
+            }) {
                 continue;
             }
             let Some((index, mut t, mob)) = self
@@ -552,7 +583,9 @@ impl World {
             let dt = i64::from(ticks);
             if mob.health <= 0 {
                 let age = number("DeathTime") + dt;
-                if age >= 20 {
+                if mob.kind == 63 && self.dimension == super::Dimension::End {
+                    self.dragon_death(index, &mob, t, age, ticks, &mut out)?;
+                } else if age >= 20 {
                     self.columns
                         .get_mut(&key)
                         .unwrap()
@@ -600,6 +633,16 @@ impl World {
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
             let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
+            if mob.kind == 63 && mob.health < 200 && self.nearest_crystal(mob.pos).is_some() {
+                let heals = clock.div_euclid(10) - (clock - dt).div_euclid(10);
+                if heals > 0 {
+                    t.insert(
+                        "Health".into(),
+                        Value::Short((i64::from(mob.health) + heals).min(200) as i16),
+                    );
+                    changed = true;
+                }
+            }
             if anger > 0 {
                 t.insert("Anger".into(), Value::Short((anger - dt).max(0) as i16));
                 if anger <= dt {
@@ -930,7 +973,7 @@ impl World {
             if (hostile && light > 7) || (!hostile && light < 9) {
                 continue;
             }
-            let id = self.mob_id();
+            let id = self.mob_id(species.0);
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());

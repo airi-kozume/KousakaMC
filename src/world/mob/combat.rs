@@ -351,6 +351,13 @@ impl World {
             .loaded_mobs()
             .filter(|m| source.is_none_or(|(_, _, id)| id != m.id) && m.health > 0)
             .filter_map(|m| {
+                if m.kind == 63
+                    && let Some((_, _, id)) = source
+                    && self.crystals.contains_key(&id)
+                    && self.nearest_crystal(m.pos) == Some(id)
+                {
+                    return Some((m.id, 10));
+                }
                 let impact = self.blast_impact(center, m.pos, radius);
                 (impact > 0.).then(|| (m.id, amount(impact)))
             })

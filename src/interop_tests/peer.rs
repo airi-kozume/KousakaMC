@@ -796,7 +796,20 @@ impl Peer {
         Ok(())
     }
     pub(super) async fn field(&mut self, id: i32, index: u8, value: i32) -> Result<()> {
-        while self.fields.get(&id).and_then(|f| f.get(&index)) != Some(&value) {
+        self.field_matches(id, index, |v| v == value).await
+    }
+    pub(super) async fn field_matches(
+        &mut self,
+        id: i32,
+        index: u8,
+        accept: impl Fn(i32) -> bool,
+    ) -> Result<()> {
+        while self
+            .fields
+            .get(&id)
+            .and_then(|f| f.get(&index))
+            .is_none_or(|v| !accept(*v))
+        {
             self.packet(0x28).await?;
             self.update_fields().await?;
         }

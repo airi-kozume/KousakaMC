@@ -152,7 +152,7 @@ impl World {
                     {
                         continue;
                     }
-                    let entity = tag(pos, self.mob_id(), s);
+                    let entity = tag(pos, self.mob_id(s.0), s);
                     let mob = Mob::from_tag(&entity).context("new cage mob")?;
                     if !self.can_stand(&mob, pos[0], pos[1], pos[2]) {
                         continue;

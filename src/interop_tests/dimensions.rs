@@ -259,11 +259,16 @@ async fn two_end_explorers_observe_naturally_spawned_endermen_and_the_island_edg
         let game = Running::settings(dir.path(), &[], Some(Mode::Creative), 3, true).await?;
         let mut a = Peer::join_dimension(game.addr, "Seeker", "default", 1).await?;
         let mut b = Peer::join_dimension(game.addr, "Scribe", "default", 1).await?;
-        let first = a.mob().await?;
-        assert_eq!(first.kind, 58);
+        let first = loop {
+            let m = a.mob().await?;
+            if m.kind == 58 {
+                break m;
+            }
+            assert_eq!(m.kind, 63);
+        };
         loop {
             let seen = b.mob().await?;
-            assert_eq!(seen.kind, 58);
+            assert!(matches!(seen.kind, 58 | 63));
             if seen.id == first.id {
                 break;
             }

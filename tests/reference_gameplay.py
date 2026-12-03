@@ -64,6 +64,7 @@ class ReferencePlayer:
         self.destroyed = {}
         self.object_times = {}
         self.explosions = []
+        self.orbs = {}
         self.trace_entity = None
         self.hurt_motion = []
         self.movement_samples = []
@@ -132,7 +133,7 @@ class ReferencePlayer:
         packet, = self.unpack(">B")
         if self.packet_trace is not None:
             self.packet_trace.append(packet)
-        sizes = {5: 10, 6: 12, 26: 18,
+        sizes = {5: 10, 6: 12,
                  30: 4,
                  43: 8, 50: 9, 54: 12, 200: 5, 202: 4}
         if packet==255:
@@ -194,6 +195,9 @@ class ReferencePlayer:
             self.objects[eid] = kind, owner, (x, y, z), velocity
             self.entity_positions[eid] = (x, y, z)
             self.object_times[eid] = time.monotonic()
+        elif packet == 26:
+            eid, x, y, z, value = self.unpack(">iiiih")
+            self.orbs[eid] = ((x,y,z), value)
         elif packet == 60:
             x, y, z, strength, count = self.unpack(">dddfi")
             assert 0 <= count <= 65536
@@ -1568,6 +1572,38 @@ def end_trial(port, player, trial, center):
                     observer.pump(.2)
                     assert not observer.respawns and observer.block(center) == (119, 0)
             return
+        if trial in ("dragon", "dragon-death", "dragon-heal"):
+            for peer in (player, observer):
+                peer.wait(lambda: any(m[0] == 63 for m in peer.mobs.values()), seconds=15)
+            boss = next(i for i, m in player.mobs.items() if m[0] == 63)
+            assert boss in observer.mobs
+            initial = player.mobs[boss][1]
+            if trial == "dragon":
+                for peer in (player, observer):
+                    peer.wait(lambda: peer.mobs[boss][1] != initial and peer.mobs[boss][2].get(16) == (200,))
+                print("Both peers saw a flying type 63 with 200 health", initial, flush=True)
+                return
+            if trial == "dragon-death":
+                x, z = initial[0]//32, initial[2]//32
+                for peer in (player, observer):
+                    peer.wait(lambda: peer.block((x,68,z)) == (122,0), seconds=22)
+                    peer.wait(lambda: boss in peer.destroyed)
+                    assert sum(peer.block((x+dx,64,z+dz)) == (119,0)
+                               for dx in range(-3,4) for dz in range(-3,4)) == 20
+                    print("Fountain", (x,64,z), "observed XP", sum(v for _,v in peer.orbs.values()), flush=True)
+                return
+            x, y, z = center
+            fixed = (32*x+16,32*y,32*z+16)
+            player.wait(lambda: any(o[:3] == (51,0,fixed) for o in player.objects.values()))
+            crystal = next(e for e,o in player.objects.items() if o[:3] == (51,0,fixed))
+            player.wait(lambda: 150 < player.mobs[boss][2].get(16,(0,))[0] < 200)
+            hp = player.mobs[boss][2][16][0]
+            player.send(bytes([7]) + struct.pack(">iiB",player.entity,crystal,1))
+            for peer in (player, observer):
+                peer.wait(lambda: crystal in peer.destroyed and
+                          0 < peer.mobs[boss][2].get(16,(0,))[0] <= hp-8)
+            print("Both peers observed healing and the loss of the nearby crystal", hp, flush=True)
+            return
         if trial in ("crystal","crystal-survival"):
             x, y, z = center
             fixed = (32*x+16, 32*y, 32*z+16)
@@ -1812,7 +1848,7 @@ def main():
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
-    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival"), default="enter")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
@@ -1851,7 +1887,7 @@ def main():
             x, y, z = options.cage
             if options.end_trial == "enter":
                 stage_visitors(world / "world", (x-4,y+1,z), offsets=(1.5,0.5))
-            elif options.end_trial in ("crystal","crystal-survival"):
+            elif options.end_trial in ("crystal","crystal-survival","dragon","dragon-death","dragon-heal"):
                 stage_visitors(world / "world", (x,y,z), 1)
             elif options.end_trial == "credits":
                 stage_visitors(world / "world", (x+1,y,z+1), 1)

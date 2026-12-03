@@ -96,6 +96,7 @@ impl Running {
 
 mod courtyard;
 mod dimensions;
+mod dragon;
 mod encounters;
 mod items;
 mod morning;
