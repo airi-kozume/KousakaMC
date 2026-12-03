@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, armor and equipment
+
+Revision `d6f9fb1` went live at 09:47 Eastern with armor from `5b718d9`. Five material sets now have crafting, damage reduction, durability, breakage and multiplayer equipment updates. A genuine client equipped full diamond armor and swapped its helmet for a pumpkin. The original confirmed that falls bypass plain armor, and that the final grounded movement packet contributes no distance to a fall. Two respawn tests had used a fourteen-block final movement packet. They now send a full descent, and both the camera-floor and bed-respawn checks pass. [Crafting, combat, reference and genuine-client evidence](COMPATIBILITY.md#armor-and-worn-equipment)
+
+All 158 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. Each of the three live worlds matched its stopped backup, and the Windows loopback and LAN-facing probes passed with Ely.by enabled. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. A genuine-client check is to make a chestplate, equip it in the inventory, take a hit and trade it through a chest. [Deployment and suite results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-armorfalls/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-armorfalls-H25Z2QEk)
+
 ## December 3, enchanted melee weapons
 
 Revision `b650a7c` went live at 09:27 Eastern. Melee material damage, Sharpness, Smite, Bane, Knockback, Fire Aspect and common Looting drops now affect play. Two original players supplied damage, velocity and loot comparisons. A genuine client visibly ignited a cow, saw the blue hit particles and collected four steak and three leather. [Duel, hunting, restart and original-server evidence](COMPATIBILITY.md#enchanted-melee-weapons)
