@@ -20,16 +20,43 @@ pub(super) struct Arrow {
 }
 
 impl Projectile {
+    pub(in crate::world) fn native_record(&self) -> Option<Tags> {
+        if !self.persistent() {
+            return None;
+        }
+        let mut t = Tags::from([
+            ("Fire".into(), Value::Short(0)),
+            ("Air".into(), Value::Short(300)),
+            ("OnGround".into(), Value::Byte(0)),
+            ("FallDistance".into(), Value::Float(0.)),
+        ]);
+        self.write_record(&mut t);
+        Some(t)
+    }
+    pub(super) fn persistent(&self) -> bool {
+        self.arrow.is_some()
+            || self.splash.is_some()
+            || (self.owner == 0 && matches!(self.kind, 61 | 64 | 75))
+    }
     fn write_record(&self, tag: &mut Tags) {
         if self.splash.is_some() {
             self.splash_record(tag);
-        } else {
+        } else if self.arrow.is_some() {
             self.arrow_record(tag);
+        } else {
+            self.dispensed_record(tag);
         }
     }
     pub(super) fn weapon_impact(&self) -> crate::play::WeaponImpact {
         let Some(arrow) = &self.arrow else {
-            return Default::default();
+            return crate::play::WeaponImpact {
+                fire: if self.kind == 64 && self.owner == 0 {
+                    100
+                } else {
+                    0
+                },
+                ..Default::default()
+            };
         };
         let mut push = [0.; 3];
         let [x, _, z] = self.velocity;
@@ -178,6 +205,9 @@ impl World {
                 && let Some(shot) = (match kind.as_str() {
                     "Arrow" => Projectile::native_arrow(t, self.next_drop_id),
                     "ThrownPotion" => Projectile::native_splash(t, self.next_drop_id),
+                    "Snowball" | "SmallFireball" | "ThrownExpBottle" => {
+                        Projectile::native_dispensed(t, self.next_drop_id, kind)
+                    }
                     _ => None,
                 })
                 && column(shot.pos) == key
@@ -189,9 +219,9 @@ impl World {
     }
     pub(in crate::world) fn forget_projectiles(&mut self, key: Coord) {
         self.projectiles
-            .retain(|s| (s.arrow.is_none() && s.splash.is_none()) || column(s.pos) != key);
+            .retain(|s| !s.persistent() || column(s.pos) != key);
     }
-    fn projectile_index(&self, key: Coord, id: i32) -> Result<usize> {
+    pub(super) fn projectile_index(&self, key: Coord, id: i32) -> Result<usize> {
         let Some(Value::List(entities)) = self
             .columns
             .get(&key)
@@ -345,14 +375,9 @@ impl World {
         inv: &PlayerState,
     ) -> Result<()> {
         let mut c = self.columns[&key].clone();
-        let mut t = Tags::from([
-            ("Fire".into(), Value::Short(0)),
-            ("Air".into(), Value::Short(300)),
-            ("OnGround".into(), Value::Byte(0)),
-            ("FallDistance".into(), Value::Float(0.)),
-        ]);
-        shot.write_record(&mut t);
-        c.level.entities()?.push(Value::Compound(t));
+        c.level.entities()?.push(Value::Compound(
+            shot.native_record().context("missing projectile record")?,
+        ));
         self.save_transaction([&c], Some((name, Self::player_bytes(pose, inv)?)))?;
         self.columns.insert(key, c);
         Ok(())

@@ -100,6 +100,7 @@ mod armor_enchantments;
 mod brewing;
 mod courtyard;
 mod dimensions;
+mod dispensers;
 mod dragon;
 mod enchanted_bows;
 mod enchanted_melee;

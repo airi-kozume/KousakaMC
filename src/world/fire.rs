@@ -38,7 +38,7 @@ impl World {
         if !self.load(p.column())?
             || matches!(
                 self.block(action.target).0,
-                26 | 54 | 58 | 61 | 62 | 64 | 69 | 77
+                23 | 26 | 54 | 58 | 61 | 62 | 64 | 69 | 77
             )
         {
             return Ok(None);

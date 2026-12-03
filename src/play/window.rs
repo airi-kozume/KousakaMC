@@ -22,6 +22,7 @@ impl ContainerWindow {
     }
     pub fn header(&self) -> Vec<u8> {
         let (kind, title) = match &self.container {
+            Container::Dispenser(_) => (3, "container.dispenser"),
             Container::Furnace(_) => (2, "container.furnace"),
             Container::Brewing(_) => (5, "container.brewing"),
             Container::Workbench(_) => (1, "Crafting"),

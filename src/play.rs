@@ -311,6 +311,17 @@ impl Game {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("TNT tick: {e}"),
         }
+        for pos in world.ready_dispensers(ticks) {
+            match world.dispense(pos) {
+                Ok(events) => {
+                    if !events.packets.is_empty() {
+                        let _ = self.containers.send((pos, None));
+                    }
+                    self.mob_events(&mut world, events);
+                }
+                Err(e) => eprintln!("Dispenser at {pos:?}: {e}"),
+            }
+        }
         let pistons = world.piston_ticks(ticks);
         publish("Piston", world.revision, pistons);
         let flames = world.crystal_fire();

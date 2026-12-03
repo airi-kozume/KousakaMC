@@ -325,6 +325,12 @@ impl World {
         }
         Ok(())
     }
+    pub(super) fn egg_record(&mut self, damage: i16, pos: [f64; 3]) -> Option<Tags> {
+        let species = SPECIES
+            .iter()
+            .find(|s| i16::from(s.0) == damage && !matches!(s.0, 63 | 97 | 99))?;
+        Some(tag(pos, self.mob_id(species.0), species))
+    }
     pub fn spawn_egg(
         &mut self,
         action: &Interaction,
@@ -336,10 +342,7 @@ impl World {
         let Some(item) = state.slots[slot].as_ref() else {
             return Ok(false);
         };
-        let Some(species) = SPECIES.iter().find(|s| i16::from(s.0) == item.damage) else {
-            return Ok(false);
-        };
-        if matches!(species.0, 63 | 97 | 99) || item.id != 383 || !action.in_reach {
+        if item.id != 383 || !action.in_reach {
             return Ok(false);
         }
         let Some(p) = action.face.and_then(|f| action.target.adjacent(f)) else {
@@ -348,7 +351,7 @@ impl World {
         if !self.load(action.target.column())?
             || matches!(
                 self.block(action.target).0,
-                0 | 54 | 58 | 61 | 62 | 64 | 69 | 71 | 77
+                0 | 23 | 54 | 58 | 61 | 62 | 64 | 69 | 71 | 77
             )
             || !self.load(p.column())?
             || !matches!(self.block(p).0, 0 | 8 | 9)
@@ -357,9 +360,10 @@ impl World {
         }
         let key = p.column();
         let mut chunk = self.columns[&key].clone();
-        let id = self.mob_id(species.0);
         let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
-        let entity = tag(pos, id, species);
+        let Some(entity) = self.egg_record(item.damage, pos) else {
+            return Ok(false);
+        };
         let newborn = Mob::from_tag(&entity).context("new egg creature")?;
         chunk.level.entities()?.push(Value::Compound(entity));
         let mut edited = state.clone();

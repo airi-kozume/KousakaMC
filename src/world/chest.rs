@@ -11,6 +11,7 @@ use std::collections::BTreeMap;
 pub enum Container {
     Chest(Vec<BlockPos>),
     Furnace(BlockPos),
+    Dispenser(BlockPos),
     Brewing(BlockPos),
     Workbench(BlockPos),
     Enchant(BlockPos),
@@ -19,9 +20,11 @@ impl Container {
     pub fn positions(&self) -> &[BlockPos] {
         match self {
             Self::Chest(chest) => chest,
-            Self::Furnace(p) | Self::Brewing(p) | Self::Enchant(p) | Self::Workbench(p) => {
-                std::slice::from_ref(p)
-            }
+            Self::Dispenser(p)
+            | Self::Furnace(p)
+            | Self::Brewing(p)
+            | Self::Enchant(p)
+            | Self::Workbench(p) => std::slice::from_ref(p),
         }
     }
     pub fn slots_per_block(&self) -> usize {
@@ -29,7 +32,7 @@ impl Container {
             Self::Chest(_) => 27,
             Self::Furnace(_) => 3,
             Self::Brewing(_) => 4,
-            Self::Workbench(_) => 9,
+            Self::Dispenser(_) | Self::Workbench(_) => 9,
             Self::Enchant(_) => 1,
         }
     }
@@ -150,6 +153,9 @@ impl World {
             Container::Chest(chest) if self.chest_halves(chest[0])?.as_deref() != Some(chest) => {
                 return Ok(None);
             }
+            Container::Dispenser(p) if !self.load(p.column())? || self.block(*p).0 != 23 => {
+                return Ok(None);
+            }
             Container::Brewing(p) if !self.load(p.column())? || self.block(*p).0 != 117 => {
                 return Ok(None);
             }
@@ -225,6 +231,7 @@ impl World {
                         p,
                         match container {
                             Container::Chest(_) => "Chest",
+                            Container::Dispenser(_) => "Trap",
                             Container::Furnace(_) => "Furnace",
                             Container::Brewing(_) => "Cauldron",
                             Container::Workbench(_) | Container::Enchant(_) => unreachable!(),

@@ -1,6 +1,7 @@
 //! Anvil world storage, streaming and simulation.
 mod brewing;
 mod chest;
+mod dispenser;
 pub use chest::Container;
 mod crystal;
 mod end;

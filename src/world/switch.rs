@@ -35,7 +35,7 @@ impl Column {
     }
     pub(super) fn set_switch_tick(&mut self, pos: BlockPos, schedule: Option<(u8, i32)>) {
         self.set_tick(pos, schedule, |id| {
-            matches!(id, 29 | 33 | 70 | 72 | 75..=77 | 93 | 94 | 124)
+            matches!(id, 23 | 29 | 33 | 70 | 72 | 75..=77 | 93 | 94 | 124)
         });
     }
     pub(super) fn set_tick(

@@ -124,6 +124,12 @@ impl World {
                     changes[0] = Change::new(p, 8, 0);
                 }
             }
+            Some(_) if clicked == 23 => {
+                return Ok(Updates {
+                    container: Some(Container::Dispenser(p)),
+                    ..Default::default()
+                });
+            }
             Some(_) if clicked == 116 => {
                 return Ok(Updates {
                     container: Some(Container::Enchant(p)),
@@ -219,10 +225,10 @@ impl World {
                         {
                             changes.push(Change::new(target, id, 0));
                         }
-                    } else if id == 61 && clicked != 0 && self.block(target).0 == 0 {
+                    } else if matches!(id, 23 | 61) && clicked != 0 && self.block(target).0 == 0 {
                         let facing =
                             [2, 5, 3, 4][((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
-                        changes.push(Change::new(target, 61, facing));
+                        changes.push(Change::new(target, id, facing));
                     } else if matches!(id, 63 | 68) {
                         if side != 0 && supports_door(clicked) && self.block(target).0 == 0 {
                             let (id, meta) = if side == 1 {
@@ -568,6 +574,19 @@ impl World {
                 candidates.push(c.pos);
             }
         }
+        let mut dispensers = BTreeSet::new();
+        for &p in &candidates {
+            // A powered dispenser rechecks on notifications from adjacent power components,
+            // even when a second lever has left the first supply continuously active.
+            if self.planned(changes, p).0 == 23 {
+                dispensers.insert(p);
+            }
+        }
+        for p in dispensers {
+            if super::dispenser::powered(&|q| self.planned(changes, q), p) {
+                effects.signal_timers.push((p, 23, 4));
+            }
+        }
         let mut devices = BTreeSet::new();
         for c in changes.iter() {
             if matches!(c.id, 29 | 33 | 75 | 76 | 93 | 94 | 123 | 124) {
@@ -760,12 +779,13 @@ impl World {
                 next.level.set_tick(pos, None, |id| matches!(id, 8..=11));
             }
             if matches!(id, 0 | 119)
-                && matches!(old_id, 54 | 61 | 62 | 117)
+                && matches!(old_id, 23 | 54 | 61 | 62 | 117)
                 && let Some(tag) = next.level.tile(pos)
             {
                 let stacks = super::chest::contents(
                     tag,
                     match old_id {
+                        23 => 9,
                         54 => 27,
                         117 => 4,
                         _ => 3,
@@ -793,7 +813,7 @@ impl World {
                 next.level
                     .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));
             }
-            if matches!(old_id, 75 | 76 | 93 | 94 | 124) && u16::from(id) != old_id {
+            if matches!(old_id, 23 | 75 | 76 | 93 | 94 | 124) && u16::from(id) != old_id {
                 next.level.set_switch_tick(pos, None);
             }
             if id == 52 && old_id != 52 {
@@ -808,6 +828,9 @@ impl World {
             }
             if id == 117 && old_id != 117 {
                 next.level.new_container(pos, "Cauldron");
+            }
+            if id == 23 && old_id != 23 {
+                next.level.new_container(pos, "Trap");
             }
             if id == 54 {
                 next.level.new_container(pos, "Chest");

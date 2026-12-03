@@ -1,5 +1,6 @@
 //! Protocol 29 projectile flight, collision and explosion effects.
 mod arrow;
+mod dispenser;
 mod splash;
 use super::{BlockPos, Coord, Mob, MobPlayer, World, mob_list};
 use crate::play::Hit;
@@ -81,7 +82,9 @@ impl Projectile {
         let data = self.splash.map_or(self.owner, i32::from);
         p.extend(data.to_be_bytes());
         if data == 0 {
-            p.extend(crate::protocol::velocity(self.id, self.velocity));
+            if self.kind != 64 {
+                p.extend(crate::protocol::velocity(self.id, self.velocity));
+            }
         } else {
             for v in if matches!(self.kind, 63 | 64) {
                 self.acceleration
@@ -172,6 +175,7 @@ impl World {
             let was_lodged = shot.lodged;
             let old_age = shot.age;
             let mut ended = false;
+            let mut removed_at_impact = false;
             for _ in 0..ticks.min(40) {
                 if let Some(arrow) = shot.arrow.as_mut()
                     && arrow.fire > 0
@@ -204,12 +208,16 @@ impl World {
                 }
                 let tick_origin = shot.pos;
                 let mut struck = None;
+                let mut block_face = None;
                 let steps = (distance(shot.velocity, [0.; 3]) * 12.).ceil().max(1.) as usize;
                 for _ in 0..steps {
                     for a in 0..3 {
                         shot.pos[a] += shot.velocity[a] / steps as f64;
                     }
                     if self.projectile_blocked(shot.pos) {
+                        block_face = cell(std::array::from_fn(|i| {
+                            shot.pos[i] - shot.velocity[i] / steps as f64
+                        }));
                         if shot.kind == 60
                             && let Some(p) = cell(shot.pos)
                             && self.contains(p)
@@ -275,15 +283,25 @@ impl World {
                             }
                     }) {
                         struck = Some(p.id);
-                        if !self.creative && shot.kind != 61 && shot.splash.is_none() {
+                        if !self.creative
+                            && !matches!(shot.kind, 61 | 62 | 75)
+                            && shot.splash.is_none()
+                        {
                             out.hits.push((
                                 p.id,
                                 Hit {
                                     damage: crate::play::Cause::Projectile.hit(
-                                        if shot.arrow.is_some() {
-                                            shot.impact_damage()?
+                                        if let Some(arrow) = &shot.arrow {
+                                            let amount = shot.impact_damage()?;
+                                            if arrow.shooter.is_empty() {
+                                                amount / 2 + 1
+                                            } else {
+                                                amount
+                                            }
                                         } else if shot.kind == 60 {
                                             2
+                                        } else if shot.kind == 64 && shot.owner == 0 {
+                                            5
                                         } else {
                                             4
                                         },
@@ -313,7 +331,7 @@ impl World {
                     }) {
                         struck = Some(m.id);
                         let mut amount = match shot.kind {
-                            73 => 0,
+                            62 | 73 | 75 => 0,
                             61 if m.kind == 61 => 3,
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
@@ -360,6 +378,18 @@ impl World {
                 }
                 shot.age += 1;
                 if ended {
+                    if shot.owner == 0
+                        && matches!(shot.kind, 62 | 64 | 75)
+                        && cell(tick_origin).is_some_and(|p| self.contains(p))
+                    {
+                        removed_at_impact = self.dispenser_impact(
+                            &shot,
+                            original,
+                            tick_origin,
+                            block_face,
+                            &mut out,
+                        )?;
+                    }
                     if let Some(damage) = shot.splash
                         && cell(shot.pos).is_some_and(|p| self.contains(p))
                     {
@@ -380,9 +410,13 @@ impl World {
                 if shot.lodged.is_some() {
                     continue;
                 }
-                if matches!(shot.kind, 60 | 61 | 73) {
+                if matches!(shot.kind, 60..=62 | 73 | 75) {
                     shot.velocity = shot.velocity.map(|v| v * 0.99);
-                    shot.velocity[1] -= 0.05;
+                    shot.velocity[1] -= match shot.kind {
+                        61 | 62 if shot.owner == 0 => 0.03,
+                        75 => 0.07,
+                        _ => 0.05,
+                    };
                 } else {
                     shot.velocity =
                         std::array::from_fn(|a| (shot.velocity[a] + shot.acceleration[a]) * 0.95);
@@ -392,8 +426,10 @@ impl World {
                     break;
                 }
             }
-            if shot.arrow.is_some() || shot.splash.is_some() {
-                self.save_projectile_motion(&shot, original, ended)?;
+            if shot.persistent() {
+                if !removed_at_impact {
+                    self.save_projectile_motion(&shot, original, ended)?;
+                }
                 if !ended
                     && (was_lodged != shot.lodged
                         || (shot.lodged.is_none() && old_age / 5 != shot.age / 5))

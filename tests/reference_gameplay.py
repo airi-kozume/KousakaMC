@@ -65,6 +65,8 @@ class ReferencePlayer:
         self.reasons = []
         self.spawners = {}
         self.effects = []
+        self.effect_times = []
+        self.object_velocities = {}
         self.potion_events = []
         self.potion_colors = {}
         self.flag_events = []
@@ -180,6 +182,7 @@ class ReferencePlayer:
             self.block_actions.append((time.monotonic(),(x,y,z),event,data))
         elif packet == 61:
             self.effects.append(self.unpack(">iiBii"))
+            self.effect_times.append(time.monotonic())
         elif packet == 17:
             self.beds.append(self.unpack(">iBiBi"))
         elif packet == 18:
@@ -195,6 +198,8 @@ class ReferencePlayer:
             self.read(16)
         elif packet == 28:
             entity, vx, vy, vz = self.unpack(">ihhh")
+            if entity in self.objects:
+                self.object_velocities.setdefault(entity,(vx,vy,vz))
             if entity == self.trace_entity:
                 self.hurt_motion.append(("velocity", (vx, vy, vz)))
         elif packet == 32:
@@ -2031,6 +2036,12 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
+    mode.add_argument("--dispenser",choices=("faces","recipe","empty","pulse","hold","fire","neighbor","upper","reopen","save","impact","target","timer","reopen-timer"))
+    args.add_argument("--dispenser-origin", type=int, nargs=2, default=(1032,1032),metavar=("X","Z"))
+    args.add_argument("--dispenser-world",type=Path)
+    args.add_argument("--export-dispenser",type=Path)
+    args.add_argument("--dispenser-item",type=int,default=1)
+    args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen"))
     args.add_argument("--piston-world",type=Path)
     args.add_argument("--piston-load",type=int,default=35)
@@ -2109,6 +2120,8 @@ def main():
         args.error("--export-nether requires a Nether trial and a new destination")
     if options.export_primed and (not options.primed or options.export_primed.exists()):
         args.error("--export-primed requires a TNT trial and a new destination")
+    if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
+        args.error("--export-dispenser requires a dispenser trial and a new destination")
     jar = options.jar.resolve()
     if hashlib.sha1(jar.read_bytes()).hexdigest() != "d8321edc9470e56b8ad5c67bbd16beba25843336":
         raise ValueError("This reference test expects the original 1.2.5 server")
@@ -2116,6 +2129,10 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.dispenser:
+            if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5))
         if options.piston:
             if options.piston_world: shutil.copytree(options.piston_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2203,7 +2220,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.piston:
+                    if options.dispenser:
+                        import reference_dispenser
+                        reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
+                    elif options.piston:
                         import reference_piston
                         reference_piston.run(port,player,options.piston,tuple(options.cage),options.piston_load,options.piston_load_meta)
                     elif options.primed:
@@ -2341,6 +2361,9 @@ def main():
                     else:
                         scenario(player)
                         multiplayer_combat(port, player)
+                except Exception:
+                    print((world / "console.log").read_text(errors="replace")[-3500:], flush=True)
+                    raise
                 finally:
                     player.close()
             finally:
@@ -2352,6 +2375,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_dispenser:
+                shutil.copytree(world/"world",options.export_dispenser)
             if options.export_piston:
                 shutil.copytree(world/"world",options.export_piston)
             if options.export_primed:
