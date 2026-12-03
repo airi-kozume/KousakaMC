@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, lightning and charged creepers
+
+Build `44faee5` went live at 14:24 Eastern. Thunderstorms can strike a field or the top of a structure. Nearby pigs turn into zombie pigmen and creepers become charged. The original server reopened a creeper charged on Kousaka and both players saw its strength-6 explosion. An ordinary creeper measured 3. A genuine 1.2.5 player saw lightning strike the glass tower built by the automated players. Direct lightning injury and ignition remain in development. [Gameplay and original-server measurements](COMPATIBILITY.md#lightning-and-charged-creepers) · [Client screenshot](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-lightning/genuine-bolt.png)
+
+All 243 tests passed independently on Linux debug, Linux release and native Windows release. Eight seeded multiplayer construction runs passed. All three Ely.by servers were empty before deployment, and their saves matched the stopped backups, including the Creative house. Generated Survival is **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the LAN. The Creative house is on **25565**. Windows reached the loopback and host LAN addresses. Testing from a second physical LAN device remains open. [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-lightning/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-lightning-ahEbHH1t)
+
 ## December 3, rain shelter and field irrigation
 
 Build `908359e` went live at 14:15 Eastern. Rain waters exposed plains farmland and puts out burning players and mobs. Glass shelters a player from rain even though it admits sunlight. Two farmers opened a hole in a greenhouse and returned after restart to find moisture beneath it. A genuine Survival client walked out from under glass and saw the fire overlay clear. The original-server trials included four zombie pens, 64 planted cells and an uncovered lower slab on which a player continued burning. [Shelter comparisons and genuine-client screenshots](COMPATIBILITY.md#rain-exposure-shelter-and-farmland)
