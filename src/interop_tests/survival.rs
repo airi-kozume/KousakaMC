@@ -21,6 +21,18 @@ pub(super) fn fixture(dir: &Path, rows: Vec<(&str, PlayerState)>) -> Result<()> 
     Ok(())
 }
 
+async fn fall_onto(peer: &mut Peer, floor: f64) -> Result<()> {
+    let [x, mut y, z] = peer.pos;
+    let mut velocity = 0.;
+    while y > floor {
+        velocity = (velocity - 0.08) * 0.98;
+        y = (y + velocity).max(floor);
+        peer.step([x, y, z], y == floor).await?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn multiplayer_combat_drops_loot_and_respawns_with_the_reference_vitals() -> Result<()> {
     timeout(Duration::from_secs(30), async {
@@ -140,14 +152,8 @@ async fn eat_bread_cancel_a_meal_and_take_fall_damage() -> Result<()> {
         a.use_face(-1, 255, -1, 255).await?;
         assert_eq!(a.health().await?, (20, 18, 6.0));
         assert_eq!(a.at(8, 10, 8).id, 1);
-        let (mut y, mut vy) = (11_f64, 0.);
-        a.step([9.5, y, 8.5], false).await?;
-        while y > 4. {
-            vy = (vy - 0.08) * 0.98;
-            y = (y + vy).max(4.);
-            a.step([9.5, y, 8.5], y == 4.).await?;
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
+        a.step([9.5, 11., 8.5], false).await?;
+        fall_onto(&mut a, 4.).await?;
 
         assert_eq!(a.health().await?.0, 16);
         b.status(target, 2).await?;
@@ -337,9 +343,10 @@ async fn sleeping_sets_a_survival_respawn_point_across_a_restart() -> Result<()>
         let mut observer = Peer::join(game.addr, "Observer").await?;
         resident.travel([9.5, 4., 8.5], false).await?;
         tokio::time::sleep(Duration::from_millis(3150)).await;
-        for y in [18., 31., 18., 4.] {
-            resident.step([9.5, y, 8.5], y == 4.).await?;
+        for y in [18., 31.] {
+            resident.step([9.5, y, 8.5], false).await?;
         }
+        fall_onto(&mut resident, 4.).await?;
         assert_eq!(resident.health().await?.0, 0);
         observer.status(resident.entity, 3).await?;
         let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
@@ -389,9 +396,10 @@ async fn distant_respawn_has_a_floor_before_the_camera_and_ignores_inflight_move
         let mut at_spawn = Peer::join(game.addr, "Greeter").await?;
         assert!(!a.loaded((0, 0)));
         tokio::time::sleep(Duration::from_millis(3100)).await;
-        for y in [18., 31., 18., 4.] {
-            a.step([death_site[0], y, death_site[2]], y == 4.).await?;
+        for y in [18., 31.] {
+            a.step([death_site[0], y, death_site[2]], false).await?;
         }
+        fall_onto(&mut a, 4.).await?;
         assert_eq!(a.health().await?.0, 0);
         death_witness.status(a.entity, 3).await?;
         a.step([120.5, 1., 8.5], false).await?;
