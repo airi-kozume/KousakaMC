@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, Nether fortresses
+
+Revision `5b9ba7c` went live at 07:27 Eastern. New Nether terrain can contain raised bridges, a wart gallery, a lava well and a blaze cage. Two players walked from the garden to the balcony, marked the crossing, observed the same blaze and removed the cage after a restart. The original server spawned a blaze in the exported fortress and accepted both harvesting and replanting its wart. A seeded Kousaka replay grew wart in the Nether. Historical growth timing remains under investigation. [Fortress evidence](COMPATIBILITY.md#nether-fortresses-and-wart)
+
+All 123 tests passed in Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. The three saves matched their stopped backups. Windows reached Ely.by-authenticated generated Survival on **127.0.0.1:25567** and **192.168.68.68:25567**. The original Creative house is on **25565**. For a graphical visit on the generated Survival seed, a candidate blaze balcony is at Nether **X −233, Y 66, Z 192** in previously unexplored terrain. [Verification and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fortress/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-fortress-bOccbyIF)
+
 ## December 3, travel to the Nether
 
 Revision `62f6c51` went live at 07:12 Eastern. A genuine 1.2.5 client and the original server each made a round trip using the same pair of Kousaka portal frames. Three automated Survival players tested carrying supplies, staying in different dimensions, placing glass and restarting with both construction and inventories intact. The Nether now has netherrack caverns, lava seas, glowstone, soul sand, gravel and native mobs. Water buckets evaporate, lava flows seven blocks, and beds explode. The original server reproduced all three interactions in Kousaka's test chamber. Fortresses are the next build. [Nether evidence](COMPATIBILITY.md#nether-travel-and-terrain)
