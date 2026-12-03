@@ -58,10 +58,11 @@ impl GroundView {
         inventory: &mut PlayerState,
     ) -> Result<Option<(Vec<u8>, bool)>> {
         if self.seen.is_empty()
-            && let Ok(world) = game.world.try_lock()
+            && let Ok(mut world) = game.world.try_lock()
             && !world.has_visible_drops(view)
             && !world.has_lodged_arrow(&pose)
         {
+            world.take_drop_launches(actor);
             return Ok(None);
         }
         let world = game.world.clone();
@@ -86,6 +87,7 @@ impl GroundView {
                 });
                 packet.extend(data);
             }
+            let launches = w.take_drop_launches(actor);
             let mut collected_xp = false;
             for item in w.visible_drops(&view) {
                 let old = previous.get(&item.id);
@@ -116,7 +118,16 @@ impl GroundView {
                         packet.push(0x1d);
                         packet.extend(item.id.to_be_bytes());
                     }
-                    packet.extend(item.spawn());
+                    if let Some(launch) = launches.get(&item.id).filter(|l| {
+                        old.is_none() && view.contains_key(&l.column()) && l.count() == item.count()
+                    }) {
+                        packet.extend(launch.spawn());
+                        if launch.fixed() != item.fixed() {
+                            packet.extend(item.movement());
+                        }
+                    } else {
+                        packet.extend(item.spawn());
+                    }
                 } else if old.map(|v| v.1) != Some(item.fixed()) {
                     packet.extend(item.movement());
                 }

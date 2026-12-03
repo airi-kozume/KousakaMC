@@ -220,7 +220,7 @@ impl World {
         motion: [f64; 3],
     ) {
         let id = self.entity_id();
-        self.ground.entry(key).or_default().push(GroundItem {
+        let launch = GroundItem {
             id,
             index,
             pos,
@@ -229,7 +229,25 @@ impl World {
             age: 0,
             motion,
             grounded: false,
-        });
+        };
+        if motion != [0.; 3] {
+            let shared = std::sync::Arc::new(launch.clone());
+            for (&viewer, &((x, z), distance)) in &self.subscriptions {
+                if (key.0 - x).abs() <= distance && (key.1 - z).abs() <= distance {
+                    let pending = self.drop_launches.entry(viewer).or_default();
+                    if pending.len() < 256 {
+                        pending.insert(id, shared.clone());
+                    }
+                }
+            }
+        }
+        self.ground.entry(key).or_default().push(launch);
+    }
+    pub(crate) fn take_drop_launches(
+        &mut self,
+        viewer: i32,
+    ) -> std::collections::HashMap<i32, std::sync::Arc<GroundItem>> {
+        self.drop_launches.remove(&viewer).unwrap_or_default()
     }
     pub fn drop_item(
         &mut self,

@@ -63,7 +63,7 @@ async fn craft_a_dispenser_then_pulse_and_reload_a_shared_cross_chunk_wool_deliv
         expect_stock(&mut b, wb, Some((35, 2, 11))).await?;
         let e = a.spawned_item((35, 1, 11)).await?;
         assert_eq!(b.spawned_item((35, 1, 11)).await?, e);
-        assert!(e.1[0] >= 16 * 32 && e.1[0] < 17 * 32, "{e:?}");
+        assert_eq!(e.1, [515, 134, 304], "dispenser muzzle");
         for p in [&mut a, &mut b] {
             p.world_effect(1000, 0, Some(base)).await?;
             p.world_effect(2000, 5, Some(base)).await?;
@@ -313,58 +313,82 @@ async fn the_pending_dispenser_tick_survives_shutdown_and_releases_exactly_one_s
 {
     use crate::world::World;
     use fastnbt::Value;
-    timeout(Duration::from_secs(18),async{
-        let temp=tempfile::tempdir()?;
-        let dir=temp.path().join("timed");
-        let (x,z,face)=if let Some(path)=std::env::var_os("KOUSAKA_QA_DISPENSER_TIMER"){
-            export_region_fixture(Path::new(&path),&dir)?;
-            (1032i32,1032i32,5)
-        }else{
+    timeout(Duration::from_secs(18), async {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("timed");
+        let (x, z, face) = if let Some(path) = std::env::var_os("KOUSAKA_QA_DISPENSER_TIMER") {
+            export_region_fixture(Path::new(&path), &dir)?;
+            (1032i32, 1032i32, 5)
+        } else {
             std::fs::create_dir(&dir)?;
-            let game=Running::start(&dir).await?;
-            let mut a=Peer::join(game.addr,"Setter").await?;
-            let mut b=Peer::join(game.addr,"Timer").await?;
-            a.travel([14.5,4.,11.5],false).await?;
-            b.travel([16.5,4.,11.5],false).await?;
-            face(&mut a,0.).await?;
-            place(&mut a,23,[15,3,9],1).await?;
-            place(&mut a,69,[16,3,9],1).await?;
-            let lever=b.change_at([16,4,9],69).await?;
-            stock(&mut a,[15,4,9],(35,3,11)).await?;
-            a.use_face(16,4,9,1).await?;
-            b.expect_change([16,4,9],69,lever|8).await?;
+            let game = Running::start(&dir).await?;
+            let mut a = Peer::join(game.addr, "Setter").await?;
+            let mut b = Peer::join(game.addr, "Timer").await?;
+            a.travel([14.5, 4., 11.5], false).await?;
+            b.travel([16.5, 4., 11.5], false).await?;
+            face(&mut a, 0.).await?;
+            place(&mut a, 23, [15, 3, 9], 1).await?;
+            place(&mut a, 69, [16, 3, 9], 1).await?;
+            let lever = b.change_at([16, 4, 9], 69).await?;
+            stock(&mut a, [15, 4, 9], (35, 3, 11)).await?;
+            a.use_face(16, 4, 9, 1).await?;
+            b.expect_change([16, 4, 9], 69, lever | 8).await?;
             game.stop().await?;
-            if let Some(dest)=std::env::var_os("KOUSAKA_QA_EXPORT_DISPENSER_TIMER") {export_region_fixture(&dir,Path::new(&dest))?;}
-            (15,9,2)
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_EXPORT_DISPENSER_TIMER") {
+                export_region_fixture(&dir, Path::new(&dest))?;
+            }
+            (15, 9, 2)
         };
-        let file=std::fs::File::open(dir.join(format!("region/r.{}.{}.mca", x.div_euclid(512), z.div_euclid(512))))?;
-        let mut region=fastanvil::Region::from_stream(file)?;
-        let data=region.read_chunk((x.div_euclid(16).rem_euclid(32)) as usize,(z.div_euclid(16).rem_euclid(32)) as usize)?.unwrap();
-        let Value::Compound(root)=fastnbt::from_bytes(&data)? else {unreachable!()};
-        let Value::Compound(level)=&root["Level"] else {unreachable!()};
-        let Value::List(ticks)=&level["TileTicks"] else {unreachable!()};
-        assert!(ticks.iter().any(|v|matches!(v,Value::Compound(t) if t["x"]==Value::Int(x) && t["z"]==Value::Int(z) && t["i"]==Value::Int(23) && matches!(t["t"],Value::Int(0..=4)))),"{ticks:?}");
+        let region_name = format!("region/r.{}.{}.mca", x.div_euclid(512), z.div_euclid(512));
+        let data = {
+            let mut region =
+                fastanvil::Region::from_stream(std::fs::File::open(dir.join(region_name))?)?;
+            region
+                .read_chunk(
+                    (x.div_euclid(16).rem_euclid(32)) as usize,
+                    (z.div_euclid(16).rem_euclid(32)) as usize,
+                )?
+                .unwrap()
+        };
+        let Value::Compound(root) = fastnbt::from_bytes(&data)? else {
+            unreachable!()
+        };
+        let Value::Compound(level) = &root["Level"] else {
+            unreachable!()
+        };
+        let Value::List(ticks) = &level["TileTicks"] else {
+            unreachable!()
+        };
+        let pending = ticks.iter().any(|v| {
+            let Value::Compound(t) = v else { return false };
+            t["x"] == Value::Int(x)
+                && t["z"] == Value::Int(z)
+                && t["i"] == Value::Int(23)
+                && matches!(t["t"], Value::Int(0..=4))
+        });
+        assert!(pending, "saved dispenser tick at ({x}, 4, {z}): {ticks:?}");
         {
-            let w=World::open(&dir)?;
-            for (name,dx) in [("setter",-1.5),("timer",1.5)]{
-                environment::supplies(&w,name,[f64::from(x)+dx,4.,f64::from(z)+2.5],&[])?;
+            let w = World::open(&dir)?;
+            for (name, dx) in [("setter", -1.5), ("timer", 1.5)] {
+                environment::supplies(&w, name, [f64::from(x) + dx, 4., f64::from(z) + 2.5], &[])?;
             }
         }
-        let game=Running::start(&dir).await?;
-        let mut a=Peer::join(game.addr,"Setter").await?;
-        let mut b=Peer::join(game.addr,"Timer").await?;
-        for p in [&mut a,&mut b] {
-            assert_eq!(p.at(x,4,z).meta,face);
-            p.spawned_item((35,1,11)).await?;
-            let (w,slots)=p.open_container([x,4,z],3,9).await?;
-            assert_eq!(slots[4],Some((35,2,11)));
-            p.socket.write_all(&[101,w]).await?;
+        let game = Running::start(&dir).await?;
+        let mut a = Peer::join(game.addr, "Setter").await?;
+        let mut b = Peer::join(game.addr, "Timer").await?;
+        for p in [&mut a, &mut b] {
+            assert_eq!(p.at(x, 4, z).meta, face);
+            p.spawned_item((35, 1, 11)).await?;
+            let (w, slots) = p.open_container([x, 4, z], 3, 9).await?;
+            assert_eq!(slots[4], Some((35, 2, 11)));
+            p.socket.write_all(&[101, w]).await?;
         }
         tokio::time::sleep(Duration::from_millis(320)).await;
-        let (_,slots)=a.open_container([x,4,z],3,9).await?;
-        assert_eq!(slots[4],Some((35,2,11)));
+        let (_, slots) = a.open_container([x, 4, z], 3, 9).await?;
+        assert_eq!(slots[4], Some((35, 2, 11)));
         game.stop().await
-    }).await?
+    })
+    .await?
 }
 
 #[tokio::test]
@@ -423,10 +447,10 @@ async fn mixed_stock_fires_one_random_occupied_slot_and_ejects_buckets_boats_and
             assert_eq!(after.len() + 1, held.len());
             assert!(after.is_subset(&held));
             let released = *held.difference(&after).next().unwrap();
-            assert_eq!(
-                a.spawned_item(released).await?,
-                b.spawned_item(released).await?
-            );
+            let launched = a.spawned_item(released).await?;
+            assert_eq!(b.spawned_item(released).await?, launched);
+            assert_eq!(launched.1, [304, 134, 323]);
+            assert_eq!(a.drop_velocity[&launched.0], b.drop_velocity[&launched.0]);
             held = after;
             a.use_face(8, 4, 9, 1).await?;
         }

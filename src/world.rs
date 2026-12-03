@@ -317,6 +317,7 @@ pub struct World {
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     mob_targets: HashMap<i32, i32>,
+    drop_launches: HashMap<i32, HashMap<i32, std::sync::Arc<ground::GroundItem>>>,
     mob_births: HashMap<i32, HashMap<i32, mob::Mob>>,
     next_passive: i64,
     next_hostile: i64,
@@ -503,6 +504,7 @@ impl World {
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             mob_targets: HashMap::new(),
+            drop_launches: HashMap::new(),
             mob_births: HashMap::new(),
             next_passive: 0,
             next_hostile: 0,
@@ -738,6 +740,7 @@ impl World {
     pub fn leave_view(&mut self, player: i32) {
         self.subscriptions.remove(&player);
         self.mob_births.remove(&player);
+        self.drop_launches.remove(&player);
     }
     /// Append a whole, lit column the client needs and record its snapshot revision.
     pub(crate) fn stream_column(
