@@ -199,6 +199,14 @@ impl World {
                             };
                             changes.push(Change::new(target, id, meta));
                         }
+                    } else if id == 6 {
+                        if self.block(target).0 == 0
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|q| matches!(self.block(q).0, 2 | 3 | 60))
+                        {
+                            changes.push(Change::new(target, 6, damage & 3));
+                        }
                     } else if id == 26 {
                         let facing = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8) % 4;
                         let head = target.adjacent([3, 4, 2, 5][usize::from(facing)]).unwrap();
@@ -272,6 +280,14 @@ impl World {
             effects.new_mob = Some((key, mob));
         }
         self.update_attachments(&mut changes);
+        for c in &changes {
+            if c.pos != p
+                && c.id == 0
+                && let (6, m) = self.block(c.pos)
+            {
+                effects.drops.push((c.pos, Item::new(6, 1, (m & 3).into())));
+            }
+        }
         self.update_wires(&mut changes)?;
         self.update_power(&mut changes, &mut effects);
         if let Some(s) = survival {
@@ -393,7 +409,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && id == 59
+                if face == 1 && matches!(id, 6 | 59)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72) && face == 1
                 {

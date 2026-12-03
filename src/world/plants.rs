@@ -37,14 +37,20 @@ impl World {
             return Ok(None);
         };
         let (ground, stage) = self.block(p);
-        let change = match id {
+        let mut changes = Vec::new();
+        match id {
             290..=294 if face != 0 && matches!(ground, 2 | 3) && self.block(above).0 == 0 => {
-                Change::new(p, 60, 0)
+                changes.push(Change::new(p, 60, 0))
             }
             295 if face == 1 && ground == 60 && self.block(above).0 == 0 => {
-                Change::new(above, 59, 0)
+                changes.push(Change::new(above, 59, 0))
             }
-            351 if item.damage == 15 && ground == 59 && stage < 7 => Change::new(p, 59, 7),
+            351 if item.damage == 15 && ground == 59 && stage < 7 => {
+                changes.push(Change::new(p, 59, 7))
+            }
+            351 if item.damage == 15 && ground == 6 => {
+                self.grow_sapling(p, stage & 3, &mut draws()?, &mut changes)
+            }
             _ => return Ok(None),
         };
         let mut effects = Effects::default();
@@ -59,7 +65,7 @@ impl World {
             }
             effects.player = Some((name, Self::player_bytes(pose, inv)?));
         }
-        Ok(Some(self.commit_blocks(&[change], effects)?))
+        Ok(Some(self.commit_blocks(&changes, effects)?))
     }
     fn supported_leaf(&self, leaf: BlockPos) -> bool {
         let mut seen = BTreeSet::from([leaf]);
@@ -139,7 +145,7 @@ impl World {
             for section in chunk.level.sections.iter().filter(|s| s.plants > 0) {
                 for _ in 0..elapsed.min(200) * 3 {
                     let i = rng.next(4096) as usize;
-                    if matches!(section.blocks[i], 18 | 59 | 60) {
+                    if matches!(section.blocks[i], 6 | 18 | 59 | 60) {
                         positions.insert(BlockPos {
                             x: cx * 16 + (i % 16) as i32,
                             z: cz * 16 + (i / 16 % 16) as i32,
@@ -152,8 +158,19 @@ impl World {
         let mut changes = Vec::new();
         let mut effects = Effects::default();
         for p in positions {
-            let (id, m) = self.block(p);
+            let (id, m) = self.planned(&changes, p);
             match id {
+                6 if p
+                    .adjacent(1)
+                    .is_some_and(|q| self.columns[&q.column()].level.brightness(q, day) >= 9)
+                    && rng.next(7) == 0 =>
+                {
+                    if m & 8 == 0 {
+                        changes.push(Change::new(p, 6, m | 8));
+                    } else {
+                        self.grow_sapling(p, m & 3, &mut rng, &mut changes);
+                    }
+                }
                 18 if m & 4 == 0 && !self.supported_leaf(p) => {
                     changes.push(Change::new(p, 0, 0));
                     if let Some(stack) = super::mining::harvest(id, m, 0)? {

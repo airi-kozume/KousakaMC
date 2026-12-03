@@ -1,0 +1,154 @@
+//! Grow an orchard through the Survival protocol, then revisit it with a new connection.
+use super::{
+    environment::{held, p, supplies},
+    *,
+};
+use crate::{config::Mode, inventory::Item, world::World};
+
+#[tokio::test]
+async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Result<()> {
+    timeout(Duration::from_secs(38), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(
+                &w,
+                "grower",
+                [13.5, 4., 8.5],
+                &[(6, 1, 0), (6, 1, 1), (6, 1, 2), (6, 5, 3)],
+            )?;
+            supplies(&w, "helper", [14.5, 4., 10.5], &[(351, 5, 15)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Grower").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        let roots = [(15, 8), (23, 8), (31, 8), (39, 8), (47, 15)];
+        for (index, (x, z)) in roots.into_iter().enumerate() {
+            let species = index.min(3) as u8;
+            a.step([f64::from(x) - 1.5, 4., f64::from(z) + 0.5], true)
+                .await?;
+            b.step([f64::from(x) + 0.5, 4., f64::from(z) + 2.5], true)
+                .await?;
+            held(&mut a, species, 6, species.into()).await?;
+            held(&mut b, 0, 351, 15).await?;
+            let width = if index == 4 { 2 } else { 1 };
+            for dx in 0..width {
+                for dz in 0..width {
+                    a.use_face(x + dx, 3, z + dz, 1).await?;
+                    b.expect_change([x + dx, 4, z + dz], 6, species).await?;
+                }
+            }
+            b.use_face(x + width - 1, 4, z + width - 1, 1).await?;
+            for peer in [&mut a, &mut b] {
+                for dx in 0..width {
+                    for dz in 0..width {
+                        peer.expect_change([x + dx, 4, z + dz], 17, species).await?;
+                    }
+                }
+                peer.fence().await?;
+                let trunk = (0..32)
+                    .take_while(|dy| peer.at(x, 4 + dy, z).id == 17)
+                    .count();
+                assert!(trunk >= if width == 2 { 12 } else { 4 });
+                assert_eq!(peer.at(x, 3, z).id, 3);
+                let leaves = (4..=40)
+                    .filter(|&y| {
+                        let v = peer.at(x + 1, y, z);
+                        v.id == 18 && v.meta & 3 == species
+                    })
+                    .count();
+                assert!(leaves >= 1, "missing species {species} canopy");
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut reader = Peer::join(game.addr, "Grower").await?;
+        reader.fence().await?;
+        for x in [47, 48] {
+            for z in [15, 16] {
+                let v = reader.at(x, 13, z);
+                assert_eq!((v.id, v.meta), (17, 3));
+            }
+        }
+        reader.step([23.5, 4., 11.5], true).await?;
+        reader.fence().await?;
+        for (species, (x, z)) in roots[..4].iter().enumerate() {
+            let v = reader.at(*x, 5, *z);
+            assert_eq!((v.id, v.meta), (17, species as u8));
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert!(
+            w.player("grower")?.unwrap().1.slots[36..40]
+                .iter()
+                .all(Option::is_none)
+        );
+        assert_eq!(w.player("helper")?.unwrap().1.slots[36], None);
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_shaded_sapling_keeps_its_roof_while_a_daylit_one_matures_and_grows() -> Result<()> {
+    timeout(Duration::from_secs(33), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(12, 6, 8), 4, 0),
+                (p(11, 3, 8), 4, 0),
+                (p(10, 4, 9), 3, 0),
+            ])?;
+            supplies(&w, "gardener", [12.5, 4., 10.5], &[(6, 3, 2), (351, 2, 15)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Gardener").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        held(&mut a, 0, 6, 2).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        a.fence().await?;
+        a.use_face(12, 3, 8, 1).await?;
+        b.expect_change([12, 4, 8], 6, 2).await?;
+        a.use_face(15, 3, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 4, 8], 6, 2).await?;
+        }
+        a.use_face(10, 4, 9, 1).await?;
+        b.expect_change([10, 5, 9], 6, 2).await?;
+        a.dig(10, 4, 9).await?;
+        tokio::time::sleep(Duration::from_millis(830)).await;
+        a.dig_status(10, 4, 9, 2).await?;
+        b.expect_change([10, 5, 9], 0, 0).await?;
+        b.spawned_item((6, 1, 2)).await?;
+        held(&mut a, 1, 351, 15).await?;
+        a.use_face(12, 4, 8, 1).await?;
+        a.fence().await?;
+        // Accelerate the production random-tick sampler with a recorded seed sequence.
+        for seed in 0..1000 {
+            let srv = game.state.upgrade().unwrap();
+            srv.replay_plant_ticks(12613 + seed)?;
+            if seed % 32 == 31 {
+                a.fence().await?;
+                if a.at(15, 4, 8).id == 17 {
+                    break;
+                }
+            }
+        }
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 4, 8], 6, 10).await?;
+            peer.expect_change([15, 4, 8], 17, 2).await?;
+            peer.fence().await?;
+            assert_eq!(peer.at(12, 6, 8).id, 4);
+            assert_eq!(peer.at(12, 4, 8).id, 6);
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert_eq!(
+            w.player("gardener")?.unwrap().1.slots[37],
+            Some(Item::new(351, 1, 15))
+        );
+        Ok(())
+    })
+    .await?
+}

@@ -20,6 +20,7 @@ mod sign;
 mod storage;
 mod switch;
 mod terrain;
+mod trees;
 mod wire;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
@@ -132,7 +133,7 @@ impl Column {
             s.plants = s
                 .blocks
                 .iter()
-                .filter(|b| matches!(b, 18 | 59 | 60))
+                .filter(|b| matches!(b, 6 | 18 | 59 | 60))
                 .count() as u16;
             ensure!(
                 (0..16).contains(&s.y)
@@ -214,10 +215,10 @@ impl Column {
         };
         let s = &mut self.sections[i];
         let idx = p.index();
-        if matches!(s.blocks[idx], 18 | 59 | 60) {
+        if matches!(s.blocks[idx], 6 | 18 | 59 | 60) {
             s.plants -= 1;
         }
-        if matches!(id, 18 | 59 | 60) {
+        if matches!(id, 6 | 18 | 59 | 60) {
             s.plants += 1;
         }
         s.blocks[idx] = id as i8;

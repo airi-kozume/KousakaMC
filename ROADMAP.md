@@ -13,6 +13,8 @@
 
 ## Current priorities
 
+Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Continue with branching canopy variants, giant-tree vines and additional crops. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
+
 Water and lava buckets now feed scheduled liquid flow. A Survival player can craft a bucket, pour it, follow the stream and recover its source. Replays cover spreading across a chunk boundary, a restart in mid-flow, waterfalls, renewable water, cobblestone and obsidian. Continue with fluid damage, fire, full block-shape interactions and dimension-specific behavior. [Fluid evidence](COMPATIBILITY.md#buckets-and-flowing-liquids)
 
 Ravines now cut through new Overworld terrain. Two players walked the floor across a chunk seam, lit it and returned after restart. Existing exploration is preserved by recording whether each 128-block area was already in use. Continue with period biomes, further structures and fluid behavior at exposed cliffs. [Ravine evidence](COMPATIBILITY.md#ravines)

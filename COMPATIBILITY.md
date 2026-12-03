@@ -220,3 +220,12 @@ On the original 1.2.5 server, a targeted-face use on grass left the ground dry. 
 A genuine graphical Minecraft 1.2.5 client on a disposable Survival world poured a bucket, drifted downstream, swam back and collected the source. The filled hotbar bucket and dry grass were visible afterwards. The saved inventory contained item 326. This run used an isolated session service. [Poured water](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fluids/poured-water.png) · [Collected source](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fluids/collected-water.png)
 
 The Overworld scheduler stores pending flow in Anvil `TileTicks`. It resumes work at a chunk border when adjacent terrain is loaded. Lava damage, ignition, exact delay variation, thin-block ray hits, all material interactions and Nether behavior still need coverage. The visible current displaced the genuine player. Server-driven currents for loose items and mobs need separate verification.
+
+
+## Saplings and grown trees
+
+Oak, spruce, birch and jungle saplings retain their species in the trunk and canopy. They can mature in daylight through random ticks or grow directly with bone meal. Four adjoining jungle saplings can form a two-by-two trunk. Growth checks the planned footprint before editing the world, including neighboring columns and any existing structure.
+
+Two Survival players planted and fertilized an orchard, then grew a large jungle tree with its four trunk columns in four different chunks. They observed the trunks and leaves, and a returning player inspected the grove after restart. A second pair kept a stone roof intact over a fertilized birch sapling, collected a sapling after removing its soil, and observed a separate daylit birch pass through metadata 10 before becoming a tree. That replay accelerates normal random-tick selection with recorded seeds.
+
+Two players on the original server grew all four species with bone meal. One jungle square produced trunk heights of 25, 24, 24 and 24. An oak under a low roof stayed a sapling and the Survival player's bone meal was spent. Large native trees generated partial-section updates; the reference peer now merges those sections and preserves the others. Tree shapes are independently generated. Large branching oaks, giant jungle branches and vines, and statistical growth and canopy distributions remain open. The orchard checks used protocol clients. [Reference runner](tests/reference_gameplay.py) · [Multiplayer orchard](src/interop_tests/orchard.rs)

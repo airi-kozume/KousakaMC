@@ -7,10 +7,15 @@ use crate::{
     world::{BlockPos, World},
 };
 
-fn p(x: i32, y: u8, z: i32) -> BlockPos {
+pub(super) fn p(x: i32, y: u8, z: i32) -> BlockPos {
     BlockPos { x, y, z }
 }
-fn supplies(w: &World, name: &str, pos: [f64; 3], items: &[(i16, i8, i16)]) -> Result<()> {
+pub(super) fn supplies(
+    w: &World,
+    name: &str,
+    pos: [f64; 3],
+    items: &[(i16, i8, i16)],
+) -> Result<()> {
     let mut inv = PlayerState::empty();
     for (i, &(id, n, m)) in items.iter().enumerate() {
         inv.slots[36 + i] = Some(Item::new(id, n, m));
@@ -54,7 +59,7 @@ async fn water_landing_drowning_and_resurfacing() -> Result<()> {
     })
     .await?
 }
-async fn held(peer: &mut Peer, slot: u8, item: i16, damage: i16) -> Result<()> {
+pub(super) async fn held(peer: &mut Peer, slot: u8, item: i16, damage: i16) -> Result<()> {
     peer.hotbar = item;
     peer.hotbar_damage = damage;
     peer.socket.write_all(&[0x10, 0, slot]).await?;

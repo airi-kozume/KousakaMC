@@ -38,6 +38,7 @@ class ReferencePlayer:
         self.done = threading.Event()
         self.heartbeat = None
         self.columns = {}
+        self.high_ids = {}
         self.changes = {}
         self.actions = []
         self.window = None
@@ -237,9 +238,7 @@ class ReferencePlayer:
             x, z, whole, mask, add, length, unused = self.unpack(">iiBHHii")
             assert 0 < length < 256 * 1024
             data = zlib.decompress(self.read(length))
-            if whole:
-                self.columns[x, z] = (mask, data)
-                self.changes = {p: v for p, v in self.changes.items() if (p[0] // 16, p[2] // 16) != (x, z)}
+            self.store_column(x, z, whole, mask, add, data)
         elif packet == 52:
             x, z, count, size = self.unpack(">iiHi")
             assert size == 4 * count
@@ -316,6 +315,37 @@ class ReferencePlayer:
         self.actions.append(("dig", p))
         self.send(b"\x0e" + struct.pack(">BiBiB", 0, *p, 1))
 
+    def store_column(self, x, z, whole, mask, add, data):
+        # Large edits arrive as replacement sections without a biome tail.
+        old_mask, old = self.columns.get((x, z), (0, bytes(256)))
+        result_mask = mask if whole else mask | old_mask
+        def rank(bits, section):
+            return (bits & ((1 << section) - 1)).bit_count()
+        count = mask.bit_count()
+        high_start = count * 10240
+        for section in range(16):
+            flag = 1 << section
+            if add & flag:
+                start = high_start + 2048 * rank(add, section)
+                self.high_ids[x, z, section] = data[start:start + 2048]
+            elif whole or mask & flag:
+                self.high_ids.pop((x, z, section), None)
+        if whole:
+            self.columns[x, z] = (mask, data)
+        else:
+            merged = bytearray()
+            for offset, width in ((0, 4096), (4096, 2048), (6144, 2048), (8192, 2048)):
+                for section in range(16):
+                    flag = 1 << section
+                    if result_mask & flag:
+                        bits, buf = (mask, data) if mask & flag else (old_mask, old)
+                        start = offset * bits.bit_count() + width * rank(bits, section)
+                        merged.extend(buf[start:start + width])
+            merged.extend(old[-256:])
+            self.columns[x, z] = (result_mask, merged)
+        self.changes = {p: v for p, v in self.changes.items()
+                        if (p[0] // 16, p[2] // 16) != (x, z) or not (whole or mask & (1 << (p[1] // 16)))}
+
     def block(self, p):
         if p in self.changes:
             return self.changes[p]
@@ -330,7 +360,9 @@ class ReferencePlayer:
         rank = (mask & (section - 1)).bit_count()
         offset = rank * 4096 + (y % 16) * 256 + (z % 16) * 16 + x % 16
         nibble = data[mask.bit_count() * 4096 + offset // 2]
-        return data[offset], (nibble >> (4 * (offset % 2))) & 15
+        high = self.high_ids.get((x // 16, z // 16, y // 16))
+        upper = ((high[(offset % 4096) // 2] >> (4 * (offset % 2))) & 15) if high else 0
+        return data[offset] | (upper << 8), (nibble >> (4 * (offset % 2))) & 15
 
     def expect(self, state):
         self.wait(lambda: all(self.block(p) == val for p, val in state.items()))
@@ -801,6 +833,81 @@ def garden_trial(port, player):
         other.wait(lambda:any(v[0]==(18,1,2) for v in other.drops.values()))
         print("Original two-player farm: hoe, seed, bone meal to stage 7, instant wheat harvest, and sheared birch leaves with species metadata 2.")
     finally: other.close()
+
+
+def orchard_trial(port, player):
+    player.wait(lambda: player.position is not None)
+    x, z = player.position
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        observer.wait(lambda: observer.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        observer.wait(lambda: len(observer.corrections) >= 2)
+        for species in range(4):
+            root = (x + 2 + 8 * species, 4, z)
+            rx, ry, rz = root
+            player.move(rx - 1.5, ry, rz + .5)
+            player.select(6, damage=species)
+            player.use((rx, ry - 1, rz), 1, 6, species)
+            for peer in (player, observer):
+                peer.expect({root: (6, species)})
+            player.select(351, damage=15)
+            player.use(root, 1, 351, 15)
+            for peer in (player, observer):
+                peer.wait(lambda: peer.block(root) == (17, species))
+                peer.pump(.2)
+                soil = peer.block((rx, ry - 1, rz))
+                assert soil in ((2, 0), (3, 0)), (soil, species)
+                logs = 0
+                while peer.block((rx, ry + logs, rz)) == (17, species):
+                    logs += 1
+                leaves = [(dx,dy,dz) for dx in range(-3,4) for dy in range(1,17)
+                          for dz in range(-3,4) if (cell := peer.block((rx+dx,ry+dy,rz+dz)))
+                          and cell[0] == 18 and cell[1] & 3 == species]
+                assert leaves and logs >= 4, (species, logs, leaves)
+            print(f"Original sapling {species} grew {logs} trunk blocks and {len(leaves)} sampled leaves; "
+                  f"canopy at relative Y {min(p[1] for p in leaves)} to {max(p[1] for p in leaves)}, soil {soil}", flush=True)
+        rx, rz = x + 34, z
+        player.move(rx - 1.5, 4., rz + .5)
+        player.select(6, damage=3)
+        stems = [(rx + dx, 4, rz + dz) for dx in (0, 1) for dz in (0, 1)]
+        for px, _, pz in stems:
+            player.use((px, 3, pz), 1, 6, 3)
+        player.expect({p: (6, 3) for p in stems})
+        player.select(351, damage=15)
+        player.use(stems[-1], 1, 351, 15)
+        for peer in (player, observer):
+            peer.expect({p: (17, 3) for p in stems})
+            heights = []
+            for px, _, pz in stems:
+                h = 0
+                while peer.block((px, 4 + h, pz)) == (17, 3):
+                    h += 1
+                heights.append(h)
+            assert min(heights) >= 10, heights
+        print("Original 2 by 2 jungle saplings grew four trunks", heights, flush=True)
+
+        rx += 6
+        player.move(rx - 1.5, 4., rz + .5)
+        player.select(4)
+        for y in (3, 4, 5):
+            player.use((rx, y, rz + 1), 1, 4)
+        player.use((rx, 6, rz + 1), 2, 4)
+        player.expect({(rx, 6, rz): (4, 0)})
+        player.select(6)
+        player.use((rx, 3, rz), 1, 6)
+        player.expect({(rx, 4, rz): (6, 0)})
+        player.select(351, damage=15)
+        player.send(b"\x03" + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        player.use((rx, 4, rz), 1, 351, 15)
+        player.wait(lambda: player.slots.get((0,36)) is None)
+        player.pump(.4)
+        assert player.block((rx, 4, rz)) == (6, 0)
+        assert player.block((rx, 6, rz)) == (4, 0)
+        print("A stone roof blocked oak growth; the Survival player spent one bone meal", flush=True)
+    finally:
+        observer.close()
 
 
 def fluid_trial(port, player):
@@ -1360,6 +1467,7 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--fluids", action="store_true")
+    mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
@@ -1416,6 +1524,8 @@ def main():
                         garden_trial(port,player)
                     elif options.fluids:
                         fluid_trial(port,player)
+                    elif options.orchard:
+                        orchard_trial(port, player)
                     elif options.water:
                         water_trial(port,player)
                     elif options.terrain_import:
