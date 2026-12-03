@@ -81,6 +81,7 @@ pub(super) struct Peer {
     pub(super) mode: i32,
     pub(super) initial_inventory: Vec<Stack>,
     pub(super) initial_time: i64,
+    pub(super) weather: Vec<(u8, u8)>,
     pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
     pub(super) hotbar_damage: i16,
@@ -138,6 +139,7 @@ impl Peer {
             }
         );
         let mut initial_time = None;
+        let mut weather = Vec::new();
         let mut vitals = None;
         let mut signs = HashMap::new();
         let mut cages = HashMap::new();
@@ -152,6 +154,7 @@ impl Peer {
                     ))
                 }
                 4 => initial_time = Some(s.read_i64().await?),
+                0x46 => weather.push((s.read_u8().await?, s.read_u8().await?)),
                 0x84 => {
                     let (p, kind) = spawner(&mut s).await?;
                     cages.insert(p, kind);
@@ -226,6 +229,7 @@ impl Peer {
             chunks,
             mode,
             vitals,
+            weather,
             initial_time: initial_time.expect("login time packet"),
             hotbar,
             hotbar_damage,
@@ -347,6 +351,9 @@ impl Peer {
                 .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
             0x65 => self.closed_windows.push(self.socket.read_u8().await?),
             0x69 => self.read_property().await?,
+            0x46 => self
+                .weather
+                .push((self.socket.read_u8().await?, self.socket.read_u8().await?)),
             4 => skip(&mut self.socket, 8).await?,
             0x14 => {
                 let id = self.socket.read_i32().await?;

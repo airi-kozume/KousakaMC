@@ -37,6 +37,7 @@ mod switch;
 mod terrain;
 mod tnt;
 mod trees;
+mod weather;
 mod wire;
 use anyhow::{Context, Result, ensure};
 use fastanvil::Region;
@@ -309,6 +310,7 @@ impl BlockPos {
 }
 
 pub struct World {
+    pub(crate) weather: weather::Weather,
     pub(crate) equipment_loot_rng: random::Draw,
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
@@ -498,6 +500,7 @@ impl World {
         let region_dir = dir.join("region");
         fs::create_dir_all(&region_dir)?;
         let mut world = Self {
+            weather: weather::Weather::load(data)?,
             equipment_loot_rng: random::Draw(random::seed()?),
             columns: HashMap::new(),
             ground: HashMap::new(),
@@ -601,6 +604,9 @@ impl World {
             && let Some(Value::Compound(data)) = root.get_mut("Data")
         {
             data.insert("Time".into(), Value::Long(time));
+            if self.dimension == Dimension::Overworld {
+                self.weather.store(data);
+            }
         }
         self.save_batch(
             self.dirty_timers

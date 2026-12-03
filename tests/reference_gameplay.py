@@ -64,6 +64,7 @@ class ReferencePlayer:
         self.status = {}
         self.respawns = []
         self.reasons = []
+        self.lightning = []
         self.spawners = {}
         self.effects = []
         self.effect_times = []
@@ -317,6 +318,8 @@ class ReferencePlayer:
         elif packet == 53:
             x, y, z, block, meta = self.unpack(">iBiBB")
             self.record_block((x,y,z), (block,meta))
+        elif packet == 71:
+            self.lightning.append(self.unpack(">iBiii"))
         elif packet == 70:
             reason, value = self.unpack(">BB")
             self.reasons.append((reason, value))
@@ -2051,6 +2054,9 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off"))
+    args.add_argument("--weather-world", type=Path)
+    args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
     args.add_argument("--record-player-kill",action="store_true")
     mode.add_argument("--jukebox",choices=("recipe","all","keep","break","survival","reopen","late","distance"))
@@ -2167,6 +2173,19 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.weather:
+            import reference_weather
+            if options.weather_world:
+                shutil.copytree(options.weather_world, world / "world")
+            else:
+                reference_weather.stage_level(world / "world", options.weather)
+            stage_visitors(world / "world", (8,4,8))
+            if options.weather in ("nether", "nether-rain"):
+                target = world / "world" / "players" / "Watcher.dat"
+                data = gzip.decompress(target.read_bytes())
+                field = bytes([3,0,9]) + b"Dimension" + bytes(4)
+                assert data.count(field) == 1
+                target.write_bytes(gzip.compress(data.replace(field, field[:-4] + bytes([255])*4)))
         if options.record_hunt:
             shutil.copytree(options.record_hunt,world/"world")
             stage_visitors(world/"world",(8,4,12),offsets=(.5,8.5),equipment=[(0,267,0,0)])
@@ -2280,7 +2299,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.dispenser:
+                    if options.weather:
+                        import reference_weather
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin)
+                    elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
                     elif options.boats:
@@ -2450,6 +2472,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_weather:
+                shutil.copytree(world / "world", options.export_weather)
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
             if options.export_boats:

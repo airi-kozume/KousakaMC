@@ -308,6 +308,11 @@ impl Game {
     pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
         let positions = self.living_players();
         let mut world = self.world.lock().unwrap();
+        if self.dimension == Dimension::Overworld {
+            world.weather.advance(ticks, |raining| {
+                self.announce(vec![0x46, if raining { 1 } else { 2 }, 0]);
+            });
+        }
         let publish = |step, revision, result: Result<crate::world::Updates>| match result {
             Ok(updates) => {
                 for (key, packet) in updates.changes {
@@ -991,6 +996,9 @@ pub async fn run(
                     .load(std::sync::atomic::Ordering::Relaxed)
                     .to_be_bytes(),
             );
+            if world.weather.raining() {
+                init.extend([0x46, 1, 0]);
+            }
             let (view, chunks) =
                 match world.view(id, pose.column(), state.distance, &View::new())? {
                     Some(v) => v,

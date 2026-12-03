@@ -45,12 +45,26 @@ impl Game {
                 lines.extend(names.chunks(6).map(|group| group.join(", ")));
                 return lines;
             }
-            "help" if privileged => "Commands: /list, /give, /say, /time, /kick, /stop".into(),
+            "help" if privileged => {
+                "Commands: /list, /give, /say, /time, /toggledownfall, /kick, /stop".into()
+            }
             "help" if can_give => "Commands: /list, /help, /give".into(),
             "give" if can_give => self.give(args),
             "give" => "Permission denied".into(),
             "help" => "Commands: /list, /help".into(),
-            "time" | "kick" | "say" | "stop" if !privileged => "Permission denied".into(),
+            "time" | "kick" | "say" | "stop" | "toggledownfall" if !privileged => {
+                "Permission denied".into()
+            }
+            "toggledownfall" if args.is_empty() => {
+                if let Some(overworld) = self
+                    .dimensions()
+                    .into_iter()
+                    .find(|g| g.dimension == crate::world::Dimension::Overworld)
+                {
+                    overworld.world.lock().unwrap().weather.toggle();
+                }
+                "Toggling downfall".into()
+            }
             "time" => {
                 let parts: Vec<_> = args.split_whitespace().collect();
                 match parts.as_slice() {

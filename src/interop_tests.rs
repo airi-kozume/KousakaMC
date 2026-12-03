@@ -130,6 +130,7 @@ mod strikes;
 mod survival;
 mod tnt;
 mod trains;
+mod weather;
 use peer::*;
 
 #[tokio::test]

@@ -67,7 +67,7 @@ impl Game {
                 .any(|a| a.bed.is_some_and(|b| b.head == head))
             {
                 Some("This bed is occupied")
-            } else if !night(game.age.load(Ordering::Relaxed)) {
+            } else if !night(game.age.load(Ordering::Relaxed)) && !world.weather.storm() {
                 Some("You can only sleep at night")
             } else if (pose.pos[0] - head.x as f64).abs() > 3.
                 || (pose.pos[2] - head.z as f64).abs() > 3.
@@ -137,7 +137,7 @@ impl Game {
             };
             let time = game.age.load(Ordering::Relaxed);
             let intact = world.bed_head(bed.head)?.is_some();
-            if !forced && night(time) && intact {
+            if !forced && (night(time) || world.weather.storm()) && intact {
                 let tick = game.ticks.load(Ordering::Relaxed);
                 if !avatars
                     .values()
@@ -148,6 +148,7 @@ impl Game {
                 }
                 let dawn = (time.div_euclid(24000) + 1) * 24000;
                 game.age.store(dawn, Ordering::Relaxed);
+                world.weather.clear();
                 let mut packet = vec![4];
                 packet.extend(dawn.to_be_bytes());
                 game.publish(None, packet);

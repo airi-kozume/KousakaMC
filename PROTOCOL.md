@@ -176,3 +176,7 @@ Aimed air use 0F with face 255 and item 333 launches object 17, type 1, with zer
 ## Music discs
 
 Using a jukebox sends world effect 0x3D with effect 1005 at the block coordinates. The data field holds item ID 2256 through 2266 on insertion and zero on ejection. Current listeners receive the event within 64 blocks even across their chunk subscription boundary. A client loading an occupied jukebox receives block 84 with metadata 1. Its native `RecordPlayer` tile stores the disc ID in the integer `Record` field. [Original-server and genuine-client trials](COMPATIBILITY.md#music-discs-and-jukeboxes)
+
+## Weather
+
+Change Game State (0x46) carries two unsigned bytes. The original sent reason 1 with value zero for rain and reason 2 with value zero for clearing. During a wet login, the first reason followed the time update and preceded chunk data. There was no clear-weather announcement at dry login. A connected Nether observer received an Overworld rain transition. A Nether player rejoining the same running world did not receive the transition again. [Native clock, sleep and dimension trials](COMPATIBILITY.md#overworld-weather-and-sleep)
