@@ -1,0 +1,145 @@
+//! Boats use an aimed item action on land or water and carry one seated player.
+use super::{Tags, Vehicle, VehicleBody, World};
+use crate::{inventory::PlayerState, play::Pose, world::BlockPos};
+use anyhow::Result;
+use fastnbt::Value;
+
+const HALF: [f64; 3] = [0.75, 0.3, 0.75];
+
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) struct Hull {
+    pub yaw: f32,
+    pub sent_angle: u8,
+    pub broken: bool,
+    input: [f64; 2],
+}
+
+impl Hull {
+    pub fn read(tag: &Tags) -> Self {
+        let yaw = match tag.get("Rotation") {
+            Some(Value::List(v)) => v
+                .first()
+                .and_then(Value::as_f64)
+                .filter(|n| n.is_finite())
+                .unwrap_or(0.),
+            _ => 0.,
+        };
+        Self {
+            yaw: (yaw % 360.) as f32,
+            ..Self::default()
+        }
+    }
+    pub fn angle(self) -> u8 {
+        (self.yaw * 256. / 360.).floor() as i32 as u8
+    }
+}
+
+impl World {
+    pub(crate) fn launch_boat(
+        &mut self,
+        pose: &Pose,
+        name: &str,
+        state: &mut PlayerState,
+        slot: usize,
+    ) -> Result<()> {
+        let Some((p, _)) = self.item_ray(pose, true)? else {
+            return Ok(());
+        };
+        let y = i32::from(p.y) - i32::from(self.block(p).0 == 78) + 1;
+        let pos = [
+            f64::from(p.x) + 0.5,
+            f64::from(y) + HALF[1],
+            f64::from(p.z) + 0.5,
+        ];
+        let boat = Vehicle::new(self.entity_id(), pos, VehicleBody::Boat(Hull::default()));
+        self.launch_vehicle(boat, pose, name, state, slot)
+    }
+
+    pub(crate) fn steer_boat(&mut self, id: i32, passenger: i32, dx: f64, dz: f64) {
+        if dx.abs() <= 1.
+            && dz.abs() <= 1.
+            && let Some(boat) = self.vehicles.get_mut(&id)
+            && boat.rider == Some(passenger)
+            && let VehicleBody::Boat(hull) = &mut boat.body
+        {
+            hull.input = [dx, dz];
+        }
+    }
+
+    fn water_surface(&mut self, pos: [f64; 3]) -> Result<Option<f64>> {
+        let mut surface: Option<f64> = None;
+        for x in (pos[0] - HALF[0]).floor() as i32..=(pos[0] + HALF[0]).floor() as i32 {
+            for z in (pos[2] - HALF[2]).floor() as i32..=(pos[2] + HALF[2]).floor() as i32 {
+                let key = (x.div_euclid(16), z.div_euclid(16));
+                if !self.columns.contains_key(&key) && !self.load(key)? {
+                    continue;
+                }
+                for y in ((pos[1] - 0.5).floor() as i32).max(0)
+                    ..=((pos[1] + HALF[1]).floor() as i32).min(255)
+                {
+                    let (id, meta) = self.block(BlockPos { x, y: y as u8, z });
+                    if matches!(id, 8 | 9) {
+                        let top =
+                            f64::from(y + 1) - f64::from(if meta >= 8 { 0 } else { meta }) / 8.;
+                        surface = Some(surface.map_or(top, |old| old.max(top)));
+                    }
+                }
+            }
+        }
+        Ok(surface)
+    }
+}
+
+impl Vehicle {
+    pub(super) fn float_tick(&mut self, world: &mut World) -> Result<()> {
+        let VehicleBody::Boat(hull) = &mut self.body else {
+            return Ok(());
+        };
+        if hull.broken {
+            return Ok(());
+        }
+        let old = self.pos;
+        let water = world.water_surface(old)?;
+        self.motion[1] += water.map_or(-0.04, |top| {
+            ((top + 0.19 - old[1]) * 0.18).clamp(-0.04, 0.04)
+        });
+        let input = std::mem::take(&mut hull.input);
+        if self.rider.is_some() {
+            self.motion[0] += input[0] * 0.1;
+            self.motion[2] += input[1] * 0.1;
+        }
+        let speed = self.motion[0].hypot(self.motion[2]);
+        if speed > 0.4 {
+            for axis in [0, 2] {
+                self.motion[axis] *= 0.4 / speed;
+            }
+        }
+        if self.grounded {
+            self.motion = self.motion.map(|n| n * 0.5);
+        }
+        for axis in [1, 0, 2] {
+            let delta = self.motion[axis];
+            let travel = world.clip_entity(self.pos, HALF, axis, delta)?;
+            self.pos[axis] += travel;
+            let hit = (travel - delta).abs() > 1e-9;
+            if axis == 1 {
+                self.grounded = hit && delta < 0.;
+            } else if hit && speed > 0.2 {
+                hull.broken = true;
+            }
+            self.motion[axis] = if hit {
+                0.
+            } else {
+                delta * if axis == 1 { 0.95 } else { 0.99 }
+            };
+        }
+        let dx = self.pos[0] - old[0];
+        let dz = self.pos[2] - old[2];
+        if dx.hypot(dz) > 0.001 {
+            let target = (-dz).atan2(-dx).to_degrees() as f32;
+            let turn = (target - hull.yaw + 180.).rem_euclid(360.) - 180.;
+            hull.yaw = (hull.yaw + turn.clamp(-20., 20.) + 180.).rem_euclid(360.) - 180.;
+        }
+        Ok(())
+    }
+}

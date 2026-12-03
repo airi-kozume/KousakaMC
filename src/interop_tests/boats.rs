@@ -1,0 +1,254 @@
+//! Launch an original-era boat from the bank of a pond and observe it from shore.
+use super::*;
+use crate::{config::Mode, world::World};
+use environment::{aim_bucket, p, supplies};
+
+fn harbor(dir: &Path) -> Result<()> {
+    let mut world = World::open_mode(dir, Some(Mode::Survival))?;
+    let mut water = Vec::new();
+    for x in 14..41 {
+        for z in 5..16 {
+            for y in [2, 3] {
+                water.push((p(x, y, z), 9, 0));
+            }
+        }
+    }
+    world.fixture_blocks(&water)?;
+    supplies(&world, "sailor", [12.5, 4., 9.5], &[(333, 1, 0)])?;
+    supplies(&world, "mate", [12.5, 4., 12.5], &[])?;
+    if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_HARBOR") {
+        export_region_fixture(dir, Path::new(&dest))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_survivors_launch_a_boat_on_water_and_recover_it_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        harbor(dir.path())?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        a.use_face(14, 3, 9, 1).await?;
+        aim_bucket(&mut a, -10., 333).await?;
+        b.fence().await?;
+        assert!(b.objects.iter().all(|o| o.kind != 1));
+        aim_bucket(&mut a, 28., 333).await?;
+        let boat = b.object(1, 0).await?;
+        assert_eq!(a.object(1, 0).await?.id, boat.id);
+        assert_eq!((boat.pos[0], boat.pos[2]), (496, 304));
+        b.mob_position(boat.id, |v| v[1] < 136).await?;
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_EXPORT") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        assert_eq!(a.initial_inventory[36], None);
+        let boat = b.object(1, 0).await?;
+        assert_eq!(a.object(1, 0).await?.id, boat.id);
+        a.use_entity(boat.id).await?;
+        a.mounted(boat.id).await?;
+        b.field(a.entity, 0, 4).await?;
+        a.use_entity(boat.id).await?;
+        a.mounted(-1).await?;
+        game.stop().await
+    })
+    .await?
+}
+
+async fn paddle(peer: &mut Peer, dx: f64, dz: f64) -> Result<()> {
+    let mut packet = vec![0x0b];
+    for value in [dx, -999., -999., dz] {
+        packet.extend(value.to_be_bytes());
+    }
+    packet.push(0);
+    peer.socket.write_all(&packet).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        harbor(dir.path())?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        aim_bucket(&mut a, 28., 333).await?;
+        let boat = b.object(1, 0).await?;
+        assert_eq!((boat.pos[0], boat.pos[2]), (496, 304));
+        b.mob_position(boat.id, |v| v[1] < 136).await?;
+        a.use_entity(boat.id).await?;
+        a.mounted(boat.id).await?;
+        b.field(a.entity, 0, 4).await?;
+        for _ in 0..24 {
+            paddle(&mut a, 0.15, 0.).await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        b.mob_position(boat.id, |v| v[0] > 17 * 32).await?;
+        b.mob_position(a.entity, |v| v[0] > 17 * 32).await?;
+        let mut late = Peer::join(game.addr, "Dockhand").await?;
+        late.field(a.entity, 0, 4).await?;
+        assert_eq!(late.object(1, 0).await?.id, boat.id);
+        for tick in 0..80 {
+            paddle(&mut a, 0.4, 0.).await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            if tick % 4 == 3 {
+                a.fence().await?;
+                if a.removed.contains(&boat.id) {
+                    break;
+                }
+            }
+        }
+        for peer in [&mut a, &mut b, &mut late] {
+            peer.wait_destroyed(boat.id).await?;
+            let mut ids = std::collections::BTreeSet::new();
+            for kind in [5, 5, 5, 280, 280] {
+                let (id, pos) = peer.spawned_item((kind, 1, 0)).await?;
+                assert_eq!((pos[0], pos[2]), (1288, 304));
+                assert!(ids.insert(id));
+            }
+        }
+        a.mounted(-1).await?;
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        b.fence().await?;
+        assert!(b.objects.iter().all(|o| o.kind != 1));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_boatwright_crafts_a_hull_and_two_players_salvage_it_on_the_bank() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Boatwright").await?;
+        let mut b = Peer::join(game.addr, "Carpenter").await?;
+        a.travel([15.5, 4., 8.5], false).await?;
+        redstone::place(&mut a, 58, [15, 3, 6], 1).await?;
+        b.expect_change([15, 4, 6], 58, 0).await?;
+        redstone::craft_stack(&mut a, &[(5, &[1, 3, 4, 5, 6])], 333, 1).await?;
+        aim_bucket(&mut a, 45., 333).await?;
+        let boat = b.object(1, 0).await?;
+        assert_eq!(boat.pos, [560, 137, 272]);
+        b.travel([18., 4., 10.5], false).await?;
+        b.select(280, 0).await?;
+        for _ in 0..6 {
+            b.attack(boat.id).await?;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.wait_destroyed(boat.id).await?;
+            for kind in [5, 5, 5, 280, 280] {
+                assert_eq!(peer.spawned_item((kind, 1, 0)).await?.1, boat.pos);
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Boatwright").await?;
+        assert_eq!(a.initial_inventory[36], Some((333, 1, 0)));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_saved_unoccupied_boat_coasts_into_the_far_bank_before_the_crew_can_board() -> Result<()>
+{
+    use fastnbt::Value;
+    timeout(Duration::from_secs(16), async {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path().join("pond");
+        let (start, end) = if let Some(source) = std::env::var_os("KOUSAKA_QA_ORIGINAL_BOAT") {
+            export_region_fixture(Path::new(&source), &dir)?;
+            (33., 41)
+        } else {
+            let mut w = World::open(&dir)?;
+            let mut water = Vec::new();
+            for x in 6..25 {
+                for z in 7..=12 {
+                    water.push((p(x, 3, z), 9, 0));
+                }
+            }
+            w.fixture_blocks(&water)?;
+            drop(w);
+            encounters::seed_entities(
+                &dir,
+                vec![encounters::native_mob(
+                    "Boat",
+                    [15.3, 4.2, 9.5],
+                    &[
+                        (
+                            "Rotation",
+                            Value::List(vec![Value::Float(-180.), Value::Float(0.)]),
+                        ),
+                        (
+                            "Motion",
+                            Value::List([0.392, 0., 0.].map(Value::Double).to_vec()),
+                        ),
+                    ],
+                )],
+            )?;
+            (15., 25)
+        };
+        {
+            let w = World::open(&dir)?;
+            for (name, z) in [("sailor", 5.), ("mate", 14.)] {
+                supplies(&w, name, [start, 4., z], &[])?;
+            }
+        }
+        let game = Running::start(&dir).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        let boat = a.object(1, 0).await?;
+        assert_eq!(boat.id, b.object(1, 0).await?.id);
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(boat.id, |v| v[0] > (end - 3) * 32)
+                .await?;
+            peer.wait_destroyed(boat.id).await?;
+            for kind in [5, 5, 5, 280, 280] {
+                let (_, pos) = peer.spawned_item((kind, 1, 0)).await?;
+                assert_eq!((pos[0], pos[2]), (end * 32 - 24, 304));
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn original_boat_placement_accepts_snow_a_side_post_and_the_face_of_a_two_block_wall()
+-> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open(dir.path())?;
+            w.fixture_blocks(&[
+                (p(14, 4, 7), 78, 0),
+                (p(14, 4, 11), 1, 0),
+                (p(14, 4, 13), 1, 0),
+                (p(14, 5, 13), 1, 0),
+            ])?;
+            supplies(&w, "sailor", [12.5, 4., 7.5], &[])?;
+            supplies(&w, "mate", [10.5, 4., 9.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        a.select(333, 0).await?;
+        for (z, pitch, fixed_y) in [(7, 45., 137), (10, 45., 137), (13, 30., 169)] {
+            a.travel([12.5, 4., f64::from(z) + 0.5], false).await?;
+            aim_bucket(&mut a, pitch, 333).await?;
+            let pos = [464, fixed_y, z * 32 + 16];
+            let boat = b.object_at(1, pos).await?;
+            assert_eq!(a.object_at(1, pos).await?.id, boat.id);
+        }
+        game.stop().await
+    })
+    .await?
+}

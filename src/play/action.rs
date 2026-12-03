@@ -11,6 +11,7 @@ pub(super) enum Action {
     UseEntity(i32),
     Chat(String),
     Move(Option<[f64; 3]>, Option<[f32; 2]>, bool),
+    Steer([f64; 2], Option<[f32; 2]>),
     Dig(u8, BlockPos, u8),
     Place(BlockPos, u8),
     Select(i16),
@@ -64,12 +65,16 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             Action::Sign(BlockPos { x, y, z }, lines)
         }
         0x0a..=0x0d => {
+            let mut steering = None;
             let pos = if matches!(id, 0x0b | 0x0d) {
                 let x = r.read_f64().await?;
                 let y = r.read_f64().await?;
                 let stance = r.read_f64().await?;
                 let z = r.read_f64().await?;
                 ensure!(stance.is_finite(), "Invalid stance");
+                if y == -999. && stance == -999. {
+                    steering = Some([x, z]);
+                }
                 Some([x, y, z])
             } else {
                 None
@@ -80,7 +85,11 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
                 None
             };
             let grounded = r.read_u8().await? != 0;
-            Action::Move(pos, look, grounded)
+            if let Some(input) = steering {
+                Action::Steer(input, look)
+            } else {
+                Action::Move(pos, look, grounded)
+            }
         }
         0x0e => {
             let status = r.read_u8().await?;

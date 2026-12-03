@@ -1,5 +1,5 @@
 //! A storage cart carries its inventory in the same native record as its position.
-use super::{Cart, CartBody, World, column, object};
+use super::{Vehicle, VehicleBody, World, column, object};
 use crate::{
     inventory::Item,
     world::{
@@ -13,8 +13,8 @@ use std::collections::BTreeMap;
 
 impl World {
     pub(crate) fn cargo_in_reach(&self, id: i32, feet: [f64; 3], opening: bool) -> bool {
-        self.carts.get(&id).is_some_and(|cart| {
-            cart.body == CartBody::Chest
+        self.vehicles.get(&id).is_some_and(|cart| {
+            cart.body == VehicleBody::Chest
                 && if opening {
                     cart.in_reach(feet)
                 } else {
@@ -28,7 +28,10 @@ impl World {
         })
     }
     fn cargo_record(&self, id: i32) -> Option<(Coord, usize)> {
-        let cart = self.carts.get(&id).filter(|c| c.body == CartBody::Chest)?;
+        let cart = self
+            .vehicles
+            .get(&id)
+            .filter(|c| c.body == VehicleBody::Chest)?;
         let key = column(cart.pos);
         Some((key, object::record(&self.columns.get(&key)?.level, id)?))
     }
@@ -57,8 +60,7 @@ impl World {
         chest::write_contents(tag, slots)?;
         Ok((key, chunk))
     }
-    pub(super) fn dismantle_cart(&mut self, cart: &Cart) -> Result<()> {
-        let key = column(cart.pos);
+    pub(super) fn dismantle_vehicle(&mut self, cart: &Vehicle, key: Coord) -> Result<()> {
         let mut chunk = self.columns[&key].clone();
         let index = object::record(&chunk.level, cart.id).context("missing broken cart")?;
         let Value::Compound(tag) = chunk.level.entities()?.remove(index) else {
@@ -67,7 +69,7 @@ impl World {
         let mut staged = BTreeMap::from([(key, chunk)]);
         let mut draw = Draw(random::seed()?);
         let mut drops = Vec::new();
-        if cart.body == CartBody::Chest {
+        if cart.body == VehicleBody::Chest {
             for mut stack in chest::contents(&tag, 27)?.into_iter().flatten() {
                 let pos = cart
                     .pos
@@ -83,9 +85,10 @@ impl World {
             }
         }
         let pieces: &[i16] = match cart.body {
-            CartBody::Passenger => &[328],
-            CartBody::Chest => &[328, 54],
-            CartBody::Furnace(_) => &[328, 61],
+            VehicleBody::Passenger => &[328],
+            VehicleBody::Boat(_) => &[5, 5, 5, 280, 280],
+            VehicleBody::Chest => &[328, 54],
+            VehicleBody::Furnace(_) => &[328, 61],
         };
         for &id in pieces {
             let mut scatter = || f64::from(draw.next(2001) - 1000) / 10000.;

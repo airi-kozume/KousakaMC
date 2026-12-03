@@ -1,8 +1,8 @@
 mod action;
 mod bed;
-mod cart;
 mod life;
 mod melee;
+mod vehicle;
 pub(crate) use melee::MeleeStrike;
 mod potion;
 use action::{Action, action};
@@ -320,9 +320,9 @@ impl Game {
             }
             Err(e) => eprintln!("{step} tick: {e}"),
         };
-        match world.step_carts(ticks.max(0) as u32, &positions) {
+        match world.step_vehicles(ticks.max(0) as u32, &positions) {
             Ok(events) => self.mob_events(&mut world, events),
-            Err(e) => eprintln!("Minecart tick: {e}"),
+            Err(e) => eprintln!("Vehicle tick: {e}"),
         }
         self.advance_riders(&mut world);
         let switches =
@@ -651,6 +651,10 @@ impl Game {
             } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 374)
             {
                 world.fill_bottle(&pose, &name, &mut inv, selected)?
+            } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 333)
+            {
+                world.launch_boat(&pose, &name, &mut inv, selected)?;
+                Default::default()
             } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if bed
@@ -1289,7 +1293,7 @@ async fn play_loop(
             }
         }
         if !awaiting_respawn_position && let Action::Move(_, look, grounded) = &incoming {
-            if let Some(seated) = game.rider_look(id, *look) {
+            if let Some((seated, _)) = game.rider_look(id, *look) {
                 pose.look = seated.look;
                 survival.fall = 0.;
                 survival.grounded = false;
@@ -1298,6 +1302,18 @@ async fn play_loop(
             survival.grounded = *grounded;
         }
         match incoming {
+            Action::Steer([dx, dz], look) => {
+                if !awaiting_respawn_position
+                    && let Some((seated, vehicle)) = game.rider_look(id, look)
+                {
+                    pose.look = seated.look;
+                    survival.fall = 0.;
+                    survival.grounded = false;
+                    game.world.lock().unwrap().steer_boat(vehicle, id, dx, dz);
+                } else {
+                    send(out, &pose.correction()).await?;
+                }
+            }
             // The client echoes the new feet in a position/look packet. Movement
             // already on the wire belongs to the old avatar until that echo.
             Action::Move(pos, look, _) if awaiting_respawn_position => {
@@ -1360,7 +1376,7 @@ async fn play_loop(
                     }
                     continue;
                 }
-                let packet = game.use_cart(id, target);
+                let packet = game.use_vehicle(id, target);
                 if !packet.is_empty() {
                     send(out, &packet).await?;
                 } else if game
@@ -1407,7 +1423,7 @@ async fn play_loop(
                     tokio::task::spawn_blocking(move || {
                         let mut w = state.world.lock().unwrap();
                         if let Some(events) =
-                            w.strike_cart(target, pos, strike.damage_against(0)?)?
+                            w.strike_vehicle(target, pos, strike.damage_against(0)?)?
                         {
                             state.mob_events(&mut w, events);
                         } else if let Some(events) =
@@ -1827,7 +1843,7 @@ async fn play_loop(
                 if face == 255
                     && !inventory.slots[selected]
                         .as_ref()
-                        .is_some_and(|i| matches!(i.id, 325..=327 | 374 | 381))
+                        .is_some_and(|i| matches!(i.id, 325..=327 | 333 | 374 | 381))
                 {
                     if window.is_none()
                         && survival.start_consuming(inventory, selected, game.creative)

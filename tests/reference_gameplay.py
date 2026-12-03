@@ -109,7 +109,8 @@ class ReferencePlayer:
         while not self.done.wait(.05):
             try:
                 if self.vehicle_input:
-                    self.send(bytes([11])+struct.pack(">ddddB",0.,-999.,-999.,0.,0))
+                    dx, dz = self.vehicle_input if isinstance(self.vehicle_input, tuple) else (0., 0.)
+                    self.send(bytes([11])+struct.pack(">ddddB",dx,-999.,-999.,dz,0))
                 else:
                     self.send(bytes([10, self.grounded]))
             except OSError:
@@ -276,7 +277,7 @@ class ReferencePlayer:
         elif packet == 40:
             eid, = self.unpack(">i")
             fields = self.metadata()
-            if eid in self.objects and self.objects[eid][0] in (10,11,12):
+            if eid in self.objects and self.objects[eid][0] in (1,10,11,12):
                 self.vehicle_metadata.setdefault(eid, {}).update(fields)
             if 0 in fields:
                 self.flags[eid] = fields[0][0]
@@ -2059,6 +2060,9 @@ def main():
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume"))
+    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss"))
+    args.add_argument("--boat-world",type=Path)
+    args.add_argument("--export-boats",type=Path)
     args.add_argument("--rail-world",type=Path)
     args.add_argument("--export-rails",type=Path)
     mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen","person","person-load","person-top","person-lift","person-retract","person-wall","item","pig"))
@@ -2153,6 +2157,11 @@ def main():
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5))
+        if options.boats:
+            if options.boat_world:
+                shutil.copytree(options.boat_world, world / "world")
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", tuple(options.cage), offsets=(.5,-1.5))
         if options.rails:
             if options.rail_world:
                 shutil.copytree(options.rail_world, world / "world")
@@ -2248,6 +2257,9 @@ def main():
                     if options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
+                    elif options.boats:
+                        from reference_boats import run
+                        run(port, player, options.boats, tuple(options.cage))
                     elif options.rails:
                         from reference_rails import run
                         run(port, player, options.rails, tuple(options.cage))
@@ -2405,6 +2417,8 @@ def main():
                         proc.wait()
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
+            if options.export_boats:
+                shutil.copytree(world / "world",options.export_boats)
             if options.export_rails:
                 shutil.copytree(world / "world",options.export_rails)
             if options.export_piston:

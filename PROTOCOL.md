@@ -166,3 +166,7 @@ Using a storage cart (object 17, type 11) sends a chest window 64, kind 0, title
 ## Cart collisions
 
 Observers receive ordinary entity movement and velocity updates when carts push one another. A seated player continues to receive movement for the occupied cart. On level straight track, two ordinary carts can build up far more native horizontal motion than either can travel in a tick. The 1C velocity packet saturates at ±31,200 while the native doubles and the positions on the wire retain their own ranges. [Multiplayer and original-server comparisons](COMPATIBILITY.md#cart-collisions)
+
+## Boats
+
+Aimed air use 0F with face 255 and item 333 launches object 17, type 1, with zero data. The client uses 07 to board and dismount. While aboard, a movement packet can carry horizontal steering in its X and Z doubles with both Y and stance set to −999. The server tracks the rider and boat separately. Boat saves carry the native Boat entity name, Pos, Motion, Rotation and OnGround. [Launch, salvage and save interchange](COMPATIBILITY.md#boats)

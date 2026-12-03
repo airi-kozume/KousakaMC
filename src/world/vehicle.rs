@@ -1,4 +1,5 @@
-//! Native 1.2.5 minecarts and their protocol-29 object identities.
+//! Placement, tracking and persistence shared by native boats and minecarts.
+mod boat;
 mod cargo;
 mod contact;
 mod engine;
@@ -11,23 +12,29 @@ use super::{
 };
 use crate::{inventory::PlayerState, play::Pose};
 use anyhow::{Context, Result};
+use boat::Hull;
 use engine::Engine;
 use fastnbt::Value;
 use std::collections::{BTreeSet, HashMap};
 
 #[derive(Clone, Copy, PartialEq)]
-enum CartBody {
+enum VehicleBody {
+    Boat(Hull),
     Passenger,
     Chest,
     Furnace(Engine),
 }
-impl CartBody {
+impl VehicleBody {
     fn kind(self) -> u8 {
         match self {
-            Self::Passenger => 0,
-            Self::Chest => 1,
-            Self::Furnace(_) => 2,
+            Self::Passenger => 10,
+            Self::Chest => 11,
+            Self::Furnace(_) => 12,
+            Self::Boat(_) => 1,
         }
+    }
+    fn is_boat(self) -> bool {
+        matches!(self, Self::Boat(_))
     }
     fn burning(self) -> bool {
         matches!(self, Self::Furnace(engine) if engine.fuel > 0)
@@ -35,13 +42,13 @@ impl CartBody {
 }
 
 #[derive(Clone)]
-pub(super) struct Cart {
+pub(super) struct Vehicle {
     id: i32,
     pos: [f64; 3],
     motion: [f64; 3],
     grounded: bool,
     rider: Option<i32>,
-    body: CartBody,
+    body: VehicleBody,
     lit: bool,
     damage: i32,
     rocking: i32,
@@ -49,8 +56,8 @@ pub(super) struct Cart {
     ticks: u32,
     viewers: HashMap<i32, [i32; 3]>,
 }
-impl Cart {
-    fn new(id: i32, pos: [f64; 3], body: CartBody) -> Self {
+impl Vehicle {
+    fn new(id: i32, pos: [f64; 3], body: VehicleBody) -> Self {
         Self {
             id,
             pos,
@@ -83,20 +90,33 @@ impl Cart {
         }
         tag.insert("OnGround".into(), Value::Byte(i8::from(self.grounded)));
         tag.insert("KousakaRuntimeId".into(), Value::Int(self.id));
-        if let CartBody::Furnace(engine) = self.body {
+        if let VehicleBody::Boat(hull) = self.body {
+            tag.insert(
+                "Rotation".into(),
+                Value::List(vec![Value::Float(hull.yaw), Value::Float(0.)]),
+            );
+        }
+        if let VehicleBody::Furnace(engine) = self.body {
             engine.write(tag);
         }
     }
     fn native(&self) -> Value {
+        let name = if self.body.is_boat() {
+            "Boat"
+        } else {
+            "Minecart"
+        };
         let mut tag = Tags::from([
-            ("id".into(), Value::String("Minecart".into())),
-            ("Type".into(), Value::Int(i32::from(self.body.kind()))),
+            ("id".into(), Value::String(name.into())),
             ("Air".into(), Value::Short(300)),
             ("Fire".into(), Value::Short(-1)),
             ("FallDistance".into(), Value::Float(0.)),
             ("Rotation".into(), Value::List(vec![Value::Float(0.); 2])),
         ]);
-        if self.body == CartBody::Chest {
+        if !self.body.is_boat() {
+            tag.insert("Type".into(), Value::Int(i32::from(self.body.kind()) - 10));
+        }
+        if self.body == VehicleBody::Chest {
             tag.insert("Items".into(), Value::List(Vec::new()));
         }
         self.update_tag(&mut tag);
@@ -104,9 +124,17 @@ impl Cart {
     }
     fn sync(&mut self, world: &World, out: &mut MobEvents, end: bool) {
         let flag = self.burn_flag();
+        let look = if let VehicleBody::Boat(hull) = self.body {
+            let mut packet = vec![0x20];
+            packet.extend(self.id.to_be_bytes());
+            packet.extend([hull.angle(), 0]);
+            packet
+        } else {
+            Vec::new()
+        };
         MovingObject {
             id: self.id,
-            kind: 10 + self.body.kind(),
+            kind: self.body.kind(),
             pos: self.pos,
             motion: self.motion,
         }
@@ -116,8 +144,16 @@ impl Cart {
             out,
             (self.ticks >= 3).then_some(1),
             end,
-            if self.body.burning() { &flag } else { &[] },
+            if self.body.burning() { &flag } else { &look },
         );
+        if let VehicleBody::Boat(ref mut hull) = self.body
+            && !end
+            && hull.angle() != hull.sent_angle
+            && self.ticks >= 3
+        {
+            out.packets.push((column(self.pos), look));
+            hull.sent_angle = hull.angle();
+        }
         if !end && self.lit != self.body.burning() {
             out.packets.push((column(self.pos), flag.to_vec()));
             self.lit = self.body.burning();
@@ -138,7 +174,7 @@ impl Cart {
     }
 }
 impl World {
-    pub(super) fn index_carts(&mut self, key: Coord, col: &mut Column) {
+    pub(super) fn index_vehicles(&mut self, key: Coord, col: &mut Column) {
         let Some(Value::List(rows)) = col.extra.get_mut("Entities") else {
             return;
         };
@@ -146,13 +182,14 @@ impl World {
             let Value::Compound(tag) = row else {
                 continue;
             };
-            if !matches!(tag.get("id"),Some(Value::String(s)) if s=="Minecart") {
+            let Some(Value::String(name)) = tag.get("id") else {
                 continue;
-            }
-            let body = match tag.get("Type").and_then(Value::as_i64) {
-                Some(0) => CartBody::Passenger,
-                Some(1) => CartBody::Chest,
-                Some(2) => CartBody::Furnace(Engine::read(tag)),
+            };
+            let body = match (name.as_str(), tag.get("Type").and_then(Value::as_i64)) {
+                ("Boat", _) => VehicleBody::Boat(Hull::read(tag)),
+                ("Minecart", Some(0)) => VehicleBody::Passenger,
+                ("Minecart", Some(1)) => VehicleBody::Chest,
+                ("Minecart", Some(2)) => VehicleBody::Furnace(Engine::read(tag)),
                 _ => continue,
             };
             let (Some(pos), Some(motion)) =
@@ -164,15 +201,15 @@ impl World {
                 continue;
             }
             let id = self.entity_id();
-            let mut cart = Cart::new(id, pos, body);
-            cart.motion = motion.map(|n| if n.abs() <= 10. { n } else { 0. });
-            cart.grounded = tag.get("OnGround").and_then(Value::as_i64) == Some(1);
+            let mut vehicle = Vehicle::new(id, pos, body);
+            vehicle.motion = motion.map(|n| if n.abs() <= 10. { n } else { 0. });
+            vehicle.grounded = tag.get("OnGround").and_then(Value::as_i64) == Some(1);
             tag.insert("KousakaRuntimeId".into(), Value::Int(id));
-            self.carts.insert(id, cart);
+            self.vehicles.insert(id, vehicle);
         }
     }
-    pub(super) fn forget_carts(&mut self, key: Coord) {
-        self.carts.retain(|_, c| column(c.pos) != key);
+    pub(super) fn forget_vehicles(&mut self, key: Coord) {
+        self.vehicles.retain(|_, c| column(c.pos) != key);
     }
     pub fn place_cart(
         &mut self,
@@ -183,9 +220,9 @@ impl World {
         slot: usize,
     ) -> Result<bool> {
         let body = match state.slots[slot].as_ref().map(|i| i.id) {
-            Some(328) => CartBody::Passenger,
-            Some(342) => CartBody::Chest,
-            Some(343) => CartBody::Furnace(Engine::default()),
+            Some(328) => VehicleBody::Passenger,
+            Some(342) => VehicleBody::Chest,
+            Some(343) => VehicleBody::Furnace(Engine::default()),
             _ => return Ok(false),
         };
         if !action.in_reach || action.face.is_none() {
@@ -196,7 +233,7 @@ impl World {
         if !self.load(key)? || !rail::track(self.block(p).0) {
             return Ok(false);
         }
-        let cart = Cart::new(
+        let cart = Vehicle::new(
             self.entity_id(),
             [
                 f64::from(p.x) + 0.5,
@@ -205,8 +242,20 @@ impl World {
             ],
             body,
         );
+        self.launch_vehicle(cart, pose, name, state, slot)?;
+        Ok(true)
+    }
+    fn launch_vehicle(
+        &mut self,
+        vehicle: Vehicle,
+        pose: &Pose,
+        name: &str,
+        state: &mut PlayerState,
+        slot: usize,
+    ) -> Result<()> {
+        let key = column(vehicle.pos);
         let mut chunk = self.columns[&key].clone();
-        chunk.level.entities()?.push(cart.native());
+        chunk.level.entities()?.push(vehicle.native());
         let mut edited = state.clone();
         if !self.creative {
             let stack = edited.slots[slot].as_mut().unwrap();
@@ -222,13 +271,13 @@ impl World {
         };
         self.save_transaction([&chunk], player)?;
         self.columns.insert(key, chunk);
-        self.carts.insert(cart.id, cart);
+        self.vehicles.insert(vehicle.id, vehicle);
         *state = edited;
-        Ok(true)
+        Ok(())
     }
     pub(super) fn cart_detectors(&self) -> BTreeSet<BlockPos> {
         let mut occupied = BTreeSet::new();
-        for cart in self.carts.values() {
+        for cart in self.vehicles.values().filter(|c| !c.body.is_boat()) {
             let [x, y, z] = cart.pos;
             for cx in (x - 0.49).floor() as i32..=(x + 0.49).floor() as i32 {
                 for cz in (z - 0.49).floor() as i32..=(z + 0.49).floor() as i32 {
@@ -254,15 +303,15 @@ impl World {
         }
         occupied
     }
-    pub(crate) fn step_carts(&mut self, ticks: u32, players: &[MobPlayer]) -> Result<MobEvents> {
+    pub(crate) fn step_vehicles(&mut self, ticks: u32, players: &[MobPlayer]) -> Result<MobEvents> {
         let mut events = MobEvents::default();
         let mut active = Vec::new();
-        for mut cart in self.carts.values().cloned().collect::<Vec<_>>() {
-            cart.sync(self, &mut events, false);
-            if cart.viewers.is_empty() && cart.rider.is_none() {
-                self.carts.insert(cart.id, cart);
+        for mut vehicle in self.vehicles.values().cloned().collect::<Vec<_>>() {
+            vehicle.sync(self, &mut events, false);
+            if vehicle.viewers.is_empty() && vehicle.rider.is_none() {
+                self.vehicles.insert(vehicle.id, vehicle);
             } else {
-                active.push(cart);
+                active.push(vehicle);
             }
         }
         // Runtime IDs descend in insertion order. A later vehicle sees earlier movement.
@@ -272,8 +321,12 @@ impl World {
             for i in 0..active.len() {
                 let c = &mut active[i];
                 let old = column(c.pos);
-                c.move_tick(self, players)?;
-                if let CartBody::Furnace(ref mut engine) = c.body {
+                if c.body.is_boat() {
+                    c.float_tick(self)?;
+                } else {
+                    c.move_tick(self, players)?;
+                }
+                if let VehicleBody::Furnace(ref mut engine) = c.body {
                     engine.tick();
                 }
                 c.damage = (c.damage - 1).max(0);
@@ -284,14 +337,20 @@ impl World {
         }
         for mut c in active {
             let id = c.id;
-            let Some(saved) = self.carts.get(&id) else {
+            let Some(saved) = self.vehicles.get(&id) else {
                 continue;
             };
             let before = (saved.pos, saved.motion, saved.grounded, saved.body);
+            if matches!(c.body, VehicleBody::Boat(hull) if hull.broken) {
+                self.dismantle_vehicle(&c, column(before.0))?;
+                c.sync(self, &mut events, true);
+                self.vehicles.remove(&id);
+                continue;
+            }
             if before != (c.pos, c.motion, c.grounded, c.body) {
                 let old = column(before.0);
                 let index =
-                    object::record(&self.columns[&old].level, id).context("missing minecart")?;
+                    object::record(&self.columns[&old].level, id).context("missing vehicle")?;
                 if c.pos[1] < -64. {
                     let mut chunk = self.columns[&old].clone();
                     chunk.level.entities()?.remove(index);
@@ -299,76 +358,86 @@ impl World {
                     self.entity_removed(old, index);
                     self.columns.insert(old, chunk);
                     c.sync(self, &mut events, true);
-                    self.carts.remove(&id);
+                    self.vehicles.remove(&id);
                     continue;
                 }
                 self.store_object(old, column(c.pos), index, |tag| c.update_tag(tag))?;
             }
             c.sync(self, &mut events, false);
-            self.carts.insert(id, c);
+            self.vehicles.insert(id, c);
         }
         Ok(events)
     }
-    pub(crate) fn strike_cart(
+    pub(crate) fn strike_vehicle(
         &mut self,
         id: i32,
         feet: [f64; 3],
         damage: i16,
     ) -> Result<Option<MobEvents>> {
-        let Some(mut cart) = self.carts.get(&id).cloned() else {
+        let Some(mut vehicle) = self.vehicles.get(&id).cloned() else {
             return Ok(None);
         };
         let mut events = MobEvents::default();
-        if !cart.in_reach(feet) {
+        if !vehicle.in_reach(feet) {
             return Ok(Some(events));
         }
-        cart.damage += i32::from(damage).max(1) * 10;
-        cart.rocking = 10;
-        cart.direction *= -1;
-        let key = column(cart.pos);
-        if cart.damage > 40 {
-            self.dismantle_cart(&cart)?;
-            cart.sync(self, &mut events, true);
-            self.carts.remove(&id);
+        vehicle.damage += i32::from(damage).max(1) * 10;
+        vehicle.rocking = 10;
+        vehicle.direction *= -1;
+        let key = column(vehicle.pos);
+        if vehicle.damage > 40 {
+            self.dismantle_vehicle(&vehicle, key)?;
+            vehicle.sync(self, &mut events, true);
+            self.vehicles.remove(&id);
         } else {
-            events.packets.push((key, cart.wobble()));
-            self.carts.insert(id, cart);
+            events.packets.push((key, vehicle.wobble()));
+            self.vehicles.insert(id, vehicle);
         }
         Ok(Some(events))
     }
 }
 
 impl World {
-    pub(crate) fn board_cart(
+    pub(crate) fn board_vehicle(
         &mut self,
-        cart_id: i32,
+        vehicle_id: i32,
         player: i32,
         feet: [f64; 3],
     ) -> Option<[f64; 3]> {
-        let cart = self.carts.get_mut(&cart_id)?;
-        if cart.rider.is_some() || cart.body != CartBody::Passenger || !cart.in_reach(feet) {
+        let vehicle = self.vehicles.get_mut(&vehicle_id)?;
+        if vehicle.rider.is_some()
+            || !matches!(vehicle.body, VehicleBody::Passenger | VehicleBody::Boat(_))
+            || !vehicle.in_reach(feet)
+        {
             return None;
         }
-        cart.rider = Some(player);
-        Self::passenger_position(cart)
+        vehicle.rider = Some(player);
+        Self::passenger_position(vehicle)
     }
-    fn passenger_position(cart: &Cart) -> Option<[f64; 3]> {
-        let [x, y, z] = cart.pos;
-        cart.rider.map(|_| [x, y - 0.8, z])
+    fn passenger_position(vehicle: &Vehicle) -> Option<[f64; 3]> {
+        let [x, y, z] = vehicle.pos;
+        vehicle.rider.map(|_| {
+            if let VehicleBody::Boat(hull) = vehicle.body {
+                let yaw = f64::from(hull.yaw).to_radians();
+                [x + 0.4 * yaw.cos(), y - 0.8, z + 0.4 * yaw.sin()]
+            } else {
+                [x, y - 0.8, z]
+            }
+        })
     }
-    pub(crate) fn occupied_cart(&self, cart_id: i32, player: i32) -> Option<[f64; 3]> {
-        self.carts
-            .get(&cart_id)
+    pub(crate) fn occupied_vehicle(&self, vehicle_id: i32, player: i32) -> Option<[f64; 3]> {
+        self.vehicles
+            .get(&vehicle_id)
             .filter(|c| c.rider == Some(player))
             .and_then(Self::passenger_position)
     }
-    pub(crate) fn leave_cart(&mut self, cart_id: i32, player: i32) -> Option<[f64; 3]> {
-        let cart = self
-            .carts
-            .get_mut(&cart_id)
+    pub(crate) fn leave_vehicle(&mut self, vehicle_id: i32, player: i32) -> Option<[f64; 3]> {
+        let vehicle = self
+            .vehicles
+            .get_mut(&vehicle_id)
             .filter(|c| c.rider == Some(player))?;
-        cart.rider = None;
-        let [x, y, z] = cart.pos;
-        Some([x, y + 0.35, z])
+        vehicle.rider = None;
+        let [x, y, z] = vehicle.pos;
+        Some([x, y + if vehicle.body.is_boat() { 0.3 } else { 0.35 }, z])
     }
 }

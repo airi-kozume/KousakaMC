@@ -1,5 +1,5 @@
 //! Furnace-cart fuel, thrust and native save fields.
-use super::{CartBody, World, column, object};
+use super::{VehicleBody, World, column, object};
 use crate::{inventory::PlayerState, play::Pose, world::Tags};
 use anyhow::{Context, Result};
 use fastnbt::Value;
@@ -69,14 +69,14 @@ impl World {
         slot: usize,
     ) -> Result<bool> {
         let Some(mut cart) = self
-            .carts
+            .vehicles
             .get(&id)
             .filter(|c| c.in_reach(pose.pos))
             .cloned()
         else {
             return Ok(false);
         };
-        let CartBody::Furnace(ref mut engine) = cart.body else {
+        let VehicleBody::Furnace(ref mut engine) = cart.body else {
             return Ok(false);
         };
         let mut edited = inventory.clone();
@@ -104,7 +104,7 @@ impl World {
         };
         self.save_transaction([&chunk], player)?;
         self.columns.insert(key, chunk);
-        self.carts.insert(id, cart);
+        self.vehicles.insert(id, cart);
         *inventory = edited;
         Ok(true)
     }

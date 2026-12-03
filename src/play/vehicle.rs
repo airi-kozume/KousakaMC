@@ -1,13 +1,13 @@
-//! The seated client follows the cart locally. Other clients track the rider as a player.
+//! The seated client follows its vehicle locally. Other clients track the rider as a player.
 use super::{Event, Game, Pose};
 use crate::inventory::PlayerState;
 use crate::world::World;
 use anyhow::Result;
 
-fn attach(player: i32, cart: Option<i32>) -> Vec<u8> {
+fn attach(player: i32, vehicle: Option<i32>) -> Vec<u8> {
     let mut pkt = vec![0x27];
     pkt.extend(player.to_be_bytes());
-    pkt.extend(cart.unwrap_or(-1).to_be_bytes());
+    pkt.extend(vehicle.unwrap_or(-1).to_be_bytes());
     pkt
 }
 
@@ -38,7 +38,7 @@ impl Game {
             Ok(false)
         }
     }
-    pub(super) fn use_cart(&self, player: i32, target: i32) -> Vec<u8> {
+    pub(super) fn use_vehicle(&self, player: i32, target: i32) -> Vec<u8> {
         let mut world = self.world.lock().unwrap();
         let mut avatars = self.avatars.lock().unwrap();
         let Some(av) = avatars
@@ -52,13 +52,13 @@ impl Game {
             if target != current {
                 return Vec::new();
             }
-            let Some(exit) = world.leave_cart(current, player) else {
+            let Some(exit) = world.leave_vehicle(current, player) else {
                 return Vec::new();
             };
             av.pose.pos = exit;
             None
         } else {
-            let Some(seated) = world.board_cart(target, player, av.pose.pos) else {
+            let Some(seated) = world.board_vehicle(target, player, av.pose.pos) else {
                 return Vec::new();
             };
             av.pose.pos = seated;
@@ -81,11 +81,11 @@ impl Game {
         let mut detached = Vec::new();
         let mut avatars = self.avatars.lock().unwrap();
         for (&id, av) in avatars.iter_mut() {
-            let Some(cart) = av.riding else {
+            let Some(vehicle) = av.riding else {
                 continue;
             };
             if av.alive
-                && let Some(pos) = world.occupied_cart(cart, id)
+                && let Some(pos) = world.occupied_vehicle(vehicle, id)
             {
                 if av.pose.pos != pos {
                     av.pose.pos = pos;
@@ -93,7 +93,7 @@ impl Game {
                     av.shifted.send_replace(());
                 }
             } else {
-                let exit = world.leave_cart(cart, id);
+                let exit = world.leave_vehicle(vehicle, id);
                 av.riding = None;
                 if av.alive {
                     if let Some(pos) = exit {
@@ -129,16 +129,16 @@ impl Game {
         let mut world = self.world.lock().unwrap();
         let mut avatars = self.avatars.lock().unwrap();
         if let Some(av) = avatars.get_mut(&player)
-            && let Some(cart) = av.riding.take()
-            && let Some(pos) = world.leave_cart(cart, player)
+            && let Some(vehicle) = av.riding.take()
+            && let Some(pos) = world.leave_vehicle(vehicle, player)
         {
             av.pose.pos = pos;
         }
     }
-    pub(super) fn rider_look(&self, id: i32, look: Option<[f32; 2]>) -> Option<Pose> {
+    pub(super) fn rider_look(&self, id: i32, look: Option<[f32; 2]>) -> Option<(Pose, i32)> {
         let mut avatars = self.avatars.lock().unwrap();
         let av = avatars.get_mut(&id)?;
-        av.riding?;
+        let vehicle = av.riding?;
         if let Some(look) = look
             && look.iter().all(|n| n.is_finite())
             && look != av.pose.look
@@ -146,6 +146,6 @@ impl Game {
             av.pose.look = look;
             av.moved = true;
         }
-        Some(av.pose)
+        Some((av.pose, vehicle))
     }
 }

@@ -1,5 +1,5 @@
 //! Resolve nearby cart pairs after each vehicle takes its individual step.
-use super::{Cart, CartBody, Coord, World, column};
+use super::{Coord, Vehicle, VehicleBody, World, column};
 use std::collections::{BTreeSet, HashMap};
 
 const REACH: f64 = 1.18;
@@ -7,16 +7,18 @@ const REACH: f64 = 1.18;
 pub(super) struct Neighborhood(HashMap<Coord, BTreeSet<usize>>);
 
 impl Neighborhood {
-    pub fn new(carts: &[Cart]) -> Self {
+    pub fn new(carts: &[Vehicle]) -> Self {
         let mut bins = HashMap::<_, BTreeSet<_>>::new();
         for (i, c) in carts.iter().enumerate() {
-            bins.entry(column(c.pos)).or_default().insert(i);
+            if !c.body.is_boat() {
+                bins.entry(column(c.pos)).or_default().insert(i);
+            }
         }
         Self(bins)
     }
 
-    pub fn resolve(&mut self, world: &World, carts: &mut [Cart], i: usize, old: Coord) {
-        if carts.len() <= 1 {
+    pub fn resolve(&mut self, world: &World, carts: &mut [Vehicle], i: usize, old: Coord) {
+        if carts.len() <= 1 || carts[i].body.is_boat() {
             return;
         }
         let [x, y, z] = carts[i].pos;
@@ -44,7 +46,7 @@ impl Neighborhood {
     }
 }
 
-fn bump(a: &mut Cart, b: &mut Cart, heading: [f64; 2]) {
+fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
     let dx = b.pos[0] - a.pos[0];
     let dz = b.pos[2] - a.pos[2];
     if dx.abs() >= REACH || dz.abs() >= REACH || (a.pos[1] - b.pos[1]).abs() >= 0.7 {
@@ -55,8 +57,8 @@ fn bump(a: &mut Cart, b: &mut Cart, heading: [f64; 2]) {
     if distance < 0.01 || (dx * heading[0] + dz * heading[1]).abs() < 0.8 * distance {
         return;
     }
-    let engine_a = matches!(a.body, CartBody::Furnace(_));
-    let engine_b = matches!(b.body, CartBody::Furnace(_));
+    let engine_a = matches!(a.body, VehicleBody::Furnace(_));
+    let engine_b = matches!(b.body, VehicleBody::Furnace(_));
     let push = 0.05 / (distance * distance.max(1.));
     for (axis, offset) in [(0, dx), (2, dz)] {
         let separation = offset * push;

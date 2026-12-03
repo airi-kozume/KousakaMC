@@ -97,6 +97,7 @@ impl Running {
 mod archery;
 mod armor;
 mod armor_enchantments;
+mod boats;
 mod brewing;
 mod courtyard;
 mod dimensions;
