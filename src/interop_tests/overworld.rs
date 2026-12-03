@@ -940,3 +940,207 @@ async fn both_delvers_see_the_silverfish_cage_activate_in_a_generated_portal_roo
     })
     .await?
 }
+
+#[tokio::test]
+async fn surveyors_follow_an_eye_over_a_chunk_edge_restart_and_throw_above_the_room() -> Result<()>
+{
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            // A survey platform over the room allows both players to follow the same line.
+            let floor: Vec<_> = (413..=450)
+                .flat_map(|x| (-450..=-447).map(move |z| (BlockPos { x, y: 109, z }, 1, 0)))
+                .collect();
+            w.fixture_blocks(&floor)?;
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_EYE_FIXTURE") {
+                w.view(
+                    1,
+                    (415_i32.div_euclid(16), (-449_i32).div_euclid(16)),
+                    2,
+                    &Default::default(),
+                )?;
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+            for (name, x) in [("seeker", 415.5), ("scribe", 414.5)] {
+                let mut inv = PlayerState::empty();
+                if name == "seeker" {
+                    inv.slots[36] = Some(Item::new(381, 2, 0));
+                }
+                w.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 110., -448.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Seeker").await?;
+        let mut b = join(&game, "Scribe").await?;
+        a.use_face(-1, 255, -1, 255).await?;
+        let launch = a.object(72, 0).await?;
+        let watched = b.object(72, 0).await?;
+        assert_eq!(launch, watched);
+        assert_eq!(
+            (launch.pos[0], launch.pos[2]),
+            (415 * 32 + 16, -449 * 32 + 16)
+        );
+        assert_eq!(launch.motion, None);
+        for p in [&mut a, &mut b] {
+            let pos = p.mob_position(launch.id, |v| v[0] >= 416 * 32).await?;
+            assert!(pos[1] > launch.pos[1] && pos[2] == launch.pos[2]);
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Seeker").await?;
+        let mut b = join(&game, "Scribe").await?;
+        let eye = a.object(72, 0).await?;
+        let seen = b.object(72, 0).await?;
+        assert_eq!(eye.id, seen.id);
+        assert!(eye.pos[0] > launch.pos[0]);
+        for p in [&mut a, &mut b] {
+            let end = p.mob_position(eye.id, |v| v[0] >= 427 * 32 + 15).await?;
+            assert!(end[1] >= launch.pos[1] + 7 * 32 && end[2] == launch.pos[2]);
+            p.wait_destroyed(eye.id).await?;
+        }
+        // Both see the same terminal event, whether this particular eye breaks or drops.
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+        }
+        let shattered = a.effects.iter().any(|(kind, _)| *kind == 2003);
+        assert_eq!(shattered, b.effects.iter().any(|(kind, _)| *kind == 2003));
+        if !shattered {
+            let (item, stack) = a.drop_of_kind(381).await?;
+            assert_eq!(stack, (381, 1, 0));
+            assert_eq!(b.drop_of_kind(381).await?.0, item);
+        }
+        for x in 416..=445 {
+            a.step([f64::from(x) + 0.5, 110., -448.5], true).await?;
+            b.step([f64::from(x) - 0.5, 110., -447.5], true).await?;
+        }
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            p.objects.clear();
+            assert_eq!(p.at(447, 27, -451).id, 120);
+        }
+        a.use_face(-1, 255, -1, 255).await?;
+        let next = a.object(72, 0).await?;
+        assert_eq!(b.object(72, 0).await?.id, next.id);
+        for p in [&mut a, &mut b] {
+            let lower = p
+                .mob_position(next.id, |v| v[1] <= next.pos[1] - 7 * 32)
+                .await?;
+            assert!((lower[0] - 447 * 32 - 16).abs() < 8);
+            p.wait_destroyed(next.id).await?;
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        let (_, state) = w.player("seeker")?.unwrap();
+        // Walking under a returned Eye may collect it on the way to the second throw.
+        let remaining: i16 = state
+            .slots
+            .iter()
+            .flatten()
+            .filter(|s| s.id == 381)
+            .map(|s| i16::from(s.count))
+            .sum();
+        assert!(remaining <= i16::from(!shattered));
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_saved_eyes_finish_once_and_the_returned_item_can_be_collected() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            // Materialize the flat chunk, then supply two reproducible in-flight Anvil records.
+            w.fixture_blocks(&[(BlockPos { x: 11, y: 3, z: 8 }, 1, 0)])?;
+            super::environment::supplies(&w, "watcher", [8.5, 4., 8.5], &[])?;
+            super::environment::supplies(&w, "catcher", [9.5, 4., 8.5], &[])?;
+        }
+        let path = dir.path().join("region/r.0.0.mca");
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path)?;
+        let mut region = fastanvil::Region::from_stream(file)?;
+        let mut chunk: Value = fastnbt::from_bytes(&region.read_chunk(0, 0)?.unwrap())?;
+        let Value::Compound(root) = &mut chunk else {
+            unreachable!()
+        };
+        let Some(Value::Compound(level)) = root.get_mut("Level") else {
+            unreachable!()
+        };
+        let Value::List(entities) = level
+            .entry("Entities".to_owned())
+            .or_insert(Value::List(vec![]))
+        else {
+            unreachable!()
+        };
+        for (key, x, returns) in [(91, 12.5, 1), (92, 6.5, 0)] {
+            let pos = Value::List([x, 5.5, 8.5].map(Value::Double).to_vec());
+            entities.push(Value::Compound(std::collections::HashMap::from([
+                ("id".into(), Value::String("EyeOfEnderSignal".into())),
+                ("Pos".into(), pos.clone()),
+                ("KousakaOrigin".into(), pos.clone()),
+                ("KousakaTarget".into(), pos),
+                ("KousakaEyeKey".into(), Value::Long(key)),
+                ("KousakaAge".into(), Value::Short(15)),
+                ("KousakaReturn".into(), Value::Byte(returns)),
+            ])));
+        }
+        region.write_chunk(0, 0, &fastnbt::to_bytes(&chunk)?)?;
+        drop(region);
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Catcher").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut returned = None;
+        for p in [&mut a, &mut b] {
+            while p.objects.iter().filter(|o| o.kind == 72).count() < 2 {
+                p.packet(0x17).await?;
+                p.read_object().await?;
+            }
+            let ids = p
+                .objects
+                .iter()
+                .filter(|o| o.kind == 72)
+                .map(|o| o.id)
+                .collect::<Vec<_>>();
+            for id in ids {
+                p.wait_destroyed(id).await?;
+            }
+            assert!(p.effects.contains(&(2003, [6, 5, 8])));
+            let (id, stack) = p.drop_of_kind(381).await?;
+            assert_eq!(stack, (381, 1, 0));
+            assert_eq!(*returned.get_or_insert(id), id);
+        }
+        a.step([12.5, 4., 8.5], true).await?;
+        for p in [&mut a, &mut b] {
+            p.collected(returned.unwrap(), 1).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Catcher").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(a.hotbar, 381);
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(p.objects.is_empty());
+            assert!(p.observed_drops(381).await?.is_empty());
+        }
+        game.stop().await
+    })
+    .await?
+}

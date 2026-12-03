@@ -33,7 +33,7 @@ fn sides(p: BlockPos) -> impl Iterator<Item = BlockPos> {
 }
 
 impl World {
-    fn bucket_hit(&mut self, pose: &Pose, scoop: bool) -> Result<Option<(BlockPos, u8)>> {
+    pub(super) fn item_ray(&mut self, pose: &Pose, scoop: bool) -> Result<Option<(BlockPos, u8)>> {
         let [yaw, pitch] = pose.look.map(|v| f64::from(v).to_radians());
         let dir = [
             -yaw.sin() * pitch.cos(),
@@ -99,7 +99,7 @@ impl World {
             return Ok(Updates::default());
         };
         let bucket = item.id;
-        let Some((hit, face)) = self.bucket_hit(pose, bucket == 325)? else {
+        let Some((hit, face)) = self.item_ray(pose, bucket == 325)? else {
             return Ok(Updates::default());
         };
         let (change, replacement) = if bucket == 325 {

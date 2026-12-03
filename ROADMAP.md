@@ -13,7 +13,7 @@
 
 ## Current priorities
 
-Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Next steps include thrown-eye navigation, travel into the End, more room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
+Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Thrown eyes now guide players toward eligible strongholds, including after a save during flight. Next steps include travel into the End, more room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
 
 Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Continue with spread through combustible blocks, ignition from nearby lava, fire resistance, armor and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
 

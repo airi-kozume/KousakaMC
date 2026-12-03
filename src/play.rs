@@ -246,6 +246,10 @@ impl Game {
                 Err(e) => eprintln!("Mob reactions: {e}"),
             }
         }
+        match world.step_eyes(ticks.max(0) as u32) {
+            Ok(events) => self.mob_events(&mut world, events),
+            Err(e) => eprintln!("Eye of Ender tick: {e}"),
+        }
         match world.step_projectiles(ticks.max(0) as u32, &positions) {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Projectile tick: {e}"),
@@ -480,7 +484,11 @@ impl Game {
                 && action.in_reach
                 && world.load(p.column())?
                 && world.block(p).0 == 26;
-            let mut updates = if face == Some(255) {
+            let mut updates = if face == Some(255)
+                && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
+            {
+                world.cast_eye(&pose, &name, &mut inv, selected)?
+            } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
                 Default::default()
@@ -1188,7 +1196,7 @@ async fn play_loop(
                 if face == 255
                     && !inventory.slots[selected]
                         .as_ref()
-                        .is_some_and(|i| matches!(i.id, 325..=327))
+                        .is_some_and(|i| matches!(i.id, 325..=327 | 381))
                 {
                     if !game.creative {
                         survival.eat(inventory, selected);

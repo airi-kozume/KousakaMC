@@ -1,6 +1,7 @@
 //! Anvil world storage, streaming and simulation.
 mod chest;
 pub use chest::Container;
+mod eye;
 mod fire;
 mod fluid;
 mod furnace;
@@ -292,6 +293,7 @@ pub struct World {
     next_drop_id: i32,
     next_mob_id: i32,
     projectiles: Vec<mob::Projectile>,
+    eyes: HashMap<i32, eye::Eye>,
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     mob_targets: HashMap<i32, i32>,
@@ -435,6 +437,7 @@ impl World {
             next_drop_id: -2,
             next_mob_id: 1 << 30,
             projectiles: Vec::new(),
+            eyes: HashMap::new(),
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             mob_targets: HashMap::new(),
@@ -610,6 +613,7 @@ impl World {
                 self.save_batch([&self.columns[&old]])?;
                 self.dirty_timers.remove(&old);
             }
+            self.forget_eyes(old);
             self.columns.remove(&old);
             self.ground.remove(&old);
             self.mob_columns.remove(&old);
@@ -621,6 +625,7 @@ impl World {
         if !self.ground.contains_key(&key) {
             self.index_ground(key, &chunk.level)?;
         }
+        self.index_eyes(key, &chunk.level);
         self.index_mobs(key, &mut chunk.level)?;
         self.resident.push_back(key);
         self.columns.insert(key, chunk);

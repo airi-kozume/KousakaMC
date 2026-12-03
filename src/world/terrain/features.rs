@@ -15,7 +15,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaRavines")]
     pub(super) ravines: i8,
     #[serde(default, rename = "KousakaStrongholds")]
-    pub(super) strongholds: i8,
+    pub(in crate::world) strongholds: i8,
 }
 
 impl Features {

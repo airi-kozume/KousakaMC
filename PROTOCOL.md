@@ -88,3 +88,7 @@ Packet 1C carries an i32 entity ID followed by three signed big-endian i16 veloc
 ## End portal frames
 
 On the original server, the placement directions sampled at yaw 0, 90, 180 and 270 degrees produced frame metadata 2, 3, 0 and 1 respectively. A block-targeted Eye of Ender use sets bit 4 of frame block 120. Two clients saw block 119 fill the three-by-three interior when the last frame was filled. The saved portal contains one native tile named `Airportal` per interior block. A silverfish cage announces species 60 in packet 84. [Reference and multiplayer evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
+
+## Thrown Eyes of Ender
+
+Item 381 uses a face-255 air action. Original-server observers received object spawn 17 with type 72, data zero and no appended velocity shorts. Subsequent 1C velocity packets and movement updates carried the flight. Despawn used 1D. The observers saw effect 1002 at launch and either a loose eye item or shatter effect 2003 at the endpoint. The native saved entity name is `EyeOfEnderSignal`. [Flight measurements](COMPATIBILITY.md#following-eyes-of-ender)

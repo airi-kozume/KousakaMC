@@ -810,6 +810,7 @@ impl Peer {
         } else {
             None
         };
+        self.movement.insert(id, pos);
         self.objects.push(WireObject {
             id,
             kind,
@@ -1027,5 +1028,15 @@ impl Peer {
             self.animations
                 .push((self.socket.read_i32().await?, self.socket.read_u8().await?));
         }
+    }
+}
+
+impl Peer {
+    pub(super) async fn wait_destroyed(&mut self, entity: i32) -> Result<()> {
+        while !self.removed.contains(&entity) {
+            self.packet(0x1d).await?;
+            self.removed.push(self.socket.read_i32().await?);
+        }
+        Ok(())
     }
 }

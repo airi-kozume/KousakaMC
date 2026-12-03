@@ -60,6 +60,8 @@ class ReferencePlayer:
         self.mobs = {}
         self.births = {}
         self.objects = {}
+        self.destroyed = {}
+        self.object_times = {}
         self.explosions = []
         self.trace_entity = None
         self.hurt_motion = []
@@ -130,7 +132,7 @@ class ReferencePlayer:
         if self.packet_trace is not None:
             self.packet_trace.append(packet)
         sizes = {5: 10, 6: 12, 26: 18,
-                 29: 4, 30: 4,
+                 30: 4,
                  43: 8, 50: 9, 54: 12, 200: 5, 202: 4}
         if packet==255:
             raise ConnectionError(self.text())
@@ -182,10 +184,15 @@ class ReferencePlayer:
             self.status[eid] = status
             if eid == self.trace_entity:
                 self.hurt_motion.append(("status", status))
+        elif packet == 29:
+            entity, = self.unpack(">i")
+            self.destroyed[entity] = time.monotonic()
         elif packet == 23:
             eid, kind, x, y, z, owner = self.unpack(">iBiiii")
             velocity = self.unpack(">hhh") if owner > 0 else None
             self.objects[eid] = kind, owner, (x, y, z), velocity
+            self.entity_positions[eid] = (x, y, z)
+            self.object_times[eid] = time.monotonic()
         elif packet == 60:
             x, y, z, strength, count = self.unpack(">dddfi")
             assert 0 <= count <= 65536
@@ -1553,6 +1560,46 @@ def frame_trial(port,player):
     finally:watcher.close()
 
 
+def eye_trial(port, player):
+    """Record three Survival throws and what a second player actually receives."""
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        for peer in (player, observer):
+            peer.wait(lambda: peer.position is not None)
+        player.select(381, count=6)
+        player.send(bytes([3]) + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        for attempt in range(3):
+            player.pump(.2)
+            known = set(player.objects)
+            before = set(observer.drops)
+            effects = len(observer.effects)
+            player.use((-1, 255, -1), 255, 381)
+            player.wait(lambda: any(i not in known and v[0] == 72 for i, v in player.objects.items()))
+            entity = next(i for i, v in player.objects.items() if i not in known and v[0] == 72)
+            observer.wait(lambda: entity in observer.objects)
+            for peer in (player, observer):
+                peer.trace_entity = entity
+                peer.movement_samples.clear()
+                peer.hurt_motion.clear()
+            start = player.objects[entity][2]
+            for peer in (player, observer):
+                peer.wait(lambda: entity in peer.destroyed, seconds=12)
+                assert peer.objects[entity][1] == 0 and peer.movement_samples
+            observer.pump(.25)
+            delta = tuple((a - b) / 32 for a, b in zip(player.entity_positions[entity], start))
+            velocity = [v for kind, v in player.hurt_motion if kind == "velocity"]
+            life = player.destroyed[entity] - player.object_times[entity]
+            returned = [v for i, v in observer.drops.items() if i not in before and v[0][0] == 381]
+            broke = any(f[0] == 2003 for f in observer.effects[effects:])
+            assert bool(returned) != broke, (returned, observer.effects[effects:])
+            print("Original eye", attempt + 1, "start", start, "displacement", delta,
+                  "lifetime", round(life, 2), "velocity samples", velocity,
+                  "returned" if returned else "shattered", flush=True)
+    finally:
+        observer.close()
+
+
 def stronghold_trial(port, player, center):
     x, y, z = center
     player.wait(lambda: player.position is not None)
@@ -1644,6 +1691,7 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
     mode.add_argument("--ravine", type=Path, metavar="WORLD", help="sample a tall cave cross section from two clients")
@@ -1673,15 +1721,15 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold, world / "world")
-        if options.dungeon or options.ravine or options.stronghold:
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes, world / "world")
+        if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(options.water).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold)).lower()}\nspawn-npcs=false\n")
@@ -1698,7 +1746,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.frames:
+                    if options.eyes:
+                        eye_trial(port, player)
+                    elif options.frames:
                         frame_trial(port, player)
                     elif options.stronghold:
                         stronghold_trial(port, player, tuple(options.cage))
