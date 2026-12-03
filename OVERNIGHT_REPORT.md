@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, enchanted melee weapons
+
+Revision `b650a7c` went live at 09:27 Eastern. Melee material damage, Sharpness, Smite, Bane, Knockback, Fire Aspect and common Looting drops now affect play. Two original players supplied damage, velocity and loot comparisons. A genuine client visibly ignited a cow, saw the blue hit particles and collected four steak and three leather. [Duel, hunting, restart and original-server evidence](COMPATIBILITY.md#enchanted-melee-weapons)
+
+All 153 tests passed in Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. The three deployed saves matched their stopped backups and Windows confirmed all three listening services with Ely.by authentication. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. A genuine-client check is to hunt a spider and a zombie with the same Smite sword, then compare the visible hit particles. [Deployment and regression evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-melee/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-melee-o0LHTTH0)
+
 ## December 3, Nether wart reference correction
 
 The original-server comparison had staged both gardens in dimension 0. After checking the dimension on each login, two observers saw 67 of 1,024 wart plants advance in the Nether over 45 seconds. Rejoining showed 69. The identical Overworld garden had zero changes. This confirms the dimension rule already running on Kousaka. [Corrected trials](COMPATIBILITY.md#nether-fortresses-and-wart)
