@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, drinking and dairy
+
+Revision `76c9acf` went live at 08:04 Eastern with drinking and dairy from `3ee6376`. A genuine Survival client drank Speed II and Fire Resistance, saw both timers and cleared them with milk. Network players exercised those effects across reconnects and restarts, dueled with strength and weakness, treated poison, and filled buckets and bowls from cows and mooshrooms. On the original server, milk ended fire resistance and immediately exposed a player standing in lava to four points of damage. [Potion and dairy evidence](COMPATIBILITY.md#drinking-milk-and-potion-effects)
+
+All 133 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. An earlier hunting replay stalled after the pig died. The spotter now identifies the dropped experience orb and watches the hunter walk over and collect it. The three saves matched their stopped backups. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.68:25567**. To try it, brew sugar into an awkward potion, drink it, open the inventory to see Speed, then use an empty bucket on a cow and drink the milk. [Verification and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-potionsfix/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-potionsfix-3rHyUCzX)
+
 ## December 3, brewing stands
 
 Revision `108d284` went live at 07:45 Eastern. Two Survival players crafted a stand and glass bottles, filled them from a water source and brewed three healing potions together across a restart. A genuine 1.2.5 client watched the stand brew and identified the finished awkward potion. The original server completed a Kousaka-saved batch and supplied comparison results for 29 three-bottle batches. Drinking and thrown potion effects are in development. [Brewing observations and screenshots](COMPATIBILITY.md#brewing)
