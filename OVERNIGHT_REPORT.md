@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, End crystals
+
+Revision `65626b7` went live at 05:56 Eastern. New End columns can generate obsidian pillars with a crystal burning on a bedrock cap. Two Creative climbers observed a single shared blast and returned after restart to inspect which blocks survived. A Survival climber died in the blast while the distant observer stayed unharmed. The original 1.2.5 server loaded both its own pillar and a copy of Kousaka’s pillar. Two players witnessed the same explosion on each. The original reported −60 health on a lethal hit in this trial. Kousaka reports zero. [Crystal gameplay and comparison](COMPATIBILITY.md#end-pillars-and-crystals)
+
+All 102 tests passed on Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. The stopped backups matched all three live world directories. Windows localhost and LAN forwarding reached the Ely.by deployment. Use **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the LAN for generated Survival. The house remains on **25565**. A genuine-client test can inspect the crystal and its flame from Creative flight in a disposable End. [Verification logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-crystals/certified) · [Stopped world backup](/home/peridot/kousaka-backups/pre-crystals-FqjVuBn3)
+
 ## December 3, travel into the End
 
 Revision `92e0e95` went live at 05:45 Eastern. The generated Survival server at **127.0.0.1:25567** on Windows or **192.168.68.68:25567** on the LAN now takes players through a completed stronghold portal. A genuine 1.2.5 client stepped onto the obsidian arrival platform and returned there after a clean restart with its stack of glass. The Creative house remains on port **25565**. [Graphical entry and reconnect](COMPATIBILITY.md#the-end)
