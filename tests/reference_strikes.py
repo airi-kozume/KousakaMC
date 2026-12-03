@@ -1,0 +1,83 @@
+"""Move a Survival attacker through the rising and falling halves of a jump."""
+
+import struct
+import time
+
+
+def begin(actor, witness, x, z, movement):
+    actor.grounded = True
+    actor.move(x, 4.0, z)
+    actor.pump(0.12)
+    actor.animations.clear()
+    witness.animations.clear()
+    if movement in ("sprint", "sprint-fall", "stop"):
+        actor.send(bytes([19]) + struct.pack(">iB", actor.entity, 4))
+        witness.wait(lambda: witness.flags.get(actor.entity, 0) & 8)
+        if movement == "stop":
+            actor.send(bytes([19]) + struct.pack(">iB", actor.entity, 5))
+            witness.wait(lambda: not witness.flags.get(actor.entity, 0) & 8)
+    if movement in ("ascending", "falling", "sprint-fall"):
+        actor.grounded = False
+        heights = [4.42, 4.75, 5.0, 5.15, 5.20]
+        if movement != "ascending":
+            heights.extend([5.12, 4.96])
+        for height in heights:
+            actor.send(
+                bytes([11]) + struct.pack(">ddddB", x, height, height + 1.62, z, 0)
+            )
+            time.sleep(0.05)
+
+
+def check(actor, witness, victim, movement):
+    critical = movement in ("falling", "sprint-fall")
+    for peer in (actor, witness):
+        if critical:
+            peer.wait(lambda: (victim, 6) in peer.animations)
+        else:
+            assert (victim, 6) not in peer.animations
+    if movement in ("sprint", "sprint-fall"):
+        witness.wait(lambda: not witness.flags.get(actor.entity, 0) & 8)
+    print(
+        "movement",
+        movement,
+        "actor",
+        actor.entity,
+        "target",
+        victim,
+        "final sprint flag",
+        witness.flags.get(actor.entity, 0) & 8,
+        flush=True,
+    )
+    actor.grounded = True
+
+
+def retry(actor, target, attack):
+    """Hit during the target's hurt interval, then retry and compare sprint state."""
+    actor.send(attack)
+    target.wait(lambda: target.health and target.health[0] < 20)
+    previous = target.health[0]
+    actor.send(bytes([19]) + struct.pack(">iB", actor.entity, 4) + attack)
+    target.pump(0.3)
+    print(
+        "protected target",
+        target.health,
+        "sprint",
+        target.flags.get(actor.entity, 0),
+        "flag history",
+        target.flag_events,
+        flush=True,
+    )
+    assert target.health[0] == previous
+    target.pump(0.45)
+    actor.send(attack)
+    target.wait(lambda: target.health[0] < previous)
+    target.pump(0.15)
+    print(
+        "second hit",
+        target.health,
+        "sprint",
+        target.flags.get(actor.entity, 0),
+        "motion",
+        target.hurt_motion,
+        flush=True,
+    )

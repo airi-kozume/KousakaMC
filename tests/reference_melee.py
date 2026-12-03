@@ -2,8 +2,10 @@
 import struct
 import time
 
+import reference_strikes
 
-def duel(port,actor,string,rounds,effect):
+
+def duel(port,actor,string,rounds,effect,movement=None):
     target=type(actor)(port,"Watcher")
     command=lambda s:actor.send(bytes([3])+string(s))
     try:
@@ -25,12 +27,24 @@ def duel(port,actor,string,rounds,effect):
             target.hurt_motion.clear()
             target.health_events.clear()
             target.flag_events.clear()
+            if movement == "timing":
+                delay = (0., .025, .05, .075, .1, .2)[i % 6]
+                print("seconds since target moved",delay,flush=True)
+                time.sleep(delay)
+            if movement == "retry":
+                reference_strikes.retry(actor,target,bytes([7])+struct.pack(">iiB",actor.entity,target.entity,1))
+                return
+            if movement and movement != "timing":
+                reference_strikes.begin(actor,target,x+.5,z+.5,movement)
             actor.send(bytes([7])+struct.pack(">iiB",actor.entity,target.entity,1))
             target.wait(lambda:target.health_events and target.health_events[-1][1]<20)
             hp=target.health_events[-1][1]
             target.pump(.16)
             actor.pump(.1)
             print("Strike",i,"damage",20-hp,"motion",target.hurt_motion,"flags",target.flag_events,"animations",actor.animations[-4:],target.animations[-4:],flush=True)
+            if movement:
+                reference_strikes.check(actor,target,target.entity,movement)
+                actor.move(x+.5,4.,z+.5)
             if effect==20:
                 target.pump(9.0)
                 print("Burn",target.health_events,"flags",target.flag_events,"animations",actor.animations[-4:],target.animations[-4:],flush=True)
@@ -48,7 +62,7 @@ def duel(port,actor,string,rounds,effect):
         target.close()
 
 
-def hunt(port, actor, string, species, rounds, once):
+def hunt(port, actor, string, species, rounds, once, movement=None):
     """Both clients watch each numbered egg, strike and roll of dropped items."""
     watcher = type(actor)(port, "Watcher")
     command = lambda line: actor.send(bytes([3]) + string(line))
@@ -75,6 +89,8 @@ def hunt(port, actor, string, species, rounds, once):
             for swing in range(40):
                 px,py,pz = (v/32 for v in watcher.mobs[mob][1])
                 actor.move(px,py,pz-2.)
+                if movement:
+                    reference_strikes.begin(actor,watcher,px,pz-2.,movement)
                 for peer in (actor,watcher):
                     peer.status.pop(mob,None)
                 actor.send(bytes([7])+struct.pack(">iiB",actor.entity,mob,1))
@@ -82,6 +98,8 @@ def hunt(port, actor, string, species, rounds, once):
                     peer.wait(lambda: peer.status.get(mob) in (2,3))
                 watcher.pump(.18)
                 actor.pump(.1)
+                if movement:
+                    reference_strikes.check(actor,watcher,mob,movement)
                 if once or watcher.status[mob] == 3:break
                 watcher.pump(.46)
             print("Encounter",encounter,"species",species,"swings",swing+1,"status",watcher.status[mob],
