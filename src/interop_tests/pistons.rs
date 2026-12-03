@@ -498,7 +498,8 @@ async fn players_toss_wool_down_in_front_of_a_piston_and_recover_it_in_the_next_
         face(&mut a, 90.).await?;
         place(&mut a, 33, [14, 3, 9], 1).await?;
         place(&mut a, 69, [14, 3, 10], 1).await?;
-        b.travel([15.5, 5., 9.5], true).await?;
+        // Leave room for the random sideways drift of a tossed item to keep it in both strokes.
+        b.travel([15.25, 5., 9.5], true).await?;
         b.select(35, 11).await?;
         let mut look = vec![12];
         look.extend(0f32.to_be_bytes());
@@ -512,6 +513,7 @@ async fn players_toss_wool_down_in_front_of_a_piston_and_recover_it_in_the_next_
         tokio::time::sleep(Duration::from_millis(2100)).await;
         a.fence().await?;
         let before = a.movement[&item.0];
+        eprintln!("Wool settled at {before:?} before extension");
         assert_eq!(before[1], 132);
         a.use_face(14, 4, 10, 1).await?;
         let after = a.mob_position(item.0, |pos| pos[0] >= 16 * 32).await?;

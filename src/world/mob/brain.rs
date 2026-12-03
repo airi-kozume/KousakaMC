@@ -24,8 +24,9 @@ impl World {
             return false;
         }
         let [w, h, _] = mob.half_size();
-        for cx in (x - w).floor() as i32..=(x + w).floor() as i32 {
-            for cz in (z - w).floor() as i32..=(z + w).floor() as i32 {
+        // A face exactly at the next cell boundary occupies no area in that cell.
+        for cx in (x - w + 1e-9).floor() as i32..=(x + w - 1e-9).floor() as i32 {
+            for cz in (z - w + 1e-9).floor() as i32..=(z + w - 1e-9).floor() as i32 {
                 let feet = BlockPos {
                     x: cx,
                     y: y.floor() as u8,
