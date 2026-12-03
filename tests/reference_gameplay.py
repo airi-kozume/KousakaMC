@@ -1954,6 +1954,7 @@ def main():
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
+    mode.add_argument("--brewing", action="store_true")
     mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--fire", action="store_true")
@@ -2041,6 +2042,9 @@ def main():
                     if options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
+                    elif options.brewing:
+                        import reference_brewing
+                        reference_brewing.run(port,player,string)
                     elif options.archery:
                         import reference_archery as bows
                         if options.archery == "shots": bows.bow_trial(port,player,string)
