@@ -1,5 +1,6 @@
 //! The Overworld owns the native rain and thunder clocks. Each has its own duration.
 mod lightning;
+mod winter;
 use super::{BlockPos, Column, Dimension, Tags, World, random::Draw};
 use fastnbt::Value;
 
@@ -51,6 +52,7 @@ pub(crate) struct Weather {
     thunder: Cycle,
     draw: Draw,
     last_tick: i64,
+    winter: winter::Winter,
     flashes: Vec<(i32, [i32; 3])>,
 }
 
@@ -61,6 +63,7 @@ impl Weather {
             thunder: Cycle::load(tags, "thundering", "thunderTime"),
             draw: Draw(super::random::seed()?),
             last_tick: 0,
+            winter: winter::Winter::default(),
             flashes: Vec::new(),
         })
     }

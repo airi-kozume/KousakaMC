@@ -317,6 +317,7 @@ impl Game {
         let positions = self.living_players();
         let mut world = self.world.lock().unwrap();
         self.sync_weather(&mut world, clock);
+        let day = self.age.load(std::sync::atomic::Ordering::Relaxed);
         if self.dimension == Dimension::Overworld {
             match world.lightning_ticks(ticks, &positions) {
                 Ok(events) => self.mob_events(&mut world, events),
@@ -336,6 +337,14 @@ impl Game {
             }
             Err(e) => eprintln!("{step} tick: {e}"),
         };
+        if self.dimension == Dimension::Overworld {
+            let winter = world.winter_ticks(
+                ticks,
+                &positions,
+                day as u64 ^ (clock as u64).rotate_left(32),
+            );
+            publish("Winter", world.revision, winter);
+        }
         match world.step_vehicles(ticks.max(0) as u32, &positions) {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Vehicle tick: {e}"),
@@ -408,7 +417,6 @@ impl Game {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Projectile tick: {e}"),
         }
-        let day = self.age.load(std::sync::atomic::Ordering::Relaxed);
         if furnace_ticks > 0
             && let Err(e) = world.populate(
                 &positions,
@@ -561,6 +569,21 @@ impl Game {
         }
         Ok(())
     }
+    #[cfg(test)]
+    pub(crate) fn replay_winter(&self, ticks: i32, seed: u64) -> Result<()> {
+        let players = self.living_players();
+        let mut world = self.world.lock().unwrap();
+        for (key, packet) in world.winter_ticks(ticks, &players, seed)?.changes {
+            let _ = self.events.send(Event {
+                exclude: None,
+                only: None,
+                column: Some((key, world.revision)),
+                data: packet.into(),
+            });
+        }
+        Ok(())
+    }
+
     #[cfg(test)]
     pub(crate) fn replay_lightning(&self, seed: u64) -> Result<()> {
         let players = self.living_players();

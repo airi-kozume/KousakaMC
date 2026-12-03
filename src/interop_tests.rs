@@ -135,6 +135,7 @@ mod survival;
 mod tnt;
 mod trains;
 mod weather;
+mod winter;
 use peer::*;
 
 #[tokio::test]

@@ -69,6 +69,11 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn replay_winter(&self, ticks: i32, seed: u64) -> Result<()> {
+        self.game.replay_winter(ticks, seed)
+    }
+
+    #[cfg(test)]
     pub(crate) fn replay_lightning(&self, seed: u64) -> Result<()> {
         self.game.replay_lightning(seed)
     }

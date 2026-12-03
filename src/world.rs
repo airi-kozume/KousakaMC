@@ -627,6 +627,15 @@ impl World {
             .join("region")
             .join(format!("r.{}.{}.mca", cx.div_euclid(32), cz.div_euclid(32)))
     }
+    fn saved_column(&self, key: Coord) -> Result<Option<Vec<u8>>> {
+        let path = self.region(key);
+        Ok(if let Some(file) = self.read_region(&path)? {
+            Region::from_stream(file)?
+                .read_chunk(key.0.rem_euclid(32) as usize, key.1.rem_euclid(32) as usize)?
+        } else {
+            None
+        })
+    }
     pub(crate) fn load(&mut self, key: Coord) -> Result<bool> {
         if self.columns.contains_key(&key) {
             if self.resident.back() != Some(&key) {
@@ -635,13 +644,7 @@ impl World {
             }
             return Ok(true);
         }
-        let path = self.region(key);
-        let data = if let Some(file) = self.read_region(&path)? {
-            Region::from_stream(file)?
-                .read_chunk(key.0.rem_euclid(32) as usize, key.1.rem_euclid(32) as usize)?
-        } else {
-            None
-        };
+        let data = self.saved_column(key)?;
         let mut chunk = if let Some(bytes) = data {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
             chunk.level.validate()?;

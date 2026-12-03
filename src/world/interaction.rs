@@ -778,7 +778,11 @@ impl World {
             let (old_id, old_meta) = next.level.read(pos);
             let same_liquid = super::fluid::family(old_id).is_some()
                 && super::fluid::family(old_id) == super::fluid::family(id.into());
-            if !same_liquid && old_id != u16::from(id) {
+            // A thin snow layer admits sky light like air. Water and ice have
+            // the same opacity and emission. A winter tick can send a block
+            // change without rebuilding and transmitting the neighboring columns.
+            let same_winter_light = matches!((old_id, id), (0, 78) | (8 | 9, 79));
+            if !same_liquid && !same_winter_light && old_id != u16::from(id) {
                 lighting.insert(key);
             }
             if (old_id != u16::from(id) && !same_liquid) || old_meta != meta {

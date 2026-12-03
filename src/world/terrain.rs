@@ -47,7 +47,7 @@ impl Terrain {
             tz,
         )
     }
-    fn surface(self, x: i32, z: i32) -> (i32, i8) {
+    pub(super) fn surface(self, x: i32, z: i32) -> (i32, i8) {
         let land = self.noise(x, z, 192, 1);
         let ridges = self.noise(x, z, 120, 2).max(0.);
         let hill = ridges * (land + 0.6).clamp(0., 1.);
