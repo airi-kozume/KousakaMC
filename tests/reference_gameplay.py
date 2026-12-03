@@ -1631,7 +1631,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0.):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1645,9 +1645,9 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
-        if xp_level and name=="QA":
-            total=sum(7 + 7*level//2 for level in range(xp_level))
-            fields+=named(3,"XpLevel",struct.pack(">i",xp_level))+named(3,"XpTotal",struct.pack(">i",total))+named(5,"XpP",struct.pack(">f",0.))
+        if (xp_level or xp_progress) and name=="QA":
+            total=sum(7 + 7*level//2 for level in range(xp_level)) + int(xp_progress*(7+7*xp_level//2))
+            fields+=named(3,"XpLevel",struct.pack(">i",xp_level))+named(3,"XpTotal",struct.pack(">i",total))+named(5,"XpP",struct.pack(">f",xp_progress))
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
 
 
@@ -1994,6 +1994,17 @@ def main():
     mode.add_argument("--splash-flight", type=int, help="save a throw before impact")
     args.add_argument("--potion-creative", action="store_true", help="drink or throw in Creative")
     args.add_argument("--export-potion", type=Path, help="save the stopped potion trial in a new directory")
+    args.add_argument("--enchant-rounds", type=int, default=1)
+    args.add_argument("--enchant-level", type=int, default=60)
+    args.add_argument("--enchant-creative", action="store_true")
+    args.add_argument("--enchant-progress", type=float, default=0.)
+    args.add_argument("--enchant-import", type=Path)
+    args.add_argument("--enchant-mining", action="store_true")
+    args.add_argument("--enchant-shift", action="store_true")
+    args.add_argument("--enchant-slot-check", action="store_true")
+    args.add_argument("--enchant-recipes", action="store_true")
+    args.add_argument("--enchant-close", action="store_true")
+    args.add_argument("--export-enchant", type=Path)
     args.add_argument("--enchant-samples", type=int, default=1)
     args.add_argument("--enchant-blocked", action="store_true")
     mode.add_argument("--enchant", nargs=3, type=int, metavar=("ITEM","SHELVES","CHOICE"))
@@ -2027,6 +2038,10 @@ def main():
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
+    if options.export_enchant and (not options.enchant or options.export_enchant.exists()):
+        args.error("--export-enchant requires an enchanting trial and a new destination")
+    if not 1<=options.enchant_rounds<=9 or not 1<=options.enchant_samples<=256 or not 0<=options.enchant_level<=1000:
+        args.error("enchant trials allow 1–9 rounds, 1–256 samples and level 0–1000")
     if options.export_potion and (options.export_potion.exists() or (options.drink is None and options.splash is None and options.splash_flight is None and options.splash_mob is None)):
         args.error("--export-potion requires a potion trial and a new destination")
     if options.export_brew and (not (options.brewing or options.brew_matrix) or options.export_brew.exists()):
@@ -2041,8 +2056,9 @@ def main():
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
         if options.enchant:
+            if options.enchant_import: shutil.copytree(options.enchant_import,world/"world")
             (world/"world").mkdir(exist_ok=True)
-            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),xp_level=60)
+            stage_visitors(world/"world",(9,4,9) if options.enchant_import else (1032,4,1032),offsets=(.5,2.5),xp_level=options.enchant_level,xp_progress=options.enchant_progress)
         if options.splash_resume:
             shutil.copytree(options.splash_resume,world/"world")
         if options.splash_flight is not None or options.splash_resume:
@@ -2127,7 +2143,10 @@ def main():
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
                     elif options.enchant:
                         import reference_enchanting
-                        reference_enchanting.trial(port,player,string,*options.enchant, options.enchant_samples, options.enchant_blocked)
+                        if options.enchant_import: reference_enchanting.inspect_chest(port, player, string)
+                        elif options.enchant_mining: reference_enchanting.mining(port, player, string)
+                        elif options.enchant_recipes: reference_enchanting.recipes(port, player)
+                        else: reference_enchanting.trial(port, player, string, *options.enchant, options)
                     elif options.brew_bottles:
                         import reference_brewing
                         reference_brewing.bottles(port, player, string)
@@ -2224,6 +2243,8 @@ def main():
                         proc.wait()
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
+            if options.export_enchant:
+                shutil.copytree(world/"world",options.export_enchant)
             if options.export_potion:
                 shutil.copytree(world / "world", options.export_potion)
             if options.export_nether:

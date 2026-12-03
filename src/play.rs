@@ -1375,6 +1375,36 @@ async fn play_loop(
                 rejected = None;
                 last_click = None;
             }
+            Action::Enchant(w, choice) => {
+                if let Some(window) = &window
+                    && rejected.is_none()
+                    && window.id == w
+                    && window.usable(pose)
+                    && let Container::Enchant(table) = window.container
+                {
+                    let world = game.world.clone();
+                    let mut edited = inventory.clone();
+                    let key = name.to_ascii_lowercase();
+                    let current = *pose;
+                    let creative = game.creative;
+                    if let Some(edited) = tokio::task::spawn_blocking(move || {
+                        world
+                            .lock()
+                            .unwrap()
+                            .enchant(table, &key, &current, &mut edited, choice, creative)
+                            .map(|changed| changed.then_some(edited))
+                    })
+                    .await??
+                    {
+                        *inventory = edited;
+                        let mut packet = inventory.life.xp.packet();
+                        if let Some(contents) = window.snapshot(game, inventory).await? {
+                            packet.extend(contents);
+                        }
+                        send(out, &packet).await?;
+                    }
+                }
+            }
             Action::InventoryClick(click) => {
                 if rejected.is_some() {
                     continue;
@@ -1598,6 +1628,7 @@ async fn play_loop(
                 }
                 if let Some(container) = chest {
                     ground::release_grid(game, *pose, name, inventory).await?;
+                    inventory.enchant_open = matches!(container, Container::Enchant(_));
                     window_id = window_id % 100 + 1;
                     let w = ContainerWindow {
                         id: window_id,

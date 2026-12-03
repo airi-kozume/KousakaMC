@@ -25,12 +25,17 @@ impl ContainerWindow {
             Container::Furnace(_) => (2, "container.furnace"),
             Container::Brewing(_) => (5, "container.brewing"),
             Container::Workbench(_) => (1, "Crafting"),
+            Container::Enchant(_) => (4, "Enchanting"),
             Container::Chest(halves) if halves.len() == 2 => (0, "Large chest"),
             Container::Chest(_) => (0, "Chest"),
         };
         let mut p = vec![0x64, self.id, kind];
         put_string(&mut p, title);
-        p.push((self.container.slots_per_block() * self.container.positions().len()) as u8);
+        p.push(if kind == 4 {
+            9
+        } else {
+            (self.container.slots_per_block() * self.container.positions().len()) as u8
+        });
         p
     }
     pub async fn snapshot(&self, game: &Game, inventory: &PlayerState) -> Result<Option<Vec<u8>>> {
@@ -52,15 +57,19 @@ impl ContainerWindow {
             if matches!(self.container, Container::Workbench(_)) {
                 slots = inventory.bench_contents();
             } else {
+                if matches!(self.container, Container::Enchant(_)) {
+                    slots.push(inventory.enchant_item.clone());
+                }
                 slots.extend_from_slice(&inventory.slots[9..]);
             }
             let mut packet = window_items(id, &slots);
-            if let Some(properties) = state.1 {
-                for (key, value) in properties.into_iter().enumerate() {
-                    packet.extend([0x69, id]);
-                    packet.extend((key as i16).to_be_bytes());
-                    packet.extend(value.to_be_bytes());
-                }
+            let properties = if matches!(self.container, Container::Enchant(_)) {
+                Some(inventory.enchant_costs.to_vec())
+            } else {
+                state.1
+            };
+            if let Some(properties) = properties {
+                append_properties(&mut packet, id, &properties);
             }
             packet
         }))
@@ -100,7 +109,8 @@ impl ContainerWindow {
                     });
                 }
             }
-            if !matches!(container, Container::Workbench(_)) && result.as_ref().is_some_and(|r| r.0)
+            if !matches!(container, Container::Workbench(_) | Container::Enchant(_))
+                && result.as_ref().is_some_and(|r| r.0)
             {
                 let _ = notify.send((container.positions()[0], Some(actor)));
             }
@@ -108,6 +118,20 @@ impl ContainerWindow {
         })
         .await??;
         *inventory = state;
-        Ok(result.map(|(accepted, slots)| (accepted, window_items(self.id, &slots))))
+        Ok(result.map(|(accepted, slots)| {
+            let mut packet = window_items(self.id, &slots);
+            if matches!(self.container, Container::Enchant(_)) {
+                append_properties(&mut packet, self.id, &inventory.enchant_costs);
+            }
+            (accepted, packet)
+        }))
+    }
+}
+
+fn append_properties(out: &mut Vec<u8>, window: u8, properties: &[i16]) {
+    for (key, value) in properties.iter().enumerate() {
+        out.extend([0x69, window]);
+        out.extend((key as i16).to_be_bytes());
+        out.extend(value.to_be_bytes());
     }
 }

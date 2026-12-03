@@ -12,6 +12,7 @@ mod ground;
 pub use furnace::{fuel, smelt};
 use ground::GroundItem;
 pub(crate) use ground::experience::Experience;
+mod enchanting;
 mod interaction;
 mod light;
 mod mining;
@@ -853,6 +854,8 @@ impl World {
             other => anyhow::bail!("unsupported saved player dimension {other}"),
         };
         inv.cursor = record.cursor;
+        inv.enchant_item = record.enchant_item;
+        inv.enchant_open = record.enchant_open;
         inv.bed_spawn = match (record.spawn_x, record.spawn_y, record.spawn_z) {
             (Some(x), Some(y), Some(z))
                 if x.unsigned_abs() < 30_000_000 && z.unsigned_abs() < 30_000_000 =>
@@ -906,6 +909,8 @@ impl World {
             dimension: inventory.dimension as i32,
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
+            enchant_item: inventory.enchant_item.clone(),
+            enchant_open: inventory.enchant_open,
             workbench: inventory.bench_records(),
         };
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
@@ -941,6 +946,10 @@ struct PlayerRecord {
     inventory: Option<Vec<crate::inventory::SavedSlot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cursor: Option<crate::inventory::Item>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    enchant_item: Option<crate::inventory::Item>,
+    #[serde(default)]
+    enchant_open: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     workbench: Vec<crate::inventory::SavedSlot>,
 }

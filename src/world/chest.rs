@@ -13,12 +13,15 @@ pub enum Container {
     Furnace(BlockPos),
     Brewing(BlockPos),
     Workbench(BlockPos),
+    Enchant(BlockPos),
 }
 impl Container {
     pub fn positions(&self) -> &[BlockPos] {
         match self {
             Self::Chest(chest) => chest,
-            Self::Furnace(p) | Self::Brewing(p) | Self::Workbench(p) => std::slice::from_ref(p),
+            Self::Furnace(p) | Self::Brewing(p) | Self::Enchant(p) | Self::Workbench(p) => {
+                std::slice::from_ref(p)
+            }
         }
     }
     pub fn slots_per_block(&self) -> usize {
@@ -27,6 +30,7 @@ impl Container {
             Self::Furnace(_) => 3,
             Self::Brewing(_) => 4,
             Self::Workbench(_) => 9,
+            Self::Enchant(_) => 1,
         }
     }
 }
@@ -87,8 +91,10 @@ impl Column {
             ("x".into(), Value::Int(p.x)),
             ("y".into(), Value::Int(p.y.into())),
             ("z".into(), Value::Int(p.z)),
-            ("Items".into(), Value::List(vec![])),
         ]);
+        if id != "EnchantTable" {
+            t.insert("Items".into(), Value::List(vec![]));
+        }
         if id == "Cauldron" {
             t.insert("BrewTime".into(), Value::Short(0));
         }
@@ -126,6 +132,9 @@ impl World {
 
     pub fn container_items(&mut self, container: &Container) -> Result<Option<Vec<Option<Item>>>> {
         match container {
+            Container::Enchant(p) => {
+                return Ok((self.load(p.column())? && self.block(*p).0 == 116).then(Vec::new));
+            }
             Container::Workbench(p) => {
                 return Ok((self.load(p.column())? && self.block(*p).0 == 58).then(Vec::new));
             }
@@ -174,6 +183,23 @@ impl World {
             }
             return Ok(Some((accepted, inv.bench_contents())));
         }
+        if let Container::Enchant(p) = container {
+            let mut edited = inv.clone();
+            let mut input = [edited.enchant_item.take()];
+            let accepted = edited.container_click(&mut input, click, container);
+            if accepted {
+                edited.enchant_open = true;
+                edited.enchant_item = input[0].take();
+                if edited.enchant_item != inv.enchant_item {
+                    edited.enchant_costs = self.enchant_offers(*p, edited.enchant_item.as_ref())?;
+                }
+                self.save_player(name, pose, &edited)?;
+                *inv = edited;
+            }
+            let mut slots = vec![inv.enchant_item.clone()];
+            slots.extend_from_slice(&inv.slots[9..]);
+            return Ok(Some((accepted, slots)));
+        }
         let count = container.slots_per_block();
         let mut edited = inv.clone();
         let accepted = edited.container_click(&mut slots, click, container);
@@ -192,7 +218,7 @@ impl World {
                             Container::Chest(_) => "Chest",
                             Container::Furnace(_) => "Furnace",
                             Container::Brewing(_) => "Cauldron",
-                            Container::Workbench(_) => unreachable!(),
+                            Container::Workbench(_) | Container::Enchant(_) => unreachable!(),
                         },
                     );
                 }

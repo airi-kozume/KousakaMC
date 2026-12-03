@@ -108,6 +108,12 @@ impl World {
             None if clicked != 0 => {
                 self.remove_block_parts(p, clicked, meta, &mut changes);
             }
+            Some(_) if clicked == 116 => {
+                return Ok(Updates {
+                    container: Some(Container::Enchant(p)),
+                    ..Default::default()
+                });
+            }
             Some(_) if clicked == 58 => {
                 return Ok(Updates {
                     container: Some(Container::Workbench(p)),
@@ -328,7 +334,11 @@ impl World {
                         }
                     }
                 }
-                if let Some(item) = super::mining::harvest(clicked, meta, tool)? {
+                if clicked == 47 {
+                    effects
+                        .drops
+                        .extend((0..3).map(|_| (p, Item::new(340, 1, 0))));
+                } else if let Some(item) = super::mining::harvest(clicked, meta, tool)? {
                     effects.drops.push((p, item));
                 }
                 if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
@@ -665,6 +675,9 @@ impl World {
             }
             if old_id == 52 && id != 52 {
                 next.level.remove_tile_entity(pos);
+            }
+            if id == 116 && old_id != 116 {
+                next.level.new_container(pos, "EnchantTable");
             }
             if id == 117 && old_id != 117 {
                 next.level.new_container(pos, "Cauldron");

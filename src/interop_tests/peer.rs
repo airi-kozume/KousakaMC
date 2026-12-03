@@ -53,6 +53,8 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) slot_tags: HashMap<(u8, i16), Vec<u8>>,
+    pub(super) properties: HashMap<(u8, i16), i16>,
     pub(super) potions: HashMap<(i32, u8), (u8, i16)>,
     pub(super) orbs: HashMap<i32, ([i32; 3], i16)>,
     pub(super) experience: Option<(f32, i16, i16)>,
@@ -174,16 +176,22 @@ impl Peer {
         skip(&mut s, 9).await?;
         let mut hotbar = -1;
         let mut hotbar_damage = 0;
+        let mut slot_tags = HashMap::new();
         for slot in 0..45 {
             assert_eq!(s.read_u8().await?, 0x67);
             assert_eq!(s.read_u8().await?, 0);
             assert_eq!(s.read_i16().await?, slot);
-            let item = read_stack(&mut s).await?;
+            let (item, tag) = wire_stack(&mut s).await?;
+            if let Some(tag) = tag {
+                slot_tags.insert((0, slot), tag);
+            }
             if slot == 36 {
                 (hotbar, hotbar_damage) = item.map_or((-1, 0), |s| (s.0, s.2));
             }
         }
         let mut peer = Self {
+            slot_tags,
+            properties: HashMap::new(),
             objects: vec![],
             potions: HashMap::new(),
             experience: None,
@@ -297,8 +305,9 @@ impl Peer {
                     skip(&mut self.socket, 41).await?;
                 }
                 0x67 => {
-                    skip(&mut self.socket, 3).await?;
-                    read_stack(&mut self.socket).await?;
+                    let w = self.socket.read_u8().await?;
+                    let slot = self.socket.read_i16().await?;
+                    self.read_slot(w, slot).await?;
                 }
                 0x15 => {
                     let drop = self.read_drop().await?;
@@ -308,7 +317,7 @@ impl Peer {
                     .collections
                     .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
                 0x65 => skip(&mut self.socket, 1).await?,
-                0x69 => skip(&mut self.socket, 5).await?,
+                0x69 => self.read_property().await?,
                 4 => skip(&mut self.socket, 8).await?,
                 0x14 => {
                     skip(&mut self.socket, 4).await?;
@@ -316,10 +325,10 @@ impl Peer {
                     skip(&mut self.socket, 16).await?;
                 }
                 0x68 => {
-                    let _ = self.socket.read_u8().await?;
+                    let w = self.socket.read_u8().await?;
                     let n = self.socket.read_u16().await?;
-                    for _ in 0..n {
-                        read_stack(&mut self.socket).await?;
+                    for slot in 0..n {
+                        self.read_slot(w, slot as i16).await?;
                     }
                 }
                 5 => skip(&mut self.socket, 10).await?,
@@ -624,21 +633,43 @@ fn tagged(id: i16) -> bool {
     matches!(id,256..=259|261|267..=279|283..=286|290..=294|298..=317|346|359)
 }
 pub(super) async fn read_stack(s: &mut TcpStream) -> Result<Stack> {
+    Ok(wire_stack(s).await?.0)
+}
+async fn wire_stack(s: &mut TcpStream) -> Result<(Stack, Option<Vec<u8>>)> {
     let id = s.read_i16().await?;
     if id < 0 {
-        return Ok(None);
+        return Ok((None, None));
     }
     let n = s.read_i8().await?;
     let damage = s.read_i16().await?;
+    let mut tag = None;
     if tagged(id) {
         let size = s.read_i16().await?;
-        if size > 0 {
-            skip(s, size as usize).await?;
+        if size >= 0 {
+            let mut payload = vec![0; size as usize];
+            s.read_exact(&mut payload).await?;
+            tag = Some(payload);
         }
     }
-    Ok(Some((id, n, damage)))
+    Ok((Some((id, n, damage)), tag))
 }
 impl Peer {
+    pub(super) async fn read_property(&mut self) -> Result<()> {
+        let w = self.socket.read_u8().await?;
+        let key = self.socket.read_i16().await?;
+        let value = self.socket.read_i16().await?;
+        self.properties.insert((w, key), value);
+        Ok(())
+    }
+    async fn read_slot(&mut self, w: u8, slot: i16) -> Result<Stack> {
+        let (stack, tag) = wire_stack(&mut self.socket).await?;
+        if let Some(tag) = tag {
+            self.slot_tags.insert((w, slot), tag);
+        } else {
+            self.slot_tags.remove(&(w, slot));
+        }
+        Ok(stack)
+    }
     pub(super) async fn click(
         &mut self,
         window: u8,
@@ -661,7 +692,12 @@ impl Peer {
             p.push(n as u8);
             p.extend(m.to_be_bytes());
             if tagged(id) {
-                p.extend((-1i16).to_be_bytes());
+                if let Some(tag) = self.slot_tags.get(&(window, slot)) {
+                    p.extend((tag.len() as i16).to_be_bytes());
+                    p.extend(tag);
+                } else {
+                    p.extend((-1i16).to_be_bytes());
+                }
             }
         } else {
             p.extend((-1i16).to_be_bytes());
@@ -676,15 +712,15 @@ impl Peer {
         self.packet(0x67).await?;
         assert_eq!(self.socket.read_u8().await?, 255);
         assert_eq!(self.socket.read_i16().await?, -1);
-        Ok((accepted, contents, read_stack(&mut self.socket).await?))
+        Ok((accepted, contents, self.read_slot(255, -1).await?))
     }
     pub(super) async fn contents(&mut self, window: u8) -> Result<Vec<Stack>> {
         assert_eq!(self.socket.read_u8().await?, window);
         let len = self.socket.read_u16().await?;
         assert!(len < 100);
         let mut items = Vec::new();
-        for _ in 0..len {
-            items.push(read_stack(&mut self.socket).await?);
+        for slot in 0..len {
+            items.push(self.read_slot(window, slot as i16).await?);
         }
         Ok(items)
     }

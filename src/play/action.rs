@@ -16,6 +16,7 @@ pub(super) enum Action {
     Select(i16),
     Creative(i16, Option<Item>),
     InventoryClick(Click),
+    Enchant(u8, u8),
     Acknowledge(u8, i16, bool),
     Sign(BlockPos, [String; 4]),
     Respawn,
@@ -106,6 +107,7 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             let slot = r.read_i16().await?;
             Action::Creative(slot, read_item(r).await?)
         }
+        0x6c => Action::Enchant(r.read_u8().await?, r.read_u8().await?),
         0x65 => Action::Close(r.read_u8().await?),
         0x66 => {
             let window = r.read_u8().await?;
@@ -144,7 +146,6 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
                 0x12 => 5,
 
                 0xca => 4,
-                0x6c => 2,
                 _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
             };
             r.read_exact(&mut [0; 9][..n]).await?;

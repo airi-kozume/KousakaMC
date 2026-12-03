@@ -10,7 +10,8 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
         1 | 47 | 98 | 109 => 1.5,
         4 | 5 | 17 | 43 | 44 | 53 | 67 | 85 | 107 | 108 | 112 | 113 | 114 => 2.,
         14..=16 | 21 | 22 | 41 | 42 | 56 | 57 | 64 | 73 | 74 | 121 => 3.,
-        52 => 5.,
+        49 => 50.,
+        52 | 116 => 5.,
         48 => 2.,
         23 | 61 | 62 => 3.5,
         24 | 35 | 100 | 99 => 0.8,
@@ -25,7 +26,7 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
     let pick = matches!(tool, 270 | 274 | 257 | 278 | 285);
     let axe = matches!(tool, 271 | 275 | 258 | 279 | 286);
     let shovel = matches!(tool, 269 | 273 | 256 | 277 | 284);
-    let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|52|56|57|61|62|67|70|73|74|98|108|109|112..=114|117|121);
+    let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|98|108|109|112..=114|116|117|121);
     let effective = rock && pick
         || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107)
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
@@ -55,6 +56,7 @@ fn can_harvest(id: u16, tool: i16) -> bool {
         _ => 0,
     };
     match id {
+        49 => tier == 4,
         14 | 41 | 56 | 57 | 73 | 74 => tier >= 3,
         15 | 21 | 22 | 42 => tier >= 2,
         1
@@ -74,6 +76,7 @@ fn can_harvest(id: u16, tool: i16) -> bool {
         | 108
         | 109
         | 112..=114
+        | 116
         | 117
         | 121 => tier >= 1,
         _ => true,
@@ -101,6 +104,7 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
         }));
     }
     let (item, damage) = match id {
+        49 | 116 => (id, 0),
         117 => (379, 0),
         59 => (if meta == 7 { 296 } else { 295 }, 0),
         18 if tool == 359 => (18, meta & 3),

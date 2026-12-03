@@ -219,6 +219,7 @@ impl PlayerState {
             return false;
         }
         let furnace = matches!(container, crate::world::Container::Furnace(_));
+        let enchanting = matches!(container, crate::world::Container::Enchant(_));
         let brewing = matches!(container, crate::world::Container::Brewing(_));
         let on_chest = n < chest.len();
         let slot = if on_chest {
@@ -226,10 +227,24 @@ impl PlayerState {
         } else {
             &mut self.slots[9 + n - chest.len()]
         };
+        if enchanting && c.shift && !on_chest {
+            return c.predicted.is_none();
+        }
         if !same(slot, &c.predicted) {
             return false;
         }
         if !c.shift {
+            if enchanting
+                && on_chest
+                && let Some(item) = &self.cursor
+            {
+                if slot.is_none() {
+                    return transfer(&mut self.cursor, slot, 1);
+                }
+                if item.count != 1 || slot.as_ref().is_some_and(|other| other.compatible(item)) {
+                    return true;
+                }
+            }
             if brewing
                 && on_chest
                 && let Some(item) = &self.cursor

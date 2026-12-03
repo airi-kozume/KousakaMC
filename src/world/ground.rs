@@ -241,12 +241,23 @@ impl World {
         self.drop_stacks(pose, Some((name, inv)), vec![item], true, 0)
     }
     pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut PlayerState) -> Result<()> {
-        if inv.bench.iter().all(Option::is_none) {
+        if !inv.enchant_open && inv.enchant_item.is_none() && inv.bench.iter().all(Option::is_none)
+        {
             return Ok(());
         }
         let mut edited = inv.clone();
-        let items = edited.bench.iter_mut().filter_map(Option::take).collect();
-        self.drop_stacks(pose, Some((name, &edited)), items, true, 0)?;
+        let mut items: Vec<_> = edited.bench.iter_mut().filter_map(Option::take).collect();
+        if edited.enchant_open {
+            items.extend(edited.cursor.take());
+        }
+        edited.enchant_open = false;
+        items.extend(edited.enchant_item.take());
+        edited.enchant_costs = [0; 3];
+        if items.is_empty() {
+            self.save_player(name, pose, &edited)?;
+        } else {
+            self.drop_stacks(pose, Some((name, &edited)), items, true, 0)?;
+        }
         *inv = edited;
         Ok(())
     }
@@ -260,6 +271,9 @@ impl World {
             .collect();
         items.extend(next.bench.iter_mut().filter_map(Option::take));
         items.extend(next.cursor.take());
+        items.extend(next.enchant_item.take());
+        next.enchant_open = false;
+        next.enchant_costs = [0; 3];
         next.update_result();
         let xp = next.life.xp.level.saturating_mul(7).min(100);
         next.life.xp = Default::default();

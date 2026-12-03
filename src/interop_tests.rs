@@ -99,6 +99,7 @@ mod brewing;
 mod courtyard;
 mod dimensions;
 mod dragon;
+mod enchanting;
 mod encounters;
 mod experience;
 mod items;

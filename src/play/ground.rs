@@ -22,7 +22,10 @@ pub(super) async fn release_grid(
     name: &str,
     inventory: &mut PlayerState,
 ) -> Result<()> {
-    if inventory.bench.iter().all(Option::is_none) {
+    if !inventory.enchant_open
+        && inventory.enchant_item.is_none()
+        && inventory.bench.iter().all(Option::is_none)
+    {
         return Ok(());
     }
     let world = game.world.clone();
