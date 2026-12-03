@@ -81,6 +81,7 @@ struct Avatar {
     name: String,
     pose: Pose,
     moved: bool,
+    last_position: Option<Instant>,
     alive: bool,
     hits: tokio::sync::mpsc::Sender<life::Hit>,
     splashes: tokio::sync::mpsc::Sender<SplashHit>,
@@ -1017,6 +1018,7 @@ pub async fn run(
                 name: username,
                 pose,
                 moved: false,
+                last_position: None,
                 alive: inventory.life.health > 0,
                 hits,
                 splashes,
@@ -1124,6 +1126,7 @@ async fn play_loop(
     let mut rejected = None;
     let mut last_click = None;
     let mut mining: Option<Mining> = None;
+    let mut pending_strike: Option<tokio::sync::oneshot::Receiver<bool>> = None;
     let mut timer = time::interval_at(
         Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
@@ -1137,12 +1140,20 @@ async fn play_loop(
         let read = action(input);
         tokio::pin!(read);
         let incoming = loop {
+            let awaiting_hit = pending_strike.is_some();
             tokio::select! {
                 _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(None);}
                 reason = async { kicked.wait_for(|v|v.is_some()).await.map(|r|r.as_ref().unwrap().clone()) } => {
                     send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
-                v=&mut read => break v?,
+                v=&mut read, if !awaiting_hit => break v?,
+                accepted=async {pending_strike.as_mut().unwrap().await.unwrap_or(false)}, if awaiting_hit => {
+                    pending_strike = None;
+                    if accepted {
+                        let packet = game.finish_melee(id, inventory, selected);
+                        if !packet.is_empty() { send(out, &packet).await?; }
+                    }
+                }
                 Ok(())=displaced.changed()=>{
                     let shifted=game.avatars.lock().unwrap()[&id].pose;
                     if shifted.column() != pose.column()
@@ -1179,7 +1190,7 @@ async fn play_loop(
                     let packet=survival.receive_splash(game,inventory,id,name,*pose,dose).await?;
                     if !packet.is_empty(){send(out,&packet).await?;}
                 }
-                Some(hit)=damage.recv()=>{
+                Some(mut hit)=damage.recv()=>{
                     if credits {continue;}
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
@@ -1188,8 +1199,10 @@ async fn play_loop(
                     let fresh = ignite && inventory.life.fire<=0;
                     if ignite {inventory.life.fire=inventory.life.fire.max(hit.weapon.fire);}
                     let mut packet=survival.damage(game,id,name,*pose,inventory,hit.damage).await?;
-                    if !packet.is_empty() && hit.weapon.magic {
-                        let effect=crate::protocol::animation(id,7);game.player_event(id,effect.clone());packet.extend(effect);
+                    if let Some(receipt)=hit.receipt.take() { let _=receipt.send(!packet.is_empty()); }
+                    if !packet.is_empty() {
+                        let effect=hit.weapon.particles(id);
+                        if !effect.is_empty() { game.player_event(id,effect.clone());packet.extend(effect); }
                     }
                     if fresh && inventory.life.health>0 && let Some(flags)=game.set_flag(id,1,true){packet.extend(flags);}
                     if !packet.is_empty() && inventory.life.health>0 {
@@ -1415,8 +1428,30 @@ async fn play_loop(
                     }
                 }
             }
+            Action::Sprint(on) => {
+                if let Some(flags) = game.set_flag(id, 8, on) {
+                    send(out, &flags).await?;
+                }
+            }
             Action::Attack(target) => {
-                let strike = MeleeStrike::from_hand(inventory, selected, *pose);
+                let (sprinting, riding) = {
+                    let avatars = game.avatars.lock().unwrap();
+                    let a = &avatars[&id];
+                    (a.flags & 8 != 0, a.riding.is_some())
+                };
+                let critical = if target >= 0
+                    && survival.fall > 0.
+                    && !survival.grounded
+                    && !riding
+                    && inventory.potency(15) == 0
+                {
+                    let contact = game.contact(*pose).await?;
+                    !contact.wet && !contact.climbing
+                } else {
+                    false
+                };
+                let strike =
+                    MeleeStrike::from_hand(inventory, selected, *pose, sprinting, critical);
                 let hit = if target < 0 {
                     let state = game.clone();
                     let pos = pose.pos;
@@ -1438,23 +1473,19 @@ async fn play_loop(
                 } else if target >= (1 << 30) {
                     mob::attack(game, *pose, name, target, strike).await?
                 } else {
-                    game.attack(
+                    pending_strike = game.attack(
                         id,
                         target,
                         strike.damage_against(0)?,
                         strike.impact_against(0),
-                    )
+                    );
+                    false
                 };
-                if hit && !game.creative {
-                    if crate::world::wear_in_combat(&mut inventory.slots[selected]) {
-                        send(
-                            out,
-                            &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
-                        )
-                        .await?;
-                        game.equip(id, inventory, selected);
+                if hit {
+                    let packet = game.finish_melee(id, inventory, selected);
+                    if !packet.is_empty() {
+                        send(out, &packet).await?;
                     }
-                    inventory.life.exert(0.3);
                 }
             }
             Action::Move(pos, look, grounded)
@@ -1480,46 +1511,54 @@ async fn play_loop(
                         send(out, &packets).await?;
                         *view = next;
                     }
-                    if !game.creative {
-                        if !grounded {
-                            survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
-                        }
-                        if survival.fall > 0. && game.contact(candidate).await?.wet {
+                    if pos.is_some() {
+                        game.avatars
+                            .lock()
+                            .unwrap()
+                            .get_mut(&id)
+                            .unwrap()
+                            .last_position = Some(Instant::now());
+                    }
+                    if !grounded {
+                        survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                    }
+                    if survival.fall > 0.
+                        && (grounded && game.creative || game.contact(candidate).await?.wet)
+                    {
+                        survival.fall = 0.;
+                    }
+                    if !game.creative
+                        && grounded
+                        && survival.fall > 0.0
+                        && candidate.pos[1] >= 1.
+                        && candidate.pos[1] <= 256.
+                    {
+                        let floor = BlockPos {
+                            x: candidate.pos[0].floor() as i32,
+                            y: (candidate.pos[1] - 0.01).floor() as u8,
+                            z: candidate.pos[2].floor() as i32,
+                        };
+                        let floor_id = game.material(floor, candidate, None).await?.map(|v| v.0);
+                        if matches!(floor_id, Some(8 | 9)) {
                             survival.fall = 0.;
-                        }
-                        if grounded
-                            && survival.fall > 0.0
-                            && candidate.pos[1] >= 1.
-                            && candidate.pos[1] <= 256.
-                        {
-                            let floor = BlockPos {
-                                x: candidate.pos[0].floor() as i32,
-                                y: (candidate.pos[1] - 0.01).floor() as u8,
-                                z: candidate.pos[2].floor() as i32,
-                            };
-                            let floor_id =
-                                game.material(floor, candidate, None).await?.map(|v| v.0);
-                            if matches!(floor_id, Some(8 | 9)) {
-                                survival.fall = 0.;
-                            } else if floor_id.is_some_and(|id| {
-                                !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 59 | 69 | 75..=77)
-                            }) {
-                                let hit = (survival.fall - 3.).ceil() as i16;
-                                survival.fall = 0.;
-                                if hit > 0 {
-                                    let packet = survival
-                                        .damage(
-                                            game,
-                                            id,
-                                            name,
-                                            candidate,
-                                            inventory,
-                                            Cause::Fall.hit(hit),
-                                        )
-                                        .await?;
-                                    if !packet.is_empty() {
-                                        send(out, &packet).await?;
-                                    }
+                        } else if floor_id.is_some_and(|id| {
+                            !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 59 | 69 | 75..=77)
+                        }) {
+                            let hit = (survival.fall - 3.).ceil() as i16;
+                            survival.fall = 0.;
+                            if hit > 0 {
+                                let packet = survival
+                                    .damage(
+                                        game,
+                                        id,
+                                        name,
+                                        candidate,
+                                        inventory,
+                                        Cause::Fall.hit(hit),
+                                    )
+                                    .await?;
+                                if !packet.is_empty() {
+                                    send(out, &packet).await?;
                                 }
                             }
                         }

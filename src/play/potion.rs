@@ -210,6 +210,7 @@ impl Survival {
                     && let Some(source) = splash.source
                 {
                     let hit = super::Hit {
+                        receipt: None,
                         damage: super::Cause::Magic.hit(-n),
                         source,
                         impulse: None,

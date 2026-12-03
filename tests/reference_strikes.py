@@ -4,7 +4,28 @@ import struct
 import time
 
 
+def prepare(builder, x, z, movement):
+    if movement not in ("water-fall", "ladder-fall"):
+        return
+    builder.wait(lambda: builder.block((x, 3, z)) is not None)
+    if movement == "ladder-fall":
+        builder.select(1)
+        builder.use((x - 1, 3, z), 1, 1)
+        builder.wait(lambda: builder.block((x - 1, 4, z))[0] == 1)
+        builder.select(65)
+        builder.use((x - 1, 4, z), 5, 65)
+        block = 65
+    else:
+        builder.select(9)
+        builder.use((x, 3, z), 1, 9)
+        block = 9
+    builder.wait(lambda: builder.block((x, 4, z))[0] == block)
+    print("Attacker feet block", (x, 4, z), builder.block((x, 4, z)), flush=True)
+
+
 def begin(actor, witness, x, z, movement):
+    if movement == "flight-fall":
+        actor.send(bytes([0xca, 1, 1, 1, 1]))
     if movement == "blind-fall":
         actor.wait(
             lambda: any(row[:2] == (actor.entity, 15) for row in actor.potion_events)
@@ -20,11 +41,13 @@ def begin(actor, witness, x, z, movement):
         if movement == "stop":
             actor.send(bytes([19]) + struct.pack(">iB", actor.entity, 5))
             witness.wait(lambda: not witness.flags.get(actor.entity, 0) & 8)
-    if movement in ("ascending", "falling", "sprint-fall", "blind-fall"):
+    if movement in ("ascending", "falling", "sprint-fall", "blind-fall", "water-fall", "ladder-fall", "flight-fall"):
         actor.grounded = False
         heights = [4.42, 4.75, 5.0, 5.15, 5.20]
         if movement != "ascending":
             heights.extend([5.12, 4.96])
+            if movement in ("water-fall", "ladder-fall"):
+                heights.extend([4.7, 4.4, 4.2])
         for height in heights:
             actor.send(
                 bytes([11]) + struct.pack(">ddddB", x, height, height + 1.62, z, 0)
@@ -33,7 +56,7 @@ def begin(actor, witness, x, z, movement):
 
 
 def check(actor, witness, victim, movement):
-    critical = movement in ("falling", "sprint-fall")
+    critical = movement in ("falling", "sprint-fall", "flight-fall")
     for peer in (actor, witness):
         if critical:
             peer.wait(lambda: (victim, 6) in peer.animations)

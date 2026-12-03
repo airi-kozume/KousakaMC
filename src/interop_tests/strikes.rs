@@ -1,0 +1,282 @@
+//! Movement-conditioned melee, with the attacker, target and referee on separate TCP connections.
+use super::{
+    enchanted_tools::{equip, tool},
+    *,
+};
+use crate::{config::Mode, play::Effect, world::World};
+use fastnbt::Value;
+
+const ATTACKER: [f64; 3] = [8.5, 4., 6.5];
+const VICTIM: [f64; 3] = [8.5, 4., 8.5];
+
+fn arena(dir: &Path, item: i16, enchantments: &[(i16, i16)]) -> Result<()> {
+    let w = World::open_mode(dir, Some(Mode::Survival))?;
+    equip(&w, "runner", ATTACKER, vec![tool(item, enchantments)?])?;
+    equip(&w, "partner", VICTIM, vec![tool(280, &[])?])?;
+    let (pose, mut state) = w.player("partner")?.unwrap();
+    state.life.food = 16;
+    w.save_player("partner", &pose, &state)?;
+    equip(&w, "witness", [11.5, 4., 8.5], vec![])
+}
+
+async fn sprint(actor: &mut Peer, on: bool) -> Result<()> {
+    let mut packet = vec![0x13];
+    packet.extend(actor.entity.to_be_bytes());
+    packet.push(if on { 4 } else { 5 });
+    actor.socket.write_all(&packet).await?;
+    actor.field(actor.entity, 0, if on { 8 } else { 0 }).await
+}
+
+async fn jump(actor: &mut Peer, descending: bool) -> Result<()> {
+    let [x, y, z] = actor.pos;
+    for dy in [0.42, 0.75, 1., 1.15, 1.2] {
+        actor.step([x, y + dy, z], false).await?;
+    }
+    if descending {
+        for dy in [1.12, 0.96, 0.7, 0.4, 0.2] {
+            actor.step([x, y + dy, z], false).await?;
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn sprint_survives_an_immune_hit_then_both_duelists_can_attack_at_once() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        arena(dir.path(), 267, &[])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Partner").await?;
+        b.step(VICTIM, true).await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        sprint(&mut a, true).await?;
+        b.field(a.entity, 0, 8).await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        c.field(a.entity, 0, 8).await?;
+        sprint(&mut a, false).await?;
+        c.field(a.entity, 0, 0).await?;
+        a.attack(b.entity).await?;
+        assert_eq!(b.health().await?.0, 14);
+        assert_eq!(b.velocity(b.entity).await?, [0, 2201, 1747]);
+        assert_eq!(a.velocity(b.entity).await?, [0, 2201, 1747]);
+        sprint(&mut a, true).await?;
+        a.attack(b.entity).await?;
+        a.fence().await?;
+        c.fence().await?;
+        assert_eq!(c.fields[&a.entity][&0], 8);
+        b.fence().await?;
+        assert_eq!(b.vitals.unwrap().0, 14);
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        let (attacker, victim) = (a.entity, b.entity);
+        tokio::try_join!(a.attack(victim), b.attack(attacker))?;
+        assert_eq!(b.health().await?.0, 8);
+        assert_eq!(a.health().await?.0, 19);
+        assert_eq!(c.velocity(victim).await?, [0, 2201, 1747]);
+        for player in [&mut a, &mut b, &mut c] {
+            assert_eq!(player.velocity(victim).await?, [0, 2985, 3931]);
+            player.field(attacker, 0, 0).await?;
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        let runner = w.player("runner")?.unwrap().1;
+        assert_eq!(runner.slots[36].as_ref().unwrap().damage, 2);
+        assert_eq!(w.player("partner")?.unwrap().1.life.health, 8);
+        drop(w);
+        let game = Running::start(dir.path()).await?;
+        let b = Peer::join(game.addr, "Partner").await?;
+        assert_eq!(b.vitals.unwrap().0, 8);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn opposite_halves_of_a_jump_give_different_damage_and_particles_to_three_players()
+-> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        arena(dir.path(), 267, &[])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Partner").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        let target = b.entity;
+        jump(&mut a, false).await?;
+        a.attack(target).await?;
+        assert_eq!(b.health().await?.0, 14);
+        for p in [&mut a, &mut b, &mut c] {
+            p.fence().await?;
+            assert!(!p.animations.contains(&(target, 6)));
+        }
+        a.step(ATTACKER, true).await?;
+        tokio::time::sleep(Duration::from_millis(600)).await;
+        jump(&mut a, true).await?;
+        a.attack(target).await?;
+        let hp = b.health().await?.0;
+        assert!((6..=10).contains(&(14 - hp)));
+        for p in [&mut a, &mut b, &mut c] {
+            p.animation(target, 6).await?;
+        }
+        game.stop().await?;
+        assert_eq!(
+            World::open(dir.path())?
+                .player("partner")?
+                .unwrap()
+                .1
+                .life
+                .health,
+            hp
+        );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn blindness_water_and_a_ladder_prevent_a_descending_critical() -> Result<()> {
+    for surface in ["blind", "water", "ladder"] {
+        timeout(Duration::from_secs(15), async {
+            let dir = tempfile::tempdir()?;
+            arena(dir.path(), 267, &[])?;
+            {
+                let mut w = World::open(dir.path())?;
+                if surface == "blind" {
+                    let (pose, mut a) = w.player("runner")?.unwrap();
+                    a.effects.push(Effect {
+                        id: 15,
+                        amplifier: 0,
+                        duration: 6000,
+                    });
+                    w.save_player("runner", &pose, &a)?;
+                } else {
+                    let block = if surface == "water" { 9 } else { 65 };
+                    w.fixture_blocks(&[
+                        (environment::p(7, 4, 6), 1, 0),
+                        (
+                            environment::p(8, 4, 6),
+                            block,
+                            if block == 65 { 5 } else { 0 },
+                        ),
+                    ])?;
+                }
+            }
+            let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Runner").await?;
+            let mut b = Peer::join(game.addr, "Partner").await?;
+            tokio::time::sleep(Duration::from_millis(3150)).await;
+            if surface == "blind" {
+                a.active_potion(15).await?;
+            }
+            a.step(ATTACKER, true).await?;
+            jump(&mut a, true).await?;
+            a.attack(b.entity).await?;
+            assert_eq!(b.health().await?.0, 14, "{surface}");
+            let target = b.entity;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert!(!p.animations.contains(&(target, 6)), "{surface}");
+            }
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn sprinting_falling_hunter_and_observer_see_pig_recoil_and_both_particles() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        encounters::seed_entities(
+            dir.path(),
+            vec![encounters::native_mob(
+                "Pig",
+                VICTIM,
+                &[("Health", Value::Short(40)), ("OnGround", Value::Byte(1))],
+            )],
+        )?;
+        arena(dir.path(), 267, &[(16, 1)])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        let pig = a.mob().await?;
+        assert_eq!(c.mob().await?.id, pig.id);
+        let pos = pig.pos.map(|n| f64::from(n) / 32.);
+        a.step([pos[0], pos[1], pos[2] - 2.], true).await?;
+        sprint(&mut a, true).await?;
+        c.field(a.entity, 0, 8).await?;
+        jump(&mut a, true).await?;
+        a.attack(pig.id).await?;
+        let hunter = a.entity;
+        let mut observed = None;
+        for p in [&mut a, &mut c] {
+            p.status(pig.id, 2).await?;
+            p.animation(pig.id, 6).await?;
+            p.animation(pig.id, 7).await?;
+            loop {
+                let motion = p.velocity(pig.id).await?;
+                if motion[2] > 6500 {
+                    // The pig may have walked sideways since its initial spawn.
+                    let radial = f64::from(motion[0]).hypot(f64::from(motion[2] - 4000));
+                    assert!((3197.0..=3203.0).contains(&radial), "{motion:?}");
+                    assert_eq!(motion[1], 3686);
+                    if let Some(first) = observed {
+                        assert_eq!(motion, first);
+                    }
+                    observed = Some(motion);
+                    break;
+                }
+            }
+            p.field(hunter, 0, 0).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn creative_flyer_descends_over_a_pen_and_both_players_see_a_critical() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        encounters::seed_entities(
+            dir.path(),
+            vec![encounters::native_mob(
+                "Pig",
+                VICTIM,
+                &[("Health", Value::Short(40)), ("OnGround", Value::Byte(1))],
+            )],
+        )?;
+        let ledge = [8.5, 5., 7.5];
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let walls =
+                [(8, 7), (7, 8), (9, 8), (8, 9)].map(|(x, z)| (environment::p(x, 4, z), 1, 0));
+            w.fixture_blocks(&walls)?;
+            equip(&w, "runner", ledge, vec![tool(267, &[])?])?;
+            equip(&w, "witness", [8.5, 5., 9.5], vec![])?;
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_STRIKE_PEN") {
+                let dest = Path::new(&dest);
+                export_region_fixture(dir.path(), dest)?;
+                let pen = World::open_mode(dest, Some(Mode::Survival))?;
+                let (mut pose, state) = w.player("runner")?.unwrap();
+                pose.look = [0., 65.];
+                pen.save_player("houseprobe", &pose, &state)?;
+            }
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Creative)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        let pig = c.mob().await?;
+        a.travel(ledge, true).await?;
+        jump(&mut a, true).await?;
+        a.attack(pig.id).await?;
+        for p in [&mut a, &mut c] {
+            p.status(pig.id, 2).await?;
+            p.animation(pig.id, 6).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

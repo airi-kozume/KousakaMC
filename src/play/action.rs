@@ -22,6 +22,7 @@ pub(super) enum Action {
     Sign(BlockPos, [String; 4]),
     Respawn,
     LeaveBed,
+    Sprint(bool),
     Close(u8),
     Exit,
     Ignore,
@@ -105,10 +106,11 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         }
         0x13 => {
             let _entity = r.read_i32().await?;
-            if r.read_u8().await? == 3 {
-                Action::LeaveBed
-            } else {
-                Action::Ignore
+            match r.read_u8().await? {
+                3 => Action::LeaveBed,
+                4 => Action::Sprint(true),
+                5 => Action::Sprint(false),
+                _ => Action::Ignore,
             }
         }
         0x10 => Action::Select(r.read_i16().await?),

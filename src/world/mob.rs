@@ -638,9 +638,7 @@ impl World {
             }
             3
         };
-        if weapon.magic {
-            packet.extend(crate::protocol::animation(id, 7));
-        }
+        packet.extend(weapon.particles(id));
         if status == 3 && matches!(mob.kind, 55 | 62) && mob.variant > 1 {
             self.split_slime(mob, key, chunk)?;
         } else {
@@ -880,6 +878,7 @@ impl World {
                             out.hits.push((
                                 id,
                                 crate::play::Hit {
+                                    receipt: None,
                                     damage: crate::play::Cause::Melee.hit(amount),
                                     source: decision.pos,
                                     impulse: None,

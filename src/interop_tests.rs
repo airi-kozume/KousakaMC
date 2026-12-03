@@ -123,6 +123,7 @@ mod rails;
 mod reactions;
 mod redstone;
 mod splash;
+mod strikes;
 mod survival;
 mod tnt;
 mod trains;

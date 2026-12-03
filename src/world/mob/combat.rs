@@ -290,6 +290,7 @@ impl World {
                             out.hits.push((
                                 p.id,
                                 Hit {
+                                    receipt: None,
                                     damage: crate::play::Cause::Projectile.hit(
                                         if let Some(arrow) = &shot.arrow {
                                             let amount = shot.impact_damage()?;
@@ -545,6 +546,7 @@ impl World {
                     hits.push((
                         p.id,
                         Hit {
+                            receipt: None,
                             damage: crate::play::Cause::Blast.hit(amount(impact)),
                             source: center,
                             impulse: Some(diff.map(|v| v * impact / len)),

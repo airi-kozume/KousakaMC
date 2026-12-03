@@ -107,6 +107,7 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
 #[derive(Default)]
 pub(super) struct Contact {
     pub wet: bool,
+    pub climbing: bool,
     pub(super) submerged: bool,
     lava: bool,
     flame: bool,
@@ -141,6 +142,13 @@ impl Game {
                             }
                             10 | 11 if y + 0.001 < surface => contact.lava = true,
                             51 => contact.flame = true,
+                            65 | 106
+                                if cx == x.floor() as i32
+                                    && cy == y.floor() as i32
+                                    && cz == z.floor() as i32 =>
+                            {
+                                contact.climbing = true
+                            }
                             _ => (),
                         }
                     }
@@ -189,9 +197,23 @@ pub(crate) struct WeaponImpact {
     pub looting: u8,
     pub physical: bool,
     pub magic: bool,
+    pub critical: bool,
     pub fire: i16,
 }
+impl WeaponImpact {
+    pub(crate) fn particles(self, target: i32) -> Vec<u8> {
+        let mut packet = Vec::new();
+        if self.critical {
+            packet.extend(crate::protocol::animation(target, 6));
+        }
+        if self.magic {
+            packet.extend(crate::protocol::animation(target, 7));
+        }
+        packet
+    }
+}
 pub(crate) struct Hit {
+    pub receipt: Option<tokio::sync::oneshot::Sender<bool>>,
     pub weapon: WeaponImpact,
     pub damage: Damage,
     pub source: [f64; 3],
@@ -566,13 +588,13 @@ impl Game {
         target: i32,
         amount: i16,
         weapon: WeaponImpact,
-    ) -> bool {
+    ) -> Option<tokio::sync::oneshot::Receiver<bool>> {
         if self.creative || actor == target || amount == 0 {
-            return false;
+            return None;
         }
         let avatars = self.avatars.lock().unwrap();
         let (Some(a), Some(b)) = (avatars.get(&actor), avatars.get(&target)) else {
-            return false;
+            return None;
         };
         if !a.alive
             || !b.alive
@@ -585,17 +607,28 @@ impl Game {
                 .sum::<f64>()
                 >= 36.
         {
-            return false;
+            return None;
         }
+        let (receipt, confirmed) = tokio::sync::oneshot::channel();
         let mut hit = Hit {
+            receipt: Some(receipt),
             damage: Cause::Melee.hit(amount),
             source: a.pose.pos,
             impulse: None,
             weapon,
         };
         let [x, y, z] = hit.velocity(b.pose);
-        hit.impulse = Some([x * 0.546, (y - 0.08) * 0.98, z * 0.546]);
-        b.hits.try_send(hit).is_ok()
+        // A stationary victim has typically undergone one drag step at publication.
+        // The reference applies a second step when the victim has just sent its feet.
+        if b.last_position
+            .is_none_or(|t| t.elapsed() < Duration::from_millis(50))
+        {
+            hit.impulse = Some([x * 0.546, (y - 0.08) * 0.98, z * 0.546]);
+        } else {
+            hit.impulse = Some([x, y, z]);
+        }
+        b.hits.try_send(hit).ok()?;
+        Some(confirmed)
     }
 }
 
@@ -667,6 +700,7 @@ impl Game {
             a.alive = true;
             a.air = next.life.air;
             a.flags = 0;
+            a.last_position = None;
             a.potion_color = 0;
             a.equipment = super::Equipment([(-1, 0); 5]);
             a.seen.clear();

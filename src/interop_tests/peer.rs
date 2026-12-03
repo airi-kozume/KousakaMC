@@ -69,7 +69,7 @@ pub(super) struct Peer {
     pub(super) removed: Vec<i32>,
     drops: Vec<DropSpawn>,
     beds: Vec<(i32, [i32; 3])>,
-    animations: Vec<(i32, u8)>,
+    pub(super) animations: Vec<(i32, u8)>,
     changes: Vec<([i32; 3], u8, u8)>,
     collections: Vec<(i32, i32)>,
     statuses: Vec<(i32, u8)>,

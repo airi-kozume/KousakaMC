@@ -15,6 +15,10 @@ def duel(port,actor,string,rounds,effect,movement=None):
         x,z=actor.position
         actor.move(x+.5,4.,z+.5)
         target.move(x+.5,4.,z+2.5)
+        if movement == "ladder-fall":
+            actor.move(x+2.5, 4., z+.5)
+            actor.pump(.15)
+        reference_strikes.prepare(target,x,z,movement)
         target.trace_entity=target.entity
         actor.trace_entity=target.entity
         command("/gamemode QA 0")
@@ -62,7 +66,7 @@ def duel(port,actor,string,rounds,effect,movement=None):
         target.close()
 
 
-def hunt(port, actor, string, species, rounds, once, movement=None):
+def hunt(port, actor, string, species, rounds, once, movement=None, creative=False):
     """Both clients watch each numbered egg, strike and roll of dropped items."""
     watcher = type(actor)(port, "Watcher")
     command = lambda line: actor.send(bytes([3]) + string(line))
@@ -74,8 +78,9 @@ def hunt(port, actor, string, species, rounds, once, movement=None):
         watcher.move(x+.5, 4., z+.5)
         actor.move(x+.5, 4., z+2.5)
         watcher.select(383, damage=species)
-        command("/gamemode QA 0")
-        actor.wait(lambda: actor.mode == 0)
+        if not creative:
+            command("/gamemode QA 0")
+            actor.wait(lambda: actor.mode == 0)
         for encounter in range(rounds):
             previous = set(watcher.mobs)
             old_drops = set(watcher.drops)

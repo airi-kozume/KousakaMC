@@ -1,5 +1,5 @@
 //! A hand strike takes its damage from the held item and the kind of target.
-use super::{Pose, WeaponImpact};
+use super::{Game, Pose, WeaponImpact};
 use crate::inventory::PlayerState;
 use anyhow::Result;
 
@@ -13,7 +13,13 @@ pub(crate) struct MeleeStrike {
 }
 
 impl MeleeStrike {
-    pub(super) fn from_hand(inventory: &PlayerState, slot: usize, pose: Pose) -> Self {
+    pub(super) fn from_hand(
+        inventory: &PlayerState,
+        slot: usize,
+        pose: Pose,
+        sprinting: bool,
+        falling: bool,
+    ) -> Self {
         let held = inventory.slots[slot].as_ref();
         let base = match held.map_or(0, |i| i.id) {
             276 => 7,
@@ -27,22 +33,24 @@ impl MeleeStrike {
         let [sharp, smite, bane, knockback, fire, looting] =
             held.map_or([0; 6], |i| i.enchantment_levels([16, 17, 18, 19, 20, 21]));
         let yaw = f64::from(pose.look[0]).to_radians();
-        let strength = 0.5 * f64::from(knockback.min(2));
+        let strength = 0.5 * f64::from(knockback.min(2) + i16::from(sprinting));
+        let base = base + 3 * inventory.potency(5) - 2 * inventory.potency(18);
         Self {
-            base: base + 3 * inventory.potency(5) - 2 * inventory.potency(18),
+            base,
             sharpness: sharp.min(5),
             smite: smite.min(5),
             bane: bane.min(5),
             impact: WeaponImpact {
                 push: [
                     -strength * yaw.sin(),
-                    if knockback > 0 { 0.1 } else { 0. },
+                    if strength > 0. { 0.1 } else { 0. },
                     strength * yaw.cos(),
                 ],
                 fire: 80 * fire.min(2),
                 looting: looting.min(3) as u8,
                 physical: true,
                 magic: false,
+                critical: falling && base > 0,
             },
         }
     }
@@ -70,6 +78,35 @@ impl MeleeStrike {
         } else {
             0
         };
-        Ok(self.base.max(0) + bonus)
+        let extra = if self.impact.critical {
+            let roll =
+                getrandom::u32().map_err(|_| anyhow::anyhow!("combat randomness unavailable"))?;
+            (roll % (self.base as u32 / 2 + 2)) as i16
+        } else {
+            0
+        };
+        Ok(self.base.max(0) + extra + bonus)
+    }
+}
+
+impl Game {
+    pub(super) fn finish_melee(
+        &self,
+        actor: i32,
+        inventory: &mut PlayerState,
+        selected: usize,
+    ) -> Vec<u8> {
+        let mut packet = self.set_flag(actor, 8, false).unwrap_or_default();
+        if !self.creative && inventory.life.health > 0 {
+            if crate::world::wear_in_combat(&mut inventory.slots[selected]) {
+                packet.extend(crate::inventory::slot_packet(
+                    selected as i16,
+                    inventory.slots[selected].as_ref(),
+                ));
+                self.equip(actor, inventory, selected);
+            }
+            inventory.life.exert(0.3);
+        }
+        packet
     }
 }

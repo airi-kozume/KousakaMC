@@ -2053,7 +2053,8 @@ def main():
     args.add_argument("--enchant-progress", type=float, default=0.)
     mode.add_argument("--melee-weapon",nargs=3,type=int,metavar=("ITEM","EFFECT","LEVEL"))
     args.add_argument("--melee-rounds",type=int,default=1)
-    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing","blind-fall"))
+    args.add_argument("--melee-creative",action="store_true",help="leave the mob hunter in Creative")
+    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing","blind-fall","water-fall","ladder-fall","flight-fall"))
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
@@ -2307,7 +2308,7 @@ def main():
                             import reference_armor
                             reference_armor.trial(port,player,string,options.melee_rounds,options.armor_trial,options.armor_height,options.dive_tool,options.dive_floating)
                         elif options.melee_mob:
-                            reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once,options.melee_movement)
+                            reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once,options.melee_movement,options.melee_creative)
                         else: reference_melee.duel(port,player,string,options.melee_rounds,options.melee_weapon[1],options.melee_movement)
                     elif options.enchanted_bow:
                         import reference_enchanted_bows
