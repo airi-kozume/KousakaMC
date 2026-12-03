@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, player archery
+
+Revision `027d598` went live at 06:53 Eastern with bows and persistent arrows from `ae88973`. Two players crafted, hunted, recovered missed shots and restarted with an arrow in flight. A genuine 1.2.5 Survival client destroyed a crystal from a firing platform and used one of five arrows. The original server accepted both bow recipes, reproduced the ranged crystal hit and let a player recover an arrow saved by Kousaka. The Windows replay also exposed experience occasionally sinking through grass. A two-player regression covers the fix through restart and collection. [Archery observations](COMPATIBILITY.md#player-archery)
+
+All 115 tests passed in Linux debug, Linux release and native Windows release, plus eight seeded multiplayer scenarios. All three world directories matched their stopped backups. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.68:25567** and Ely.by rejected an unjoined session. The Creative house is on **25565**. [Test and deployment logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-archeryfix/certified) · [Stopped backup](/home/peridot/kousaka-backups/pre-archeryfix-r7yBArmA)
+
 ## December 3, experience from hunting
 
 Revision `ddf0fac` went live at 06:33 Eastern. Adult livestock, hostiles and slimes now release experience after player-credited kills. Two Survival players recovered a spider’s reward after restarting during its death animation. The original server reproduced twelve species’ payouts in one run, including five points from a zombie and ten from a blaze. On both servers sunlight finishing a recently struck zombie paid five points. After six seconds at night, the same final sunlight hit paid zero. The multiplayer replay also uncovered an incorrect fallback when an imported creature omitted its health tag. [Hunting and reference evidence](COMPATIBILITY.md#experience-from-mob-kills)
