@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, rain and thunderstorms
+
+Build `e7c7202` went live at 14:00 Eastern. Rain now begins and clears during play, persists across clean restarts and appears on joining an already wet world. Operators can use `/toggledownfall`. Two players can sleep through a daytime thunderstorm or an ordinary rainy night. A genuine 1.2.5 client showed rain on arrival and clear skies from the same position after the console toggle. The original server reopened a Kousaka wet save. [Weather measurements and screenshots](COMPATIBILITY.md#overworld-weather-and-sleep)
+
+The Windows suite caught a returning test client reaching the server before its first connection had finished logging out. The client now sends the period logout packet and waits for the server to close the connection. All 236 tests subsequently passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer construction runs passed. The three Ely.by servers were empty for deployment and all three saves matched their stopped backups. Windows reached the loopback and host LAN endpoints. An independent physical LAN device remains untested. Generated Survival is **127.0.0.1:25567** on Windows or **192.168.68.68:25567** on the LAN. The Creative house is on **25565** and flat Survival QA is on **25566**. [Release logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-rain/certified) · [World backups](/home/peridot/kousaka-backups/pre-rain-aU5kBgwd)
+
 ## December 3, jukeboxes and skeleton-earned records
 
 Build `9942f5a` went live at 13:43 Eastern. A Survival player can now draw a skeleton's fire through a creeper and recover a music disc. Two original-server players saw one disc apiece from 92 skeleton kills and none from a direct player kill. On Kousaka a second player collected the record, rejoined after a restart and played it for both listeners. All eleven period discs play, jukeboxes preserve their contents, and the original and Kousaka each recovered a record saved by the other. A genuine 1.2.5 client displayed “Now playing: C418 - 13” after reinserting the original's disc. [Record trials and client screenshots](COMPATIBILITY.md#music-discs-and-jukeboxes)
