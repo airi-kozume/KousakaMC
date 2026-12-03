@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, brewing stands
+
+Revision `108d284` went live at 07:45 Eastern. Two Survival players crafted a stand and glass bottles, filled them from a water source and brewed three healing potions together across a restart. A genuine 1.2.5 client watched the stand brew and identified the finished awkward potion. The original server completed a Kousaka-saved batch and supplied comparison results for 29 three-bottle batches. Drinking and thrown potion effects are in development. [Brewing observations and screenshots](COMPATIBILITY.md#brewing)
+
+All 128 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. The Creative house and both Survival saves matched their stopped backups. Generated Survival is **127.0.0.1:25567** from Windows or **192.168.68.68:25567** through the host LAN address. The Creative house is on **25565**. For a client check, put three water bottles and one wart in a stand. After about 20 seconds, hover over a bottle, then add a glistering melon to brew healing potions. [Verification and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-brewing/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-brewing-l4qKoaHn)
+
 ## December 3, Nether fortresses
 
 Revision `5b9ba7c` went live at 07:27 Eastern. New Nether terrain can contain raised bridges, a wart gallery, a lava well and a blaze cage. Two players walked from the garden to the balcony, marked the crossing, observed the same blaze and removed the cage after a restart. The original server spawned a blaze in the exported fortress and accepted both harvesting and replanting its wart. A seeded Kousaka replay grew wart in the Nether. Historical growth timing remains under investigation. [Fortress evidence](COMPATIBILITY.md#nether-fortresses-and-wart)
