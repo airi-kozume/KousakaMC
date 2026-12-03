@@ -484,6 +484,10 @@ impl Game {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
                 Default::default()
+            } else if let Some(result) =
+                world.insert_eye(&action, &pose, &name, &mut inv, selected)?
+            {
+                result
             } else if let Some(result) = world.ignite(&action, &pose, &name, &mut inv, selected)? {
                 result
             } else if let Some(result) = world.tend(&action, &pose, &name, &mut inv, selected)? {

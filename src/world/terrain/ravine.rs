@@ -1,11 +1,7 @@
 //! Narrow, winding Overworld cuts planned in world coordinates.
+use super::features::CELL;
 use super::{Coord, Draw, Terrain};
-use crate::world::World;
-use anyhow::Result;
-use fastanvil::Region;
-use serde::Deserialize;
 
-const CELL: i32 = 8; // 128 blocks. One feature always fits inside its cell.
 pub(super) struct Ravine {
     x: f64,
     z: f64,
@@ -70,52 +66,12 @@ impl Ravine {
     }
 }
 
-#[derive(Deserialize)]
-struct ColumnHeader {
-    #[serde(rename = "Level")]
-    level: FeatureFlags,
-}
-#[derive(Deserialize)]
-struct FeatureFlags {
-    #[serde(default, rename = "KousakaRavines")]
-    ravines: i8,
-}
-
-impl World {
-    /// A cell inherits its first saved column's policy. Old columns have no
-    /// marker. The whole ravine is either present or absent across a save upgrade.
-    pub(in crate::world) fn ravines_enabled(&mut self, key: Coord) -> Result<bool> {
-        let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
-        if let Some(&enabled) = self.ravine_cells.get(&cell) {
-            return Ok(enabled);
-        }
-        let mut enabled = true;
-        if let Some(file) = self.read_region(&self.region(key))? {
-            let mut r = Region::from_stream(file)?;
-            let x = (cell.0 * CELL).rem_euclid(32) as usize;
-            let z = (cell.1 * CELL).rem_euclid(32) as usize;
-            'scan: for dz in 0..CELL as usize {
-                for dx in 0..CELL as usize {
-                    if let Some(data) = r.read_chunk(x + dx, z + dz)? {
-                        enabled = fastnbt::from_bytes::<ColumnHeader>(&data)?.level.ravines == 1;
-                        break 'scan;
-                    }
-                }
-            }
-        }
-        if self.ravine_cells.len() >= 1024 {
-            self.ravine_cells.clear();
-        }
-        self.ravine_cells.insert(cell, enabled);
-        Ok(enabled)
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::config::{Generator, Mode};
     use crate::world::{Chunk, terrain::Terrain};
+    use crate::world::{World, terrain::features::Features};
+    use anyhow::Result;
     #[test]
     fn previously_explored_cell_keeps_old_geometry_after_restart() -> Result<()> {
         let dir = tempfile::tempdir()?;
@@ -130,7 +86,7 @@ mod tests {
                 Generator::Overworld,
                 Some(t.seed),
             )?;
-            let mut legacy = t.generate(neighbor, true, false)?;
+            let mut legacy = t.generate(neighbor, true, Features::LEGACY)?;
             legacy.extra.remove("KousakaRavines");
             w.save_batch([&Chunk {
                 level: legacy,
@@ -139,16 +95,16 @@ mod tests {
         }
         for _ in 0..2 {
             let mut w = World::open(dir.path())?;
-            assert!(!w.ravines_enabled(owner)?);
+            assert!(w.terrain_features(owner)?.ravines == 0);
             w.load(owner)?;
             let stored = &w.columns[&owner];
             assert_eq!(
                 stored.level.packet()?,
-                t.generate(owner, true, false)?.packet()?
+                t.generate(owner, true, Features::LEGACY)?.packet()?
             );
             assert_ne!(stored.level.packet()?, t.column(owner)?.packet()?);
             w.save_batch([stored])?;
-            assert!(w.ravines_enabled((12, -20))?);
+            assert!(w.terrain_features((12, -20))?.ravines == 1);
         }
         Ok(())
     }

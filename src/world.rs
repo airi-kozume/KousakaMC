@@ -16,6 +16,7 @@ pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
 pub(crate) use mob::{Mob, MobEvents, MobPlayer};
 mod plants;
+mod portal;
 mod random;
 mod sign;
 mod storage;
@@ -306,7 +307,7 @@ pub struct World {
     flat: bool,
     terrain: Option<terrain::Terrain>,
     new_terrain: HashSet<Coord>,
-    ravine_cells: HashMap<Coord, bool>,
+    feature_cells: HashMap<Coord, terrain::Features>,
     pub creative: bool,
     level: Value,
     pub revision: u64,
@@ -447,7 +448,7 @@ impl World {
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
             new_terrain: Default::default(),
-            ravine_cells: Default::default(),
+            feature_cells: Default::default(),
             terrain: match data.get("KousakaTerrainVersion") {
                 None => None,
                 Some(Value::Int(1))
@@ -572,10 +573,10 @@ impl World {
 
             chunk
         } else if let Some(terrain) = self.terrain {
-            let ravines = self.ravines_enabled(key)?;
+            let features = self.terrain_features(key)?;
             self.new_terrain.insert(key);
             Chunk {
-                level: terrain.generate(key, true, ravines)?,
+                level: terrain.generate(key, true, features)?,
                 extra: Tags::new(),
             }
         } else if self.flat {

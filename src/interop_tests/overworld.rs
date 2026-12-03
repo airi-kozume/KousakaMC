@@ -631,3 +631,312 @@ async fn traverse_a_ravine_light_its_floor_and_return_after_restart() -> Result<
     })
     .await?
 }
+
+#[tokio::test]
+async fn stronghold_library_to_twelve_eyes_and_a_persisted_end_portal() -> Result<()> {
+    timeout(Duration::from_secs(85), async {
+        let dir = tempfile::tempdir()?;
+        // The first independently seeded site is close to both an X and a Z chunk edge.
+        let (x, y, z) = (447_i32, 27_u8, -449_i32);
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, dx) in [("seeker", -1.5), ("scribe", 1.5)] {
+                let mut inv = PlayerState::empty();
+                inv.slots[36] = Some(Item::new(381, 12, 0));
+                if name == "seeker" {
+                    inv.slots[36] = Some(Item::new(381, 11, 0));
+                    inv.slots[38] = Some(Item::new(369, 1, 0));
+                    inv.slots[39] = Some(Item::new(368, 1, 0));
+                }
+                w.save_player(
+                    name,
+                    &Pose {
+                        pos: [f64::from(x) + dx, f64::from(y), f64::from(z) + 28.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_STRONGHOLD_FIXTURE") {
+                w.view(
+                    1,
+                    (x.div_euclid(16), z.div_euclid(16)),
+                    2,
+                    &Default::default(),
+                )?;
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Seeker").await?;
+        let mut b = join(&game, "Scribe").await?;
+        // Craft blaze powder and combine it with a pearl in the player's own grid.
+        for (seq, (slot, predicted, right)) in [
+            (38, Some((369, 1, 0)), false),
+            (1, None, false),
+            (0, Some((377, 2, 0)), false),
+            (4, None, true),
+            (40, None, false),
+            (39, Some((368, 1, 0)), false),
+            (1, None, false),
+            (0, Some((381, 1, 0)), false),
+            (36, Some((381, 11, 0)), false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert!(
+                a.click(0, slot, (seq + 1) as i16, predicted, right)
+                    .await?
+                    .0
+            );
+        }
+        let chest = [x, y.into(), z + 31];
+        let (wa, shelf) = a.open_container(chest, 0, 27).await?;
+        let (wb, seen) = b.open_container(chest, 0, 27).await?;
+        assert_eq!(&shelf[..27], &seen[..27]);
+        let book = shelf[..27]
+            .iter()
+            .position(|i| i.is_some_and(|s| s.0 == 340))
+            .unwrap();
+        let loot = shelf[book].unwrap();
+        assert!(a.click(wa, book as i16, 1, Some(loot), false).await?.0);
+        assert!(a.click(wa, 55, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[book].is_none() {
+                break;
+            }
+        }
+        a.socket.write_all(&[0x65, wa]).await?;
+        b.socket.write_all(&[0x65, wb]).await?;
+        for dz in (3..=28).rev() {
+            for (peer, dx) in [(&mut a, -0.5), (&mut b, 0.5)] {
+                let xx = f64::from(x) + dx;
+                assert_eq!(peer.at(xx.floor() as i32, y, z + dz).id, 0);
+                peer.step([xx, f64::from(y), f64::from(z + dz) + 0.5], true)
+                    .await?;
+            }
+        }
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.cages.get(&[x + 4, y.into(), z + 3]), Some(&60));
+            assert_eq!(peer.at(x, y - 1, z).id, 11);
+            peer.hotbar = 381;
+        }
+        let frames: Vec<_> = (-1..=1)
+            .flat_map(|d| {
+                [
+                    (x + d, z - 2, 0),
+                    (x + 2, z + d, 1),
+                    (x + d, z + 2, 2),
+                    (x - 2, z + d, 3),
+                ]
+            })
+            .collect();
+        let mut inserted = 0;
+        for (i, &(fx, fz, facing)) in frames.iter().enumerate() {
+            let old = a.at(fx, y, fz);
+            assert_eq!((old.id, old.meta & 3), (120, facing));
+            if old.meta & 4 != 0 {
+                continue;
+            }
+            let actor = if i % 2 == 0 { &mut a } else { &mut b };
+            actor
+                .step(
+                    [f64::from(fx) + 0.5, f64::from(y) + 1., f64::from(fz) + 0.5],
+                    true,
+                )
+                .await?;
+            actor.use_face(fx, y, fz, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([fx, y.into(), fz], 120, facing | 4)
+                    .await?;
+            }
+            inserted += 1;
+        }
+        assert!(inserted > 0);
+        for peer in [&mut a, &mut b] {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    peer.expect_change([x + dx, y.into(), z + dz], 119, 0)
+                        .await?;
+                }
+            }
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Seeker").await?;
+        let mut b = join(&game, "Scribe").await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    assert_eq!(peer.at(x + dx, y, z + dz).id, 119);
+                }
+            }
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        let remaining: i16 = ["seeker", "scribe"]
+            .into_iter()
+            .map(|name| {
+                w.player(name).unwrap().unwrap().1.slots[36]
+                    .as_ref()
+                    .map_or(0, |i| i16::from(i.count))
+            })
+            .sum();
+        assert_eq!(remaining + inserted, 24);
+        assert_eq!(
+            w.player("seeker")?.unwrap().1.slots[37],
+            Some(Item::new(340, loot.1, 0))
+        );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn builders_correct_a_reversed_frame_before_the_portal_opens() -> Result<()> {
+    timeout(Duration::from_secs(37), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Mason").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let (x, z) = (10, 8);
+        a.select(120, 0).await?;
+        for (yaw, side, dx, dz) in [
+            (180_f32, 0, 0, -2),
+            (270., 1, 2, 0),
+            (0., 2, 0, 2),
+            (90., 3, -2, 0),
+        ] {
+            for i in -1..=1 {
+                let (fx, fz) = (
+                    x + dx + if dx == 0 { i } else { 0 },
+                    z + dz + if dz == 0 { i } else { 0 },
+                );
+                let wrong = dx == -2 && i == 0;
+                let mut look = vec![0x0c];
+                look.extend((if wrong { yaw + 180. } else { yaw }).to_be_bytes());
+                look.extend(60_f32.to_be_bytes());
+                look.push(1);
+                a.socket.write_all(&look).await?;
+                a.use_face(fx, 3, fz, 1).await?;
+                b.expect_change([fx, 4, fz], 120, if wrong { (side + 2) % 4 } else { side })
+                    .await?;
+            }
+        }
+        a.select(381, 0).await?;
+        for (side, dx, dz) in [(0, 0, -2), (1, 2, 0), (2, 0, 2), (3, -2, 0)] {
+            for i in -1..=1 {
+                let (fx, fz) = (
+                    x + dx + if dx == 0 { i } else { 0 },
+                    z + dz + if dz == 0 { i } else { 0 },
+                );
+                a.use_face(fx, 4, fz, 1).await?;
+                b.expect_change(
+                    [fx, 4, fz],
+                    120,
+                    4 | if dx == -2 && i == 0 { 1 } else { side },
+                )
+                .await?;
+            }
+        }
+        let mut c = Peer::join(game.addr, "Reader").await?;
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                assert_eq!(c.at(x + dx, 4, z + dz).id, 0);
+            }
+        }
+        b.dig(x - 2, 4, z).await?;
+        a.expect_change([x - 2, 4, z], 0, 0).await?;
+        b.select(120, 0).await?;
+        let mut look = vec![0x0c];
+        look.extend(90_f32.to_be_bytes());
+        look.extend(60_f32.to_be_bytes());
+        look.push(1);
+        b.socket.write_all(&look).await?;
+        b.use_face(x - 2, 3, z, 1).await?;
+        c.expect_change([x - 2, 4, z], 120, 3).await?;
+        a.use_face(x - 2, 4, z, 1).await?;
+        for peer in [&mut a, &mut b, &mut c] {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    peer.expect_change([x + dx, 4, z + dz], 119, 0).await?;
+                }
+            }
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert_eq!(
+            w.player("mason")?.unwrap().1.slots[36],
+            Some(Item::new(381, 1, 0))
+        );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn both_delvers_see_the_silverfish_cage_activate_in_a_generated_portal_room() -> Result<()> {
+    timeout(Duration::from_secs(36), async {
+        let dir = tempfile::tempdir()?;
+        let cage = [451, 27, -446];
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, x) in [("delver", 446.5), ("scribe", 447.5)] {
+                w.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 27., -424.5],
+                        look: [0.; 2],
+                    },
+                    &PlayerState::empty(),
+                )?;
+            }
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
+        cfg.world = dir.path().into();
+        cfg.view_distance = 2;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = true;
+        let game = Running::listen(cfg).await?;
+        let mut a = join(&game, "Delver").await?;
+        let mut b = join(&game, "Scribe").await?;
+        for dz in (4..=24).rev() {
+            for (peer, x) in [(&mut a, 446.5), (&mut b, 447.5)] {
+                peer.step([x, 27., -448.5 + f64::from(dz)], true).await?;
+            }
+        }
+        let mut seen = None;
+        for peer in [&mut a, &mut b] {
+            assert_eq!(peer.cages.get(&cage), Some(&60));
+            loop {
+                let mob = peer.mob().await?;
+                if mob.kind == 60
+                    && (mob.pos[0] / 32 - cage[0]).abs() < 6
+                    && (mob.pos[2] / 32 - cage[2]).abs() < 6
+                    && seen.is_none_or(|id| mob.id == id)
+                {
+                    seen = Some(mob.id);
+                    break;
+                }
+            }
+            peer.fence().await?;
+            assert!(peer.effects.contains(&(2004, cage)));
+        }
+        game.stop().await
+    })
+    .await?
+}

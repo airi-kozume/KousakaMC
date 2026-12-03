@@ -13,6 +13,8 @@
 
 ## Current priorities
 
+Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Next steps include thrown-eye navigation, travel into the End, more room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
+
 Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Continue with spread through combustible blocks, ignition from nearby lava, fire resistance, armor and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
 
 Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Continue with branching canopy variants, giant-tree vines and additional crops. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
@@ -27,7 +29,7 @@ Preserve the same-dimension respawn transition as terrain streaming and dimensio
 
 Village farms and wells now match the surveyed block elevations. Wheat farming, leaf harvesting and decay, water landings, drowning and light-dependent natural spawning have multiplayer regressions. The original 1.2.5 server reproduced farming, drowning cadence and daytime spawns inside a dark enclosure. Continue with biome-specific populations, spawn rates through twilight, fluid flow, sapling growth and other period crops. [Survival and village evidence](COMPATIBILITY.md#villages-farming-water-and-mob-light)
 
-A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
+A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, more stronghold layouts, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
 
 
 The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. The player confirmed wooden doors, smelting, crafting, persistent edits and the clock in a live Windows session. A genuine graphical client reproduced and verified the floor correction on a copy of the house. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)

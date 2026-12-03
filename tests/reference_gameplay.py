@@ -1535,6 +1535,66 @@ def stage_visitors(world, cage):
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
 
 
+def frame_trial(port,player):
+    player.wait(lambda:player.position is not None)
+    x,z=player.position
+    watcher=ReferencePlayer(port,"Watcher")
+    try:
+        watcher.wait(lambda:watcher.position is not None)
+        player.send(b"\x03"+string("/tp Watcher QA"))
+        watcher.wait(lambda:len(watcher.corrections)>=2)
+        player.select(120)
+        for yaw,(dx,dz) in zip([0.,90.,180.,270.],[(0,2),(-2,0),(0,-2),(2,0)]):
+            player.send(b"\x0d"+struct.pack(">ddddffB",x+.5,4.,5.62,z+.5,yaw,60.,1))
+            p=(x+dx,4,z+dz)
+            player.use((x+dx,3,z+dz),1,120)
+            watcher.wait(lambda:watcher.block(p) and watcher.block(p)[0]==120)
+            print("Frame placed facing yaw",yaw,"metadata",watcher.block(p)[1],flush=True)
+    finally:watcher.close()
+
+
+def stronghold_trial(port, player, center):
+    x, y, z = center
+    player.wait(lambda: player.position is not None)
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        observer.wait(lambda: observer.position is not None)
+        observer.move(x - 3.5, y + 1., z + .5)
+        frames = [(x + d, y, z - 2, 0) for d in (-1,0,1)]
+        frames += [(x + 2, y, z + d, 1) for d in (-1,0,1)]
+        frames += [(x + d, y, z + 2, 2) for d in (-1,0,1)]
+        frames += [(x - 2, y, z + d, 3) for d in (-1,0,1)]
+        for peer in (player, observer):
+            peer.wait(lambda: all(peer.block(t[:3]) in ((120,t[3]),(120,t[3]|4)) for t in frames), seconds=30)
+        player.wait(lambda: any(v[0]==60 for v in player.spawners.values()))
+        cage=next(q for q,v in player.spawners.items() if v[0]==60)
+        player.move(x-3.5,y+1.,z-3.5)
+        observer.move(x-4.5,y+1.,z-3.5)
+        visible=lambda peer: {i for i,(kind,pos,_) in peer.mobs.items() if kind==60 and
+                               abs(pos[0]/32-cage[0])<12 and abs(pos[2]/32-cage[2])<12}
+        player.wait(lambda: bool(visible(player)),seconds=60)
+        observer.wait(lambda: bool(visible(player)&visible(observer)),seconds=20)
+        print("Both reference players saw a silverfish near cage",cage,flush=True)
+        player.select(381)
+        initial = sum(bool(player.block(t[:3])[1] & 4) for t in frames)
+        for fx, fy, fz, orientation in frames:
+            tx = fx + (.5 if fx == x else (1.5 if fx > x else -.5))
+            tz = fz + (.5 if fz == z else (1.5 if fz > z else -.5))
+            player.move(tx, y + 1., tz)
+            if player.block((fx,fy,fz))[1] & 4:
+                continue
+            player.use((fx,fy,fz), 1, 381)
+            for peer in (player,observer):
+                peer.expect({(fx,fy,fz): (120,orientation|4)})
+        interior = {(x+dx,y,z+dz):(119,0) for dx in (-1,0,1) for dz in (-1,0,1)}
+        for peer in (player,observer):
+            peer.expect(interior)
+        print("Two original-server players activated a twelve-frame portal at",center,
+              "initial eyes",initial,"and saw all nine interior portal blocks",flush=True)
+    finally:
+        observer.close()
+
+
 def ravine_trial(port, player, foot):
     x, y, z = foot
     other = ReferencePlayer(port, "Watcher")
@@ -1584,6 +1644,8 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--frames", action="store_true")
+    mode.add_argument("--stronghold", type=Path, metavar="WORLD")
     mode.add_argument("--ravine", type=Path, metavar="WORLD", help="sample a tall cave cross section from two clients")
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
@@ -1611,9 +1673,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine, world / "world")
-        if options.dungeon or options.ravine:
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold, world / "world")
+        if options.dungeon or options.ravine or options.stronghold:
             stage_visitors(world / "world", options.cage)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
@@ -1622,7 +1684,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(options.water).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon)).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold)).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -1636,7 +1698,11 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.ravine:
+                    if options.frames:
+                        frame_trial(port, player)
+                    elif options.stronghold:
+                        stronghold_trial(port, player, tuple(options.cage))
+                    elif options.ravine:
                         ravine_trial(port, player, tuple(options.cage))
                     elif options.dungeon:
                         dungeon_trial(port, player, tuple(options.cage))

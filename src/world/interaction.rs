@@ -199,6 +199,9 @@ impl World {
                             };
                             changes.push(Change::new(target, id, meta));
                         }
+                    } else if id == 120 && clicked != 0 && self.block(target).0 == 0 {
+                        let facing = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8 + 2) & 3;
+                        changes.push(Change::new(target, 120, facing));
                     } else if id == 6 {
                         if self.block(target).0 == 0
                             && target
@@ -578,7 +581,7 @@ impl World {
             if super::fluid::family(old_id).is_some() && !same_liquid {
                 next.level.set_tick(pos, None, |id| matches!(id, 8..=11));
             }
-            if id == 0
+            if matches!(id, 0 | 119)
                 && matches!(old_id, 54 | 61 | 62)
                 && let Some(tag) = next.level.tile(pos)
             {
@@ -621,7 +624,9 @@ impl World {
                 next.level.remove_tile_entity(pos);
                 next.level.add_sign(pos);
             }
-            if id == 0 {
+            if id == 119 && old_id != 119 {
+                next.level.put_tile(pos, super::portal::tile(pos));
+            } else if id == 0 || old_id == 119 && id != 119 {
                 next.level.remove_tile_entity(pos);
             }
             packets.entry(key).or_default().extend(pos.packet(id, meta));

@@ -16,6 +16,16 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
     {
         return Some(Item::new(351, 3, 15));
     }
+    if let [(_, item)] = used.as_slice()
+        && item.id == 369
+    {
+        return Some(Item::new(377, 2, 0));
+    }
+    if let [(_, a), (_, b)] = used.as_slice()
+        && matches!((a.id, b.id), (368, 377) | (377, 368))
+    {
+        return Some(Item::new(381, 1, 0));
+    }
     let xs = used.iter().map(|(i, _)| i % width);
     let x0 = xs.clone().min()?;
     let x1 = xs.max()?;

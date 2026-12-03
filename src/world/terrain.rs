@@ -1,6 +1,10 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
 mod dungeon;
+mod features;
+mod stronghold;
+pub(super) use features::Features;
+pub(super) use stronghold::frame;
 mod ravine;
 mod repair;
 mod structures;
@@ -92,18 +96,18 @@ impl Terrain {
         unreachable!()
     }
     pub(super) fn column(self, key: Coord) -> anyhow::Result<Column> {
-        self.generate(key, true, true)
+        self.generate(key, true, Features::CURRENT)
     }
     fn column_layout(self, key: Coord, raised: bool) -> anyhow::Result<Column> {
-        self.generate(key, raised, false)
+        self.generate(key, raised, Features::LEGACY)
     }
     pub(super) fn generate(
         self,
         key: Coord,
         raised: bool,
-        ravines: bool,
+        features: Features,
     ) -> anyhow::Result<Column> {
-        let ravine = ravines.then(|| self.ravine(key)).flatten();
+        let ravine = (features.ravines == 1).then(|| self.ravine(key)).flatten();
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut c = Column {
             x: key.0,
@@ -112,7 +116,11 @@ impl Terrain {
             biomes: array(256, 1),
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
-                ("KousakaRavines".into(), Value::Byte(i8::from(ravines))),
+                ("KousakaRavines".into(), Value::Byte(features.ravines)),
+                (
+                    "KousakaStrongholds".into(),
+                    Value::Byte(features.strongholds),
+                ),
                 ("LastUpdate".into(), Value::Long(0)),
                 ("TerrainPopulated".into(), Value::Byte(1)),
                 ("Entities".into(), Value::List(vec![])),
@@ -186,6 +194,14 @@ impl Terrain {
         self.dungeon(&mut c)?;
         for village in villages {
             village.build(&mut c, raised);
+        }
+        if features.strongholds == 1
+            && let Some(site) = self
+                .strongholds()
+                .into_iter()
+                .find(|s| s.cell() == (key.0.div_euclid(8), key.1.div_euclid(8)))
+        {
+            site.build(&mut c, self)?;
         }
         Ok(c)
     }

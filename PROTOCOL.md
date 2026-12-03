@@ -84,3 +84,7 @@ Packet 1C carries an i32 entity ID followed by three signed big-endian i16 veloc
 | 28 entity metadata | i32 entity followed by indexed metadata and 7F. Byte 0 bit 0 signals fire. Creeper byte 16 changes from −1 to 1 while swelling. |
 | 3C explosion | Three f64 coordinates, f32 strength, i32 count and three signed byte offsets per record. The next packet starts immediately after the offsets. A close creeper produced strength 3 and hundreds of records in the flat reference world. |
 | 18 native golems | Type 97 for snow and 99 for iron. The constructed iron golem’s byte 16 was 1 in the reference. |
+
+## End portal frames
+
+On the original server, the placement directions sampled at yaw 0, 90, 180 and 270 degrees produced frame metadata 2, 3, 0 and 1 respectively. A block-targeted Eye of Ender use sets bit 4 of frame block 120. Two clients saw block 119 fill the three-by-three interior when the last frame was filled. The saved portal contains one native tile named `Airportal` per interior block. A silverfish cage announces species 60 in packet 84. [Reference and multiplayer evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
