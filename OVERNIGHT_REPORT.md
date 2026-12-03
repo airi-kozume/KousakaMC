@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, enchanted tools
+
+Revision `d4154d3` went live at 08:56 Eastern with the mining implementation from `38f7cdc`. Efficiency, Fortune, Silk Touch and Unbreaking now affect mining. The full suite found that an early digging finish must also send the standing block back to the digger. The original confirmed this with a log, then both players saw it break about three seconds later. A genuine client mined and collected obsidian in a 3.22-second swing with Efficiency IV. [Mining evidence](COMPATIBILITY.md#enchanted-mining-tools) · [Early-finish comparison](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-enchanted-tools/early-wood.log)
+
+All 145 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. A running-binary check initially raced service startup. All three running executables subsequently matched the certified binary, and the worlds matched their stopped backups. Windows loopback and LAN-address checks passed with Ely.by enabled. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. A client check is to mine the same material with a plain and an enchanted pick, then trade the enchanted pick and inspect its wear. [Deployment checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-miningfix/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-miningfix-zneFRgkB)
+
 ## December 3, enchanting tables
 
 Revision `e9766f2` went live at 08:35 Eastern. Players can craft paper, books, bookshelves and an enchantment table, spend levels and exchange enchanted equipment. The original server read an enchanted sword from a Kousaka chest. A genuine 1.2.5 client bought **Unbreaking I** for a diamond pickaxe. This release implements the table and equipment data. The effects on mining, durability, combat and armor are still in development. [Gameplay, reference comparisons and screenshots](COMPATIBILITY.md#enchanting-tables-and-bookshelves)
