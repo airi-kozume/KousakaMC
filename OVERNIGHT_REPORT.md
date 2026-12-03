@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, experience and dragon rewards
+
+Revision `c88d642` went live at 06:22 Eastern. Players can share the dragon’s 20,000 experience points. Two network players restarted the server after its first reward wave and accounted for the full payout. Two Survival players also tested collection, death, recovery by another player and a respawn at zero. The original server gave 950 points for the 50-orb fixture. A genuine 1.2.5 client collected the same fixture on Kousaka, reached level 21 and retained all 950 points in its save. Other experience sources and spending levels remain open at this revision. [Experience evidence](COMPATIBILITY.md#experience-orbs-levels-and-the-dragon-reward)
+
+All 106 tests passed on Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. The stopped backups matched the three live world directories. Windows reached the Ely.by deployment on **127.0.0.1:25567** and **192.168.68.68:25567** for generated Survival. The Creative house remains on port **25565**. [Verification and deployment logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-xp/certified) · [Stopped backup](/home/peridot/kousaka-backups/pre-xp-dj8Pc6yo)
+
 ## December 3, the Ender dragon
 
 Revision `ff14192` went live at 06:14 Eastern with the dragon implementation from `ca1669e`. Two network players chased a generated dragon with swords, broke its healing crystal in a separate fight, and witnessed the boss health change. They restarted during the death ascent and returned to find an exit fountain. One took the portal to the Overworld carrying the sword. The original server independently completed the death sequence from a copy of Kousaka's saved dragon. A genuine 1.2.5 client saw the health bar and crystal beam, flew up a pillar and destroyed the crystal. The full fight and credits still need a graphical playthrough. Dragon flight and part hitboxes are approximate. [Fight and graphical evidence](COMPATIBILITY.md#the-ender-dragon-and-exit-fountain)
