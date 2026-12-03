@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, travel into the End
+
+Revision `92e0e95` went live at 05:45 Eastern. The generated Survival server at **127.0.0.1:25567** on Windows or **192.168.68.68:25567** on the LAN now takes players through a completed stronghold portal. A genuine 1.2.5 client stepped onto the obsidian arrival platform and returned there after a clean restart with its stack of glass. The Creative house remains on port **25565**. [Graphical entry and reconnect](COMPATIBILITY.md#the-end)
+
+Five new multiplayer replays cover building across dimensions, late observers, Endermen, End stone, bed explosions, void death, credits and saved inventory. Original-server trials confirmed entry coordinates, bed blast strength, void damage in both modes and the order of credits and respawn. The island and geometry are independently generated. At this revision a new End has no dragon or exit fountain. Void death is available as a return route and drops carried inventory. For a genuine-client check, enter carrying a countable stack, leave a marker outside the five-by-five pad, and verify both on reconnect.
+
+All 100 tests passed on Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. All three live worlds matched their stopped backups. Windows localhost and the host LAN address reached the live servers, and Ely.by rejected an unjoined challenge. [Full verification logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-end/certified) · [Stopped world backup](/home/peridot/kousaka-backups/pre-end-yyOXwgu5)
+
 ## December 3, finding a stronghold
 
 Revision `dfa6330` went live at 05:17 Eastern. On the generated Survival server, throw an Eye of Ender to find one of the three strongholds. A distant eye travels twelve blocks in the direction of the structure and rises about eight. Near the portal room the eye dives. It can return as an item or shatter. A genuine 1.2.5 graphical client threw one, saw its flight and particles, and had three of its original four eyes in its saved inventory. [Flight and client evidence](COMPATIBILITY.md#following-eyes-of-ender)
