@@ -40,6 +40,8 @@ Run `cargo run --release --locked -- server.overworld.toml` and connect from Win
 
 For a fresh save, set `world_generator = "overworld"` and choose a new directory for `world`. An optional signed 64-bit `world_seed` makes generation repeatable. Omitting it picks a seed at creation. The seed and Kousaka terrain revision live in `level.dat`. Explored columns are saved in native Anvil regions. Unmarked historical default saves continue to serve their existing terrain.
 
+A ravine floor on seed 12613 starts at X −205, Y 14, Z 316 and runs east across a chunk boundary. Ravines form in new areas of generated worlds.
+
 On the deployed seed, a zombie dungeon is at X −11, Y 29, Z −281 in previously unexplored terrain. Its mossy floor borders a cave. Lighting the room suppresses new hostile spawns. An iron pick can break the cage.
 
 The village wheat can be harvested and replanted. Break golden wheat, select seeds and use them on the top of the farmland. One bone meal ripens a young plant. Keeping water within four blocks hydrates the soil.

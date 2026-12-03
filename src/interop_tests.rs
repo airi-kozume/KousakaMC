@@ -14,6 +14,17 @@ use tokio::{
     time::timeout,
 };
 
+fn export_region_fixture(world: &Path, dest: &Path) -> Result<()> {
+    std::fs::create_dir(dest)?;
+    std::fs::create_dir(dest.join("region"))?;
+    std::fs::copy(world.join("level.dat"), dest.join("level.dat"))?;
+    for entry in std::fs::read_dir(world.join("region"))? {
+        let entry = entry?;
+        std::fs::copy(entry.path(), dest.join("region").join(entry.file_name()))?;
+    }
+    Ok(())
+}
+
 struct Joined;
 impl Provider for Joined {
     async fn verify(&self, _: &str, challenge: &str) -> Result<bool> {

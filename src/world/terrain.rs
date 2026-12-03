@@ -1,6 +1,7 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
 mod dungeon;
+mod ravine;
 mod repair;
 mod structures;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
@@ -91,9 +92,18 @@ impl Terrain {
         unreachable!()
     }
     pub(super) fn column(self, key: Coord) -> anyhow::Result<Column> {
-        self.column_layout(key, true)
+        self.generate(key, true, true)
     }
     fn column_layout(self, key: Coord, raised: bool) -> anyhow::Result<Column> {
+        self.generate(key, raised, false)
+    }
+    pub(super) fn generate(
+        self,
+        key: Coord,
+        raised: bool,
+        ravines: bool,
+    ) -> anyhow::Result<Column> {
+        let ravine = ravines.then(|| self.ravine(key)).flatten();
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut c = Column {
             x: key.0,
@@ -102,6 +112,7 @@ impl Terrain {
             biomes: array(256, 1),
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
+                ("KousakaRavines".into(), Value::Byte(i8::from(ravines))),
                 ("LastUpdate".into(), Value::Long(0)),
                 ("TerrainPopulated".into(), Value::Byte(1)),
                 ("Entities".into(), Value::List(vec![])),
@@ -144,6 +155,7 @@ impl Terrain {
                         );
                     }
                 }
+                let cut = ravine.as_ref().and_then(|r| r.span(x, z));
                 for y in 0..=top {
                     let id = if y > h {
                         9
@@ -151,7 +163,8 @@ impl Terrain {
                         7
                     } else if ((!village_floor && h > SEA + 1) || y < h - 4)
                         && y > 4
-                        && tunnels.iter().any(|&(lo, hi)| (lo..=hi).contains(&y))
+                        && (tunnels.iter().any(|&(lo, hi)| (lo..=hi).contains(&y))
+                            || cut.is_some_and(|(lo, hi)| (lo..=hi).contains(&y)))
                     {
                         if y < 10 { 11 } else { 0 }
                     } else if y == h {

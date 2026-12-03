@@ -178,14 +178,7 @@ async fn daylight_cave_spawns_use_the_light_at_each_birth() -> Result<()> {
             }
         }
         if let Some(dest) = std::env::var_os("KOUSAKA_QA_LIGHT_FIXTURE") {
-            let dest = std::path::PathBuf::from(dest);
-            std::fs::create_dir(&dest)?;
-            std::fs::create_dir(dest.join("region"))?;
-            std::fs::copy(dir.path().join("level.dat"), dest.join("level.dat"))?;
-            for entry in std::fs::read_dir(dir.path().join("region"))? {
-                let entry = entry?;
-                std::fs::copy(entry.path(), dest.join("region").join(entry.file_name()))?;
-            }
+            export_region_fixture(dir.path(), Path::new(&dest))?;
         }
         let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
         cfg.world = dir.path().to_owned();

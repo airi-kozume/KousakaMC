@@ -1228,7 +1228,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_dungeon_visitors(world, cage):
+def stage_visitors(world, cage):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1243,6 +1243,24 @@ def stage_dungeon_visitors(world, cage):
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
+
+
+def ravine_trial(port, player, foot):
+    x, y, z = foot
+    other = ReferencePlayer(port, "Watcher")
+    sections = []
+    try:
+        for peer in (player, other):
+            peer.wait(lambda: (x//16,z//16) in peer.columns, seconds=30)
+            shaft = [peer.block((x,h,z))[0] for h in range(y-1,110)]
+            assert shaft[0] != 0 and shaft[1] == 0, (foot, shaft[:4])
+            height = next((n for n,b in enumerate(shaft[1:]) if b != 0), len(shaft)-1)
+            assert height >= 20, (foot, height)
+            sections.append((shaft[0],height,shaft[height+1] if height+1<len(shaft) else 0))
+        assert sections[0] == sections[1]
+        print("Two reference clients at", foot, "measured floor ID, clear height, ceiling ID", sections[0], flush=True)
+    finally:
+        other.close()
 
 
 def dungeon_trial(port, player, cage):
@@ -1276,8 +1294,9 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--ravine", type=Path, metavar="WORLD", help="sample a tall cave cross section from two clients")
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
-    args.add_argument("--cage", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
+    args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
@@ -1298,10 +1317,10 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon, world / "world")
-        if options.dungeon:
-            stage_dungeon_visitors(world / "world", options.cage)
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine, world / "world")
+        if options.dungeon or options.ravine:
+            stage_visitors(world / "world", options.cage)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -1323,7 +1342,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.dungeon:
+                    if options.ravine:
+                        ravine_trial(port, player, tuple(options.cage))
+                    elif options.dungeon:
                         dungeon_trial(port, player, tuple(options.cage))
                     elif options.respawn:
                         respawn_transition(port, player)

@@ -302,6 +302,7 @@ pub struct World {
     flat: bool,
     terrain: Option<terrain::Terrain>,
     new_terrain: HashSet<Coord>,
+    ravine_cells: HashMap<Coord, bool>,
     pub creative: bool,
     level: Value,
     pub revision: u64,
@@ -442,6 +443,7 @@ impl World {
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
             new_terrain: Default::default(),
+            ravine_cells: Default::default(),
             terrain: match data.get("KousakaTerrainVersion") {
                 None => None,
                 Some(Value::Int(1))
@@ -566,9 +568,10 @@ impl World {
 
             chunk
         } else if let Some(terrain) = self.terrain {
+            let ravines = self.ravines_enabled(key)?;
             self.new_terrain.insert(key);
             Chunk {
-                level: terrain.column(key)?,
+                level: terrain.generate(key, true, ravines)?,
                 extra: Tags::new(),
             }
         } else if self.flat {

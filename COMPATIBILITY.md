@@ -170,7 +170,7 @@ A second native reference survey examined 625 original columns around X 1224, Z 
 
 **Genuine client.** A genuine graphical 1.2.5 client walked downhill from the generated hilltop and rendered the coast, village roofs, well, windows, roads and crops. The QA world used a loopback session provider. The production server uses Ely.by.
 
-**Remaining differences.** Seed layouts, biome transitions, caves, ore frequencies and structure footprints are approximate. Strongholds, ravines, the complete period biome set, village populations and flowing-fluid simulation remain open. Historical default saves can supply existing chunks, while Kousaka's versioned generated worlds can extend into unexplored areas.
+**Remaining differences.** Seed layouts, biome transitions, caves, ore frequencies and structure footprints are approximate. Strongholds, the complete period biome set, village populations and flowing-fluid simulation remain open. Historical default saves can supply existing chunks, while Kousaka's versioned generated worlds can extend into unexplored areas.
 
 ## Villages, farming, water and mob light
 
@@ -203,3 +203,9 @@ An original seed-12529 skeleton dungeon at X 1122, Y 18, Z 611 had 38 mossy and 
 New Kousaka dungeons occupy cave walls and contain cobblestone, mossy floors, a central cage and up to two stationary loot chests. The whole room fits inside its owning chunk, so exploring an old save only adds rooms in new terrain. A Survival replay stages two explorers in the chamber at X −11, Y 29, Z −281 on seed 12613. They open the same chest, transfer a bucket, see a cage-born zombie and its effect, break the cage with an iron pick and verify the missing cage, looted chest and held item after restart.
 
 A separate simulation check verifies the 16-block activation range, saved delay, suppression under bright light and six-mob nearby limit. The first pass simulates skeleton, spider, cave-spider, zombie and pig cages. Room distribution, exact spawn timing and collision, rare loot probabilities and other imported cage species need more comparisons. Genuine-client dungeon acceptance remains open. [Survival replay](src/interop_tests/overworld.rs) · [Reference probe](tests/reference_gameplay.py)
+
+## Ravines
+
+Two original-server visitors measured 38 consecutive air blocks between stone at X 1409, Z 776, beginning at feet Y 11 on seed 12529. A survey of the surrounding saved terrain found tall connected cavities tens of blocks long. These observations guided an independent generator for narrow, bending cuts with tapered ends. They establish dimensions for examples, while historical frequencies and exact seed layouts remain open.
+
+On Kousaka seed 12613, two Survival players crossed a chunk seam along a 26-position ravine route. They started at X −205, Y 14, Z 316, placed a torch at X −181, Y 15, Z 317 and saw its light after a restart. A climber followed the floor back. The original server opened a copy and served both clients the same 28-block stone-to-stone opening at the starting point. The storage regression reopens a legacy save twice and checks that a partly explored 128-by-128-block area keeps its previous geometry. Fully unexplored areas can generate ravines. [Exploration replay](src/interop_tests/overworld.rs) · [Generator and storage check](src/world/terrain/ravine.rs)

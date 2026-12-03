@@ -436,14 +436,7 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
             // Save the normally generated, lit room before the players alter it.
             if let Some(dest) = std::env::var_os("KOUSAKA_QA_DUNGEON_FIXTURE") {
                 world.view(1, (-1, -18), 2, &Default::default())?;
-                let dest = std::path::PathBuf::from(dest);
-                std::fs::create_dir(&dest)?;
-                std::fs::create_dir(dest.join("region"))?;
-                std::fs::copy(dir.path().join("level.dat"), dest.join("level.dat"))?;
-                for e in std::fs::read_dir(dir.path().join("region"))? {
-                    let e = e?;
-                    std::fs::copy(e.path(), dest.join("region").join(e.file_name()))?;
-                }
+                export_region_fixture(dir.path(), Path::new(&dest))?;
             }
         }
         let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
@@ -507,6 +500,115 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
         assert!(!b.cages.contains_key(&cage));
         let (_, items) = b.open_container(chest, 0, 27).await?;
         assert!(items[slot].is_none());
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn traverse_a_ravine_light_its_floor_and_return_after_restart() -> Result<()> {
+    use std::collections::{BTreeMap, VecDeque};
+    timeout(Duration::from_secs(65), async {
+        let dir = tempfile::tempdir()?;
+        let mut start_pos = None;
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for z in 302..339 {
+                let x = -205;
+                w.load((x >> 4, z >> 4))?;
+                let block = |y| w.block(BlockPos { x, y, z }).0;
+                if block(30) != 0 {
+                    continue;
+                }
+                let lo = (5..30).rev().find(|&y| block(y) != 0).unwrap_or(0);
+                let hi = (31..100).find(|&y| block(y) != 0).unwrap_or(100);
+                if hi - lo > 24 && matches!(block(lo), 1 | 3 | 13..=16 | 21 | 56 | 73) {
+                    start_pos = Some((x, lo + 1, z));
+                    break;
+                }
+            }
+            let (x, y, z) = start_pos.expect("ravine floor in survey");
+            let pos = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+            eprintln!("Initial ravine spot {x} {y} {z}");
+            for name in ["guide", "climber"] {
+                let mut inv = PlayerState::empty();
+                inv.slots[36] = Some(Item::new(50, 1, 0));
+                w.save_player(name, &Pose { pos, look: [0.; 2] }, &inv)?;
+            }
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_RAVINE_FIXTURE") {
+                w.view(1, (x >> 4, z >> 4), 3, &Default::default())?;
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Guide").await?;
+        let mut b = join(&game, "Climber").await?;
+        let start_pos = start_pos.unwrap();
+        let (sx, _, sz) = start_pos;
+        let mut visited = BTreeMap::from([(start_pos, start_pos)]);
+        let mut queue = VecDeque::from([start_pos]);
+        let mut end = None;
+        while let Some((x, y, z)) = queue.pop_front() {
+            if x >= -181 {
+                end = Some((x, y, z));
+                break;
+            }
+            for (xx, zz) in [(x + 1, z), (x, z + 1), (x, z - 1), (x - 1, z)] {
+                if !(sx - 3..=sx + 25).contains(&xx) || (zz - sz).abs() > 16 {
+                    continue;
+                }
+                let floor = (y.saturating_sub(2)..=y)
+                    .rev()
+                    .find(|&h| matches!(a.at(xx, h, zz).id, 1 | 3 | 13..=16 | 21 | 56 | 73));
+                if let Some(f) = floor {
+                    let next = (xx, f + 1, zz);
+                    if (f + 1..=f + 15).all(|h| a.at(xx, h, zz).id == 0)
+                        && !visited.contains_key(&next)
+                    {
+                        visited.insert(next, (x, y, z));
+                        queue.push_back(next);
+                    }
+                }
+            }
+        }
+        let end = end.expect("continuous ravine floor across seam");
+        let mut route = vec![end];
+        while *route.last().unwrap() != start_pos {
+            route.push(visited[route.last().unwrap()]);
+        }
+        for &(x, y, z) in route.iter().rev() {
+            let pos = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+            for p in [&mut a, &mut b] {
+                assert_eq!(p.at(x, y + 14, z).id, 0);
+                p.step(pos, true).await?;
+            }
+        }
+        let (x, y, z) = end;
+        a.fence().await?;
+        b.fence().await?;
+        a.use_face(x, y - 1, z, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([x, i32::from(y), z], 50, 5).await?;
+        }
+        eprintln!(
+            "Walked {} positions to ravine marker {x} {y} {z}",
+            route.len()
+        );
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut b = join(&game, "Climber").await?;
+        assert_eq!(b.at(x, y, z).id, 50);
+        assert!(b.at(x, y + 1, z).light >= 13);
+        for &(x, y, z) in &route {
+            b.step([x as f64 + 0.5, y as f64, z as f64 + 0.5], true)
+                .await?;
+        }
+        b.fence().await?;
         game.stop().await
     })
     .await?
