@@ -293,12 +293,21 @@ async fn a_survival_bowyer_crafts_ammunition_and_hunts_with_an_observer() -> Res
         eprintln!("Crafted bow fired at {pos:?}, projectile {shot:?}");
         b.status(pig.id, 3).await?;
         a.status(pig.id, 3).await?;
+        // Let the spotter identify the reward before the hunter approaches it.
+        a.travel([current[0] - 10., current[1], current[2]], false)
+            .await?;
         b.wait_destroyed(pig.id).await?;
         eprintln!("Both players saw pig die");
         if b.orbs.is_empty() {
             b.packet(0x1a).await?;
             b.read_orb().await?;
         }
+        let (&orb, &(location, value)) = b.orbs.iter().next().unwrap();
+        let landing = location.map(|v| f64::from(v) / 32.);
+        eprintln!("Spotter saw orb {orb} worth {value} at {landing:?}");
+        a.travel([landing[0], current[1], landing[2]], false)
+            .await?;
+        b.collected(orb, a.entity).await?;
         while a.experience.is_none() {
             a.packet(0x2b).await?;
             a.read_xp().await?;
