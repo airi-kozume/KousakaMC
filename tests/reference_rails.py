@@ -54,7 +54,11 @@ def run(port, builder, trial, origin):
         witness.move(x - 2.5, y, z + 2.5)
         center = (x, y, z)
         neighbors = {name: (x + dx, y, z + dz) for name, (dx, dz) in directions.items()}
-        if trial.startswith("freight-"):
+        if trial.startswith("bump-"):
+            from reference_trains import compare
+
+            compare(builder, witness, origin, trial, place)
+        elif trial.startswith("freight-"):
             from reference_freight import goods
 
             goods(builder, witness, origin, trial, place)
