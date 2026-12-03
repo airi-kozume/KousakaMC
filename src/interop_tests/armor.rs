@@ -208,7 +208,9 @@ async fn a_bowyer_shoots_plate_armor_before_the_wearer_steps_off_a_tower() -> Re
         let arrow = a.object(60, a.entity).await?;
         assert_eq!(b.object(60, a.entity).await?, arrow);
         a.status(b.entity, 2).await?;
-        let before = b.health().await?.0;
+        b.status(b.entity, 2).await?;
+        b.fence().await?;
+        let before = b.vitals.unwrap().0;
         assert!((18..=19).contains(&before), "plate wearer at {before}");
         let (_, gear, _) = b.click(0, 9, 1, None, false).await?;
         assert!(gear[5..9].iter().flatten().all(|s| (1..=2).contains(&s.2)));
