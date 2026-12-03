@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, freight trains
+
+The three Ely.by-enabled services are running build `398de99`, deployed at 12:22 Eastern. Storage carts now carry a shared 27-slot inventory along with their position and motion. An automated Survival crew loaded a train, watched it depart, restarted it and verified that two attempts to take its last stack had exactly one winner. The original and Kousaka each opened a loaded cart saved by the other. A genuine Minecraft 1.2.5 client shift-clicked 45 blue wool from an original-server cart into its hotbar. [Cargo and cursor evidence](COMPATIBILITY.md#storage-minecarts)
+
+All 208 tests passed on Linux debug, Linux release and native Windows release. Eight seeded house and courtyard scenarios passed. Every deployed save matched its stopped backup. The Windows host reached all services through the existing forwarding and the Ely.by check rejected an unjoined session. For a client check, craft a chest directly above a minecart, place it and try carrying supplies between two stops. Generated Survival is available at **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the LAN. The Creative house is on port **25565**. [Complete verification](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-freight/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-freight-H5ItfIAa)
+
 ## December 3, furnace minecarts
 
 Build `47dc99e` went live at 12:14 Eastern. A genuine Minecraft 1.2.5 player placed a furnace cart, used coal and saw it depart smoking. Two automated Survival players supplied charcoal, followed an engine across a chunk boundary, restarted while it was moving and salvaged the separate cart and furnace. Each server resumed an engine saved by the other. [Reference trials and genuine client screenshots](COMPATIBILITY.md#furnace-minecarts)
