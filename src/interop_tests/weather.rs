@@ -84,8 +84,10 @@ async fn an_operator_calls_for_rain_and_the_same_weather_reaches_a_traveler_and_
         assert!((0.75..4.).contains(&start.elapsed().as_secs_f64()));
         let c = Peer::join(game.addr, "Late").await?;
         assert_eq!(c.weather, [(1, 0)]);
-        drop(miner);
-        a.fence().await?;
+        let mut quit = vec![0xff];
+        utf(&mut quit, "Returning to the Nether");
+        miner.socket.write_all(&quit).await?;
+        tokio::io::copy(&mut miner.socket, &mut tokio::io::sink()).await?;
         let miner = Peer::join_dimension(game.addr, "Miner", "flat", -1).await?;
         assert!(miner.weather.is_empty());
         game.stop().await?;
