@@ -37,6 +37,7 @@ class ReferencePlayer:
         self.send_lock = threading.Lock()
         self.done = threading.Event()
         self.heartbeat = None
+        self.grounded = True
         self.columns = {}
         self.high_ids = {}
         self.changes = {}
@@ -96,7 +97,7 @@ class ReferencePlayer:
     def ticks(self):
         while not self.done.wait(.05):
             try:
-                self.send(b"\x0a\x01")
+                self.send(bytes([10, self.grounded]))
             except OSError:
                 return
 
@@ -1631,7 +1632,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=()):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1644,16 +1645,18 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
     for name,offset in zip(("QA","Watcher"),offsets):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
-                  named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
-        if equipment and name=="QA":
+                  named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",target_health if name=="Watcher" else 20)) + named(3,"playerGameType",struct.pack(">i",1)))
+        if target_health!=20 and name=="Watcher": fields+=named(3,"foodLevel",struct.pack(">i",16))
+        kit = equipment if name=="QA" else target_equipment
+        if kit:
             contents=b""
-            for slot, item, effect, level in equipment:
-                stack=named(1,"Slot",struct.pack(">b",slot))+named(2,"id",struct.pack(">h",item))+named(1,"Count",bytes([1]))+named(2,"Damage",bytes(2))
+            for slot, item, effect, level, *wear in kit:
+                stack=named(1,"Slot",struct.pack(">b",slot))+named(2,"id",struct.pack(">h",item))+named(1,"Count",bytes([1]))+named(2,"Damage",struct.pack(">h",wear[0] if wear else 0))
                 if level:
                     row=named(2,"id",struct.pack(">h",effect))+named(2,"lvl",struct.pack(">h",level))+bytes(1)
                     stack+=named(10,"tag",named(9,"ench",struct.pack(">Bi",10,1)+row)+bytes(1))
                 contents+=stack+bytes(1)
-            fields+=named(9,"Inventory",struct.pack(">Bi",10,len(equipment))+contents)
+            fields+=named(9,"Inventory",struct.pack(">Bi",10,len(kit))+contents)
         if (xp_level or xp_progress) and name=="QA":
             total=sum(7 + 7*level//2 for level in range(xp_level)) + int(xp_progress*(7+7*xp_level//2))
             fields+=named(3,"XpLevel",struct.pack(">i",xp_level))+named(3,"XpTotal",struct.pack(">i",total))+named(5,"XpP",struct.pack(">f",xp_progress))
@@ -2012,6 +2015,11 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
+    args.add_argument("--armor-trial",choices=("melee","arrow","fall","lava","outfit","recipes"))
+    args.add_argument("--armor-height",type=int,default=14)
+    args.add_argument("--armor-health",type=int,default=20)
+    args.add_argument("--armor-wear",type=int,default=0)
+    args.add_argument("--armor-piece",type=int,nargs=3,action="append",default=[],metavar=("ITEM","EFFECT","LEVEL"))
     mode.add_argument("--enchanted-bow", nargs=2, type=int, metavar=("EFFECT","LEVEL"))
     args.add_argument("--bow-trial", choices=("player","flight","empty","chicken","wall"),default="player")
     args.add_argument("--bow-draw",type=float,default=.40)
@@ -2084,7 +2092,8 @@ def main():
             stage_visitors(world/"world",(9,4,9) if options.enchant_import else (1032,4,1032),offsets=(.5,2.5),xp_level=options.enchant_level,xp_progress=options.enchant_progress)
         if options.melee_weapon:
             (world/"world").mkdir(exist_ok=True)
-            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,*options.melee_weapon)])
+            armor=[(103-(item-298)%4,item,effect,level,options.armor_wear) for item,effect,level in options.armor_piece]
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,*options.melee_weapon)],target_equipment=armor,target_health=options.armor_health)
         if options.enchanted_bow:
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2133,7 +2142,7 @@ def main():
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
@@ -2177,7 +2186,10 @@ def main():
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
                     elif options.melee_weapon:
                         import reference_melee
-                        if options.melee_mob:
+                        if options.armor_trial:
+                            import reference_armor
+                            reference_armor.trial(port,player,string,options.melee_rounds,options.armor_trial,options.armor_height)
+                        elif options.melee_mob:
                             reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once)
                         else: reference_melee.duel(port,player,string,options.melee_rounds,options.melee_weapon[1])
                     elif options.enchanted_bow:

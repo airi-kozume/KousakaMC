@@ -876,7 +876,7 @@ impl World {
                             out.hits.push((
                                 id,
                                 crate::play::Hit {
-                                    amount,
+                                    damage: crate::play::Cause::Melee.hit(amount),
                                     source: decision.pos,
                                     impulse: None,
                                     weapon: Default::default(),

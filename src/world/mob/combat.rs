@@ -279,13 +279,15 @@ impl World {
                             out.hits.push((
                                 p.id,
                                 Hit {
-                                    amount: if shot.arrow.is_some() {
-                                        shot.impact_damage()?
-                                    } else if shot.kind == 60 {
-                                        2
-                                    } else {
-                                        4
-                                    },
+                                    damage: crate::play::Cause::Projectile.hit(
+                                        if shot.arrow.is_some() {
+                                            shot.impact_damage()?
+                                        } else if shot.kind == 60 {
+                                            2
+                                        } else {
+                                            4
+                                        },
+                                    ),
                                     source: std::array::from_fn(|a| shot.pos[a] - shot.velocity[a]),
                                     impulse: None,
                                     weapon: shot.weapon_impact(),
@@ -502,7 +504,7 @@ impl World {
                     hits.push((
                         p.id,
                         Hit {
-                            amount: amount(impact),
+                            damage: crate::play::Cause::Blast.hit(amount(impact)),
                             source: center,
                             impulse: Some(diff.map(|v| v * impact / len)),
                             weapon: Default::default(),

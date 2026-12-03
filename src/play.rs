@@ -6,7 +6,7 @@ pub(crate) use melee::MeleeStrike;
 mod potion;
 use action::{Action, action};
 pub use life::Life;
-pub(crate) use life::{Hit, WeaponImpact};
+pub(crate) use life::{Cause, Hit, WeaponImpact};
 pub(crate) use potion::{Dose, Effect, SplashHit};
 mod admin;
 mod ground;
@@ -85,14 +85,14 @@ struct Avatar {
     splashes: tokio::sync::mpsc::Sender<SplashHit>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
-    hand: (i16, i16),
+    equipment: Equipment,
 }
 impl Avatar {
     fn spawn(
         id: i32,
         name: &str,
         pose: &Pose,
-        hand: (i16, i16),
+        equipment: Equipment,
         air: i16,
         flags: u8,
         color: i32,
@@ -101,8 +101,8 @@ impl Avatar {
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
         pose.fixed(&mut out);
-        out.extend(hand.0.max(0).to_be_bytes());
-        out.extend(equipment(id, hand));
+        out.extend(equipment.0[0].0.max(0).to_be_bytes());
+        out.extend(equipment.packets(id, None));
         if flags != 0 {
             out.extend(crate::protocol::flags_packet(id, flags));
         }
@@ -115,16 +115,33 @@ impl Avatar {
         out
     }
 }
-fn equipment(id: i32, hand: (i16, i16)) -> Vec<u8> {
-    let mut p = vec![5];
-    p.extend(id.to_be_bytes());
-    p.extend(0i16.to_be_bytes());
-    p.extend(hand.0.to_be_bytes());
-    p.extend(hand.1.to_be_bytes());
-    p
-}
-fn hand(item: Option<&Item>) -> (i16, i16) {
-    item.map_or((-1, 0), |v| (v.id, v.damage))
+#[derive(Clone, Copy, PartialEq)]
+struct Equipment([(i16, i16); 5]);
+impl Equipment {
+    fn from_inventory(inv: &PlayerState, selected: usize) -> Self {
+        Self(std::array::from_fn(|slot| {
+            let index = if slot == 0 { selected } else { 9 - slot };
+            inv.slots[index]
+                .as_ref()
+                .map_or((-1, 0), |item| (item.id, item.damage))
+        }))
+    }
+    fn packets(self, id: i32, previous: Option<Self>) -> Vec<u8> {
+        let mut out = Vec::new();
+        for (slot, (item, damage)) in self.0.into_iter().enumerate() {
+            if previous
+                .is_some_and(|old| old.0[slot].0 == item && (slot != 0 || old.0[slot].1 == damage))
+            {
+                continue;
+            }
+            out.push(5);
+            out.extend(id.to_be_bytes());
+            out.extend((slot as i16).to_be_bytes());
+            out.extend(item.to_be_bytes());
+            out.extend(damage.to_be_bytes());
+        }
+        out
+    }
 }
 #[derive(Clone)]
 struct Event {
@@ -218,15 +235,18 @@ impl Game {
         });
     }
 
-    fn equip(&self, id: i32, item: Option<&Item>) {
+    fn equip(&self, id: i32, inventory: &PlayerState, selected: usize) {
         let mut avatars = self.avatars.lock().unwrap();
         let av = avatars.get_mut(&id).unwrap();
-        let value = hand(item);
-        if value == av.hand {
+        let value = Equipment::from_inventory(inventory, selected);
+        if value == av.equipment {
             return;
         }
-        av.hand = value;
-        let data: Arc<[u8]> = equipment(id, value).into();
+        let data: Arc<[u8]> = value.packets(id, Some(av.equipment)).into();
+        av.equipment = value;
+        if data.is_empty() {
+            return;
+        }
         for (&other, av) in avatars.iter() {
             if av.seen.contains(&id) {
                 let _ = self.events.send(Event {
@@ -247,7 +267,7 @@ impl Game {
             .map(|(&id, a)| crate::world::MobPlayer {
                 id,
                 pos: a.pose.pos,
-                held: a.hand.0,
+                held: a.equipment.0[0].0,
                 look: a.pose.look,
                 name: a.name.clone(),
             })
@@ -463,7 +483,7 @@ impl Game {
                     a.pose,
                     a.moved,
                     a.name.clone(),
-                    a.hand,
+                    a.equipment,
                     a.alive,
                     a.bed,
                     a.air,
@@ -475,7 +495,7 @@ impl Game {
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive, bed, air, flags, color) in &players {
+            for (id, pose, moved, name, equipment, alive, bed, air, flags, color) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -484,7 +504,9 @@ impl Game {
                     && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *flags, *color));
+                    packet.extend(Avatar::spawn(
+                        *id, name, pose, *equipment, *air, *flags, *color,
+                    ));
                     if let Some(sleeper) = bed {
                         packet.extend(sleeper.packet(*id));
                     }
@@ -679,7 +701,7 @@ async fn finish_dig(
             material,
         )
         .await?;
-    game.equip(id, builder.inventory.slots[builder.selected].as_ref());
+    game.equip(id, builder.inventory, builder.selected);
     Ok(correction)
 }
 struct Presence<'a> {
@@ -892,7 +914,7 @@ pub async fn run(
                         *other,
                         &avatar.name,
                         &avatar.pose,
-                        avatar.hand,
+                        avatar.equipment,
                         avatar.air,
                         avatar.flags,
                         avatar.potion_color,
@@ -930,7 +952,7 @@ pub async fn run(
                 splashes,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
-                hand: hand(inventory.slots[selected].as_ref()),
+                equipment: Equipment::from_inventory(&inventory, selected),
             };
 
             avatars.insert(id, avatar);
@@ -1069,7 +1091,7 @@ async fn play_loop(
                     let ignite = hit.weapon.fire>0 && survival.can_take_damage(game,inventory);
                     let fresh = ignite && inventory.life.fire<=0;
                     if ignite {inventory.life.fire=inventory.life.fire.max(hit.weapon.fire);}
-                    let mut packet=survival.damage(game,id,name,*pose,inventory,hit.amount).await?;
+                    let mut packet=survival.damage(game,id,name,*pose,inventory,hit.damage).await?;
                     if !packet.is_empty() && hit.weapon.magic {
                         let effect=crate::protocol::animation(id,7);game.player_event(id,effect.clone());packet.extend(effect);
                     }
@@ -1079,7 +1101,7 @@ async fn play_loop(
                         game.player_event(id,crate::protocol::velocity(id,velocity));
                         packet.extend(crate::protocol::velocity(id,velocity));
                     }
-                    if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
+                    if !packet.is_empty(){send(out,&packet).await?;game.equip(id, inventory, selected);}
                 }
                 _=pickups.tick()=>{
                     if credits {continue;}
@@ -1097,14 +1119,14 @@ async fn play_loop(
                     if !entities.is_empty(){send(out,&entities).await?;}
                     if pose.pos[1]< -64. || !game.creative || survival.meal.is_some() || !inventory.effects.is_empty() {
                         let packet=if pose.pos[1]< -64. {
-                            survival.apply_damage(game,id,name,*pose,inventory,4).await?
+                            survival.apply_damage(game,id,name,*pose,inventory,Cause::Void.hit(4)).await?
                         } else {survival.tick(game,inventory,selected,id,name,*pose).await?};
-                        if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
+                        if !packet.is_empty(){send(out,&packet).await?;game.equip(id, inventory, selected);}
                         if inventory.life.health==0 {continue;}
                     }
                     if let Some((mut packet, changed))=ground.update(game, name, id, *pose, view, inventory).await? {
                         if changed {
-                            game.equip(id,inventory.slots[selected].as_ref());
+                            game.equip(id, inventory, selected);
                             if let Some(w)=&window {
                                 if let Some(contents)=w.snapshot(game,inventory).await? {packet.extend(contents);}
                             } else {packet.extend(window_items(0,&inventory.slots));}
@@ -1229,7 +1251,7 @@ async fn play_loop(
                     .await??;
                     if let Some(next) = changed {
                         *inventory = next;
-                        game.equip(id, inventory.slots[selected].as_ref());
+                        game.equip(id, inventory, selected);
                         send(out, &window_items(0, &inventory.slots)).await?;
                     }
                 }
@@ -1267,7 +1289,7 @@ async fn play_loop(
                             &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
                         )
                         .await?;
-                        game.equip(id, inventory.slots[selected].as_ref());
+                        game.equip(id, inventory, selected);
                     }
                     inventory.life.exert(0.3);
                 }
@@ -1305,7 +1327,9 @@ async fn play_loop(
                         *view = next;
                     }
                     if !game.creative {
-                        survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                        if !grounded {
+                            survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                        }
                         if survival.fall > 0. && game.contact(candidate).await?.wet {
                             survival.fall = 0.;
                         }
@@ -1330,7 +1354,14 @@ async fn play_loop(
                                 survival.fall = 0.;
                                 if hit > 0 {
                                     let packet = survival
-                                        .damage(game, id, name, candidate, inventory, hit)
+                                        .damage(
+                                            game,
+                                            id,
+                                            name,
+                                            candidate,
+                                            inventory,
+                                            Cause::Fall.hit(hit),
+                                        )
                                         .await?;
                                     if !packet.is_empty() {
                                         send(out, &packet).await?;
@@ -1394,7 +1425,7 @@ async fn play_loop(
                     survival.meal = None;
                 }
                 selected = 36 + s as usize;
-                game.equip(id, inventory.slots[selected].as_ref());
+                game.equip(id, inventory, selected);
             }
             Action::Creative(s, item)
                 if game.creative && window.is_none() && (1..45).contains(&s) =>
@@ -1404,7 +1435,7 @@ async fn play_loop(
                 }
                 inventory.slots[s as usize] = item;
                 inventory.update_result();
-                game.equip(id, inventory.slots[selected].as_ref());
+                game.equip(id, inventory, selected);
                 send(out, &slot_packet(s, inventory.slots[s as usize].as_ref())).await?;
             }
             Action::Creative(s, _) if !game.creative && (1..45).contains(&s) => {
@@ -1480,7 +1511,7 @@ async fn play_loop(
                     let accepted = last_click != Some(transaction) && inventory.click(&click);
                     (accepted, window_items(0, &inventory.slots))
                 };
-                game.equip(id, inventory.slots[selected].as_ref());
+                game.equip(id, inventory, selected);
                 last_click = Some(transaction);
                 if !accepted {
                     rejected = last_click;
@@ -1517,7 +1548,7 @@ async fn play_loop(
                         Ok::<_, anyhow::Error>(inv)
                     })
                     .await??;
-                    game.equip(id, inventory.slots[selected].as_ref());
+                    game.equip(id, inventory, selected);
                     send(out, &window_items(0, &inventory.slots)).await?;
                 }
             }
@@ -1532,7 +1563,7 @@ async fn play_loop(
                     item.count = 1;
                     ground::drop_item(game, *pose, name, &edited, item).await?;
                     *inventory = edited;
-                    game.equip(id, inventory.slots[selected].as_ref());
+                    game.equip(id, inventory, selected);
                     send(
                         out,
                         &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
@@ -1625,7 +1656,7 @@ async fn play_loop(
                         Ok::<_, anyhow::Error>(inv)
                     })
                     .await??;
-                    game.equip(id, inventory.slots[selected].as_ref());
+                    game.equip(id, inventory, selected);
                     send(out, &window_items(0, &inventory.slots)).await?;
                     continue;
                 }
@@ -1669,7 +1700,7 @@ async fn play_loop(
                         None,
                     )
                     .await?;
-                game.equip(id, inventory.slots[selected].as_ref());
+                game.equip(id, inventory, selected);
                 if bed {
                     let (next, packet) = game.use_bed(id, p, *pose).await?;
                     if let Some(next) = next {

@@ -38,6 +38,9 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         }
     }
     let w = x1 - x0 + 1;
+    if let Some(armor) = super::armor::recipe(w, &ids) {
+        return Some(armor);
+    }
     let (id, count) = match (w, ids.as_slice()) {
         (3, [0, 280, 287, 280, 0, 287, 0, 280, 287] | [287, 280, 0, 287, 0, 280, 287, 280, 0]) => {
             (261, 1)

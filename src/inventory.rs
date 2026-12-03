@@ -1,3 +1,4 @@
+pub(crate) mod armor;
 pub(crate) mod brewing;
 mod click;
 mod native;

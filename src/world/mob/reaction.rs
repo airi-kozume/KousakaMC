@@ -184,7 +184,7 @@ impl World {
                         events.hits.push((
                             p.id,
                             crate::play::Hit {
-                                amount: 2,
+                                damage: crate::play::Cause::Melee.hit(2),
                                 source: [center[0], feet, center[2]],
                                 impulse: None,
                                 weapon: Default::default(),

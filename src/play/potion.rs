@@ -202,13 +202,15 @@ impl Survival {
                 Ok(out)
             }
             Dose::Instant(n) if n < 0 => {
-                let mut packet = self.damage(game, actor, name, pose, state, -n).await?;
+                let mut packet = self
+                    .damage(game, actor, name, pose, state, super::Cause::Magic.hit(-n))
+                    .await?;
                 if !packet.is_empty()
                     && state.life.health > 0
                     && let Some(source) = splash.source
                 {
                     let hit = super::Hit {
-                        amount: -n,
+                        damage: super::Cause::Magic.hit(-n),
                         source,
                         impulse: None,
                         weapon: Default::default(),
@@ -271,7 +273,7 @@ impl Survival {
                     name,
                     pose,
                     state,
-                    damage.min(i16::MAX.into()) as i16,
+                    super::Cause::Magic.hit(damage.min(i16::MAX.into()) as i16),
                 )
                 .await?,
             );

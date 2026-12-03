@@ -152,6 +152,37 @@ impl Game {
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Cause {
+    Melee,
+    Projectile,
+    Blast,
+    FireContact,
+    Burning,
+    Drowning,
+    Fall,
+    Magic,
+    Void,
+}
+#[derive(Clone, Copy)]
+pub(crate) struct Damage {
+    amount: i16,
+    cause: Cause,
+}
+impl Cause {
+    pub(crate) fn hit(self, amount: i16) -> Damage {
+        Damage {
+            amount,
+            cause: self,
+        }
+    }
+    fn wears_armor(self) -> bool {
+        matches!(
+            self,
+            Self::Melee | Self::Projectile | Self::Blast | Self::FireContact
+        )
+    }
+}
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WeaponImpact {
     pub push: [f64; 3],
@@ -162,7 +193,7 @@ pub(crate) struct WeaponImpact {
 }
 pub(crate) struct Hit {
     pub weapon: WeaponImpact,
-    pub amount: i16,
+    pub damage: Damage,
     pub source: [f64; 3],
     pub impulse: Option<[f64; 3]>,
 }
@@ -188,6 +219,7 @@ impl Hit {
 pub(super) struct Survival {
     last: Instant,
     hurt_until: Option<Instant>,
+    armor_remainder: i16,
     pub meal: Option<(Instant, usize, super::Item)>,
     pub bow: Option<(Instant, usize)>,
     pub fall: f64,
@@ -196,6 +228,7 @@ impl Default for Survival {
     fn default() -> Self {
         Self {
             last: Instant::now(),
+            armor_remainder: 0,
             hurt_until: Some(Instant::now() + Duration::from_secs(3)),
             meal: None,
             bow: None,
@@ -296,22 +329,23 @@ impl Survival {
                 }
             }
             let fireproof = state.potency(12) > 0;
-            let amount = if contact.lava && !fireproof {
-                4
+            let damage = if contact.lava && !fireproof {
+                Some(Cause::FireContact.hit(4))
             } else if drowning {
-                2
+                Some(Cause::Drowning.hit(2))
+            } else if contact.flame && !fireproof {
+                Some(Cause::FireContact.hit(1))
             } else if !fireproof
-                && (contact.flame
-                    || (!contact.wet
-                        && previous_fire > 0
-                        && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20)))
+                && !contact.wet
+                && previous_fire > 0
+                && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20)
             {
-                1
+                Some(Cause::Burning.hit(1))
             } else {
-                0
+                None
             };
-            if amount > 0 {
-                out.extend(self.damage(game, actor, name, pose, state, amount).await?);
+            if let Some(hit) = damage {
+                out.extend(self.damage(game, actor, name, pose, state, hit).await?);
             }
         }
         if ticks > 0 && state.life.health > 0 && !state.effects.is_empty() {
@@ -390,13 +424,12 @@ impl Survival {
         name: &str,
         pose: Pose,
         state: &mut PlayerState,
-        amount: i16,
+        hit: Damage,
     ) -> Result<Vec<u8>> {
         if game.creative {
             return Ok(vec![]);
         }
-        self.apply_damage(game, actor, name, pose, state, amount)
-            .await
+        self.apply_damage(game, actor, name, pose, state, hit).await
     }
     pub(super) async fn apply_damage(
         &mut self,
@@ -405,7 +438,7 @@ impl Survival {
         name: &str,
         pose: Pose,
         state: &mut PlayerState,
-        amount: i16,
+        hit: Damage,
     ) -> Result<Vec<u8>> {
         if state.life.health == 0 || self.hurt_until.is_some_and(|until| until > Instant::now()) {
             return Ok(vec![]);
@@ -414,7 +447,25 @@ impl Survival {
         let world = game.world.clone();
         let name = name.to_ascii_lowercase();
         let mut next = state.clone();
-        next.life.health = (next.life.health - amount).max(0);
+        let amount = if hit.cause.wears_armor() {
+            crate::inventory::armor::absorb(
+                &mut next.slots[5..9],
+                hit.amount,
+                &mut self.armor_remainder,
+            )
+        } else {
+            hit.amount
+        };
+        let mut wear_packets = Vec::new();
+        for slot in 5..9 {
+            if state.slots[slot] != next.slots[slot] {
+                wear_packets.extend(crate::inventory::slot_packet(
+                    slot as i16,
+                    next.slots[slot].as_ref(),
+                ));
+            }
+        }
+        next.life.health = next.life.health.saturating_sub(amount).max(0);
         let previous_effects = state.effects.clone();
         *state = tokio::task::spawn_blocking(move || {
             let mut w = world.lock().unwrap();
@@ -431,6 +482,7 @@ impl Survival {
         status.push(if state.life.health == 0 { 3 } else { 2 });
         game.player_event(actor, status.clone());
         status.extend(state.life.packet());
+        status.extend(wear_packets);
         if state.life.health == 0 {
             if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {
                 a.alive = false;
@@ -507,7 +559,7 @@ impl Game {
             return false;
         }
         let mut hit = Hit {
-            amount,
+            damage: Cause::Melee.hit(amount),
             source: a.pose.pos,
             impulse: None,
             weapon,
@@ -587,7 +639,7 @@ impl Game {
             a.air = next.life.air;
             a.flags = 0;
             a.potion_color = 0;
-            a.hand = (-1, 0);
+            a.equipment = super::Equipment([(-1, 0); 5]);
             a.seen.clear();
             a.moved = true;
         }

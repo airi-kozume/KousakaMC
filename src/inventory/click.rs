@@ -188,10 +188,15 @@ impl PlayerState {
             if (5..9).contains(&n)
                 && let Some(item) = &self.cursor
             {
-                let armor_slot = (item.id - 298).rem_euclid(4) as usize + 5;
-                if !(298..=317).contains(&item.id) || armor_slot != n {
+                if super::armor::slot(item.id) != Some(n) {
                     return false;
                 }
+                if self.slots[n].is_none() {
+                    transfer(&mut self.cursor, &mut self.slots[n], 1);
+                } else if item.count == 1 && !self.slots[n].as_ref().unwrap().compatible(item) {
+                    std::mem::swap(&mut self.cursor, &mut self.slots[n]);
+                }
+                return true;
             }
             click_slot(&mut self.slots[n], &mut self.cursor, c.right == 1);
             self.update_result();

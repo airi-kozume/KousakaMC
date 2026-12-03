@@ -163,7 +163,7 @@ def trial(port, actor, string, item, shelves, choice, options):
     finally:
         other.close()
 
-def recipes(port, actor):
+def recipes(port, actor, examples=None):
     other = type(actor)(port, "Watcher")
     try:
         for peer in (actor, other):
@@ -174,7 +174,7 @@ def recipes(port, actor):
         actor.use((x, 3, z + 1), 1, 58)
         for peer in (actor, other):
             peer.expect({table: (58, 0)})
-        for output, ingredients in [
+        for output, ingredients in examples or [
             ((339, 3, 0), [(338, [4, 5, 6])]),
             ((340, 1, 0), [(339, [2, 5, 8])]),
             ((47, 1, 0), [(5, [1, 2, 3, 7, 8, 9]), (340, [4, 5, 6])]),

@@ -53,6 +53,7 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) equipment: HashMap<(i32, i16), (i16, i16)>,
     pub(super) slot_tags: HashMap<(u8, i16), Vec<u8>>,
     pub(super) properties: HashMap<(u8, i16), i16>,
     pub(super) potions: HashMap<(i32, u8), (u8, i16)>,
@@ -193,6 +194,7 @@ impl Peer {
             slot_tags,
             properties: HashMap::new(),
             objects: vec![],
+            equipment: HashMap::new(),
             potions: HashMap::new(),
             experience: None,
             orbs: HashMap::new(),
@@ -331,7 +333,7 @@ impl Peer {
                         self.read_slot(w, slot as i16).await?;
                     }
                 }
-                5 => skip(&mut self.socket, 10).await?,
+                5 => self.read_equipment().await?,
                 0x1f | 0x21 | 0x22 => {
                     self.read_movement(id).await?;
                 }
@@ -678,6 +680,18 @@ impl Peer {
         predicted: Stack,
         right: bool,
     ) -> Result<(bool, Vec<Stack>, Stack)> {
+        self.click_mode(window, slot, seq, predicted, right, false)
+            .await
+    }
+    pub(super) async fn click_mode(
+        &mut self,
+        window: u8,
+        slot: i16,
+        seq: i16,
+        predicted: Stack,
+        right: bool,
+        shift: bool,
+    ) -> Result<(bool, Vec<Stack>, Stack)> {
         eprintln!(
             "{} click window {window} slot {slot} transaction {seq}, predicted {predicted:?}, right {right}",
             self.name
@@ -686,7 +700,7 @@ impl Peer {
         p.extend(slot.to_be_bytes());
         p.push(u8::from(right));
         p.extend(seq.to_be_bytes());
-        p.push(0);
+        p.push(u8::from(shift));
         if let Some((id, n, m)) = predicted {
             p.extend(id.to_be_bytes());
             p.push(n as u8);
@@ -1035,6 +1049,21 @@ impl Peer {
             self.pigs.push(p);
         }
         Ok(self.pigs.remove(0))
+    }
+    async fn read_equipment(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let slot = self.socket.read_i16().await?;
+        let item = self.socket.read_i16().await?;
+        let wear = self.socket.read_i16().await?;
+        self.equipment.insert((id, slot), (item, wear));
+        Ok(())
+    }
+    pub(super) async fn equipped(&mut self, id: i32, slot: i16, item: (i16, i16)) -> Result<()> {
+        while self.equipment.get(&(id, slot)) != Some(&item) {
+            self.packet(5).await?;
+            self.read_equipment().await?;
+        }
+        Ok(())
     }
     pub(super) async fn read_velocity(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;
