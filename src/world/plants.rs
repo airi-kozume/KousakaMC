@@ -187,7 +187,8 @@ impl World {
                     changes.push(Change::new(p, 115, m + 1));
                 }
                 60 => {
-                    let wet = self.irrigated(p);
+                    let wet = p.adjacent(1).is_some_and(|above| self.rained_on(above))
+                        || self.irrigated(p);
                     if wet && m != 7 {
                         changes.push(Change::new(p, 60, 7));
                     } else if !wet && m > 0 {

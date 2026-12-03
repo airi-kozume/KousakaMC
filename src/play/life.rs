@@ -107,6 +107,7 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
 #[derive(Default)]
 pub(super) struct Contact {
     pub wet: bool,
+    rain: bool,
     pub climbing: bool,
     pub(super) submerged: bool,
     lava: bool,
@@ -119,7 +120,15 @@ impl Game {
             let w = world.lock().unwrap();
             let [x, y, z] = pose.pos;
             let eye = y + super::EYE_HEIGHT;
-            let mut contact = Contact::default();
+            let mut contact = Contact {
+                rain: (0.0..256.).contains(&y)
+                    && w.rained_on(crate::world::BlockPos {
+                        x: x.floor() as i32,
+                        y: y.floor() as u8,
+                        z: z.floor() as i32,
+                    }),
+                ..Default::default()
+            };
             for cx in (x - 0.299).floor() as i32..=(x + 0.299).floor() as i32 {
                 for cz in (z - 0.299).floor() as i32..=(z + 0.299).floor() as i32 {
                     for cy in
@@ -346,7 +355,7 @@ impl Survival {
                 out.extend(packet);
             }
             let previous_fire = state.life.fire.max(0);
-            state.life.fire = if contact.wet {
+            state.life.fire = if contact.wet || contact.rain {
                 0
             } else if contact.lava {
                 300
@@ -372,6 +381,7 @@ impl Survival {
                 Some(Cause::FireContact.hit(1))
             } else if !fireproof
                 && !contact.wet
+                && !contact.rain
                 && previous_fire > 0
                 && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20)
             {

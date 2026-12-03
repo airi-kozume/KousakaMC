@@ -121,6 +121,7 @@ mod peer;
 mod pistons;
 mod potions;
 mod rails;
+mod rain_exposure;
 mod reactions;
 mod record_hunt;
 mod records;

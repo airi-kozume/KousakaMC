@@ -14,7 +14,7 @@ def stage_level(world, scenario):
     def number(name, value):
         return tag(3, name, struct.pack(">i", value))
 
-    rain = scenario in ("rain", "sleep", "storm", "nether-rain")
+    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab")
     fields = [
         number("version", 19133), number("GameType", 1), number("SpawnX", 8),
         number("SpawnY", 4), number("SpawnZ", 8), number("generatorVersion", 0),
@@ -88,7 +88,7 @@ def bed(actor, watcher, string, scenario):
     print("After rising", actor.time, actor.reasons, "lightning", actor.lightning, flush=True)
 
 
-def trial(port, actor, string, scenario, directory, console):
+def trial(port, actor, string, scenario, directory, console, roof):
     watcher = type(actor)(port, "Watcher")
     try:
         for peer in (actor, watcher):
@@ -96,6 +96,17 @@ def trial(port, actor, string, scenario, directory, console):
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario in ("fields", "sunburn"):
+            import reference_precipitation
+            if scenario == "fields":
+                reference_precipitation.farm(actor, watcher, string)
+            else:
+                reference_precipitation.sunburn(actor, watcher, string)
+            return
+        if scenario in ("exposure", "slab", "dry-control"):
+            import reference_precipitation
+            reference_precipitation.duel(actor, watcher, string, roof, scenario == "slab")
+            return
         if scenario == "nether-rain":
             print("Wet save Nether arrival", watcher.login_dimension, watcher.reasons, flush=True)
             return

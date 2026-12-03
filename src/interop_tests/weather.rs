@@ -14,7 +14,7 @@ fn saved_level(dir: &Path) -> Result<Value> {
     ))?)
 }
 
-fn prepare(dir: &Path, thunder: bool, rain_ticks: i32) -> Result<()> {
+pub(super) fn prepare(dir: &Path, thunder: bool, rain_ticks: i32) -> Result<()> {
     drop(World::open(dir)?);
     let mut root = saved_level(dir)?;
     let Value::Compound(ref mut tags) = root else {

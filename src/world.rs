@@ -87,6 +87,11 @@ fn array(len: usize, b: i8) -> ByteArray {
     ByteArray::new(vec![b; len])
 }
 impl Section {
+    fn block_id(&self, index: usize) -> u16 {
+        let upper = self.add.as_ref().map_or(0, |add| nibble(add, index));
+        u16::from(self.blocks[index] as u8) | (u16::from(upper) << 8)
+    }
+
     fn empty(y: i8) -> Self {
         Self {
             y,
@@ -221,13 +226,7 @@ impl Column {
         self.sections
             .iter()
             .find(|s| s.y == p.section())
-            .map_or((0, 0), |s| {
-                let upper = s.add.as_ref().map_or(0, |a| nibble(a, idx));
-                (
-                    u16::from(s.blocks[idx] as u8) | (u16::from(upper) << 8),
-                    nibble(&s.data, idx),
-                )
-            })
+            .map_or((0, 0), |s| (s.block_id(idx), nibble(&s.data, idx)))
     }
 
     fn set(&mut self, p: BlockPos, id: u8, meta: u8) {
@@ -753,6 +752,14 @@ impl World {
         self.commit_blocks(&changes, interaction::Effects::default())?;
         Ok(())
     }
+    #[cfg(test)]
+    pub(crate) fn fixture_biome(&mut self, key: Coord, biome: u8) -> Result<()> {
+        self.load(key)?;
+        let chunk = self.columns.get_mut(&key).unwrap();
+        chunk.level.biomes.fill(biome as i8);
+        self.save_batch([&self.columns[&key]])
+    }
+
     pub fn leave_view(&mut self, player: i32) {
         self.subscriptions.remove(&player);
         self.mob_births.remove(&player);

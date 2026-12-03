@@ -749,7 +749,8 @@ impl World {
                 y: mob.pos[1].floor() as u8,
                 z: mob.pos[2].floor() as i32,
             };
-            let wet = matches!(self.block(feet).0, 8 | 9);
+            let in_water = matches!(self.block(feet).0, 8 | 9);
+            let wet = in_water || self.rained_on(feet);
             let sunny = matches!(mob.kind, 51 | 54) && !wet && self.in_sun(&mob, day);
             let fire = if wet {
                 -1
@@ -850,7 +851,7 @@ impl World {
                     changed = true;
                 }
                 if mob.kind == 58
-                    && wet
+                    && in_water
                     && let Some(safe) = self.escape_water(&mob)
                 {
                     decision.pos = safe;
