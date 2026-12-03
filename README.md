@@ -36,7 +36,7 @@ Use the dedicated Survival configuration to test mob behavior with independent p
 
 ## Generated Survival Overworld
 
-Run `cargo run --release --locked -- server.overworld.toml` and connect from Windows at **127.0.0.1:25567**. This profile creates a separate Survival world with seed 12613. From the hilltop spawn at X 8, Z 8, walk east and slightly south to the village crossroads at X 76, Z 38. Farther east, an abandoned mineshaft with supply chests crosses X 147, Z 71 at feet Y 33. Use F3 for coordinates. [Overworld profile](server.overworld.toml)
+Run `cargo run --release --locked -- server.overworld.toml` and connect from Windows at **127.0.0.1:25567**. This profile creates a separate Survival world with seed 12613. From the hilltop spawn at X 8, Z 8, walk east and slightly south to the village crossroads at X 76, Z 38. Farther east, an abandoned mineshaft with supply chests crosses X 147, Z 71 at feet Y 33. For a winter walk, head west from spawn to the frozen cove at X -272, Z -16. Existing generation areas keep their original climate as new terrain opens beyond them. Use F3 for coordinates. [Overworld profile](server.overworld.toml)
 
 For a fresh save, set `world_generator = "overworld"` and choose a new directory for `world`. An optional signed 64-bit `world_seed` makes generation repeatable. Omitting it picks a seed at creation. The seed and Kousaka terrain revision live in `level.dat`. Explored columns are saved in native Anvil regions. Unmarked historical default saves continue to serve their existing terrain.
 

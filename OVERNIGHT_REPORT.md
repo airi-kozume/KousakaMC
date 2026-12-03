@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, snowy terrain and frozen ponds
+
+Build `8f7256c` went live at 15:13 Eastern. The generated Survival Overworld now includes snowy hills and ice plains. Walk west of spawn to **X -272, Z -16** for a frozen cove. Two hikers reached it on a copy of the deployed world and found their location and the ice intact after restarting. A genuine 1.2.5 client showed the snowbank and a cobblestone marker on a separately generated coast. The original server reopened that coast and both players removed the marker. Original wet and clear trials also established how snow collects and pond edges freeze during play. [Original comparisons and genuine-client coverage](COMPATIBILITY.md#snowfall-and-pond-ice)
+
+The full release passed **256 tests each** on Linux debug, Linux release and native Windows release, plus eight seeded multiplayer construction runs. During qualification one hunter missed a free-roaming chicken, and a rail observer checked the ground before receiving the water packet. A pen gave both hunters a reproducible shot. Both track builders now wait for the block update as well as the item. All three Ely.by services were empty during deployment. Each save, including the Creative house, matched its stopped backup byte for byte. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.68:25567**. The LAN test originated on the host. [Build results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-cold-terrain/certified) · [World backups](/home/peridot/kousaka-backups/pre-cold-terrain-Gwu6GS0m)
+
 ## December 3, livestock standing in fire
 
 Build `c325868` went live at 14:51 Eastern. An exposed cow in rain lost health while standing in a fire. Under glass it continued burning after the keepers extinguished the fire block. Kousaka reopened a burning cow saved by the original 1.2.5 server, and a network player collected its cooked beef in front of a witness. [Original trials and TCP regressions](COMPATIBILITY.md#livestock-standing-in-fire)
