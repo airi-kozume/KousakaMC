@@ -49,6 +49,7 @@ pub(crate) struct Weather {
     rain: Cycle,
     thunder: Cycle,
     draw: Draw,
+    last_tick: i64,
 }
 
 impl Weather {
@@ -57,6 +58,7 @@ impl Weather {
             rain: Cycle::load(tags, "raining", "rainTime"),
             thunder: Cycle::load(tags, "thundering", "thunderTime"),
             draw: Draw(super::random::seed()?),
+            last_tick: 0,
         })
     }
 
@@ -86,8 +88,14 @@ impl Weather {
         self.thunder.clear();
     }
 
-    pub(crate) fn advance(&mut self, ticks: i32, mut change: impl FnMut(bool)) {
-        for _ in 0..ticks {
+    pub(crate) fn advance_to(&mut self, clock: i64, mut change: impl FnMut(bool)) {
+        // An operator can change the weather while an earlier simulation batch awaits the world.
+        if clock <= self.last_tick {
+            return;
+        }
+        let elapsed = clock - self.last_tick;
+        self.last_tick = clock;
+        for _ in 0..elapsed {
             let was_wet = self.raining();
             self.rain.advance(&mut self.draw, (12000, 12000));
             self.thunder.advance(&mut self.draw, (3600, 12000));
@@ -131,5 +139,31 @@ impl World {
             }
         }
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_earlier_simulation_batch_cannot_advance_a_new_rain_transition() {
+        let mut weather = Weather::load(&Tags::new()).unwrap();
+        let mut events = Vec::new();
+        weather.advance_to(100, |wet| events.push(wet));
+        weather.toggle();
+        for old in [45, 80, 99, 100] {
+            weather.advance_to(old, |wet| events.push(wet));
+        }
+        weather.advance_to(120, |wet| events.push(wet));
+        assert!(events.is_empty());
+        weather.advance_to(121, |wet| events.push(wet));
+        assert_eq!(events, [true]);
+        weather.advance_to(300, |wet| events.push(wet));
+        weather.toggle();
+        weather.advance_to(379, |wet| events.push(wet));
+        assert_eq!(events, [true]);
+        weather.advance_to(380, |wet| events.push(wet));
+        assert_eq!(events, [true, false]);
     }
 }

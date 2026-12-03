@@ -148,6 +148,7 @@ impl Game {
                 }
                 let dawn = (time.div_euclid(24000) + 1) * 24000;
                 game.age.store(dawn, Ordering::Relaxed);
+                game.sync_weather(&mut world, tick);
                 world.weather.clear();
                 let mut packet = vec![4];
                 packet.extend(dawn.to_be_bytes());

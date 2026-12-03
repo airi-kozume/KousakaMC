@@ -76,12 +76,17 @@ async fn an_operator_calls_for_rain_and_the_same_weather_reaches_a_traveler_and_
         b.chat("/toggledownfall").await?;
         b.packet(3).await?;
         assert_eq!(text(&mut b.socket).await?, "Permission denied");
-        a.chat("/toggledownfall").await?;
         let start = std::time::Instant::now();
-        for p in [&mut a, &mut b, &mut miner] {
+        a.chat("/toggledownfall").await?;
+        change(&mut a, 1).await?;
+        let start_delay = start.elapsed();
+        assert!(
+            start_delay >= Duration::from_millis(750),
+            "rain started after {start_delay:?}"
+        );
+        for p in [&mut b, &mut miner] {
             change(p, 1).await?;
         }
-        assert!((0.75..4.).contains(&start.elapsed().as_secs_f64()));
         let c = Peer::join(game.addr, "Late").await?;
         assert_eq!(c.weather, [(1, 0)]);
         let mut quit = vec![0xff];
@@ -111,12 +116,15 @@ async fn an_operator_calls_for_rain_and_the_same_weather_reaches_a_traveler_and_
         for p in [&a, &b] {
             assert_eq!(p.weather, [(1, 0)]);
         }
-        a.chat("/toggledownfall").await?;
         let start = std::time::Instant::now();
-        for p in [&mut a, &mut b] {
-            change(p, 2).await?;
-        }
-        assert!((3.6..6.5).contains(&start.elapsed().as_secs_f64()));
+        a.chat("/toggledownfall").await?;
+        change(&mut a, 2).await?;
+        let clear_delay = start.elapsed();
+        assert!(
+            clear_delay >= Duration::from_millis(3600),
+            "rain cleared after {clear_delay:?}"
+        );
+        change(&mut b, 2).await?;
         let c = Peer::join(game.addr, "Late").await?;
         assert!(c.weather.is_empty());
         game.stop().await

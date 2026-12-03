@@ -305,14 +305,18 @@ impl Game {
         }
         Ok(())
     }
-    pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
-        let positions = self.living_players();
-        let mut world = self.world.lock().unwrap();
+    fn sync_weather(&self, world: &mut World, clock: i64) {
         if self.dimension == Dimension::Overworld {
-            world.weather.advance(ticks, |raining| {
+            world.weather.advance_to(clock, |raining| {
                 self.announce(vec![0x46, if raining { 1 } else { 2 }, 0]);
             });
         }
+    }
+
+    pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
+        let positions = self.living_players();
+        let mut world = self.world.lock().unwrap();
+        self.sync_weather(&mut world, clock);
         let publish = |step, revision, result: Result<crate::world::Updates>| match result {
             Ok(updates) => {
                 for (key, packet) in updates.changes {

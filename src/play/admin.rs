@@ -61,7 +61,9 @@ impl Game {
                     .into_iter()
                     .find(|g| g.dimension == crate::world::Dimension::Overworld)
                 {
-                    overworld.world.lock().unwrap().weather.toggle();
+                    let mut world = overworld.world.lock().unwrap();
+                    overworld.sync_weather(&mut world, overworld.ticks.load(Ordering::Relaxed));
+                    world.weather.toggle();
                 }
                 "Toggling downfall".into()
             }
