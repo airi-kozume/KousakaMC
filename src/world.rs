@@ -1,6 +1,7 @@
 //! Anvil world storage, streaming and simulation.
 mod chest;
 pub use chest::Container;
+mod fluid;
 mod furnace;
 mod ground;
 pub use furnace::{fuel, smelt};
@@ -9,6 +10,7 @@ mod interaction;
 mod light;
 mod mining;
 mod mob;
+pub(crate) use interaction::Updates;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, wear_in_combat};
 pub(crate) use mob::{Mob, MobEvents, MobPlayer};

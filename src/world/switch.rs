@@ -7,7 +7,7 @@ use anyhow::Result;
 use fastnbt::Value;
 use std::collections::BTreeSet;
 
-fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
+pub(super) fn tick_entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
     let Value::Compound(t) = value else {
         return None;
     };
@@ -16,9 +16,6 @@ fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
         _ => None,
     };
     let id = u8::try_from(int("i")?).ok()?;
-    if !matches!(id, 70 | 72 | 77 | 124) {
-        return None;
-    }
     Some((
         BlockPos {
             x: int("x")?,
@@ -29,11 +26,22 @@ fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
         int("t")?,
     ))
 }
+fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
+    tick_entry(value).filter(|&(_, id, _)| matches!(id, 70 | 72 | 77 | 124))
+}
 impl Column {
     pub(super) fn has_lamp_tick(&self, pos: BlockPos) -> bool {
         matches!(self.extra.get("TileTicks"), Some(Value::List(v)) if v.iter().filter_map(entry).any(|(p,id,_)|p==pos && id==124))
     }
     pub(super) fn set_switch_tick(&mut self, pos: BlockPos, schedule: Option<(u8, i32)>) {
+        self.set_tick(pos, schedule, |id| matches!(id, 70 | 72 | 77 | 124));
+    }
+    pub(super) fn set_tick(
+        &mut self,
+        pos: BlockPos,
+        schedule: Option<(u8, i32)>,
+        accepts: impl Fn(u8) -> bool,
+    ) {
         if schedule.is_none() && !self.extra.contains_key("TileTicks") {
             return;
         }
@@ -44,7 +52,7 @@ impl Column {
         else {
             return;
         };
-        ticks.retain(|v| entry(v).is_none_or(|(p, _, _)| p != pos));
+        ticks.retain(|v| tick_entry(v).is_none_or(|(p, id, _)| p != pos || !accepts(id)));
         if let Some((id, time)) = schedule {
             ticks.push(Value::Compound(Tags::from([
                 ("i".into(), Value::Int(id.into())),

@@ -38,6 +38,7 @@ pub struct SurvivalEdit<'a> {
 }
 #[derive(Default)]
 pub(super) struct Effects<'a> {
+    pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
     remove_entity: Option<(Coord, usize)>,
     new_mob: Option<(Coord, Tags)>,
@@ -534,15 +535,32 @@ impl World {
             chunk.level.entities()?.remove(index);
             staged.insert(key, chunk);
         }
+        for p in effects.fluid_done {
+            staged
+                .entry(p.column())
+                .or_insert_with(|| self.columns[&p.column()].clone())
+                .level
+                .set_tick(p, None, |id| matches!(id, 8..=11));
+        }
+        let mut wake = BTreeSet::new();
         for &Change { pos, id, meta } in changes {
             let key = pos.column();
             let next = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());
-            if next.level.read(pos).0 != u16::from(id) {
+            let (old_id, old_meta) = next.level.read(pos);
+            let same_liquid = super::fluid::family(old_id).is_some()
+                && super::fluid::family(old_id) == super::fluid::family(id.into());
+            if !same_liquid && old_id != u16::from(id) {
                 lighting.insert(key);
             }
-            let old_id = next.level.read(pos).0;
+            if (old_id != u16::from(id) && !same_liquid) || old_meta != meta {
+                wake.extend((0..6).filter_map(|f| pos.adjacent(f)));
+                wake.insert(pos);
+            }
+            if super::fluid::family(old_id).is_some() && !same_liquid {
+                next.level.set_tick(pos, None, |id| matches!(id, 8..=11));
+            }
             if id == 0
                 && matches!(old_id, 54 | 61 | 62)
                 && let Some(tag) = next.level.tile(pos)
@@ -587,6 +605,7 @@ impl World {
             }
             packets.entry(key).or_default().extend(pos.packet(id, meta));
         }
+        self.schedule_flow(wake, &mut staged, &mut packets);
         for (p, schedule) in effects.lamp_timers {
             let key = p.column();
             let col = staged.get(&key).unwrap_or(&self.columns[&key]);

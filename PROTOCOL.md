@@ -9,6 +9,7 @@ All packet IDs occupy one byte. Integers and IEEE floating-point values are big-
 | 01 login, either direction | i32 protocol version or assigned entity ID, username string, level type string, i32 game mode, i32 dimension, three bytes for difficulty, height and capacity. The reference flat login sent an empty username, `flat`, and height byte zero. Kousaka’s generated Overworld sends `default` as the level type. |
 | 00 keepalive | i32 identifier, echoed by the client |
 | 0D position/look | Four doubles, two floats, one boolean. Server sends X, stance, feet Y, Z. Client sends X, feet Y, stance, Z. |
+| 0F block placement and item use | i32 X, byte Y, i32 Z, byte face and held slot. A Survival bucket acts on face 255 at X −1, Y 255, Z −1, using the player’s look. The reference returned changed hotbar contents with 67. |
 | 32 column allocation | i32 chunk X and Z, boolean load |
 | 33 map chunk | i32 chunk X and Z, whole-column flag, two u16 section masks, i32 compressed length, unused i32, zlib bytes. Arrays are grouped by kind across sections from low to high, followed by biomes for a whole column. |
 | 35 block change | i32 X, byte Y, i32 Z, byte ID, byte metadata |

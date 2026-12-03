@@ -803,6 +803,67 @@ def garden_trial(port, player):
     finally: other.close()
 
 
+def fluid_trial(port, player):
+    player.wait(lambda: player.position is not None)
+    x, z = player.position
+    source = (x + 1, 4, z)
+    air = (-1, 255, -1)
+
+    def aim(pitch, offset=0):
+        pose = (x + .5, 4., 5.62, z + offset + .5, -90., pitch, 1)
+        player.send(b"\x0d" + struct.pack(">ddddffB", *pose))
+
+    watcher = ReferencePlayer(port, "Watcher")
+    try:
+        watcher.wait(lambda: watcher.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) >= 2)
+        player.select(326)
+        player.send(b"\x03" + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        aim(55.)
+        player.use((x + 1, 3, z), 1, 326)
+        player.pump(.35)
+        assert player.block(source) == (0, 0)
+        player.use(air, 255, 326)
+        player.wait(lambda: player.slots.get((0, 36)) == (325, 1, 0))
+        for peer in (player, watcher):
+            peer.wait(lambda: peer.block((x + 8, 4, z)) in ((8, 7), (9, 7)), seconds=12)
+            row = [peer.block((x + d, 4, z)) for d in range(1, 10)]
+            assert [m for _, m in row[:8]] == list(range(8)) and row[8][0] == 0, row
+        print("Two reference clients measured water source and seven steps", row, flush=True)
+        aim(40.)
+        player.use(air, 255, 325)
+        player.wait(lambda: player.slots.get((0, 36)) == (326, 1, 0))
+        watcher.wait(lambda: all(watcher.block((x + d, 4, z)) == (0, 0) for d in range(1, 9)), seconds=20)
+        print("Reference bucket collected the source and the stream drained", flush=True)
+
+        player.send(b"\x03" + string("/gamemode QA 1"))
+        player.wait(lambda: player.mode == 1)
+        player.select(327)
+        aim(55.)
+        player.use(air, 255, 327)
+        for peer in (player, watcher):
+            peer.wait(lambda: peer.block((x + 4, 4, z)) in ((10, 6), (11, 6)), seconds=18)
+            row = [peer.block((x + d, 4, z)) for d in range(1, 6)]
+            assert [m for _, m in row[:4]] == [0, 2, 4, 6] and row[4][0] == 0, row
+        print("Two reference clients measured Overworld lava", row, flush=True)
+        player.select(326)
+        aim(55., 3)
+        player.use(air, 255, 326)
+        for peer in (player, watcher):
+            peer.wait(lambda: peer.block((x + 1, 4, z + 2)) == (4, 0), seconds=10)
+            assert peer.block(source) in ((10, 0), (11, 0))
+        print("Incoming water solidified level-four lava into cobblestone", flush=True)
+        aim(55., 1)
+        player.use(air, 255, 326)
+        for peer in (player, watcher):
+            peer.wait(lambda: peer.block(source) == (49, 0), seconds=15)
+        print("Incoming water solidified the lava source into obsidian", flush=True)
+    finally:
+        watcher.close()
+
+
 def water_trial(port, player):
     player.wait(lambda: player.position is not None)
     x0,z=player.position
@@ -1298,6 +1359,7 @@ def main():
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
+    mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
@@ -1352,6 +1414,8 @@ def main():
                         spawn_light_trial(port,player)
                     elif options.garden:
                         garden_trial(port,player)
+                    elif options.fluids:
+                        fluid_trial(port,player)
                     elif options.water:
                         water_trial(port,player)
                     elif options.terrain_import:

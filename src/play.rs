@@ -206,19 +206,24 @@ impl Game {
     pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
         let positions = self.living_players();
         let mut world = self.world.lock().unwrap();
-        match world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>()) {
-            Ok(changes) => {
-                for (key, packet) in changes.changes {
+        let publish = |step, revision, result: Result<crate::world::Updates>| match result {
+            Ok(updates) => {
+                for (key, packet) in updates.changes {
                     let _ = self.events.send(Event {
                         exclude: None,
                         only: None,
-                        column: Some((key, world.revision)),
+                        column: Some((key, revision)),
                         data: packet.into(),
                     });
                 }
             }
-            Err(e) => eprintln!("Switch tick: {e}"),
-        }
+            Err(e) => eprintln!("{step} tick: {e}"),
+        };
+        let switches =
+            world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
+        publish("Switch", world.revision, switches);
+        let fluids = world.fluid_ticks(ticks);
+        publish("Fluid", world.revision, fluids);
         if let Err(e) = world.move_drops(ticks.max(0) as u32) {
             eprintln!("Item motion: {e}");
         }
@@ -457,13 +462,13 @@ impl Game {
                 yaw: pose.look[0],
                 in_reach: pose.reaches(p),
             };
-            let bed = face.is_some()
+            let bed = face.is_some_and(|f| f < 6)
                 && action.in_reach
                 && world.load(p.column())?
                 && world.block(p).0 == 26;
-            let mut updates = if bed
-                || world.spawn_egg(&action, &pose, &name, &mut inv, selected)?
-            {
+            let mut updates = if face == Some(255) {
+                world.use_bucket(&pose, &name, &mut inv, selected)?
+            } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
                 Default::default()
             } else if let Some(result) = world.tend(&action, &pose, &name, &mut inv, selected)? {
                 result
@@ -1131,10 +1136,17 @@ async fn play_loop(
                     send(out, &correction).await?;
                 }
             }
-            Action::Place(_, 255) if !game.creative => {
-                survival.eat(inventory, selected);
-            }
-            Action::Place(p, face) if face < 6 => {
+            Action::Place(p, face) if face < 6 || face == 255 => {
+                if face == 255
+                    && !inventory.slots[selected]
+                        .as_ref()
+                        .is_some_and(|i| matches!(i.id, 325..=327))
+                {
+                    if !game.creative {
+                        survival.eat(inventory, selected);
+                    }
+                    continue;
+                }
                 let (correction, sign, chest, bed) = game
                     .build(
                         Builder {

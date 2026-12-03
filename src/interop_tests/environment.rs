@@ -230,7 +230,13 @@ async fn craft_a_hoe_shears_and_bone_meal_in_survival() -> Result<()> {
                 &w,
                 "maker",
                 [8.5, 4., 8.5],
-                &[(5, 2, 0), (280, 2, 0), (265, 2, 0), (352, 1, 0)],
+                &[
+                    (5, 2, 0),
+                    (280, 2, 0),
+                    (265, 2, 0),
+                    (352, 1, 0),
+                    (265, 3, 0),
+                ],
             )?;
         }
         let game = Running::start(dir.path()).await?;
@@ -265,6 +271,19 @@ async fn craft_a_hoe_shears_and_bone_meal_in_survival() -> Result<()> {
         assert_eq!(
             a.click(w, 0, seq, Some((351, 3, 15)), false).await?.2,
             Some((351, 3, 15))
+        );
+        seq += 1;
+        assert!(a.click(w, 40, seq, None, false).await?.0);
+        seq += 1;
+        assert!(a.click(w, 41, seq, Some((265, 3, 0)), false).await?.0);
+        for cell in [1, 3, 5] {
+            seq += 1;
+            assert!(a.click(w, cell, seq, None, true).await?.0);
+        }
+        seq += 1;
+        assert_eq!(
+            a.click(w, 0, seq, Some((325, 1, 0)), false).await?.2,
+            Some((325, 1, 0))
         );
         game.stop().await
     })
@@ -314,6 +333,182 @@ async fn noon_burns_an_exposed_zombie_and_spares_a_torch_lit_shelter() -> Result
         }
         assert_eq!((fields[&ids[0]], fields[&ids[1]]), (0, 1));
         game.stop().await
+    })
+    .await?
+}
+
+async fn aim_bucket(peer: &mut Peer, pitch: f32, item: i16) -> Result<()> {
+    let mut look = vec![0x0c];
+    look.extend((-90_f32).to_be_bytes());
+    look.extend(pitch.to_be_bytes());
+    look.push(1);
+    peer.socket.write_all(&look).await?;
+    peer.hotbar = item;
+    peer.use_face(-1, 255, -1, 255).await
+}
+
+#[tokio::test]
+async fn bucket_stream_crosses_a_chunk_resumes_after_restart_and_drains() -> Result<()> {
+    timeout(Duration::from_secs(52), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(&w, "dipper", [13.5, 4., 8.5], &[(326, 1, 0)])?;
+            supplies(&w, "watcher", [14.5, 4., 12.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Dipper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.hotbar = 326;
+        a.use_face(14, 3, 8, 1).await?;
+        a.fence().await?;
+        assert_eq!(a.at(14, 4, 8).id, 0);
+        aim_bucket(&mut a, 55., 326).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([14, 4, 8], 8, 0).await?;
+            peer.expect_change([15, 4, 8], 8, 1).await?;
+        }
+        game.stop().await?;
+        {
+            let w = World::open(dir.path())?;
+            assert_eq!(
+                w.player("dipper")?.unwrap().1.slots[36],
+                Some(Item::new(325, 1, 0))
+            );
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Dipper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            if peer.at(21, 4, 8).meta != 7 {
+                peer.expect_change([21, 4, 8], 8, 7).await?;
+            }
+        }
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        c.fence().await?;
+        for d in 0..=7 {
+            let cell = c.at(14 + d, 4, 8);
+            assert!(matches!(cell.id, 8 | 9));
+            assert_eq!(cell.meta, d as u8);
+        }
+        assert_eq!(c.at(22, 4, 8).id, 0);
+        aim_bucket(&mut a, 40., 325).await?;
+        for peer in [&mut a, &mut b, &mut c] {
+            peer.expect_change([14, 4, 8], 0, 0).await?;
+            peer.expect_change([21, 4, 8], 0, 0).await?;
+        }
+        game.stop().await?;
+        let mut w = World::open(dir.path())?;
+        for d in 0..=8 {
+            let pos = p(14 + d, 4, 8);
+            w.load(pos.column())?;
+            assert_eq!(w.block(pos), (0, 0));
+        }
+        assert_eq!(
+            w.player("dipper")?.unwrap().1.slots[36],
+            Some(Item::new(326, 1, 0))
+        );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_bucket_users_make_cobblestone_and_obsidian_from_overworld_lava() -> Result<()> {
+    timeout(Duration::from_secs(36), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(&w, "smith", [13.5, 4., 8.5], &[(327, 1, 0)])?;
+            supplies(&w, "mason", [13.5, 4., 11.5], &[(326, 1, 0), (326, 1, 0)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Smith").await?;
+        let mut b = Peer::join(game.addr, "Mason").await?;
+        aim_bucket(&mut a, 55., 327).await?;
+        for peer in [&mut a, &mut b] {
+            for d in 0..=3 {
+                peer.expect_change([14 + d, 4, 8], 10, (2 * d) as u8)
+                    .await?;
+            }
+        }
+        aim_bucket(&mut b, 55., 326).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([14, 4, 10], 4, 0).await?;
+        }
+        held(&mut b, 1, 326, 0).await?;
+        b.step([13.5, 4., 9.5], true).await?;
+        aim_bucket(&mut b, 55., 326).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([14, 4, 8], 49, 0).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut c = Peer::join(game.addr, "Smith").await?;
+        c.fence().await?;
+        assert_eq!(c.at(14, 4, 8).id, 49);
+        assert_eq!(c.at(14, 4, 10).id, 4);
+        game.stop().await?;
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn channel_water_descends_through_a_hole_and_two_sources_refill_a_bucket() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = Vec::new();
+            for x in 11..=21 {
+                for z in 6..=10 {
+                    if (x, z) != (17, 8) {
+                        blocks.push((p(x, 5, z), 1, 0));
+                    }
+                    if matches!(z, 7 | 9) {
+                        blocks.push((p(x, 6, z), 20, 0));
+                    }
+                }
+            }
+            blocks.push((p(11, 6, 8), 20, 0));
+            w.fixture_blocks(&blocks)?;
+            supplies(&w, "dipper", [14.5, 6., 8.5], &[(326, 1, 0)])?;
+            supplies(&w, "helper", [12.5, 6., 8.5], &[(326, 1, 0)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Dipper").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        aim_bucket(&mut a, 55., 326).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([17, 5, 8], 8, 10).await?;
+            peer.expect_change([17, 4, 8], 8, 10).await?;
+        }
+        aim_bucket(&mut b, 55., 326).await?;
+        for peer in [&mut a, &mut b] {
+            loop {
+                if peer.change_at([14, 6, 8], 8).await? == 0 {
+                    break;
+                }
+            }
+        }
+        a.step([13.5, 6., 8.5], true).await?;
+        aim_bucket(&mut a, 40., 325).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([14, 6, 8], 0, 0).await?;
+            loop {
+                if peer.change_at([14, 6, 8], 8).await? == 0 {
+                    break;
+                }
+            }
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert_eq!(
+            w.player("dipper")?.unwrap().1.slots[36],
+            Some(Item::new(326, 1, 0))
+        );
+        Ok(())
     })
     .await?
 }

@@ -13,6 +13,8 @@
 
 ## Current priorities
 
+Water and lava buckets now feed scheduled liquid flow. A Survival player can craft a bucket, pour it, follow the stream and recover its source. Replays cover spreading across a chunk boundary, a restart in mid-flow, waterfalls, renewable water, cobblestone and obsidian. Continue with fluid damage, fire, full block-shape interactions and dimension-specific behavior. [Fluid evidence](COMPATIBILITY.md#buckets-and-flowing-liquids)
+
 Ravines now cut through new Overworld terrain. Two players walked the floor across a chunk seam, lit it and returned after restart. Existing exploration is preserved by recording whether each 128-block area was already in use. Continue with period biomes, further structures and fluid behavior at exposed cliffs. [Ravine evidence](COMPATIBILITY.md#ravines)
 
 Cave-connected dungeons now generate in unexplored Overworld columns. Two TCP players looted a generated chamber, saw its zombie spawner activate, mined the cage and returned after restart. The original server also ran the generated cage. Continue comparing room frequency, loot probabilities and spawn placement. [Dungeon evidence](COMPATIBILITY.md#dungeons-and-spawners)
