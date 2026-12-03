@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, sprint knockback and falling criticals
+
+Build `a5eb7ca` went live at 13:14 Eastern. Sprinting into a successful melee hit pushes the target farther. A hit during the target's hurt interval preserves the sprint and the weapon's durability. A descending strike can deal critical damage. A genuine 1.2.5 Survival player jumped off a pen rim, hit a pig with an unenchanted iron sword and saw the critical particles. On the original server, rising, blindness, water and a ladder suppressed that effect. A stationary target took the same Knockback II impulse on both servers. Exact timing for a freshly moving victim still varies on the original. [Client screenshots, original comparisons and network trials](COMPATIBILITY.md#original-server-sprint-and-falling-strike-measurements)
+
+All 224 tests passed on Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer construction scenarios. All three services use Ely.by. Their empty worlds matched the stopped backups byte for byte. The Windows host reached loopback and the LAN address through WSL forwarding. A second physical LAN device remains untested for this release. Generated Survival is **127.0.0.1:25567** on Windows and **192.168.68.68:25567** on the LAN. The Creative house is on **25565** and flat Survival QA is on **25566**. To try the new combat in flat QA, compare a standing hit, a double-tap-forward sprint hit and a hit on the descending half of a jump. [Release results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-duels/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-duels-1LML600v)
+
 ## December 3, boats
 
 Build `a8d2486` went live at 12:52 Eastern with Ely.by enabled. Players can craft a five-plank boat, launch it, board, steer, dismount and recover three planks and two sticks from a broken hull. A genuine Minecraft 1.2.5 client sailed an original-server boat across a chunk boundary on Kousaka. Three independent network clients observed a high-speed wreck at X 40.25, the same shoreline contact as the original server. Both servers reopened a boat saved by the other. Water currents, boat-to-boat collisions and precise buoyancy and turning remain open. [Boat comparisons and screenshots](COMPATIBILITY.md#boats)
