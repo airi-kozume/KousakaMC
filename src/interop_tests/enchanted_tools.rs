@@ -313,16 +313,18 @@ async fn unbreaking_and_plain_picks_work_side_by_side_then_change_hands_in_a_che
         assert!((0..24).contains(&master.2),"Unbreaking III wear after 24 stone: {master:?}");
         let (v,contents)=b.open_container([33,4,9],0,27).await?;
         assert_eq!(contents[54],Some((278,1,24)));
+        // The student can collect cobblestone from the quarry into the first free slot.
+        let destination=(55..63).rev().find(|&i| contents[i].is_none()).expect("free hotbar slot") as i16;
         assert!(a.click(w,54,1,Some(master),false).await?.0);
         assert!(a.click(w,0,2,None,false).await?.0);
         loop {b.packet(104).await?;if b.contents(v).await?[0]==Some(master){break;}}
         assert!(b.slot_tags.contains_key(&(v,0)));
         assert!(b.click(v,0,1,Some(master),false).await?.0);
-        assert!(b.click(v,55,2,None,false).await?.0);
+        assert!(b.click(v,destination,2,None,false).await?.0);
         game.stop().await?;
         let game=Running::start(dir.path()).await?;
         let mut b=Peer::join(game.addr,"Student").await?;
-        assert!(b.click(0,37,1,Some(master),false).await?.0);
+        assert!(b.click(0,destination-18,1,Some(master),false).await?.0);
         let tag=b.slot_tags.get(&(255,-1)).unwrap();
         let mut decoder=flate2::read::GzDecoder::new(tag.as_slice());
         let mut bytes=Vec::new();std::io::Read::read_to_end(&mut decoder,&mut bytes)?;
