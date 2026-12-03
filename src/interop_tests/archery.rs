@@ -7,7 +7,7 @@ use crate::{
     world::{Dimension, World},
 };
 
-async fn draw(p: &mut Peer, pitch: f32, ms: u64) -> Result<()> {
+pub(super) async fn draw(p: &mut Peer, pitch: f32, ms: u64) -> Result<()> {
     let mut look = vec![12];
     look.extend(0f32.to_be_bytes());
     look.extend(pitch.to_be_bytes());

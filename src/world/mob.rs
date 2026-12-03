@@ -502,7 +502,14 @@ impl World {
                 } else {
                     1 + damage / 4
                 };
-                return self.damage_mob(key, index, &mob, amount, Some((pose, name)));
+                return self.damage_mob(
+                    key,
+                    index,
+                    &mob,
+                    amount,
+                    Some((pose, name)),
+                    Default::default(),
+                );
             }
             return Ok(None);
         };
@@ -519,7 +526,14 @@ impl World {
         {
             return Ok(None);
         }
-        self.damage_mob(key, index, &mob, damage, Some((pose, name)))
+        self.damage_mob(
+            key,
+            index,
+            &mob,
+            damage,
+            Some((pose, name)),
+            Default::default(),
+        )
     }
     fn damage_mob(
         &mut self,
@@ -528,6 +542,7 @@ impl World {
         mob: &Mob,
         damage: i16,
         attacker: Option<(Pose, &str)>,
+        weapon: crate::play::WeaponImpact,
     ) -> Result<Option<(Coord, Vec<u8>)>> {
         let id = mob.id;
         if mob.health <= 0 {
@@ -549,6 +564,12 @@ impl World {
             .and_then(Value::as_i64)
             .unwrap_or(0)
             > 0;
+        let mut burning = mob.fire;
+        if weapon.fire > 0 && !matches!(mob.kind, 56 | 57 | 61 | 62) {
+            let fire = tag.get("Fire").and_then(Value::as_i64).unwrap_or(-1);
+            tag.insert("Fire".into(), Value::Short((fire as i16).max(weapon.fire)));
+            burning = true;
+        }
         let hp = i64::from(mob.health) - i64::from(damage);
         let mut drops = Vec::new();
         let mut packet = vec![0x26];
@@ -558,7 +579,7 @@ impl World {
             if let Some((pose, name)) = attacker
                 && mob.kind != 63
             {
-                let impulse = reaction::hit(tag, mob, pose);
+                let impulse = reaction::hit(tag, mob, pose, weapon.push);
                 packet.extend(crate::protocol::velocity(id, impulse));
                 if matches!(mob.kind, 52 | 57 | 58 | 59 | 95) {
                     tag.insert("KousakaOpponent".into(), Value::String(name.to_owned()));
@@ -584,7 +605,7 @@ impl World {
                     tag.insert("KousakaDeathExperience".into(), Value::Short(xp));
                 }
             }
-            for item in loot::loot(mob, credited || attacker.is_some())? {
+            for item in loot::loot(mob, credited || attacker.is_some(), burning)? {
                 let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
                 drops.push((i, pos, item));
             }
@@ -832,6 +853,7 @@ impl World {
                                     amount,
                                     source: decision.pos,
                                     impulse: None,
+                                    weapon: Default::default(),
                                 },
                             ));
                             cooldown = 20;
@@ -894,7 +916,7 @@ impl World {
         }
         for (id, amount) in strikes {
             if let Some((k, i, m)) = self.locate_mob(id)
-                && let Some(packet) = self.damage_mob(k, i, &m, amount, None)?
+                && let Some(packet) = self.damage_mob(k, i, &m, amount, None, Default::default())?
             {
                 out.packets.push(packet);
             }

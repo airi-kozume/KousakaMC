@@ -27,7 +27,7 @@ pub(super) fn launch(tag: &mut Tags, velocity: [f64; 3]) {
     tag.insert("KousakaRecoil".into(), Value::Byte(1));
 }
 
-pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose) -> [f64; 3] {
+pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose, push: [f64; 3]) -> [f64; 3] {
     let dx = mob.pos[0] - attacker.pos[0];
     let dz = mob.pos[2] - attacker.pos[2];
     let angle = if dx.hypot(dz) < 0.0001 {
@@ -44,6 +44,9 @@ pub(super) fn hit(tag: &mut Tags, mob: &Mob, attacker: Pose) -> [f64; 3] {
         (0.5 * v[1] + 0.4).min(0.4),
         0.5 * v[2] + 0.4 * angle.sin(),
     ];
+    for (component, extra) in v.iter_mut().zip(push) {
+        *component += extra;
+    }
     launch(tag, v);
     tag.remove("KousakaSpiderLeap");
     if matches!(mob.kind, 90..=93 | 96) {
@@ -184,6 +187,7 @@ impl World {
                                 amount: 2,
                                 source: [center[0], feet, center[2]],
                                 impulse: None,
+                                weapon: Default::default(),
                             },
                         ));
                         cooldown = 20;

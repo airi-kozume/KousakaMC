@@ -211,6 +211,7 @@ impl Survival {
                         amount: -n,
                         source,
                         impulse: None,
+                        weapon: Default::default(),
                     };
                     let motion = crate::protocol::velocity(actor, hit.velocity(pose));
                     game.player_event(actor, motion.clone());

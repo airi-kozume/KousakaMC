@@ -9,7 +9,7 @@ use crate::{
 use fastnbt::Value;
 use std::collections::HashMap;
 
-fn tool(id: i16, effects: &[(i16, i16)]) -> Result<Item> {
+pub(super) fn tool(id: i16, effects: &[(i16, i16)]) -> Result<Item> {
     let mut native = Item::new(id, 1, 0).native_stack()?;
     if !effects.is_empty() {
         let entries = effects
@@ -28,7 +28,7 @@ fn tool(id: i16, effects: &[(i16, i16)]) -> Result<Item> {
     }
     Item::from_stack(&native)
 }
-fn equip(w: &World, name: &str, pos: [f64; 3], items: Vec<Item>) -> Result<()> {
+pub(super) fn equip(w: &World, name: &str, pos: [f64; 3], items: Vec<Item>) -> Result<()> {
     let mut inv = PlayerState::empty();
     for (index, item) in items.into_iter().enumerate() {
         inv.slots[36 + index] = Some(item);

@@ -15,7 +15,7 @@ pub(super) fn experience(mob: &Mob) -> Result<i16> {
     })
 }
 
-pub(super) fn loot(mob: &Mob, player_kill: bool) -> Result<Vec<Item>> {
+pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool) -> Result<Vec<Item>> {
     let mut rolls = [0u32; 2];
     for roll in &mut rolls {
         *roll = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
@@ -53,15 +53,15 @@ pub(super) fn loot(mob: &Mob, player_kill: bool) -> Result<Vec<Item>> {
         58 => add(368, rolls[0] % 2, 0),
         61 if player_kill => add(369, rolls[0] % 2, 0),
         62 if mob.variant > 1 => add(378, count.saturating_sub(1), 0),
-        90 => add(if mob.fire { 320 } else { 319 }, count, 0),
+        90 => add(if burning { 320 } else { 319 }, count, 0),
         91 if mob.variant & 16 == 0 => add(35, 1, i16::from(mob.variant & 15)),
         92 | 96 => {
             add(334, count, 0);
-            add(if mob.fire { 364 } else { 363 }, 1 + rolls[1] % 3, 0);
+            add(if burning { 364 } else { 363 }, 1 + rolls[1] % 3, 0);
         }
         93 => {
             add(288, count, 0);
-            add(if mob.fire { 366 } else { 365 }, 1, 0);
+            add(if burning { 366 } else { 365 }, 1, 0);
         }
         94 => add(351, 1 + count, 0),
         97 => add(332, rolls[0] % 16, 0),

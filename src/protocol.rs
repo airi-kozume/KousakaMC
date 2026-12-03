@@ -61,6 +61,13 @@ pub async fn send(w: &mut (impl AsyncWrite + Unpin), packet: &[u8]) -> Result<()
     Ok(())
 }
 
+pub(crate) fn flags_packet(actor: i32, flags: u8) -> Vec<u8> {
+    let mut packet = vec![0x28];
+    packet.extend(actor.to_be_bytes());
+    packet.extend([0, flags, 0x7f]);
+    packet
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -82,14 +82,17 @@ impl Projectile {
         p.extend(data.to_be_bytes());
         if data == 0 {
             p.extend(crate::protocol::velocity(self.id, self.velocity));
-            return p;
-        }
-        for v in if matches!(self.kind, 63 | 64) {
-            self.acceleration
         } else {
-            self.velocity
-        } {
-            p.extend(((v.clamp(-3.9, 3.9) * 8000.) as i16).to_be_bytes());
+            for v in if matches!(self.kind, 63 | 64) {
+                self.acceleration
+            } else {
+                self.velocity
+            } {
+                p.extend(((v.clamp(-3.9, 3.9) * 8000.) as i16).to_be_bytes());
+            }
+        }
+        if self.lodged.is_none() && self.arrow.as_ref().is_some_and(|a| a.fire > 0) {
+            p.extend(crate::protocol::flags_packet(self.id, 1));
         }
         p
     }
@@ -170,6 +173,17 @@ impl World {
             let old_age = shot.age;
             let mut ended = false;
             for _ in 0..ticks.min(40) {
+                if let Some(arrow) = shot.arrow.as_mut()
+                    && arrow.fire > 0
+                {
+                    let wet = cell(shot.pos).is_some_and(|p| matches!(self.block(p).0, 8 | 9));
+                    arrow.fire = if wet { 0 } else { arrow.fire - 1 };
+                    if arrow.fire == 0 {
+                        let packet = crate::protocol::flags_packet(shot.id, 0);
+                        out.targeted
+                            .extend(shot.viewers.iter().map(|id| (*id, packet.clone())));
+                    }
+                }
                 if let Some(p) = shot.lodged {
                     shot.age += 1;
                     if shot.age >= 1200 || !self.contains(p) {
@@ -202,6 +216,28 @@ impl World {
                         {
                             shot.lodged = Some(p);
                             if let Some(a) = &mut shot.arrow {
+                                // The reference saves the shaft just in front of the struck face.
+                                // Find contact inside the last short segment, including slabs.
+                                let mut outside = std::array::from_fn(|axis| {
+                                    shot.pos[axis] - shot.velocity[axis] / steps as f64
+                                });
+                                let mut inside = shot.pos;
+                                for _ in 0..12 {
+                                    let middle = std::array::from_fn(|axis| {
+                                        (outside[axis] + inside[axis]) * 0.5
+                                    });
+                                    if self.projectile_blocked(middle) {
+                                        inside = middle;
+                                    } else {
+                                        outside = middle;
+                                    }
+                                }
+                                let len = distance(inside, tick_origin).max(0.000001);
+                                shot.velocity =
+                                    std::array::from_fn(|axis| inside[axis] - tick_origin[axis]);
+                                shot.pos = std::array::from_fn(|axis| {
+                                    inside[axis] - 0.05 * shot.velocity[axis] / len
+                                });
                                 a.tile = self.block(p);
                                 a.critical = false;
                             } else {
@@ -252,6 +288,7 @@ impl World {
                                     },
                                     source: std::array::from_fn(|a| shot.pos[a] - shot.velocity[a]),
                                     impulse: None,
+                                    weapon: shot.weapon_impact(),
                                 },
                             ));
                         }
@@ -302,8 +339,14 @@ impl World {
                                 });
                         if amount > 0
                             && let Some((k, i, current)) = self.locate_mob(m.id)
-                            && let Some(packet) =
-                                self.damage_mob(k, i, &current, amount, attacker)?
+                            && let Some(packet) = self.damage_mob(
+                                k,
+                                i,
+                                &current,
+                                amount,
+                                attacker,
+                                shot.weapon_impact(),
+                            )?
                         {
                             out.packets.push(packet);
                         }
@@ -462,6 +505,7 @@ impl World {
                             amount: amount(impact),
                             source: center,
                             impulse: Some(diff.map(|v| v * impact / len)),
+                            weapon: Default::default(),
                         },
                     ));
                 }
@@ -510,7 +554,7 @@ impl World {
         out.hits.extend(hits);
         for (id, damage) in victims {
             if let Some((k, i, m)) = self.locate_mob(id)
-                && let Some(packet) = self.damage_mob(k, i, &m, damage, None)?
+                && let Some(packet) = self.damage_mob(k, i, &m, damage, None, Default::default())?
             {
                 out.packets.push(packet);
             }

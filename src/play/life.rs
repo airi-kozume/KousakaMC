@@ -104,13 +104,6 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
     packet
 }
 
-pub(super) fn flags_packet(actor: i32, flags: u8) -> Vec<u8> {
-    let mut packet = vec![0x28];
-    packet.extend(actor.to_be_bytes());
-    packet.extend([0, flags, 0x7f]);
-    packet
-}
-
 #[derive(Default)]
 pub(super) struct Contact {
     pub wet: bool,
@@ -159,7 +152,13 @@ impl Game {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+pub(crate) struct WeaponImpact {
+    pub push: [f64; 3],
+    pub fire: i16,
+}
 pub(crate) struct Hit {
+    pub weapon: WeaponImpact,
     pub amount: i16,
     pub source: [f64; 3],
     pub impulse: Option<[f64; 3]>,
@@ -177,9 +176,9 @@ impl Hit {
             dz.atan2(dx)
         };
         [
-            0.4 * 0.546 * angle.cos(),
-            (0.3608 - 0.08) * 0.98,
-            0.4 * 0.546 * angle.sin(),
+            (0.4 * angle.cos() + self.weapon.push[0]) * 0.546,
+            (0.3608 - 0.08 + self.weapon.push[1]) * 0.98,
+            (0.4 * angle.sin() + self.weapon.push[2]) * 0.546,
         ]
     }
 }
@@ -460,7 +459,7 @@ impl Game {
             a.flags = f;
             f
         };
-        let packet = flags_packet(actor, flags);
+        let packet = crate::protocol::flags_packet(actor, flags);
         self.player_event(actor, packet.clone());
         Some(packet)
     }
@@ -503,6 +502,7 @@ impl Game {
                 amount,
                 source: a.pose.pos,
                 impulse: None,
+                weapon: Default::default(),
             })
             .is_ok()
     }

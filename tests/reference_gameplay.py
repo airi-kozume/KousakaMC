@@ -2007,6 +2007,12 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--enchanted-bow", nargs=2, type=int, metavar=("EFFECT","LEVEL"))
+    args.add_argument("--bow-trial", choices=("player","flight","empty","chicken","wall"),default="player")
+    args.add_argument("--bow-draw",type=float,default=.40)
+    args.add_argument("--bow-shots",type=int,default=1)
+    args.add_argument("--enchanted-arrow-world",type=Path)
+    args.add_argument("--export-bow",type=Path)
     mode.add_argument("--enchanted-tool", nargs=4, type=int, metavar=("TOOL","EFFECT","LEVEL","BLOCK"))
     args.add_argument("--tool-interrupt", choices=("cancel-start","cancel-finish","switch-finish","walk-finish","predict"))
     args.add_argument("--tool-rounds", type=int, default=1)
@@ -2071,6 +2077,10 @@ def main():
             if options.enchant_import: shutil.copytree(options.enchant_import,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(9,4,9) if options.enchant_import else (1032,4,1032),offsets=(.5,2.5),xp_level=options.enchant_level,xp_progress=options.enchant_progress)
+        if options.enchanted_bow:
+            if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
         if options.enchanted_tool:
             (world/"world").mkdir(exist_ok=True)
             tool,effect,level,_=options.enchanted_tool
@@ -2157,6 +2167,10 @@ def main():
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.enchanted_bow:
+                        import reference_enchanted_bows
+                        if options.enchanted_arrow_world: reference_enchanted_bows.revisit(port,player,string)
+                        else: reference_enchanted_bows.run(port,player,string,*options.enchanted_bow,options.bow_trial,options.bow_draw,options.bow_shots)
                     elif options.enchanted_tool:
                         import reference_enchanted_tools
                         reference_enchanted_tools.run(port,player,string,options.enchanted_tool,options.tool_rounds,options.tool_interrupt)
@@ -2262,6 +2276,8 @@ def main():
                         proc.wait()
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
+            if options.export_bow:
+                shutil.copytree(world/"world",options.export_bow)
             if options.export_enchant:
                 shutil.copytree(world/"world",options.export_enchant)
             if options.export_potion:

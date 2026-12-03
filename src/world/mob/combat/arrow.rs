@@ -14,6 +14,8 @@ pub(super) struct Arrow {
     pub collectible: bool,
     pub damage: f64,
     pub critical: bool,
+    pub punch: i16,
+    pub fire: i16,
     pub tile: (u16, u8),
 }
 
@@ -23,6 +25,22 @@ impl Projectile {
             self.splash_record(tag);
         } else {
             self.arrow_record(tag);
+        }
+    }
+    pub(super) fn weapon_impact(&self) -> crate::play::WeaponImpact {
+        let Some(arrow) = &self.arrow else {
+            return Default::default();
+        };
+        let mut push = [0.; 3];
+        let [x, _, z] = self.velocity;
+        let mag = x.hypot(z);
+        if arrow.punch > 0 && mag > 0. {
+            let scale = 0.6 * f64::from(arrow.punch) / mag;
+            push = [scale * x, 0.1, scale * z];
+        }
+        crate::play::WeaponImpact {
+            push,
+            fire: if arrow.fire > 0 { 100 } else { 0 },
         }
     }
     fn arrow_record(&self, tag: &mut Tags) {
@@ -44,6 +62,7 @@ impl Projectile {
         tag.insert("KousakaCritical".into(), Value::Byte(i8::from(a.critical)));
         tag.insert("KousakaArrowAge".into(), Value::Short(self.age as i16));
         tag.insert("damage".into(), Value::Double(a.damage));
+        tag.insert("Fire".into(), Value::Short(a.fire));
         tag.insert("player".into(), Value::Byte(i8::from(a.collectible)));
         tag.insert(
             "inGround".into(),
@@ -117,6 +136,8 @@ impl Projectile {
                     _ => String::new(),
                 },
                 collectible: n("player") != 0,
+                punch: 0,
+                fire: n("Fire").clamp(0, 32767) as i16,
                 critical: n("KousakaCritical") != 0,
                 damage,
                 tile: (u16::from(n("inTile") as u8), n("inData") as u8),
@@ -245,10 +266,13 @@ impl World {
         {
             return Ok(events);
         }
+        let equipped = inv.slots[slot].as_ref().unwrap();
+        let power = equipped.enchantment(48).min(5);
+        let punch = equipped.enchantment(49).min(2);
+        let flame = equipped.enchantment(50) > 0;
+        let free = self.creative || equipped.enchantment(51) > 0;
         let mut edited = inv.clone();
-        if !self.creative
-            && let Some(s) = ammo
-        {
+        if !free && let Some(s) = ammo {
             let stack = edited.slots[s].as_mut().unwrap();
             stack.count -= 1;
             if stack.count == 0 {
@@ -288,8 +312,14 @@ impl World {
             splash: None,
             arrow: Some(Arrow {
                 shooter: name.to_owned(),
-                collectible: !self.creative,
-                damage: 2.,
+                collectible: !free,
+                damage: if power > 0 {
+                    2. + 0.5 * f64::from(power + 1)
+                } else {
+                    2.
+                },
+                punch,
+                fire: if flame { 2000 } else { 0 },
                 critical: ticks >= 20,
                 tile: (0, 0),
             }),

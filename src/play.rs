@@ -3,8 +3,8 @@ mod bed;
 mod life;
 mod potion;
 use action::{Action, action};
-pub(crate) use life::Hit;
 pub use life::Life;
+pub(crate) use life::{Hit, WeaponImpact};
 pub(crate) use potion::{Dose, Effect, SplashHit};
 mod admin;
 mod ground;
@@ -102,7 +102,7 @@ impl Avatar {
         out.extend(hand.0.max(0).to_be_bytes());
         out.extend(equipment(id, hand));
         if flags != 0 {
-            out.extend(life::flags_packet(id, flags));
+            out.extend(crate::protocol::flags_packet(id, flags));
         }
         if color != 0 {
             out.extend(potion::color_packet(id, color));
@@ -906,7 +906,7 @@ pub async fn run(
             }
             let burning = !state.creative && inventory.life.health > 0 && inventory.life.fire > 0;
             if burning {
-                init.extend(life::flags_packet(id, 1));
+                init.extend(crate::protocol::flags_packet(id, 1));
             }
             let color = inventory.potion_color();
             for e in &inventory.effects {
@@ -1064,7 +1064,11 @@ async fn play_loop(
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
+                    let ignite = hit.weapon.fire>0 && survival.can_take_damage(game,inventory);
+                    let fresh = ignite && inventory.life.fire<=0;
+                    if ignite {inventory.life.fire=inventory.life.fire.max(hit.weapon.fire);}
                     let mut packet=survival.damage(game,id,name,*pose,inventory,hit.amount).await?;
+                    if fresh && inventory.life.health>0 && let Some(flags)=game.set_flag(id,1,true){packet.extend(flags);}
                     if !packet.is_empty() && inventory.life.health>0 {
                         let velocity=hit.velocity(*pose);
                         game.player_event(id,crate::protocol::velocity(id,velocity));
