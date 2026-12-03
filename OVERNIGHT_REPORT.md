@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, buckets and currents
+
+Revision `78c1cdf` went live at 04:26 Eastern. In Survival, craft a bucket from three iron ingots, pour it on grass and collect the source again. Water crosses seven blocks on level ground. Overworld lava travels three. Water meeting flowing lava can make cobblestone, and water beside a lava source can make obsidian. The generated server is **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the LAN.
+
+The original server reproduced both liquid depth patterns, bucket exchange and stone types. Kousaka network players verified cross-chunk flow, a mid-flow restart, drainage, falling water and renewable sources. A genuine 1.2.5 graphical client poured water, drifted with the current, swam back and recovered the bucket of water. All 85 tests passed on Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. The full save directories matched their stopped backups. Windows localhost and LAN forwarding responded and Ely.by rejected the unsigned probe. [QA evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-fluids) · [World backup](/home/peridot/kousaka-backups/pre-fluids-kq6y5eak) · [Fluid limitations](COMPATIBILITY.md#buckets-and-flowing-liquids)
+
 ## December 3, ravine exploration
 
 Revision `2a04659` went live at 04:10 Eastern. Ravines generate in previously unexplored areas of the Survival Overworld. Two network players crossed a chunk boundary along a ravine floor, placed a torch and found it again after restarting. Two players on the original server measured a 38-block opening in its own terrain and a 28-block opening in a copy of Kousaka terrain. The generation uses an independent layout. In a fresh world with seed 12613, the tested floor begins at X −205, Y 14, Z 316. Previously explored areas retain their terrain.
