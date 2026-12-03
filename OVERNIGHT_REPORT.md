@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, railway construction
+
+Build `633a740` went live at 11:38 Eastern. Players can build a junction, throw its lever, run powered track across chunk boundaries and recover rails when their supports break or water washes over them. A genuine 1.2.5 client watched the eastern arm switch between its north and south approaches. Each server reopened and operated a junction saved by the other. The deployed build includes the three track recipes and the empty minecart recipe. Usable minecarts and detector activation are in development. [Gameplay, reference and graphical checks](COMPATIBILITY.md#rails-and-junctions)
+
+All 195 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. The three live saves matched their stopped backups. Windows reached the Ely.by-enabled servers via loopback and the host’s LAN address. For a client check in flat QA on port **25566**, lay three arms of an ordinary T-junction first, place its center last and toggle a lever beside the center. [Suite and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-railway/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-railway-A0qzQdSz)
+
 ## December 3, piston contact with players, mobs and items
 
 Revision `321d322` went live at 11:33 Eastern. The original and Kousaka pushed the same genuine 1.2.5 client from X 15.5 to 16.625 and saved the same coordinates. Network players also tried a wall, an upward stroke, standing atop a sliding payload, a pig and loose wool crossing a chunk boundary. A late observer and returning players saw the new positions. [Original and multiplayer measurements](COMPATIBILITY.md#piston-contact-with-entities)
