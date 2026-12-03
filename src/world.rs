@@ -72,7 +72,7 @@ type Tags = HashMap<String, Value>;
 #[serde(rename_all = "PascalCase")]
 struct Section {
     #[serde(skip)]
-    plants: u16,
+    random_tick_blocks: u16,
     y: i8,
     blocks: ByteArray,
     data: ByteArray,
@@ -86,6 +86,9 @@ struct Section {
 fn array(len: usize, b: i8) -> ByteArray {
     ByteArray::new(vec![b; len])
 }
+fn random_tick_block(id: u8) -> bool {
+    matches!(id, 6 | 18 | 59 | 60 | 78 | 79 | 115)
+}
 impl Section {
     fn block_id(&self, index: usize) -> u16 {
         let upper = self.add.as_ref().map_or(0, |add| nibble(add, index));
@@ -96,7 +99,7 @@ impl Section {
         Self {
             y,
             blocks: array(4096, 0),
-            plants: 0,
+            random_tick_blocks: 0,
             data: array(2048, 0),
             block_light: array(2048, 0),
             sky_light: array(2048, -1),
@@ -160,10 +163,10 @@ impl Column {
             "invalid column arrays"
         );
         for s in &mut self.sections {
-            s.plants = s
+            s.random_tick_blocks = s
                 .blocks
                 .iter()
-                .filter(|b| matches!(b, 6 | 18 | 59 | 60 | 115))
+                .filter(|&&id| random_tick_block(id as u8))
                 .count() as u16;
             ensure!(
                 (0..16).contains(&s.y)
@@ -239,11 +242,11 @@ impl Column {
         };
         let s = &mut self.sections[i];
         let idx = p.index();
-        if matches!(s.blocks[idx], 6 | 18 | 59 | 60 | 115) {
-            s.plants -= 1;
+        if random_tick_block(s.blocks[idx] as u8) {
+            s.random_tick_blocks -= 1;
         }
-        if matches!(id, 6 | 18 | 59 | 60 | 115) {
-            s.plants += 1;
+        if random_tick_block(id) {
+            s.random_tick_blocks += 1;
         }
         s.blocks[idx] = id as i8;
         set_nibble(&mut s.data, idx, meta);

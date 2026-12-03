@@ -246,6 +246,20 @@ def harvest(actor, watcher, string):
             for e, stack, pos in rows
             if e in watcher.drops and watcher.drops[e][0] == stack
         ]
+        if block == 78:
+            expected = [(332, 1, 0)] if slot in (1, 4) else []
+        elif block == 80:
+            expected = (
+                [(332, 1, 0)] * 4 if slot == 1 else [(80, 1, 0)] if slot == 4 else []
+            )
+        else:
+            expected = []
+        assert shared == expected, (p, block, slot, shared)
+        for peer in (actor, watcher):
+            if block == 79 and p[1] == 4:
+                assert peer.block(p) in ((8, 0), (9, 0)), (p, peer.block(p))
+            else:
+                assert peer.block(p) == (0, 0), (p, peer.block(p))
         print(
             "Harvest",
             p,
@@ -262,3 +276,46 @@ def harvest(actor, watcher, string):
             round(elapsed, 3),
             flush=True,
         )
+
+
+def thaw(actor, watcher):
+    def observe(peer):
+        peer.wait(lambda: peer.block((27, 4, 26)) is not None, seconds=20)
+        sampled = [
+            (x, 4, z)
+            for x in range(5, 27)
+            for z in list(range(5, 12)) + list(range(21, 28))
+        ]
+        peer.watched_blocks.update(sampled)
+
+        def light(p):
+            x, y, z = p
+            mask, data = peer.columns[x // 16, z // 16]
+            index = (
+                (mask & ((1 << (y // 16)) - 1)).bit_count() * 4096
+                + (y % 16) * 256
+                + (z % 16) * 16
+                + x % 16
+            )
+            return (
+                data[mask.bit_count() * 6144 + index // 2] >> (4 * (index % 2))
+            ) & 15
+
+        print(
+            "Initial block light",
+            peer.entity,
+            [(d, light((15, 4, 4 + d)), light((15, 4, 20 + d))) for d in range(1, 8)],
+            flush=True,
+        )
+        peer.pump(155)
+        for d in range(1, 8):
+            ice = Counter(peer.block((x, 4, 4 + d)) for x in range(5, 27))
+            snow = Counter(peer.block((x, 4, 20 + d)) for x in range(5, 27))
+            print("After thaw", peer.entity, d, "ice", ice, "snow", snow, flush=True)
+            assert ice[(79, 0)] < 22 if d <= 2 else ice[(79, 0)] == 22
+            assert snow[(78, 0)] < 22 if d <= 3 else snow[(78, 0)] == 22
+        return {p for _, p, v in peer.block_events if v[0] in (0, 8, 9)}
+
+    with ThreadPoolExecutor(max_workers=2) as readers:
+        a, b = list(readers.map(observe, (actor, watcher)))
+    print("Shared thawed positions", len(a & b), flush=True)

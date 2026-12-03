@@ -1,4 +1,4 @@
-//! Wheat, farmland and leaf random ticks in actively streamed columns.
+//! Vegetation and frozen blocks share the random ticks of active chunk sections.
 use super::{
     BlockPos, Interaction, World,
     interaction::{Change, Effects, Updates},
@@ -148,10 +148,15 @@ impl World {
             // Keep a recorded seed independent of the hash map's iteration order.
             let column_bits = (u64::from(cx as u32) << 32) | u64::from(cz as u32);
             let mut draws = Draw(seed ^ super::random::mix(column_bits));
-            for section in chunk.level.sections.iter().filter(|s| s.plants > 0) {
+            for section in chunk
+                .level
+                .sections
+                .iter()
+                .filter(|s| s.random_tick_blocks > 0)
+            {
                 for _ in 0..elapsed.min(200) * 3 {
                     let i = draws.next(4096) as usize;
-                    if matches!(section.blocks[i], 6 | 18 | 59 | 60 | 115) {
+                    if super::random_tick_block(section.blocks[i] as u8) {
                         positions.insert(BlockPos {
                             x: cx * 16 + (i % 16) as i32,
                             z: cz * 16 + (i / 16 % 16) as i32,
@@ -181,6 +186,14 @@ impl World {
                     changes.push(Change::new(p, 0, 0));
                     if let Some(stack) = super::mining::harvest(id, m, 0)? {
                         effects.drops.push((p, stack));
+                    }
+                }
+                78 | 79 if self.dimension == super::Dimension::Overworld => {
+                    let light = self.columns[&p.column()].level.block_light(p);
+                    if id == 78 && light >= 12 {
+                        changes.push(Change::new(p, 0, 0));
+                    } else if id == 79 && light >= 9 {
+                        changes.push(Change::new(p, 9, 0));
                     }
                 }
                 115 if self.dimension == super::Dimension::Nether && m < 3 && rng.next(10) == 0 => {

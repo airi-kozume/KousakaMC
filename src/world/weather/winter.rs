@@ -2,7 +2,6 @@
 use crate::world::{
     BlockPos, Coord, MobPlayer, Updates, World,
     interaction::{Change, Effects, supports_door},
-    nibble,
     random::{Draw, mix},
 };
 use anyhow::Result;
@@ -147,14 +146,9 @@ impl World {
             return Ok(None);
         };
         p.y = ground;
-        let light = |p: BlockPos| {
-            col.sections
-                .iter()
-                .find(|s| s.y == p.section())
-                .map_or(0, |s| nibble(&s.block_light, p.index()))
-        };
         let (id, meta) = col.read(p);
-        if matches!(id, 8 | 9) && meta == 0 && light(p) < 10 && !pending.contains_key(&p) {
+        if matches!(id, 8 | 9) && meta == 0 && col.block_light(p) < 10 && !pending.contains_key(&p)
+        {
             for face in 2..=5 {
                 let n = p.adjacent(face).expect("horizontal neighbor");
                 if self.load(n.column())?
@@ -168,7 +162,7 @@ impl World {
             && (id == 18 || supports_door(id))
             && let Some(above) = p.adjacent(1)
             && col.read(above).0 == 0
-            && light(above) < 10
+            && col.block_light(above) < 10
         {
             return Ok(Some(Change::new(above, 78, 0)));
         }

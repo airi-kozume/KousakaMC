@@ -787,7 +787,8 @@ impl World {
             // A thin snow layer admits sky light like air. Water and ice have
             // the same opacity and emission. A winter tick can send a block
             // change without rebuilding and transmitting the neighboring columns.
-            let same_winter_light = matches!((old_id, id), (0, 78) | (8 | 9, 79));
+            let same_winter_light =
+                matches!((old_id, id), (0, 78) | (78, 0) | (8 | 9, 79) | (79, 8 | 9));
             if !same_liquid && !same_winter_light && old_id != u16::from(id) {
                 lighting.insert(key);
             }

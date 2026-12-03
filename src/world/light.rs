@@ -52,6 +52,12 @@ pub(super) fn sky_loss(day: i64) -> u8 {
     }
 }
 impl Column {
+    pub(super) fn block_light(&self, p: super::BlockPos) -> u8 {
+        self.sections
+            .iter()
+            .find(|s| s.y == p.section())
+            .map_or(0, |s| nibble(&s.block_light, p.index()))
+    }
     pub(super) fn brightness(&self, p: super::BlockPos, day: i64) -> u8 {
         let (block, sky) = self.sections.iter().find(|s| s.y == p.section()).map_or(
             (

@@ -133,6 +133,7 @@ mod splash;
 mod storm_damage;
 mod strikes;
 mod survival;
+mod thaw;
 mod tnt;
 mod trains;
 mod weather;
