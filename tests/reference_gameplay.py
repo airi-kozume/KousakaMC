@@ -62,6 +62,7 @@ class ReferencePlayer:
         self.flags = {}
         self.equipment = {}
         self.status = {}
+        self.status_events = None
         self.respawns = []
         self.reasons = []
         self.lightning = []
@@ -223,6 +224,8 @@ class ReferencePlayer:
         elif packet == 38:
             eid, status = self.unpack(">ib")
             self.status[eid] = status
+            if self.status_events is not None:
+                self.status_events.append((time.monotonic(), eid, status))
             if eid == self.trace_entity:
                 self.hurt_motion.append(("status", status))
         elif packet == 29:
@@ -1673,7 +1676,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1683,12 +1686,12 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
         return named(9,name,struct.pack(">Bi",kind,len(values)) + struct.pack(layout,*values))
     root = world / "players"
     root.mkdir(exist_ok=True)
-    for name,offset in zip(("QA","Watcher"),offsets):
+    for name,offset in zip(names,offsets):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",target_health if name=="Watcher" else 20)) + named(3,"playerGameType",struct.pack(">i",1)))
-        if blindness and name=="QA":
-            effect = named(1,"Id",bytes([15])) + named(1,"Amplifier",bytes([0])) + named(3,"Duration",struct.pack(">i",1600)) + bytes(1)
+        if (blindness and name=="QA") or (target_fireproof and name=="Watcher"):
+            effect = named(1,"Id",bytes([15 if name=="QA" else 12])) + named(1,"Amplifier",bytes([0])) + named(3,"Duration",struct.pack(">i",1600 if name=="QA" else 6000)) + bytes(1)
             fields += named(9,"ActiveEffects",struct.pack(">Bi",10,1)+effect)
         if target_health!=20 and name=="Watcher": fields+=named(3,"foodLevel",struct.pack(">i",16))
         kit = equipment if name=="QA" else target_equipment
@@ -2056,9 +2059,12 @@ def main():
     args.add_argument("--enchant-progress", type=float, default=0.)
     args.add_argument("--bolt-listener", type=int, default=3)
     args.add_argument("--bolt-nether", action="store_true")
+    args.add_argument("--strike-offset", type=float, default=.2)
+    args.add_argument("--storm-iron", action="store_true")
+    args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2191,11 +2197,14 @@ def main():
                     stage_herd(world / "world", options.weather)
                 center = options.cage if options.weather_world else (2, 4, 2)
                 stage_visitors(world / "world", center, offsets=(.5, 8.5))
-            elif options.weather in ("lightning", "lightning-life"):
-                if options.weather == "lightning-life" and not options.weather_world:
+            elif options.weather in ("lightning", "lightning-life", "lightning-injury"):
+                if options.weather in ("lightning-life", "lightning-injury") and not options.weather_world:
                     from reference_lightning import stage_herd
-                    stage_herd(world / "world")
+                    stage_herd(world / "world", injury=options.weather == "lightning-injury")
                 stage_visitors(world / "world", (8,4,8), offsets=(.5, options.bolt_listener+.5))
+            elif options.weather == "storm-rescue":
+                armor = [(100+i, 309-i, 0, 0) for i in range(4)] if options.storm_iron else ()
+                stage_visitors(world / "world", (8,4,8), target_equipment=armor, target_fireproof=options.storm_resistance)
             elif options.weather in ("fields", "sunburn"):
                 stage_visitors(world / "world", (8,4,8), offsets=(.5,2.5))
             else:
@@ -2304,7 +2313,7 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather == 'lightning-life' else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
         with (world / "console.log").open("w") as log:
@@ -2321,7 +2330,7 @@ def main():
                 try:
                     if options.weather:
                         import reference_weather
-                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof)
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset)
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)

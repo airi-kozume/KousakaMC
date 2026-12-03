@@ -4,10 +4,12 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 
-def watch(actor, watcher, herd=False):
+def watch(actor, watcher, herd=False, injury=False):
     def sample(peer):
         end = time.monotonic() + (160 if herd else 70)
         seen = 0
+        if injury:
+            peer.status_events = []
         sightings = []
         while time.monotonic() < end:
             peer.packet()
@@ -25,10 +27,25 @@ def watch(actor, watcher, herd=False):
                     position,
                     "loaded block",
                     block,
+                    "time",
+                    round(time.monotonic(), 3),
                     flush=True,
                 )
             seen = len(peer.lightning)
-        if herd:
+        if injury:
+            for when, eid, status in peer.status_events:
+                if status in (2, 3) and eid in peer.births:
+                    kind, cell = peer.births[eid]
+                    print(
+                        "Mob status",
+                        peer.entity,
+                        round(when, 3),
+                        kind,
+                        cell,
+                        status,
+                        flush=True,
+                    )
+        if herd and not injury:
             pigmen = {
                 eid: loc for eid, (kind, loc) in peer.births.items() if kind == 57
             }
@@ -76,7 +93,7 @@ def watch(actor, watcher, herd=False):
         assert common
 
 
-def stage_herd(world, fuse=None):
+def stage_herd(world, fuse=None, injury=False):
     """Build a private flat Anvil fixture with alternating pig and creeper pens."""
     import struct
     import zlib
@@ -99,7 +116,14 @@ def stage_herd(world, fuse=None):
                 vec("Pos", ">ddd", 6, (x + 0.5, 4.0, z + 0.5)),
                 vec("Motion", ">ddd", 6, (0.0, 0.0, 0.0)),
                 vec("Rotation", ">ff", 5, (0.0, 0.0)),
-                tag(2, "Health", struct.pack(">h", 10 if name == b"Pig" else 20)),
+                tag(
+                    2,
+                    "Health",
+                    struct.pack(
+                        ">h",
+                        {b"Pig": 10, b"Cow": 10, b"Sheep": 8, b"Creeper": 20}[name],
+                    ),
+                ),
                 (
                     tag(1, "powered", bytes([1]))
                     if fuse == "charged-fuse" and name == b"Creeper"
@@ -144,12 +168,15 @@ def stage_herd(world, fuse=None):
     directory = world / "region"
     directory.mkdir(exist_ok=False)
     regions = {}
-    columns = [0] if fuse else range(-4, 5)
+    columns = [0] if fuse else range(-6, 7) if injury else range(-4, 5)
+    species = (b"Cow", b"Sheep") if injury else (b"Pig", b"Creeper")
     for cx in columns:
         for cz in columns:
             herd = [
                 flat_mob(
-                    16 * cx + x, 16 * cz + z, b"Pig" if (x + z) % 8 == 4 else b"Creeper"
+                    16 * cx + x,
+                    16 * cz + z,
+                    species[0] if (x + z) % 8 == 4 else species[1],
                 )
                 for x in (2, 6, 10, 14)
                 for z in (2, 6, 10, 14)
@@ -212,3 +239,98 @@ def fuse(actor, watcher, string, charged):
         )
     assert actor.explosions[-1] == watcher.explosions[-1]
     assert actor.explosions[-1][1] == (6.0 if charged else 3.0)
+
+
+def rescue(port, keeper, survivor, string, directory, offset):
+    """Use the period operator teleport to move a Survival player to a fresh flash."""
+    import math
+    from reference_gameplay import stage_visitors
+
+    keeper.send(bytes([3]) + string("/gamemode Watcher 0"))
+    survivor.wait(lambda: survivor.mode == 0)
+    survivor.pump(3.5)
+    survivor.trace_entity = survivor.entity
+    paired = any(
+        len(e) == 4 and e[:2] == (survivor.entity, 12) for e in survivor.potion_events
+    )
+    if paired:
+        keeper.send(bytes([3]) + string("/gamemode QA 0"))
+        keeper.wait(lambda: keeper.mode == 0)
+        keeper.trace_entity = keeper.entity
+        keeper.pump(3.5)
+    end = time.monotonic() + 160
+    seen = len(keeper.lightning)
+    trials = 0
+    while time.monotonic() < end and trials < 7:
+        keeper.packet()
+        if seen == len(keeper.lightning):
+            continue
+        seen = len(keeper.lightning)
+        eid, _, x, y, z = keeper.lightning[-1]
+        cell = (x // 32, y // 32, z // 32)
+        name = f"Lookout{trials}"
+        trials += 1
+        stage_visitors(directory, cell, offsets=(offset,), names=(name,))
+        began = time.monotonic()
+        relay = type(keeper)(port, name)
+        try:
+            relay.wait(lambda: relay.position is not None)
+            keeper.send(bytes([3]) + string("/tp Watcher " + name))
+            if paired:
+                keeper.send(bytes([3]) + string("/tp QA " + name))
+            previous = len(survivor.health_events)
+            control_start = len(keeper.health_events)
+            survivor.watched_blocks.update(
+                (cell[0] + dx, cell[1], cell[2] + dz)
+                for dx in range(-1, 2)
+                for dz in range(-1, 2)
+            )
+            survivor.hurt_motion.clear()
+            survivor.wait(
+                lambda: survivor.position == (math.floor(cell[0] + offset), cell[2])
+            )
+            paid = time.monotonic() - began
+            survivor.pump(2.0)
+            keeper.pump(0.2)
+            relay.pump(0.2)
+            print(
+                "Standing at strike",
+                eid,
+                cell,
+                "arrived after",
+                round(paid, 3),
+                "health",
+                survivor.health_events[previous:],
+                "fire",
+                survivor.flag_events[-6:],
+                "arrival pose",
+                survivor.corrections[-1],
+                "blocks at strike",
+                [survivor.block((cell[0], cell[1] + dy, cell[2])) for dy in (-1, 0, 1)],
+                "blocks at player",
+                [
+                    survivor.block(
+                        (math.floor(cell[0] + offset), cell[1] + dy, cell[2])
+                    )
+                    for dy in (-1, 0, 1)
+                ],
+                "gear",
+                {s: survivor.slots.get((0, s)) for s in (5, 6, 7, 8)},
+                "new blocks",
+                survivor.block_events[-16:],
+                "unprotected control",
+                keeper.health_events[control_start:] if paired else None,
+                "motion",
+                survivor.hurt_motion[-12:],
+                "effects",
+                survivor.potion_events,
+                "observer flags",
+                [(e, b) for e, b in relay.flag_events if e == survivor.entity],
+                "seen by keeper",
+                keeper.status.get(survivor.entity),
+                flush=True,
+            )
+            if survivor.health[0] < 20 or (paired and keeper.health[0] < 20):
+                break
+        finally:
+            relay.close()
