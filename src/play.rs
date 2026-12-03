@@ -1,9 +1,11 @@
 mod action;
 mod bed;
 mod life;
+mod potion;
 use action::{Action, action};
 pub(crate) use life::Hit;
 pub use life::Life;
+pub(crate) use potion::Effect;
 mod admin;
 mod ground;
 mod mob;
@@ -69,6 +71,7 @@ impl Pose {
     }
 }
 struct Avatar {
+    potion_color: i32,
     flags: u8,
     air: i16,
     bed: Option<bed::Sleeper>,
@@ -82,7 +85,15 @@ struct Avatar {
     hand: (i16, i16),
 }
 impl Avatar {
-    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16), air: i16, flags: u8) -> Vec<u8> {
+    fn spawn(
+        id: i32,
+        name: &str,
+        pose: &Pose,
+        hand: (i16, i16),
+        air: i16,
+        flags: u8,
+        color: i32,
+    ) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
@@ -91,6 +102,9 @@ impl Avatar {
         out.extend(equipment(id, hand));
         if flags != 0 {
             out.extend(life::flags_packet(id, flags));
+        }
+        if color != 0 {
+            out.extend(potion::color_packet(id, color));
         }
         if air != 300 {
             out.extend(life::air_packet(id, air));
@@ -446,13 +460,14 @@ impl Game {
                     a.bed,
                     a.air,
                     a.flags,
+                    a.potion_color,
                 )
             })
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive, bed, air, flags) in &players {
+            for (id, pose, moved, name, hand, alive, bed, air, flags, color) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -461,7 +476,7 @@ impl Game {
                     && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *flags));
+                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *flags, *color));
                     if let Some(sleeper) = bed {
                         packet.extend(sleeper.packet(*id));
                     }
@@ -850,6 +865,7 @@ pub async fn run(
                         avatar.hand,
                         avatar.air,
                         avatar.flags,
+                        avatar.potion_color,
                     ));
                     if let Some(b) = avatar.bed {
                         init.extend(b.packet(*other));
@@ -864,7 +880,15 @@ pub async fn run(
             if burning {
                 init.extend(life::flags_packet(id, 1));
             }
+            let color = inventory.potion_color();
+            for e in &inventory.effects {
+                init.extend(e.packet(id));
+            }
+            if color != 0 {
+                init.extend(potion::color_packet(id, color));
+            }
             let avatar = Avatar {
+                potion_color: color,
                 flags: u8::from(burning),
                 air: inventory.life.air,
                 bed: None,
@@ -1015,7 +1039,7 @@ async fn play_loop(
                     }
                     let entities=mobs.update(game,view,id).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
-                    if pose.pos[1]< -64. || !game.creative {
+                    if pose.pos[1]< -64. || !game.creative || survival.meal.is_some() || !inventory.effects.is_empty() {
                         let packet=if pose.pos[1]< -64. {
                             survival.apply_damage(game,id,name,*pose,inventory,4).await?
                         } else {survival.tick(game,inventory,selected,id,name,*pose).await?};
@@ -1074,17 +1098,19 @@ async fn play_loop(
         {
             continue;
         }
-        let cancel_bow = match &incoming {
+        let cancel_use = match &incoming {
             Action::Select(slot) => i32::from(*slot) + 36 != selected as i32,
             Action::Creative(slot, _) => i32::from(*slot) == selected as i32,
             Action::InventoryClick(_) | Action::Dig(4, _, _) | Action::Place(_, 0..=5) => true,
             _ => false,
         };
-        if cancel_bow
-            && survival.bow.take().is_some()
-            && let Some(flags) = game.set_flag(id, 16, false)
-        {
-            send(out, &flags).await?;
+        if cancel_use {
+            let using_item = survival.bow.is_some() || survival.meal.is_some();
+            survival.bow = None;
+            survival.meal = None;
+            if using_item && let Some(flags) = game.set_flag(id, 16, false) {
+                send(out, &flags).await?;
+            }
         }
         match incoming {
             // The client echoes the new feet in a position/look packet. Movement
@@ -1128,8 +1154,35 @@ async fn play_loop(
                     }
                 }
             }
+            Action::UseEntity(target) if window.is_none() => {
+                if inventory.slots[selected]
+                    .as_ref()
+                    .is_some_and(|s| matches!(s.id, 281 | 325))
+                {
+                    let world = game.world.clone();
+                    let key = name.to_ascii_lowercase();
+                    let mut inv = inventory.clone();
+                    let pos = *pose;
+                    let changed = tokio::task::spawn_blocking(move || {
+                        let changed = world
+                            .lock()
+                            .unwrap()
+                            .milk_livestock(target, pos, &key, &mut inv, selected)?;
+                        Ok::<_, anyhow::Error>(changed.then_some(inv))
+                    })
+                    .await??;
+                    if let Some(next) = changed {
+                        *inventory = next;
+                        game.equip(id, inventory.slots[selected].as_ref());
+                        send(out, &window_items(0, &inventory.slots)).await?;
+                    }
+                }
+            }
             Action::Attack(target) => {
                 let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
+                let amount = (life::melee_damage(held) + 3 * inventory.potency(5)
+                    - 2 * inventory.potency(18))
+                .max(0);
                 let hit = if target < 0 {
                     let state = game.clone();
                     let pos = pose.pos;
@@ -1145,9 +1198,9 @@ async fn play_loop(
                     .await??;
                     false
                 } else if target >= (1 << 30) {
-                    mob::attack(game, *pose, name, target, held).await?
+                    mob::attack(game, *pose, name, target, amount).await?
                 } else {
-                    game.attack(id, target, held)
+                    game.attack(id, target, amount)
                 };
                 if hit && !game.creative {
                     if crate::world::wear_in_combat(&mut inventory.slots[selected]) {
@@ -1351,7 +1404,11 @@ async fn play_loop(
                 send(out, &packet).await?;
             }
             Action::Dig(5, _, _) => {
-                survival.meal = None;
+                if survival.meal.take().is_some()
+                    && let Some(flags) = game.set_flag(id, 16, false)
+                {
+                    send(out, &flags).await?;
+                }
                 if let Some((start, slot)) = survival.bow.take()
                     && slot == selected
                     && window.is_none()
@@ -1473,8 +1530,11 @@ async fn play_loop(
                         .as_ref()
                         .is_some_and(|i| matches!(i.id, 325..=327 | 374 | 381))
                 {
-                    if !game.creative {
-                        survival.eat(inventory, selected);
+                    if window.is_none()
+                        && survival.start_consuming(inventory, selected, game.creative)
+                        && let Some(flags) = game.set_flag(id, 16, true)
+                    {
+                        send(out, &flags).await?;
                     }
                     continue;
                 }

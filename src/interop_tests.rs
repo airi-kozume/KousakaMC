@@ -106,6 +106,7 @@ mod morning;
 mod nether;
 mod orchard;
 mod peer;
+mod potions;
 mod reactions;
 mod survival;
 use peer::*;

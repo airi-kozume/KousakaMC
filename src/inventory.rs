@@ -122,6 +122,7 @@ pub struct PlayerState {
     pub dimension: crate::world::Dimension,
     pub bed_spawn: Option<crate::world::BlockPos>,
     pub life: crate::play::Life,
+    pub(crate) effects: Vec<crate::play::Effect>,
     pub slots: Vec<Option<Item>>,
     pub cursor: Option<Item>,
     pub bench: Vec<Option<Item>>,
@@ -135,6 +136,7 @@ impl PlayerState {
             bed_spawn: None,
             dimension: Default::default(),
             life: Default::default(),
+            effects: Vec::new(),
         }
     }
     pub fn starter() -> Self {
@@ -154,6 +156,7 @@ impl PlayerState {
             bed_spawn: None,
             dimension: Default::default(),
             life: Default::default(),
+            effects: Vec::new(),
         }
     }
     pub fn cursor_packet(&self) -> Vec<u8> {
@@ -229,6 +232,7 @@ impl PlayerState {
             bed_spawn: None,
             dimension: Default::default(),
             life: Default::default(),
+            effects: Vec::new(),
         })
     }
 }

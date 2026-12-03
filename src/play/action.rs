@@ -8,6 +8,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 pub(super) enum Action {
     Echo(i32),
     Attack(i32),
+    UseEntity(i32),
     Chat(String),
     Move(Option<[f64; 3]>, Option<[f32; 2]>, bool),
     Dig(u8, BlockPos, u8),
@@ -37,10 +38,10 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         7 => {
             let _sender = r.read_i32().await?;
             let target = r.read_i32().await?;
-            if r.read_u8().await? == 1 {
-                Action::Attack(target)
-            } else {
-                Action::Ignore
+            match r.read_u8().await? {
+                1 => Action::Attack(target),
+                0 => Action::UseEntity(target),
+                _ => Action::Ignore,
             }
         }
         3 => Action::Chat(string(r, 100).await?),

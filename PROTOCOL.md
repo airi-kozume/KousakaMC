@@ -118,3 +118,7 @@ Nether forts use the same 84 spawner description as Overworld dungeons. The enti
 ## Brewing stands
 
 The original opens window type 5 with the title `container.brewing` and four slots. Slots 0–2 contain the bottles and slot 3 holds the ingredient. Property 0 counts down from 400. Block 117 metadata bits 0–2 identify occupied bottle slots. The native tile entity ID is `Cauldron`, with short `BrewTime` and an `Items` list. [Wire, save and graphical checks](COMPATIBILITY.md#brewing)
+
+## Drinking and status effects
+
+Air use 0F starts a drink and digging status 5 cancels it. Nearby peers see bit 4 of entity flags during use. The affected client gets 29 with entity ID, effect byte, amplifier byte and duration short in ticks. Removal 2A carries entity ID and effect byte. Integer entity metadata field 8 carries the mixed particle color to other observers. Cow and mooshroom milking uses 07 with action byte zero. Observers see the resulting held item in 05. [Gameplay and native save observations](COMPATIBILITY.md#drinking-milk-and-potion-effects)

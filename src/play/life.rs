@@ -186,7 +186,7 @@ impl Hit {
 pub(super) struct Survival {
     last: Instant,
     hurt_until: Option<Instant>,
-    pub meal: Option<(Instant, usize, i16)>,
+    pub meal: Option<(Instant, usize, super::Item)>,
     pub bow: Option<(Instant, usize)>,
     pub fall: f64,
 }
@@ -217,14 +217,24 @@ fn food(id: i16) -> Option<(i32, f32)> {
     })
 }
 impl Survival {
-    pub fn eat(&mut self, state: &PlayerState, selected: usize) {
-        if state.life.food < 20
-            && self.meal.is_none()
-            && let Some(item) = &state.slots[selected]
-            && food(item.id).is_some()
-        {
-            self.meal = Some((Instant::now(), selected, item.id));
+    pub fn start_consuming(
+        &mut self,
+        state: &PlayerState,
+        selected: usize,
+        creative: bool,
+    ) -> bool {
+        if self.meal.is_some() {
+            return false;
         }
+        let Some(item) = &state.slots[selected] else {
+            return false;
+        };
+        let drink = item.id == 335 || (item.id == 373 && item.damage & 0x4000 == 0);
+        if !drink && (creative || state.life.food >= 20 || food(item.id).is_none()) {
+            return false;
+        }
+        self.meal = Some((Instant::now(), selected, item.clone()));
+        true
     }
     pub async fn tick(
         &mut self,
@@ -238,9 +248,9 @@ impl Survival {
         let now = Instant::now();
         let ticks = (now - self.last).as_millis() / 50;
         self.last += Duration::from_millis(ticks as u64 * 50);
-        let mut changed = state.life.advance(ticks as u32);
+        let mut changed = !game.creative && state.life.advance(ticks as u32);
         let mut out = Vec::new();
-        if ticks > 0 && state.life.health > 0 {
+        if !game.creative && ticks > 0 && state.life.health > 0 {
             let contact = game.contact(pose).await?;
             if contact.wet {
                 self.fall = 0.;
@@ -283,14 +293,16 @@ impl Survival {
                     out.extend(flags);
                 }
             }
-            let amount = if contact.lava {
+            let fireproof = state.potency(12) > 0;
+            let amount = if contact.lava && !fireproof {
                 4
             } else if drowning {
                 2
-            } else if contact.flame
-                || (!contact.wet
-                    && previous_fire > 0
-                    && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20))
+            } else if !fireproof
+                && (contact.flame
+                    || (!contact.wet
+                        && previous_fire > 0
+                        && (previous_fire - 1) / 20 != (state.life.fire - 1).div_euclid(20)))
             {
                 1
             } else {
@@ -300,27 +312,59 @@ impl Survival {
                 out.extend(self.damage(game, actor, name, pose, state, amount).await?);
             }
         }
-        if let Some((since, slot, id)) = self.meal {
-            if state.life.health == 0
-                || slot != selected
-                || state.slots[slot].as_ref().is_none_or(|i| i.id != id)
-            {
+        if ticks > 0 && state.life.health > 0 && !state.effects.is_empty() {
+            out.extend(
+                self.tick_effects(
+                    game,
+                    state,
+                    actor,
+                    name,
+                    pose,
+                    ticks.min(u32::MAX.into()) as u32,
+                )
+                .await?,
+            );
+        }
+        if let Some((since, slot, item)) = self.meal.as_ref() {
+            let slot = *slot;
+            let matches = state.slots[slot]
+                .as_ref()
+                .is_some_and(|held| held.id == item.id && held.damage == item.damage);
+            if state.life.health == 0 || slot != selected || !matches {
                 self.meal = None;
-            } else if now - since >= Duration::from_millis(1600) {
-                let (n, sat) = food(id).unwrap();
-                state.life.food = (state.life.food + n).min(20);
-                state.life.saturation =
-                    (state.life.saturation + n as f32 * sat * 2.).min(state.life.food as f32);
-                let item = state.slots[slot].as_mut().unwrap();
-                item.count -= 1;
-                if item.count == 0 {
-                    state.slots[slot] = (id == 282).then(|| super::Item::new(281, 1, 0));
+                if let Some(flags) = game.set_flag(actor, 16, false) {
+                    out.extend(flags);
+                }
+            } else if now - *since >= Duration::from_millis(1600) {
+                if let Some((n, sat)) = food(item.id) {
+                    state.life.food = (state.life.food + n).min(20);
+                    state.life.saturation =
+                        (state.life.saturation + n as f32 * sat * 2.).min(state.life.food as f32);
+                    let held = state.slots[slot].as_mut().unwrap();
+                    held.count -= 1;
+                    if held.count == 0 {
+                        state.slots[slot] = (item.id == 282).then(|| super::Item::new(281, 1, 0));
+                    }
+                    changed = true;
+                } else {
+                    out.extend(state.drink(actor, slot, item.clone()));
+                    out.extend(game.update_color(actor, state.potion_color()));
+                    let w = game.world.clone();
+                    let next = state.clone();
+                    let key = name.to_ascii_lowercase();
+                    tokio::task::spawn_blocking(move || {
+                        w.lock().unwrap().save_player(&key, &pose, &next)
+                    })
+                    .await??;
                 }
                 self.meal = None;
-                changed = true;
+                if let Some(flags) = game.set_flag(actor, 16, false) {
+                    out.extend(flags);
+                }
                 out.push(0x26);
                 out.extend(actor.to_be_bytes());
                 out.push(9);
+                out.extend(crate::inventory::window_items(0, &state.slots));
                 out.extend(crate::inventory::slot_packet(
                     slot as i16,
                     state.slots[slot].as_ref(),
@@ -369,6 +413,7 @@ impl Survival {
         let name = name.to_ascii_lowercase();
         let mut next = state.clone();
         next.life.health = (next.life.health - amount).max(0);
+        let previous_effects = state.effects.clone();
         *state = tokio::task::spawn_blocking(move || {
             let mut w = world.lock().unwrap();
             if next.life.health == 0 {
@@ -388,6 +433,10 @@ impl Survival {
             if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {
                 a.alive = false;
             }
+            for effect in previous_effects {
+                status.extend(super::potion::Effect::removed(actor, effect.id));
+            }
+            status.extend(game.update_color(actor, 0));
             self.bow = None;
             if let Some(flags) = game.set_flag(actor, 16, false) {
                 status.extend(flags);
@@ -428,8 +477,8 @@ impl Game {
             }
         }
     }
-    pub(super) fn attack(&self, actor: i32, target: i32, held: i16) -> bool {
-        if self.creative || actor == target {
+    pub(super) fn attack(&self, actor: i32, target: i32, amount: i16) -> bool {
+        if self.creative || actor == target || amount == 0 {
             return false;
         }
         let avatars = self.avatars.lock().unwrap();
@@ -449,7 +498,6 @@ impl Game {
         {
             return false;
         }
-        let amount = melee_damage(held);
         b.hits
             .try_send(Hit {
                 amount,
@@ -528,6 +576,7 @@ impl Game {
             a.alive = true;
             a.air = next.life.air;
             a.flags = 0;
+            a.potion_color = 0;
             a.hand = (-1, 0);
             a.seen.clear();
             a.moved = true;

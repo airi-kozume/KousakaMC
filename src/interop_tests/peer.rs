@@ -53,6 +53,7 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) potions: HashMap<(i32, u8), (u8, i16)>,
     pub(super) orbs: HashMap<i32, ([i32; 3], i16)>,
     pub(super) experience: Option<(f32, i16, i16)>,
     pub(super) blasts: Vec<Blast>,
@@ -184,6 +185,7 @@ impl Peer {
         }
         let mut peer = Self {
             objects: vec![],
+            potions: HashMap::new(),
             experience: None,
             orbs: HashMap::new(),
             blasts: vec![],
@@ -345,6 +347,12 @@ impl Peer {
                 }
                 0x1d => self.removed.push(self.socket.read_i32().await?),
                 0x1a => self.read_orb().await?,
+                0x29 => self.read_effect().await?,
+                0x2a => {
+                    let target = self.socket.read_i32().await?;
+                    let effect = self.socket.read_u8().await?;
+                    self.potions.remove(&(target, effect));
+                }
                 0x2b => self.read_xp().await?,
                 0x17 => self.read_object().await?,
                 0x28 => self.update_fields().await?,
@@ -821,6 +829,23 @@ impl Peer {
             self.update_fields().await?;
         }
         Ok(())
+    }
+    async fn read_effect(&mut self) -> Result<()> {
+        let target = self.socket.read_i32().await?;
+        let kind = self.socket.read_u8().await?;
+        let strength = self.socket.read_u8().await?;
+        let duration = self.socket.read_i16().await?;
+        self.potions.insert((target, kind), (strength, duration));
+        Ok(())
+    }
+    pub(super) async fn active_potion(&mut self, kind: u8) -> Result<(u8, i16)> {
+        loop {
+            if let Some(active) = self.potions.get(&(self.entity, kind)) {
+                return Ok(*active);
+            }
+            self.packet(0x29).await?;
+            self.read_effect().await?;
+        }
     }
     pub(super) async fn read_orb(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;

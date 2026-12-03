@@ -253,6 +253,7 @@ impl World {
     pub fn die(&mut self, pose: &Pose, name: &str, state: &mut PlayerState) -> Result<()> {
         let mut next = state.clone();
         next.life.health = 0;
+        next.effects.clear();
         let mut items: Vec<_> = next.slots[1..]
             .iter_mut()
             .filter_map(Option::take)

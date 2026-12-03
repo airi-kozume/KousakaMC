@@ -438,6 +438,45 @@ impl World {
                 .map(|(index, _, mob)| (*key, index, mob))
         })
     }
+    pub(crate) fn milk_livestock(
+        &self,
+        target: i32,
+        pose: Pose,
+        name: &str,
+        inv: &mut PlayerState,
+        slot: usize,
+    ) -> Result<bool> {
+        let Some(held) = inv.slots[slot]
+            .as_ref()
+            .filter(|s| matches!(s.id, 281 | 325))
+        else {
+            return Ok(false);
+        };
+        let Some((_, _, animal)) = self.locate_mob(target) else {
+            return Ok(false);
+        };
+        if animal.health <= 0 || combat::distance(animal.pos, pose.pos) >= 6. {
+            return Ok(false);
+        }
+        let mut next = inv.clone();
+        match (animal.kind, held.id) {
+            (92 | 96, 325) => next.slots[slot] = Some(Item::new(335, 1, 0)),
+            (96, 281) if held.count == 1 => next.slots[slot] = Some(Item::new(282, 1, 0)),
+            (96, 281) => {
+                if next.collect(&Item::new(282, 1, 0)) == 0 {
+                    return Ok(false);
+                }
+                if !self.creative {
+                    next.slots[slot].as_mut().unwrap().count -= 1;
+                }
+            }
+            _ => return Ok(false),
+        }
+        self.save_player(name, &pose, &next)?;
+        *inv = next;
+        Ok(true)
+    }
+
     pub fn hurt_mob(
         &mut self,
         id: i32,

@@ -1,4 +1,4 @@
-use super::{Event, Game, Pose, View, life::melee_damage};
+use super::{Event, Game, Pose, View};
 use crate::world::Mob;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
@@ -161,14 +161,17 @@ pub(super) async fn attack(
     pose: Pose,
     name: &str,
     id: i32,
-    held: i16,
+    amount: i16,
 ) -> Result<bool> {
+    if amount == 0 {
+        return Ok(false);
+    }
     let world = game.world.clone();
     let events = game.events.clone();
     let name = name.to_owned();
     tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
-        if let Some((key, out)) = w.hurt_mob(id, pose, &name, melee_damage(held))? {
+        if let Some((key, out)) = w.hurt_mob(id, pose, &name, amount)? {
             let _ = events.send(Event {
                 exclude: None,
                 only: None,

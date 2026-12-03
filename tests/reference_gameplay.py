@@ -50,14 +50,18 @@ class ReferencePlayer:
         self.entity_positions = {}
         self.mode = None
         self.health = None
+        self.health_events = []
         self.players = {}
         self.flags = {}
+        self.equipment = {}
         self.status = {}
         self.respawns = []
         self.reasons = []
         self.spawners = {}
         self.effects = []
         self.potion_events = []
+        self.potion_colors = {}
+        self.flag_events = []
         self.packet_trace = None
         self.mobs = {}
         self.births = {}
@@ -135,7 +139,7 @@ class ReferencePlayer:
         packet, = self.unpack(">B")
         if self.packet_trace is not None:
             self.packet_trace.append(packet)
-        sizes = {5: 10, 6: 12,
+        sizes = {6: 12,
                  30: 4,
                  50: 9, 54: 12, 200: 5, 202: 4}
         if packet==255:
@@ -151,6 +155,9 @@ class ReferencePlayer:
             self.mode, self.login_dimension, *_ = self.unpack(">iiBBB")
         elif packet == 3:
             self.chats.append(self.text())
+        elif packet == 5:
+            entity, slot, item, damage = self.unpack(">ihhh")
+            self.equipment[entity,slot] = (item,damage)
         elif packet == 4:
             self.time, = self.unpack(">q")
         elif packet == 132:
@@ -165,6 +172,7 @@ class ReferencePlayer:
             self.animations.append(self.unpack(">iB"))
         elif packet == 8:
             self.health = self.unpack(">hhf")
+            self.health_events.append((time.monotonic(),self.health[0]))
         elif packet == 9:
             self.respawns.append((self.unpack(">ibbH"), self.text()))
         elif packet == 20:
@@ -240,6 +248,9 @@ class ReferencePlayer:
             fields = self.metadata()
             if 0 in fields:
                 self.flags[eid] = fields[0][0]
+                self.flag_events.append((eid, fields[0][0]))
+            if 8 in fields:
+                self.potion_colors[eid] = fields[8][0]
             if eid in self.mobs:
                 self.mobs[eid][2].update(fields)
         elif packet == 13:
@@ -1960,8 +1971,13 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--brewing", action="store_true")
+    mode.add_argument("--milk-cow", type=int, choices=(92,96))
+    mode.add_argument("--potion-course", choices=("milk", "poison", "regen", "poison-strong", "regen-strong", "weakness", "strength", "cancel", "lava"))
     mode.add_argument("--drink", type=int)
     mode.add_argument("--splash", type=int)
+    mode.add_argument("--splash-flight", type=int, help="save a throw before impact")
+    args.add_argument("--potion-creative", action="store_true", help="drink or throw in Creative")
+    args.add_argument("--export-potion", type=Path, help="save the stopped potion trial in a new directory")
     mode.add_argument("--brew-bottles", action="store_true")
     mode.add_argument("--brew-import", type=Path, help="resume a Kousaka brewing stand on the original server")
     mode.add_argument("--brew-matrix", type=int, nargs=4, metavar=("INGREDIENT", "FIRST", "SECOND", "THIRD"))
@@ -1992,6 +2008,8 @@ def main():
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
+    if options.export_potion and (options.export_potion.exists() or (options.drink is None and options.splash is None and options.splash_flight is None)):
+        args.error("--export-potion requires a potion trial and a new destination")
     if options.export_brew and (not (options.brewing or options.brew_matrix) or options.export_brew.exists()):
         args.error("--export-brew requires a brewing trial and a new destination")
     if options.export_nether and (not options.nether or options.export_nether.exists()):
@@ -2058,10 +2076,19 @@ def main():
                     if options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
+                    elif options.milk_cow:
+                        import reference_potions
+                        reference_potions.milk_cow(port, player, string, options.milk_cow)
+                    elif options.potion_course:
+                        import reference_potions
+                        reference_potions.course(port, player, string, options.potion_course)
+                    elif options.splash_flight is not None:
+                        import reference_potions
+                        reference_potions.flight(port, player, string, options.splash_flight)
                     elif options.drink is not None or options.splash is not None:
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
-                        reference_potions.use(port, player, string, damage, options.splash is not None)
+                        reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative)
                     elif options.brew_bottles:
                         import reference_brewing
                         reference_brewing.bottles(port, player, string)
@@ -2158,6 +2185,8 @@ def main():
                         proc.wait()
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
+            if options.export_potion:
+                shutil.copytree(world / "world", options.export_potion)
             if options.export_nether:
                 shutil.copytree(world / "world", options.export_nether)
 

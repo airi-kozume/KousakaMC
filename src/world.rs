@@ -861,6 +861,8 @@ impl World {
             }
             _ => None,
         };
+        inv.effects = record.active_effects;
+        inv.effects.retain(|e| e.duration > 0);
         inv.life = record.life;
         inv.life.validate()?;
         inv.restore_bench(record.workbench)?;
@@ -898,6 +900,7 @@ impl World {
             spawn_y: inventory.bed_spawn.map(|p| i32::from(p.y)),
             spawn_z: inventory.bed_spawn.map(|p| p.z),
             life: inventory.life,
+            active_effects: inventory.effects.clone(),
             pos: pose.pos,
             rotation: pose.look,
             dimension: inventory.dimension as i32,
@@ -929,6 +932,8 @@ struct PlayerRecord {
     spawn_z: Option<i32>,
     #[serde(flatten)]
     life: crate::play::Life,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    active_effects: Vec<crate::play::Effect>,
     pos: [f64; 3],
     rotation: [f32; 2],
     dimension: i32,
