@@ -421,13 +421,13 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
                 Generator::Overworld,
                 Some(SEED),
             )?;
-            for (name, x) in [("delver", -9.5), ("witness", -12.5)] {
+            for (name, z) in [("delver", -280.5), ("witness", -279.5)] {
                 let mut inventory = PlayerState::empty();
                 inventory.slots[36] = Some(Item::new(257, 1, 0));
                 world.save_player(
                     name,
                     &Pose {
-                        pos: [x, 29., -280.5],
+                        pos: [8.5, 29., z],
                         look: [0.; 2],
                     },
                     &inventory,
@@ -438,6 +438,17 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
                 world.view(1, (-1, -18), 2, &Default::default())?;
                 export_region_fixture(dir.path(), Path::new(&dest))?;
             }
+            // Both players enter together after subscribing beyond the cage's activation radius.
+            let mut gallery = Vec::new();
+            for x in -7..=9 {
+                for z in -281..=-280 {
+                    gallery.push((BlockPos { x, y: 28, z }, 1, 0));
+                    for y in 29..=30 {
+                        gallery.push((BlockPos { x, y, z }, 0, 0));
+                    }
+                }
+            }
+            world.fixture_blocks(&gallery)?;
         }
         let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
         cfg.world = dir.path().into();
@@ -451,6 +462,13 @@ async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<(
             assert_eq!(p.cages.get(&cage), Some(&54));
             assert_eq!(p.at(chest[0], 29, chest[2]).id, 54);
         }
+        for x in (-9..=8).rev() {
+            for (peer, z) in [(&mut a, -280.5), (&mut b, -279.5)] {
+                peer.step([f64::from(x) + 0.5, 29., z], true).await?;
+            }
+        }
+        a.fence().await?;
+        b.fence().await?;
         let (wa, items) = a.open_container(chest, 0, 27).await?;
         let (wb, seen) = b.open_container(chest, 0, 27).await?;
         assert_eq!(&items[..27], &seen[..27]);
