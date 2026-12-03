@@ -255,7 +255,8 @@ impl World {
                                 ]);
                             }
                         }
-                    } else if clicked != 0 && id != 0 && self.block(target).0 == 0 {
+                    } else if clicked != 0 && id != 0 && matches!(self.block(target).0, 0 | 8..=11)
+                    {
                         changes.push(Change::new(target, id, damage));
                     }
                 }

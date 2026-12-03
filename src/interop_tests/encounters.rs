@@ -472,15 +472,23 @@ async fn squid_moves_through_water_and_mooshroom_follows_wheat() -> Result<()> {
         let mut a = Peer::join(game.addr, "Keeper").await?;
         let mut b = Peer::join(game.addr, "Watcher").await?;
         a.travel([12.5, 4., 9.5], false).await?;
+        // Dig a pool so the adjacent pasture stays dry as the water flows.
+        for x in 10..=14 {
+            for z in 8..=12 {
+                a.dig(x, 3, z).await?;
+                b.expect_change([x, 3, z], 0, 0).await?;
+            }
+        }
         a.select(9, 0).await?;
         for x in 10..=14 {
             for z in 8..=12 {
-                a.use_face(x, 3, z, 1).await?;
-                a.expect_change([x, 4, z], 9, 0).await?;
+                a.use_face(x, 2, z, 1).await?;
+                // Intermediate, same-ID flowing levels can already be queued for this cell.
+                while a.change_at([x, 3, z], 9).await? != 0 {}
             }
         }
         a.select(383, 94).await?;
-        a.use_face(12, 3, 10, 1).await?;
+        a.use_face(12, 2, 10, 1).await?;
         let squid = a.mob().await?;
         assert_eq!(b.mob().await?.id, squid.id);
         for p in [&mut a, &mut b] {
@@ -489,8 +497,14 @@ async fn squid_moves_through_water_and_mooshroom_follows_wheat() -> Result<()> {
                     pos[0].abs_diff(squid.pos[0]) + pos[2].abs_diff(squid.pos[2]) > 16
                 })
                 .await?;
-            assert_eq!(p.at(pos[0].div_euclid(32), 4, pos[2].div_euclid(32)).id, 9);
+            assert!(matches!(
+                p.at(pos[0].div_euclid(32), 3, pos[2].div_euclid(32)).id,
+                8 | 9
+            ));
         }
+        a.select(20, 0).await?;
+        a.use_face(14, 2, 8, 1).await?;
+        b.expect_change([14, 3, 8], 20, 0).await?;
         a.travel([15.5, 4., 6.5], false).await?;
         a.select(383, 96).await?;
         a.use_face(16, 3, 6, 1).await?;
