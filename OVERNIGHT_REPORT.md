@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, the Ender dragon
+
+Revision `ff14192` went live at 06:14 Eastern with the dragon implementation from `ca1669e`. Two network players chased a generated dragon with swords, broke its healing crystal in a separate fight, and witnessed the boss health change. They restarted during the death ascent and returned to find an exit fountain. One took the portal to the Overworld carrying the sword. The original server independently completed the death sequence from a copy of Kousaka's saved dragon. A genuine 1.2.5 client saw the health bar and crystal beam, flew up a pillar and destroyed the crystal. The full fight and credits still need a graphical playthrough. Dragon flight and part hitboxes are approximate. [Fight and graphical evidence](COMPATIBILITY.md#the-ender-dragon-and-exit-fountain)
+
+The first debug run exposed a race in the crystal replay when entity removal reached the observer before the glass update. The replay now waits for both events. All 104 tests then passed on Linux debug, Linux release and native Windows release, plus eight seeded multiplayer scenarios. All three live saves matched their stopped backups. Windows reached generated Survival on **127.0.0.1:25567** and **192.168.68.68:25567**, and Ely.by rejected an unjoined session. The Creative house remains on port **25565**. A separate physical LAN client was unavailable. [Full test and deployment logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-dragonfix/certified) · [Stopped world backup](/home/peridot/kousaka-backups/pre-dragonfix-jsIrHYSc)
+
 ## December 3, End crystals
 
 Revision `65626b7` went live at 05:56 Eastern. New End columns can generate obsidian pillars with a crystal burning on a bedrock cap. Two Creative climbers observed a single shared blast and returned after restart to inspect which blocks survived. A Survival climber died in the blast while the distant observer stayed unharmed. The original 1.2.5 server loaded both its own pillar and a copy of Kousaka’s pillar. Two players witnessed the same explosion on each. The original reported −60 health on a lethal hit in this trial. Kousaka reports zero. [Crystal gameplay and comparison](COMPATIBILITY.md#end-pillars-and-crystals)
