@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, dungeon exploration
+
+Revision `3f27ab2` went live at 04:03 Eastern. On the generated Survival server at **127.0.0.1:25567** or **192.168.68.68:25567**, a cave opens into a zombie dungeon at X −11, Y 29, Z −281. The location was unexplored before deployment. Look for mossy cobblestone, a central cage and a chest. Bring torches and a pick.
+
+Two Kousaka players observed a spawn, shared chest inventory and a cage break. A restart preserved the collected bucket and cleared cage. The original 1.2.5 server ran both a native skeleton dungeon and a copy of the new zombie dungeon. The complete 80-test suite passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. Each running executable matched the tested binary and each world matched its stopped backup after deployment. Windows localhost and LAN probes confirmed the Overworld MOTD and Ely.by rejection of an unsigned session. [Gameplay and reference results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-dungeons) · [World backup](/home/peridot/kousaka-backups/pre-dungeon-lkPnHAeJ)
+
 ## December 2, respawn camera
 
 After deployment, the Windows player reported five deaths and five correct respawns on the live server.
