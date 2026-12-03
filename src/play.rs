@@ -1,5 +1,6 @@
 mod action;
 mod bed;
+mod cart;
 mod life;
 mod melee;
 pub(crate) use melee::MeleeStrike;
@@ -83,7 +84,8 @@ struct Avatar {
     alive: bool,
     hits: tokio::sync::mpsc::Sender<life::Hit>,
     splashes: tokio::sync::mpsc::Sender<SplashHit>,
-    piston: tokio::sync::watch::Sender<()>,
+    shifted: tokio::sync::watch::Sender<()>,
+    riding: Option<i32>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     equipment: Equipment,
@@ -318,6 +320,11 @@ impl Game {
             }
             Err(e) => eprintln!("{step} tick: {e}"),
         };
+        match world.step_carts(ticks.max(0) as u32, &positions) {
+            Ok(events) => self.mob_events(&mut world, events),
+            Err(e) => eprintln!("Minecart tick: {e}"),
+        }
+        self.advance_riders(&mut world);
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
@@ -345,12 +352,15 @@ impl Game {
                 eprintln!("Piston creature contact: {e}");
             }
             let mut avatars = self.avatars.lock().unwrap();
-            for av in avatars.values_mut().filter(|a| a.alive && a.bed.is_none()) {
+            for av in avatars
+                .values_mut()
+                .filter(|a| a.alive && a.bed.is_none() && a.riding.is_none())
+            {
                 match world.pushed_position(&contacts, av.pose.pos, [0.3, 0.9, 0.3], true) {
                     Ok(pos) if pos != av.pose.pos => {
                         av.pose.pos = pos;
                         av.moved = true;
-                        av.piston.send_replace(());
+                        av.shifted.send_replace(());
                     }
                     Err(e) => eprintln!("Piston player contact: {e}"),
                     _ => {}
@@ -643,7 +653,10 @@ impl Game {
                 world.fill_bottle(&pose, &name, &mut inv, selected)?
             } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
-            } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
+            } else if bed
+                || world.place_cart(&action, &pose, &name, &mut inv, selected)?
+                || world.spawn_egg(&action, &pose, &name, &mut inv, selected)?
+            {
                 Default::default()
             } else if let Some(result) =
                 world.insert_eye(&action, &pose, &name, &mut inv, selected)?
@@ -1003,7 +1016,8 @@ pub async fn run(
                 alive: inventory.life.health > 0,
                 hits,
                 splashes,
-                piston: tokio::sync::watch::channel(()).0,
+                shifted: tokio::sync::watch::channel(()).0,
+                riding: None,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
                 equipment: Equipment::from_inventory(&inventory, selected),
@@ -1033,6 +1047,7 @@ pub async fn run(
         keepalive,
     )
     .await;
+    game.leave_riding_session(id);
     if !matches!(result, Ok(Some(_))) {
         let avatars = game.avatars.lock().unwrap();
         if let Some(av) = avatars.get(&id).filter(|a| a.alive) {
@@ -1080,11 +1095,11 @@ async fn play_loop(
     keepalive: &mut Keepalive,
 ) -> Result<Option<(Dimension, usize)>> {
     let mut stop = game.stop.subscribe();
-    let (mut kicked, mut piston) = {
+    let (mut kicked, mut displaced) = {
         let avatars = game.avatars.lock().unwrap();
         (
             avatars[&id].kick.subscribe(),
-            avatars[&id].piston.subscribe(),
+            avatars[&id].shifted.subscribe(),
         )
     };
     let mut survival = life::Survival::default();
@@ -1124,7 +1139,7 @@ async fn play_loop(
                     send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
                 v=&mut read => break v?,
-                Ok(())=piston.changed()=>{
+                Ok(())=displaced.changed()=>{
                     let shifted=game.avatars.lock().unwrap()[&id].pose;
                     if shifted.column() != pose.column()
                         && let Some((next, packets)) = game.stream_to(id, shifted, view).await?
@@ -1132,8 +1147,7 @@ async fn play_loop(
                         send(out, &packets).await?;
                         *view = next;
                     }
-                    // Each client simulates the visible block action locally. A second position
-                    // correction here makes the rider jump a second time on screen.
+                    // The client follows the visible piston or vehicle locally.
                     *pose=shifted;
                 }
                 _=async {
@@ -1268,7 +1282,13 @@ async fn play_loop(
                 send(out, &flags).await?;
             }
         }
-        if !awaiting_respawn_position && let Action::Move(_, _, grounded) = &incoming {
+        if !awaiting_respawn_position && let Action::Move(_, look, grounded) = &incoming {
+            if let Some(seated) = game.rider_look(id, *look) {
+                pose.look = seated.look;
+                survival.fall = 0.;
+                survival.grounded = false;
+                continue;
+            }
             survival.grounded = *grounded;
         }
         match incoming {
@@ -1313,6 +1333,12 @@ async fn play_loop(
                     }
                 }
             }
+            Action::UseEntity(target) if target < 0 && window.is_none() => {
+                let packet = game.use_cart(id, target);
+                if !packet.is_empty() {
+                    send(out, &packet).await?;
+                }
+            }
             Action::UseEntity(target) if window.is_none() => {
                 if inventory.slots[selected]
                     .as_ref()
@@ -1345,6 +1371,10 @@ async fn play_loop(
                     tokio::task::spawn_blocking(move || {
                         let mut w = state.world.lock().unwrap();
                         if let Some(events) =
+                            w.strike_cart(target, pos, strike.damage_against(0)?)?
+                        {
+                            state.mob_events(&mut w, events);
+                        } else if let Some(events) =
                             w.strike_crystal(target, pos, &state.living_players())?
                         {
                             state.mob_events(&mut w, events);

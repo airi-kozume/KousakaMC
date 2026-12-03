@@ -1,0 +1,123 @@
+//! The seated client follows the cart locally. Other clients track the rider as a player.
+use super::{Event, Game, Pose};
+use crate::world::World;
+
+fn attach(player: i32, cart: Option<i32>) -> Vec<u8> {
+    let mut pkt = vec![0x27];
+    pkt.extend(player.to_be_bytes());
+    pkt.extend(cart.unwrap_or(-1).to_be_bytes());
+    pkt
+}
+
+impl Game {
+    pub(super) fn use_cart(&self, player: i32, target: i32) -> Vec<u8> {
+        let mut world = self.world.lock().unwrap();
+        let mut avatars = self.avatars.lock().unwrap();
+        let Some(av) = avatars
+            .get_mut(&player)
+            .filter(|a| a.alive && a.bed.is_none())
+        else {
+            return Vec::new();
+        };
+        let old = av.pose;
+        let seat = if let Some(current) = av.riding {
+            if target != current {
+                return Vec::new();
+            }
+            let Some(exit) = world.leave_cart(current, player) else {
+                return Vec::new();
+            };
+            av.pose.pos = exit;
+            None
+        } else {
+            let Some(seated) = world.board_cart(target, player, av.pose.pos) else {
+                return Vec::new();
+            };
+            av.pose.pos = seated;
+            Some(target)
+        };
+        av.riding = seat;
+        av.moved = true;
+        av.shifted.send_replace(());
+        let correction = if seat.is_some() { old } else { av.pose };
+        drop(avatars);
+        let mut pkt = attach(player, seat);
+        if let Some(flags) = self.set_flag(player, 4, seat.is_some()) {
+            pkt.extend(flags);
+        }
+        pkt.extend(correction.correction());
+        pkt
+    }
+
+    pub(super) fn advance_riders(&self, world: &mut World) {
+        let mut detached = Vec::new();
+        let mut avatars = self.avatars.lock().unwrap();
+        for (&id, av) in avatars.iter_mut() {
+            let Some(cart) = av.riding else {
+                continue;
+            };
+            if av.alive
+                && let Some(pos) = world.occupied_cart(cart, id)
+            {
+                if av.pose.pos != pos {
+                    av.pose.pos = pos;
+                    av.moved = true;
+                    av.shifted.send_replace(());
+                }
+            } else {
+                let exit = world.leave_cart(cart, id);
+                av.riding = None;
+                if av.alive {
+                    if let Some(pos) = exit {
+                        av.pose.pos = pos;
+                    } else {
+                        av.pose.pos[1] += 1.15;
+                    }
+                    av.moved = true;
+                    av.shifted.send_replace(());
+                }
+                detached.push((id, av.pose, av.alive));
+            }
+        }
+        drop(avatars);
+        for (id, pose, alive) in detached {
+            let mut data = attach(id, None);
+            if let Some(flags) = self.set_flag(id, 4, false) {
+                data.extend(flags);
+            }
+            if alive {
+                data.extend(pose.correction());
+            }
+            let _ = self.events.send(Event {
+                exclude: None,
+                only: Some(id),
+                column: None,
+                data: data.into(),
+            });
+        }
+    }
+
+    pub(super) fn leave_riding_session(&self, player: i32) {
+        let mut world = self.world.lock().unwrap();
+        let mut avatars = self.avatars.lock().unwrap();
+        if let Some(av) = avatars.get_mut(&player)
+            && let Some(cart) = av.riding.take()
+            && let Some(pos) = world.leave_cart(cart, player)
+        {
+            av.pose.pos = pos;
+        }
+    }
+    pub(super) fn rider_look(&self, id: i32, look: Option<[f32; 2]>) -> Option<Pose> {
+        let mut avatars = self.avatars.lock().unwrap();
+        let av = avatars.get_mut(&id)?;
+        av.riding?;
+        if let Some(look) = look
+            && look.iter().all(|n| n.is_finite())
+            && look != av.pose.look
+        {
+            av.pose.look = look;
+            av.moved = true;
+        }
+        Some(av.pose)
+    }
+}

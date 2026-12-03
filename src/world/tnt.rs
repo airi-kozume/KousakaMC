@@ -1,15 +1,10 @@
 //! Player-primed TNT, its native fuse and the motion visible to protocol-29 clients.
 use super::{BlockPos, Column, Coord, MobEvents, MobPlayer, Tags, World, eye::read_vector};
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use fastnbt::Value;
 use std::collections::HashMap;
 
-fn column(pos: [f64; 3]) -> Coord {
-    (
-        (pos[0].floor() as i32).div_euclid(16),
-        (pos[2].floor() as i32).div_euclid(16),
-    )
-}
+use super::object::{self, MovingObject, column};
 
 #[derive(Clone)]
 pub(super) struct Primed {
@@ -59,69 +54,20 @@ impl Primed {
         self.update_tag(&mut tag);
         Value::Compound(tag)
     }
-    fn record_index(&self, col: &Column) -> Option<usize> {
-        let Value::List(entities) = col.extra.get("Entities")? else {
-            return None;
-        };
-        entities.iter().position(|v|matches!(v,Value::Compound(t) if t.get("KousakaRuntimeId")==Some(&Value::Int(self.id))))
-    }
     fn sync(&mut self, world: &World, out: &mut MobEvents, end: bool) {
-        let (cx, cz) = column(self.pos);
-        let sees = |viewer: &i32| {
-            !end && world
-                .subscriptions
-                .get(viewer)
-                .is_some_and(|&((x, z), r)| (cx - x).abs() <= r && (cz - z).abs() <= r)
-        };
-        self.viewers.retain(|viewer, _| {
-            if sees(viewer) {
-                return true;
-            }
-            let mut pkt = vec![0x1d];
-            pkt.extend(self.id.to_be_bytes());
-            out.targeted.push((*viewer, pkt));
-            false
-        });
-        let now = self.pos.map(|v| (v * 32.).floor() as i32);
-        for viewer in world.subscriptions.keys().filter(|v| sees(v)) {
-            use std::collections::hash_map::Entry;
-            match self.viewers.entry(*viewer) {
-                Entry::Vacant(e) => {
-                    let mut pkt = vec![0x17];
-                    pkt.extend(self.id.to_be_bytes());
-                    pkt.push(50);
-                    for n in now {
-                        pkt.extend(n.to_be_bytes());
-                    }
-                    pkt.extend(0i32.to_be_bytes());
-                    pkt.extend(crate::protocol::velocity(self.id, self.motion));
-                    out.targeted.push((*viewer, pkt));
-                    e.insert(now);
-                }
-                Entry::Occupied(mut e) if self.update_age >= 10 => {
-                    let delta: [i32; 3] = std::array::from_fn(|i| now[i] - e.get()[i]);
-                    if delta.iter().any(|n| n.abs() >= 4) {
-                        let mut pkt = Vec::new();
-                        if delta.iter().all(|n| i8::try_from(*n).is_ok()) {
-                            pkt.push(0x1f);
-                            pkt.extend(self.id.to_be_bytes());
-                            pkt.extend(delta.map(|v| v as i8 as u8));
-                        } else {
-                            pkt.push(0x22);
-                            pkt.extend(self.id.to_be_bytes());
-                            for n in now {
-                                pkt.extend(n.to_be_bytes());
-                            }
-                            pkt.extend([0, 0]);
-                        }
-                        pkt.extend(crate::protocol::velocity(self.id, self.motion));
-                        out.targeted.push((*viewer, pkt));
-                        e.insert(now);
-                    }
-                }
-                _ => {}
-            }
+        MovingObject {
+            id: self.id,
+            kind: 50,
+            pos: self.pos,
+            motion: self.motion,
         }
+        .track(
+            world,
+            &mut self.viewers,
+            out,
+            (self.update_age >= 10).then_some(4),
+            end,
+        );
         if self.update_age >= 10 {
             self.update_age = 0;
         }
@@ -215,36 +161,15 @@ impl World {
                 break;
             }
         }
-        let index = next
-            .record_index(&self.columns[&old].level)
-            .context("missing primed TNT")?;
+        let index =
+            object::record(&self.columns[&old].level, next.id).context("missing primed TNT")?;
         if next.fuse < 0 {
             self.explode(next.pos, 4., Some((old, index, next.id)), players, out)?;
             next.sync(self, out, true);
             return Ok(true);
         }
         let dest = column(next.pos);
-        if dest == old {
-            let Value::Compound(tag) =
-                &mut self.columns.get_mut(&old).unwrap().level.entities()?[index]
-            else {
-                anyhow::bail!("invalid primed TNT record");
-            };
-            next.update_tag(tag);
-            self.dirty_timers.insert(old);
-        } else {
-            ensure!(self.load(dest)?, "missing TNT destination");
-            let mut from = self.columns[&old].clone();
-            let mut to = self.columns[&dest].clone();
-            let Value::Compound(mut tag) = from.level.entities()?.remove(index) else {
-                anyhow::bail!("invalid primed TNT record")
-            };
-            next.update_tag(&mut tag);
-            to.level.entities()?.push(Value::Compound(tag));
-            self.save_batch([&from, &to])?;
-            self.entity_removed(old, index);
-            self.columns.extend([(old, from), (dest, to)]);
-        }
+        self.store_object(old, dest, index, |tag| next.update_tag(tag))?;
         next.sync(self, out, false);
         *active = next;
         Ok(false)
@@ -276,9 +201,8 @@ impl World {
                 *v += add;
             }
             let key = column(t.pos);
-            let record = t
-                .record_index(&self.columns[&key].level)
-                .context("missing displaced TNT")?;
+            let record =
+                object::record(&self.columns[&key].level, id).context("missing displaced TNT")?;
             if let Value::Compound(tag) =
                 &mut self.columns.get_mut(&key).unwrap().level.entities()?[record]
             {

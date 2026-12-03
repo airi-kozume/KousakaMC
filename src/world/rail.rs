@@ -45,7 +45,7 @@ pub(super) fn uphill(id: u16, meta: u8) -> Option<u8> {
         _ => None,
     }
 }
-fn ends(id: u16, meta: u8) -> [u8; 2] {
+pub(super) fn ends(id: u16, meta: u8) -> [u8; 2] {
     ENDS[usize::from(shape(id, meta))]
 }
 

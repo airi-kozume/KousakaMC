@@ -1,0 +1,176 @@
+//! Travel along the line between the two connected edges of a protocol-29 track.
+use super::{Cart, World};
+use crate::world::{BlockPos, MobPlayer, rail};
+use anyhow::Result;
+
+struct Track {
+    cell: BlockPos,
+    id: u16,
+    meta: u8,
+    origin: [f64; 3],
+    span: [f64; 3],
+}
+
+impl Track {
+    fn at(world: &World, pos: [f64; 3]) -> Option<Self> {
+        let cell = BlockPos {
+            x: pos[0].floor() as i32,
+            y: u8::try_from(pos[1].floor() as i32).ok()?,
+            z: pos[2].floor() as i32,
+        };
+        let p = cell
+            .adjacent(0)
+            .filter(|&p| rail::track(world.block(p).0))
+            .unwrap_or(cell);
+        let (id, meta) = world.block(p);
+        if !rail::track(id) {
+            return None;
+        }
+        let end = |f: u8| {
+            let mut edge = [
+                f64::from(p.x) + 0.5,
+                f64::from(p.y) + 0.5,
+                f64::from(p.z) + 0.5,
+            ];
+            match f {
+                2 => edge[2] -= 0.5,
+                3 => edge[2] += 0.5,
+                4 => edge[0] -= 0.5,
+                _ => edge[0] += 0.5,
+            }
+            if rail::uphill(id, meta) == Some(f) {
+                edge[1] += 1.;
+            }
+            edge
+        };
+        let [a, b] = rail::ends(id, meta).map(end);
+        Some(Self {
+            cell: p,
+            id,
+            meta,
+            origin: a,
+            span: std::array::from_fn(|i| b[i] - a[i]),
+        })
+    }
+    fn distance(&self) -> f64 {
+        self.span[0].hypot(self.span[2])
+    }
+    fn point(&self, t: f64) -> [f64; 3] {
+        std::array::from_fn(|i| self.origin[i] + self.span[i] * t)
+    }
+    fn along(&self, pos: [f64; 3]) -> f64 {
+        ((pos[0] - self.origin[0]) * self.span[0] + (pos[2] - self.origin[2]) * self.span[2])
+            / self.distance().powi(2)
+    }
+}
+
+impl Cart {
+    pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
+        let Some(track) = Track::at(world, self.pos) else {
+            self.motion[1] = (self.motion[1] - 0.04).max(-3.9);
+            for axis in [1, 0, 2] {
+                let delta = if axis == 1 {
+                    self.motion[axis]
+                } else {
+                    self.motion[axis].clamp(-0.4, 0.4)
+                };
+                let step = world.clip_entity(self.pos, [0.49, 0.35, 0.49], axis, delta)?;
+                self.pos[axis] += step;
+                if step != delta {
+                    self.motion[axis] = 0.;
+                }
+                self.motion[axis] *= if self.grounded { 0.5 } else { 0.95 };
+                if axis == 1 {
+                    self.grounded = delta < 0. && step != delta;
+                }
+            }
+            return Ok(());
+        };
+        let length = track.distance();
+        let dx = track.span[0] / length;
+        let dz = track.span[2] / length;
+        let t = track.along(self.pos);
+        let speed = self.motion[0].hypot(self.motion[2]);
+        let mut speed = if self.motion[0] * dx + self.motion[2] * dz < 0. {
+            -speed
+        } else {
+            speed
+        };
+        speed -= track.span[1] * 0.0078125;
+        if track.id == 27 && track.meta & 8 == 0 {
+            speed = if speed.abs() < 0.03 { 0. } else { speed * 0.5 };
+        }
+        let travel = if self.rider.is_some() {
+            speed * 0.75
+        } else {
+            speed
+        };
+        let distance = travel.clamp(-0.4, 0.4);
+        let start = track.point(t);
+        let mut next = track.point(t + distance / length);
+        // A different segment can begin in the neighboring cell in this step.
+        if let Some(other) = Track::at(world, next) {
+            next = other.point(other.along(next));
+        }
+        let mut center = start;
+        center[1] = start[1].max(next[1]) + 0.01;
+        let half = [0.49, 0.35, 0.49];
+        for axis in [0, 2] {
+            let requested = next[axis] - start[axis];
+            let actual = world.clip_entity(center, half, axis, requested)?;
+            if (requested - actual).abs() > 1e-8 {
+                // The solid block supporting a rising rail is underneath the destination surface.
+                let rise = rail::uphill(track.id, track.meta);
+                let uphill = if axis == 0 {
+                    if requested > 0. { 5 } else { 4 }
+                } else if requested > 0. {
+                    3
+                } else {
+                    2
+                };
+                if rise != Some(uphill) {
+                    next[axis] = start[axis] + actual;
+                    speed = 0.;
+                }
+            }
+            center[axis] = next[axis];
+        }
+        self.pos = next;
+        self.grounded = false;
+        speed *= if self.rider.is_some() { 0.997 } else { 0.96 };
+        if speed != 0. {
+            speed += speed.signum() * (start[1] - next[1]) * 0.05;
+        }
+        if track.id == 27 && track.meta & 8 != 0 {
+            if speed.abs() > 0.01 {
+                speed += speed.signum() * 0.06;
+            } else {
+                let [from, to] = rail::ends(track.id, track.meta);
+                let blocked = |face| {
+                    track
+                        .cell
+                        .adjacent(face)
+                        .is_some_and(|p| super::super::interaction::supports_door(world.block(p).0))
+                };
+                if blocked(from) {
+                    speed = 0.02;
+                } else if blocked(to) {
+                    speed = -0.02;
+                }
+            }
+        }
+        for player in players {
+            if self.rider == Some(player.id) || (player.pos[1] + 0.5 - next[1]).abs() > 1.1 {
+                continue;
+            }
+            let rx = next[0] - player.pos[0];
+            let rz = next[2] - player.pos[2];
+            let separation = rx.hypot(rz);
+            if separation > 0.01 && rx.abs() < 0.8 && rz.abs() < 0.8 {
+                speed += (rx * dx + rz * dz) / separation * 0.05;
+            }
+        }
+        self.motion = [speed * dx, 0., speed * dz];
+        Ok(())
+    }
+}

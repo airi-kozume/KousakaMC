@@ -109,6 +109,7 @@ mod enchanting;
 mod encounters;
 mod experience;
 mod items;
+mod minecarts;
 mod morning;
 mod nether;
 mod orchard;

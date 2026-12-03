@@ -5,7 +5,6 @@ use super::{
 };
 use anyhow::Result;
 use fastnbt::Value;
-use std::collections::BTreeSet;
 
 pub(super) fn tick_entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
     let Value::Compound(t) = value else {
@@ -27,7 +26,7 @@ pub(super) fn tick_entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
     ))
 }
 fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
-    tick_entry(value).filter(|&(_, id, _)| matches!(id, 70 | 72 | 75..=77 | 93 | 94 | 124))
+    tick_entry(value).filter(|&(_, id, _)| matches!(id, 28 | 70 | 72 | 75..=77 | 93 | 94 | 124))
 }
 impl Column {
     pub(super) fn has_switch_tick(&self, pos: BlockPos, block: u8) -> bool {
@@ -35,7 +34,7 @@ impl Column {
     }
     pub(super) fn set_switch_tick(&mut self, pos: BlockPos, schedule: Option<(u8, i32)>) {
         self.set_tick(pos, schedule, |id| {
-            matches!(id, 23 | 29 | 33 | 70 | 72 | 75..=77 | 93 | 94 | 124)
+            matches!(id, 23 | 28 | 29 | 33 | 70 | 72 | 75..=77 | 93 | 94 | 124)
         });
     }
     pub(super) fn set_tick(
@@ -114,7 +113,7 @@ impl World {
             let [x, y, z] = i.pos;
             ([x, y - 0.125, z], 0.125, 0.25, false)
         });
-        let mut occupied = BTreeSet::new();
+        let mut occupied = self.cart_detectors();
         for ([x, y, z], half, height, living) in players.chain(mobs).chain(items) {
             for cy in
                 ((y - 0.25).floor() as i32 + 1).max(0)..=((y + height).ceil() as i32 - 1).min(255)
@@ -142,8 +141,12 @@ impl World {
         let mut changes = Vec::new();
         for &p in &occupied {
             let (id, meta) = self.block(p);
-            if meta == 0 {
-                changes.push(Change::new(p, id as u8, 1));
+            if !super::interaction::switch_active(id, meta) {
+                changes.push(Change::new(
+                    p,
+                    id as u8,
+                    if id == 28 { meta | 8 } else { 1 },
+                ));
             }
         }
         let mut timers = Vec::new();
@@ -204,15 +207,14 @@ impl World {
                 }
                 continue;
             }
-            let active = block == id as u16
-                && if id == 77 {
-                    meta & 8 != 0
-                } else {
-                    meta & 1 != 0
-                };
+            let active = block == u16::from(id) && super::interaction::switch_active(block, meta);
             let next = remaining.saturating_sub(elapsed);
             if active && next <= 0 && !occupied.contains(&p) {
-                changes.push(Change::new(p, id, if id == 77 { meta & 7 } else { 0 }));
+                changes.push(Change::new(
+                    p,
+                    id,
+                    if matches!(id, 28 | 77) { meta & 7 } else { 0 },
+                ));
             } else {
                 self.columns
                     .get_mut(&p.column())

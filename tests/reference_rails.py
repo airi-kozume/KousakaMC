@@ -65,6 +65,93 @@ def run(port, builder, trial, origin):
             from reference_minecart import measure
 
             measure(builder, witness, origin, trial, place, record)
+        elif trial == "cart-shaft":
+            builder.move(x + 0.5, y, z + 2.0)
+            place(center, 66)
+            builder.select(328)
+            builder.use(center, 1, 328)
+            witness.wait(lambda: any(obj[0] == 10 for obj in witness.objects.values()))
+            cart = next(i for i, obj in witness.objects.items() if obj[0] == 10)
+            witness.trace_entity = cart
+            remove(center)
+            witness.pump(0.8)
+            print("cart resting on grass", witness.entity_positions[cart], flush=True)
+            for h in range(y - 1, -1, -1):
+                remove((x, h, z))
+            witness.wait(lambda: cart in witness.destroyed, 14)
+            print(
+                "last position before removal",
+                witness.entity_positions.get(cart),
+                "last samples",
+                witness.movement_samples[-6:],
+                "drops",
+                witness.drops,
+                flush=True,
+            )
+        elif trial == "curve-down":
+            place((x - 1, y, z), 1)
+            place((x - 1, y + 1, z), 66)
+            for dx, dz in ((0, 0), (1, 0), (1, 1), (1, 2), (1, 3), (1, 4)):
+                place((x + dx, y, z + dz), 66)
+            builder.move(x + 0.5, y, z - 3.0)
+            witness.move(x - 2.0, y, z + 2.0)
+            builder.select(328)
+            builder.use(center, 1, 328)
+            witness.wait(lambda: any(obj[0] == 10 for obj in witness.objects.values()))
+            cart = next(i for i, obj in witness.objects.items() if obj[0] == 10)
+            witness.trace_entity = cart
+            witness.pump(4.0)
+            print(
+                "curved descent",
+                witness.entity_positions[cart],
+                "trace",
+                witness.movement_samples,
+                flush=True,
+            )
+        elif trial == "reopen-station":
+            import struct
+            from reference_gameplay import string
+
+            builder.send(bytes([3]) + string("/op Watcher"))
+            builder.move(x + 0.5, y, z + 2.5)
+            witness.move(x + 1.5, y, z + 2.5)
+            for peer in (builder, witness):
+                peer.wait(lambda: any(obj[0] == 10 for obj in peer.objects.values()))
+            cart = next(i for i, obj in builder.objects.items() if obj[0] == 10)
+            witness.trace_entity = cart
+            builder.send(bytes([7]) + struct.pack(">iiB", builder.entity, cart, 0))
+            builder.wait(lambda: (builder.entity, cart) in builder.mounts)
+            builder.pump(0.4)
+            builder.vehicle_input = True
+            witness.wait(
+                lambda: witness.block((x, y, z + 1))
+                and witness.block((x, y, z + 1))[0] == 69
+            )
+            witness.select(280)
+            witness.use((x, y, z + 1), 1, 280)
+            witness.wait(
+                lambda: witness.block((x, y, z)) and witness.block((x, y, z))[1] & 8
+            )
+            witness.pump(3.2)
+            print(
+                "post-brake cart",
+                witness.entity_positions[cart],
+                "rider",
+                witness.entity_positions[builder.entity],
+                "flags",
+                witness.flags.get(builder.entity),
+                "wire trace",
+                witness.movement_samples,
+                flush=True,
+            )
+            print(
+                "line",
+                [witness.block((x + i, y, z)) for i in range(-1, 13)],
+                flush=True,
+            )
+            builder.send(bytes([7]) + struct.pack(">iiB", builder.entity, cart, 0))
+            builder.wait(lambda: (builder.entity, -1) in builder.mounts)
+            print("original mounted and dismounted the saved cart", flush=True)
         elif trial in ("handoff", "reopen"):
             if trial == "handoff":
                 for dx, dz in ((0, -1), (0, 1), (1, 0), (0, 0)):

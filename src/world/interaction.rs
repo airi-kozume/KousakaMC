@@ -819,7 +819,7 @@ impl World {
                 next.level
                     .set_tick(pos, (id == 51).then_some((51, 35)), |i| i == 51);
             }
-            if matches!(old_id, 70 | 72 | 77) || matches!(id, 70 | 72 | 77) {
+            if matches!(old_id, 28 | 70 | 72 | 77) || matches!(id, 28 | 70 | 72 | 77) {
                 next.level
                     .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));
             }
@@ -983,7 +983,7 @@ impl World {
 }
 
 pub(super) fn switch_active(id: u16, meta: u8) -> bool {
-    matches!(id, 69 | 77) && meta & 8 != 0 || matches!(id, 70 | 72) && meta & 1 != 0
+    matches!(id, 28 | 69 | 77) && meta & 8 != 0 || matches!(id, 70 | 72) && meta & 1 != 0
 }
 
 pub(super) fn supports_door(id: u16) -> bool {

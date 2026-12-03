@@ -12,7 +12,7 @@ fn repeater_front(meta: u8) -> u8 {
 }
 
 pub(super) fn component(id: u16) -> bool {
-    matches!(id, 55 | 69 | 70 | 72 | 75..=77 | 93 | 94)
+    matches!(id, 28 | 55 | 69 | 70 | 72 | 75..=77 | 93 | 94)
 }
 
 // A wire can rise over a solid side if the space above the lower wire is
@@ -71,10 +71,10 @@ fn output(read: &Read<'_>, source: BlockPos, face: u8, strong: bool, dust: bool)
         76 if strong => face == 0,
         76 => mount_face(m) != Some(face),
         94 => repeater_front(m) == face ^ 1,
-        69 | 70 | 72 | 77 => {
+        28 | 69 | 70 | 72 | 77 => {
             switch_active(id, m)
                 && (!strong
-                    || if matches!(id, 70 | 72) {
+                    || if matches!(id, 28 | 70 | 72) {
                         face == 1
                     } else {
                         mount_face(m) == Some(face)

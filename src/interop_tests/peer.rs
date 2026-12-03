@@ -53,6 +53,7 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) mounts: Vec<(i32, i32)>,
     pub(super) equipment: HashMap<(i32, i16), (i16, i16)>,
     pub(super) slot_tags: HashMap<(u8, i16), Vec<u8>>,
     pub(super) properties: HashMap<(u8, i16), i16>,
@@ -77,6 +78,7 @@ pub(super) struct Peer {
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
     pub(super) mode: i32,
+    pub(super) initial_inventory: Vec<Stack>,
     pub(super) initial_time: i64,
     pub(super) vitals: Option<(i16, i16, f32)>,
     pub(super) hotbar: i16,
@@ -179,11 +181,13 @@ impl Peer {
         let mut hotbar = -1;
         let mut hotbar_damage = 0;
         let mut slot_tags = HashMap::new();
+        let mut initial_inventory = Vec::with_capacity(45);
         for slot in 0..45 {
             assert_eq!(s.read_u8().await?, 0x67);
             assert_eq!(s.read_u8().await?, 0);
             assert_eq!(s.read_i16().await?, slot);
             let (item, tag) = wire_stack(&mut s).await?;
+            initial_inventory.push(item);
             if let Some(tag) = tag {
                 slot_tags.insert((0, slot), tag);
             }
@@ -193,8 +197,10 @@ impl Peer {
         }
         let mut peer = Self {
             slot_tags,
+            initial_inventory,
             properties: HashMap::new(),
             objects: vec![],
+            mounts: vec![],
             equipment: HashMap::new(),
             potions: HashMap::new(),
             experience: None,
@@ -308,6 +314,9 @@ impl Peer {
                     self.socket.read_f32().await?,
                 ));
             }
+            0x27 => self
+                .mounts
+                .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
             0x26 => self
                 .statuses
                 .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
@@ -875,6 +884,22 @@ impl Peer {
         );
         self.vitals = Some(values);
         Ok(values)
+    }
+    pub(super) async fn board(&mut self, cart: i32) -> Result<()> {
+        let mut packet = vec![7];
+        packet.extend(self.entity.to_be_bytes());
+        packet.extend(cart.to_be_bytes());
+        packet.push(0);
+        self.socket.write_all(&packet).await?;
+        Ok(())
+    }
+    pub(super) async fn mounted(&mut self, cart: i32) -> Result<()> {
+        while !self.mounts.contains(&(self.entity, cart)) {
+            self.packet(0x27).await?;
+            self.mounts
+                .push((self.socket.read_i32().await?, self.socket.read_i32().await?));
+        }
+        Ok(())
     }
     pub(super) async fn attack(&mut self, target: i32) -> Result<()> {
         let mut pkt = vec![7];

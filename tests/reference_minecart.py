@@ -54,10 +54,24 @@ def measure(driver, witness, origin, trial, place, record):
         peer.send(bytes([7]) + struct.pack(">iiB", peer.entity, cart, click))
 
     if trial == "ride":
+        before = len(driver.corrections)
         use(driver, 0)
         driver.pump(0.35)
         witness.pump(0.15)
-        print("mounted driver", driver.mounts, "witness", witness.mounts, flush=True)
+        print(
+            "mounted driver",
+            driver.mounts,
+            "corrections",
+            driver.corrections[before:],
+            "witness",
+            witness.mounts,
+            "flags",
+            witness.flags.get(driver.entity),
+            "rider position",
+            witness.entity_positions.get(driver.entity),
+            flush=True,
+        )
+        before = len(driver.corrections)
         witness.move(x + 1.5, y, z + 1.5)
         use(witness, 0)
         witness.pump(0.20)
@@ -70,7 +84,7 @@ def measure(driver, witness, origin, trial, place, record):
             driver.mounts,
             witness.mounts,
             "corrections",
-            driver.corrections[-2:],
+            driver.corrections[before:],
             flush=True,
         )
     elif trial in ("push", "brake"):

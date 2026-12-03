@@ -76,6 +76,7 @@ class ReferencePlayer:
         self.births = {}
         self.objects = {}
         self.mounts = []
+        self.vehicle_input = False
         self.vehicle_metadata = {}
         self.destroyed = {}
         self.object_times = {}
@@ -106,7 +107,10 @@ class ReferencePlayer:
     def ticks(self):
         while not self.done.wait(.05):
             try:
-                self.send(bytes([10, self.grounded]))
+                if self.vehicle_input:
+                    self.send(bytes([11])+struct.pack(">ddddB",0.,-999.,-999.,0.,0))
+                else:
+                    self.send(bytes([10, self.grounded]))
             except OSError:
                 return
 
@@ -2049,7 +2053,7 @@ def main():
     args.add_argument("--export-dispenser",type=Path)
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
-    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart"))
+    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft"))
     args.add_argument("--rail-world",type=Path)
     args.add_argument("--export-rails",type=Path)
     mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen","person","person-load","person-top","person-lift","person-retract","person-wall","item","pig"))

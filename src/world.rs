@@ -1,5 +1,6 @@
 //! Anvil world storage, streaming and simulation.
 mod brewing;
+mod cart;
 mod chest;
 mod dispenser;
 pub use chest::Container;
@@ -23,6 +24,7 @@ pub(crate) use interaction::Updates;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, mining_ticks, wear_in_combat};
 pub(crate) use mob::{Mob, MobEvents, MobPlayer};
+mod object;
 mod piston;
 mod plants;
 mod portal;
@@ -314,6 +316,7 @@ pub struct World {
     eyes: HashMap<i32, eye::Eye>,
     crystals: HashMap<i32, crystal::Crystal>,
     primed: HashMap<i32, tnt::Primed>,
+    carts: HashMap<i32, cart::Cart>,
     moving_pistons: std::collections::BTreeSet<BlockPos>,
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
@@ -501,6 +504,7 @@ impl World {
             eyes: HashMap::new(),
             crystals: HashMap::new(),
             primed: HashMap::new(),
+            carts: HashMap::new(),
             moving_pistons: Default::default(),
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
@@ -705,6 +709,7 @@ impl World {
             self.forget_projectiles(old);
             self.forget_crystals(old);
             self.forget_tnt(old);
+            self.forget_carts(old);
             self.moving_pistons.retain(|p| p.column() != old);
             self.columns.remove(&old);
             self.ground.remove(&old);
@@ -721,6 +726,7 @@ impl World {
         self.index_projectiles(key, &mut chunk.level);
         self.index_crystals(key, &mut chunk.level);
         self.index_tnt(key, &mut chunk.level);
+        self.index_carts(key, &mut chunk.level);
         self.index_pistons(&chunk.level);
         self.index_mobs(key, &mut chunk.level)?;
         self.resident.push_back(key);
