@@ -13,11 +13,13 @@
 
 ## Current priorities
 
+Cave-connected dungeons now generate in unexplored Overworld columns. Two TCP players looted a generated chamber, saw its zombie spawner activate, mined the cage and returned after restart. The original server also ran the generated cage. Continue comparing room frequency, loot probabilities and spawn placement. [Dungeon evidence](COMPATIBILITY.md#dungeons-and-spawners)
+
 Preserve the same-dimension respawn transition as terrain streaming and dimensions expand. The Windows player confirmed five correct respawns in five deaths on the live server. Two isolated genuine-client replays covered landings inside and outside the current view. The player also confirmed natural wheat growth and leaf decay in the live Overworld. [Respawn verification](COMPATIBILITY.md#respawn-camera)
 
 Village farms and wells now match the surveyed block elevations. Wheat farming, leaf harvesting and decay, water landings, drowning and light-dependent natural spawning have multiplayer regressions. The original 1.2.5 server reproduced farming, drowning cadence and daytime spawns inside a dark enclosure. Continue with biome-specific populations, spawn rates through twilight, fluid flow, sapling growth and other period crops. [Survival and village evidence](COMPATIBILITY.md#villages-farming-water-and-mob-light)
 
-A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, ravines, dungeons, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
+A separate playable Survival Overworld now generates rolling terrain, coasts, forests, caves, six mineable ores, villages and abandoned mineshafts with persistent, shared loot chests. Survival clients have harvested all six ores from naturally exposed veins. It shares the native Anvil storage used by the flat worlds. The next terrain milestones are a wider historical biome set, ravines, strongholds, richer village and shaft layouts and stronger differential coverage of their distributions. [Generation evidence](COMPATIBILITY.md#generated-survival-overworld)
 
 
 The original bounded Creative milestone has grown into a streamed Overworld with Creative and partial Survival. The foundational genuine-client login is verified. The player confirmed wooden doors, smelting, crafting, persistent edits and the clock in a live Windows session. A genuine graphical client reproduced and verified the floor correction on a copy of the house. The automated peers run against both supported server platforms. [Compatibility matrix](COMPATIBILITY.md)

@@ -40,6 +40,8 @@ Run `cargo run --release --locked -- server.overworld.toml` and connect from Win
 
 For a fresh save, set `world_generator = "overworld"` and choose a new directory for `world`. An optional signed 64-bit `world_seed` makes generation repeatable. Omitting it picks a seed at creation. The seed and Kousaka terrain revision live in `level.dat`. Explored columns are saved in native Anvil regions. Unmarked historical default saves continue to serve their existing terrain.
 
+On the deployed seed, a zombie dungeon is at X −11, Y 29, Z −281 in previously unexplored terrain. Its mossy floor borders a cave. Lighting the room suppresses new hostile spawns. An iron pick can break the cage.
+
 The village wheat can be harvested and replanted. Break golden wheat, select seeds and use them on the top of the farmland. One bone meal ripens a young plant. Keeping water within four blocks hydrates the soil.
 
 To raise intact farms and wells in an older Kousaka generated save, stop that server, back up its world, then run `/path/to/kousaka-mc --repair-villages /path/to/server.toml` from the server’s usual working directory. The command checks the saved blocks in each structure against the old and new layouts. A player edit that differs from both layouts skips that entire farm or well. The command reports each repair and can be run again.

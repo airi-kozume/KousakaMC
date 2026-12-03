@@ -21,6 +21,17 @@ async fn skip(s: &mut TcpStream, n: usize) -> Result<()> {
     Ok(())
 }
 
+async fn spawner(s: &mut TcpStream) -> Result<([i32; 3], i32)> {
+    let pos = [
+        s.read_i32().await?,
+        i32::from(s.read_i16().await?),
+        s.read_i32().await?,
+    ];
+    assert_eq!(s.read_u8().await?, 1);
+    let kind = s.read_i32().await?;
+    assert_eq!(s.read_i64().await?, 0);
+    Ok((pos, kind))
+}
 struct DropSpawn {
     stack: (i16, i8, i16),
     id: i32,
@@ -43,6 +54,8 @@ pub(super) struct Blast {
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
     pub(super) blasts: Vec<Blast>,
+    pub(super) cages: HashMap<[i32; 3], i32>,
+    pub(super) effects: Vec<(i32, [i32; 3])>,
     pub(super) fields: HashMap<i32, HashMap<u8, i32>>,
     pub(super) removed: Vec<i32>,
     drops: Vec<DropSpawn>,
@@ -108,6 +121,7 @@ impl Peer {
         let mut initial_time = None;
         let mut vitals = None;
         let mut signs = HashMap::new();
+        let mut cages = HashMap::new();
         let mut chunks = HashMap::new();
         loop {
             match s.read_u8().await? {
@@ -119,6 +133,10 @@ impl Peer {
                     ))
                 }
                 4 => initial_time = Some(s.read_i64().await?),
+                0x84 => {
+                    let (p, kind) = spawner(&mut s).await?;
+                    cages.insert(p, kind);
+                }
                 0x32 => skip(&mut s, 9).await?,
                 0x33 => {
                     let (key, col) = Column::read(&mut s).await?;
@@ -156,6 +174,8 @@ impl Peer {
         let mut peer = Self {
             objects: vec![],
             blasts: vec![],
+            cages,
+            effects: vec![],
             fields: HashMap::new(),
             removed: vec![],
             drops: vec![],
@@ -207,6 +227,20 @@ impl Peer {
                 return Ok(id);
             }
             match id {
+                0x84 => {
+                    let (p, k) = spawner(&mut self.socket).await?;
+                    self.cages.insert(p, k);
+                }
+                0x3d => {
+                    let kind = self.socket.read_i32().await?;
+                    let p = [
+                        self.socket.read_i32().await?,
+                        i32::from(self.socket.read_u8().await?),
+                        self.socket.read_i32().await?,
+                    ];
+                    let _ = self.socket.read_i32().await?;
+                    self.effects.push((kind, p));
+                }
                 0x82 => {
                     let (p, lines) = sign(&mut self.socket).await?;
                     self.signs.insert(p, lines);

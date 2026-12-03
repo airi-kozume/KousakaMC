@@ -46,12 +46,13 @@ impl Column {
             entities.push(Value::Compound(sign_tags(p)));
         }
     }
-    pub(super) fn signs(&self) -> Vec<u8> {
+    pub(super) fn tile_packets(&self) -> Vec<u8> {
         let mut packets = Vec::new();
         if let Some(Value::List(list)) = self.extra.get("TileEntities") {
             for tag in list {
                 if let Value::Compound(t) = tag
-                    && let Some(packet) = sign_packet(t)
+                    && let Some(packet) =
+                        sign_packet(t).or_else(|| super::mob::spawner::description(self, t))
                 {
                     packets.extend(packet);
                 }

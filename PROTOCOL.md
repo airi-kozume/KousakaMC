@@ -12,7 +12,7 @@ All packet IDs occupy one byte. Integers and IEEE floating-point values are big-
 | 32 column allocation | i32 chunk X and Z, boolean load |
 | 33 map chunk | i32 chunk X and Z, whole-column flag, two u16 section masks, i32 compressed length, unused i32, zlib bytes. Arrays are grouped by kind across sections from low to high, followed by biomes for a whole column. |
 | 35 block change | i32 X, byte Y, i32 Z, byte ID, byte metadata |
-| 84 update tile entity | The reference peer consumed the 23-byte payload while surveying the original generated Overworld. Spawner simulation remains open. |
+| 84 update tile entity | i32 X, i16 Y, i32 Z, byte action and three i32 parameters. Native skeleton and generated zombie spawners from the original server used action 1, mob type 51 or 54 and two zeroes. Successful spawns produced effect 2004 in packet 3D. |
 | FF disconnect | Reason string |
 
 Entity metadata uses a packed field type and index with a 0x7F terminator. Inventory clicks carry a window, slot, button, transaction number, shift flag and a version-specific item slot. Implement and verify each item’s conditional NBT layout before accepting inventory transactions.

@@ -566,6 +566,13 @@ impl World {
             if old_id == 124 && id != 124 {
                 next.level.set_switch_tick(pos, None);
             }
+            if id == 52 && old_id != 52 {
+                next.level
+                    .put_tile(pos, super::mob::spawner::tile(pos, "Pig"));
+            }
+            if old_id == 52 && id != 52 {
+                next.level.remove_tile_entity(pos);
+            }
             if id == 54 {
                 next.level.new_container(pos, "Chest");
             } else if matches!(id, 61 | 62) && next.level.tile(pos).is_none() {

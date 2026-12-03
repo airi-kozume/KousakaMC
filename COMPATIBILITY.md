@@ -170,7 +170,7 @@ A second native reference survey examined 625 original columns around X 1224, Z 
 
 **Genuine client.** A genuine graphical 1.2.5 client walked downhill from the generated hilltop and rendered the coast, village roofs, well, windows, roads and crops. The QA world used a loopback session provider. The production server uses Ely.by.
 
-**Remaining differences.** Seed layouts, biome transitions, caves, ore frequencies and structure footprints are approximate. Strongholds, dungeons, ravines, the complete period biome set, village populations and flowing-fluid simulation remain open. Historical default saves can supply existing chunks, while Kousaka's versioned generated worlds can extend into unexplored areas.
+**Remaining differences.** Seed layouts, biome transitions, caves, ore frequencies and structure footprints are approximate. Strongholds, ravines, the complete period biome set, village populations and flowing-fluid simulation remain open. Historical default saves can supply existing chunks, while Kousaka's versioned generated worlds can extend into unexplored areas.
 
 ## Villages, farming, water and mob light
 
@@ -195,3 +195,11 @@ The previous build unloaded the ground under the returning player and streamed t
 The server now retains shared columns and stages a missing landing column before respawning. The position packet follows the respawn packet immediately. Movement resumes when the client echoes the destination. The original 1.2.5 server also sent 09 immediately followed by 0D and left the camera alone while the player waited on the death screen. Reproduce the original observation with `python3 tests/reference_gameplay.py /path/to/server.jar --respawn`.
 
 In two graphical replays on a disposable copy of the generated world, a second player dealt the lethal hit. The client stayed on the hill at feet Y 111 for the seven seconds sampled after each respawn. One run retained the landing column, and the other started outside its view. A three-player wire regression also checks stale movement, a duplicated respawn request, the observer at each end, the first walk and a restart. The saved-bed wire replay checks the same consecutive respawn and position packets. [Multiplayer regressions](src/interop_tests/survival.rs) · [Static view after respawn](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-respawn/respawn-on-hill.jpg)
+
+## Dungeons and spawners
+
+An original seed-12529 skeleton dungeon at X 1122, Y 18, Z 611 had 38 mossy and 11 plain cobblestone blocks in the sampled floor. Two nearby chests contained wheat, iron, bread, string, a saddle and a bucket among their contents. Other surveyed dungeons had zombie or spider cages. In two original-server runs, one using that native room and one opening a generated Kousaka room, two connected clients saw the configured mob type and effect 2004 at the cage.
+
+New Kousaka dungeons occupy cave walls and contain cobblestone, mossy floors, a central cage and up to two stationary loot chests. The whole room fits inside its owning chunk, so exploring an old save only adds rooms in new terrain. A Survival replay stages two explorers in the chamber at X −11, Y 29, Z −281 on seed 12613. They open the same chest, transfer a bucket, see a cage-born zombie and its effect, break the cage with an iron pick and verify the missing cage, looted chest and held item after restart.
+
+A separate simulation check verifies the 16-block activation range, saved delay, suppression under bright light and six-mob nearby limit. The first pass simulates skeleton, spider, cave-spider, zombie and pig cages. Room distribution, exact spawn timing and collision, rare loot probabilities and other imported cage species need more comparisons. Genuine-client dungeon acceptance remains open. [Survival replay](src/interop_tests/overworld.rs) · [Reference probe](tests/reference_gameplay.py)

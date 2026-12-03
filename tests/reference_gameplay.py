@@ -5,6 +5,7 @@ Only the temporary loopback reference instance accepts synthetic identities.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import gzip
 import hashlib
 import math
 from pathlib import Path
@@ -51,6 +52,8 @@ class ReferencePlayer:
         self.players = {}
         self.status = {}
         self.respawns = []
+        self.spawners = {}
+        self.effects = []
         self.packet_trace = None
         self.mobs = {}
         self.births = {}
@@ -126,8 +129,7 @@ class ReferencePlayer:
             self.packet_trace.append(packet)
         sizes = {5: 10, 6: 12, 26: 18,
                  29: 4, 30: 4,
-                 43: 8, 50: 9, 54: 12, 61: 17,
-                 132: 23, 200: 5, 202: 4}
+                 43: 8, 50: 9, 54: 12, 200: 5, 202: 4}
         if packet==255:
             raise ConnectionError(self.text())
         if packet in sizes:
@@ -143,6 +145,12 @@ class ReferencePlayer:
             self.chats.append(self.text())
         elif packet == 4:
             self.time, = self.unpack(">q")
+        elif packet == 132:
+            x,y,z,action,a,b,c = self.unpack(">ihiBiii")
+            if action == 1:
+                self.spawners[x,y,z] = (a,b,c)
+        elif packet == 61:
+            self.effects.append(self.unpack(">iiBii"))
         elif packet == 17:
             self.beds.append(self.unpack(">iBiBi"))
         elif packet == 18:
@@ -1220,6 +1228,44 @@ def knockback(port, attacker):
         observer.close()
 
 
+def stage_dungeon_visitors(world, cage):
+    """Create minimal native player records only in the disposable reference copy."""
+    x,y,z = cage
+    def named(kind, name, value):
+        key = name.encode()
+        return struct.pack(">BH", kind, len(key)) + key + value
+    def vector(name, kind, layout, values):
+        return named(9,name,struct.pack(">Bi",kind,len(values)) + struct.pack(layout,*values))
+    root = world / "players"
+    root.mkdir(exist_ok=True)
+    for name,offset in (("QA",1.5),("Watcher",-1.5)):
+        fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
+                  vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
+                  named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
+        (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
+
+
+def dungeon_trial(port, player, cage):
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        for peer in (player,observer):
+            peer.wait(lambda: cage in peer.spawners, seconds=30)
+            assert peer.block(cage)[0] == 52
+        data = player.spawners[cage]
+        print("Original cage",cage,"action 1 data",data,flush=True)
+        assert data == observer.spawners[cage]
+        x,y,z = cage
+        def close_births(peer):
+            return {i for i,(kind,pos) in peer.births.items() if kind==data[0] and
+                    abs(pos[0]-x)<=5 and abs(pos[1]-y)<=2 and abs(pos[2]-z)<=5}
+        player.wait(lambda:bool(close_births(player)),seconds=65)
+        observer.wait(lambda:bool(close_births(player)&close_births(observer)),seconds=20)
+        player.wait(lambda:any(e[0]==2004 and tuple(e[1:4])==cage for e in player.effects),seconds=60)
+        print("Both original clients saw a nearby spawn of type",data[0],"and cage effect 2004",flush=True)
+    finally:
+        observer.close()
+
+
 def main():
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("jar", type=Path)
@@ -1230,6 +1276,8 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
+    args.add_argument("--cage", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
@@ -1250,8 +1298,10 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light:
-            shutil.copytree(options.terrain_import or options.spawn_light, world / "world")
+        if options.terrain_import or options.spawn_light or options.dungeon:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon, world / "world")
+        if options.dungeon:
+            stage_dungeon_visitors(world / "world", options.cage)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
@@ -1259,7 +1309,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(options.water).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light)).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon)).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -1273,7 +1323,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.respawn:
+                    if options.dungeon:
+                        dungeon_trial(port, player, tuple(options.cage))
+                    elif options.respawn:
                         respawn_transition(port, player)
                     elif options.spawn_light:
                         spawn_light_trial(port,player)

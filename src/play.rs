@@ -254,6 +254,28 @@ impl Game {
         if !positions.is_empty() {
             match getrandom::u64() {
                 Ok(seed) => {
+                    match world.tick_spawners(
+                        &positions,
+                        furnace_ticks,
+                        day,
+                        self.spawn_animals,
+                        self.spawn_monsters,
+                        seed,
+                    ) {
+                        Ok(packets) if !packets.is_empty() => {
+                            world.revision += 1;
+                            for (key, data) in packets {
+                                let _ = self.events.send(Event {
+                                    exclude: None,
+                                    only: None,
+                                    column: Some((key, world.revision)),
+                                    data: data.into(),
+                                });
+                            }
+                        }
+                        Err(e) => eprintln!("Spawner tick: {e}"),
+                        _ => (),
+                    }
                     if let Err(e) = self.advance_plants(&mut world, furnace_ticks, day, seed) {
                         eprintln!("Vegetation tick: {e}");
                     }

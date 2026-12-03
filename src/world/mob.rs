@@ -4,6 +4,7 @@ mod combat;
 mod ecology;
 mod loot;
 mod reaction;
+pub(super) mod spawner;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
     inventory::{Item, PlayerState},

@@ -407,3 +407,107 @@ async fn survival_miners_harvest_all_six_naturally_exposed_ores() -> Result<()> 
     })
     .await?
 }
+
+#[tokio::test]
+async fn loot_a_generated_dungeon_and_dismantle_its_active_spawner() -> Result<()> {
+    timeout(Duration::from_secs(65), async {
+        let dir = tempfile::tempdir()?;
+        let cage = [-11, 29, -281];
+        let chest = [-10, 29, -279];
+        {
+            let mut world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, x) in [("delver", -9.5), ("witness", -12.5)] {
+                let mut inventory = PlayerState::empty();
+                inventory.slots[36] = Some(Item::new(257, 1, 0));
+                world.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 29., -280.5],
+                        look: [0.; 2],
+                    },
+                    &inventory,
+                )?;
+            }
+            // Save the normally generated, lit room before the players alter it.
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_DUNGEON_FIXTURE") {
+                world.view(1, (-1, -18), 2, &Default::default())?;
+                let dest = std::path::PathBuf::from(dest);
+                std::fs::create_dir(&dest)?;
+                std::fs::create_dir(dest.join("region"))?;
+                std::fs::copy(dir.path().join("level.dat"), dest.join("level.dat"))?;
+                for e in std::fs::read_dir(dir.path().join("region"))? {
+                    let e = e?;
+                    std::fs::copy(e.path(), dest.join("region").join(e.file_name()))?;
+                }
+            }
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
+        cfg.world = dir.path().into();
+        cfg.view_distance = 2;
+        cfg.spawn_animals = false;
+        let game = Running::listen(cfg).await?;
+        let mut a = join(&game, "Delver").await?;
+        let mut b = join(&game, "Witness").await?;
+        for p in [&a, &b] {
+            assert_eq!(p.at(cage[0], 29, cage[2]).id, 52);
+            assert_eq!(p.cages.get(&cage), Some(&54));
+            assert_eq!(p.at(chest[0], 29, chest[2]).id, 54);
+        }
+        let (wa, items) = a.open_container(chest, 0, 27).await?;
+        let (wb, seen) = b.open_container(chest, 0, 27).await?;
+        assert_eq!(&items[..27], &seen[..27]);
+        let slot = items[..27].iter().position(Option::is_some).unwrap();
+        let loot = items[slot].unwrap();
+        assert!(a.click(wa, slot as i16, 1, Some(loot), false).await?.0);
+        assert!(a.click(wa, 55, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[slot].is_none() {
+                break;
+            }
+        }
+        a.socket.write_all(&[0x65, wa]).await?;
+        b.socket.write_all(&[0x65, wb]).await?;
+        let mut observed = vec![];
+        for peer in [&mut a, &mut b] {
+            let mut ids = std::collections::BTreeSet::new();
+            loop {
+                let m = peer.mob().await?;
+                if m.kind == 54
+                    && (m.pos[0] / 32 - cage[0]).abs() < 6
+                    && (m.pos[2] / 32 - cage[2]).abs() < 6
+                {
+                    ids.insert(m.id);
+                    if observed.is_empty() || observed.contains(&m.id) {
+                        break;
+                    }
+                }
+            }
+            observed.extend(ids);
+            peer.fence().await?;
+            assert!(peer.effects.contains(&(2004, cage)));
+        }
+        a.dig(cage[0], 29, cage[2]).await?;
+        tokio::time::sleep(Duration::from_millis(1400)).await;
+        a.dig_status(cage[0], 29, cage[2], 2).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(cage, 0, 0).await?;
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Delver").await?;
+        let mut b = join(&game, "Witness").await?;
+        assert!(a.click(0, 37, 1, Some(loot), false).await?.0);
+        assert_eq!(b.at(cage[0], 29, cage[2]).id, 0);
+        assert!(!b.cages.contains_key(&cage));
+        let (_, items) = b.open_container(chest, 0, 27).await?;
+        assert!(items[slot].is_none());
+        game.stop().await
+    })
+    .await?
+}

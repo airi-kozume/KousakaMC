@@ -184,7 +184,7 @@ impl Column {
         output.extend((compressed.len() as i32).to_be_bytes());
         output.extend(0i32.to_be_bytes());
         output.extend(compressed);
-        output.extend(self.signs());
+        output.extend(self.tile_packets());
         Ok(output)
     }
 

@@ -1,5 +1,6 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
+mod dungeon;
 mod repair;
 mod structures;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
@@ -169,6 +170,7 @@ impl Terrain {
         self.veins(&mut c);
         self.vegetation(&mut c, &villages);
         self.mines(&mut c)?;
+        self.dungeon(&mut c)?;
         for village in villages {
             village.build(&mut c, raised);
         }
