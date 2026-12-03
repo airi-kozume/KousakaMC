@@ -54,6 +54,7 @@ pub(super) struct Blast {
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
     pub(super) mounts: Vec<(i32, i32)>,
+    closed_windows: Vec<u8>,
     pub(super) equipment: HashMap<(i32, i16), (i16, i16)>,
     pub(super) slot_tags: HashMap<(u8, i16), Vec<u8>>,
     pub(super) properties: HashMap<(u8, i16), i16>,
@@ -201,6 +202,7 @@ impl Peer {
             properties: HashMap::new(),
             objects: vec![],
             mounts: vec![],
+            closed_windows: vec![],
             equipment: HashMap::new(),
             potions: HashMap::new(),
             experience: None,
@@ -343,7 +345,7 @@ impl Peer {
             0x16 => self
                 .collections
                 .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
-            0x65 => skip(&mut self.socket, 1).await?,
+            0x65 => self.closed_windows.push(self.socket.read_u8().await?),
             0x69 => self.read_property().await?,
             4 => skip(&mut self.socket, 8).await?,
             0x14 => {
@@ -899,6 +901,14 @@ impl Peer {
             self.mounts
                 .push((self.socket.read_i32().await?, self.socket.read_i32().await?));
         }
+        Ok(())
+    }
+    pub(super) async fn closed(&mut self, window: u8) -> Result<()> {
+        while !self.closed_windows.contains(&window) {
+            self.packet(0x65).await?;
+            self.closed_windows.push(self.socket.read_u8().await?);
+        }
+        self.closed_windows.retain(|w| *w != window);
         Ok(())
     }
     pub(super) async fn attack(&mut self, target: i32) -> Result<()> {

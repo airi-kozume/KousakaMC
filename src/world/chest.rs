@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 #[derive(Clone)]
 pub enum Container {
     Chest(Vec<BlockPos>),
+    Cart(i32),
     Furnace(BlockPos),
     Dispenser(BlockPos),
     Brewing(BlockPos),
@@ -20,6 +21,7 @@ impl Container {
     pub fn positions(&self) -> &[BlockPos] {
         match self {
             Self::Chest(chest) => chest,
+            Self::Cart(_) => &[],
             Self::Dispenser(p)
             | Self::Furnace(p)
             | Self::Brewing(p)
@@ -29,7 +31,7 @@ impl Container {
     }
     pub fn slots_per_block(&self) -> usize {
         match self {
-            Self::Chest(_) => 27,
+            Self::Chest(_) | Self::Cart(_) => 27,
             Self::Furnace(_) => 3,
             Self::Brewing(_) => 4,
             Self::Dispenser(_) | Self::Workbench(_) => 9,
@@ -144,6 +146,7 @@ impl World {
 
     pub fn container_items(&mut self, container: &Container) -> Result<Option<Vec<Option<Item>>>> {
         match container {
+            Container::Cart(id) => return self.cargo_items(*id),
             Container::Enchant(p) => {
                 return Ok((self.load(p.column())? && self.block(*p).0 == 116).then(Vec::new));
             }
@@ -186,6 +189,11 @@ impl World {
         name: &str,
         pose: &Pose,
     ) -> Result<Option<(bool, Vec<Option<Item>>)>> {
+        if let Container::Cart(id) = container
+            && !self.cargo_in_reach(*id, pose.pos, false)
+        {
+            return Ok(None);
+        }
         let Some(mut slots) = self.container_items(container)? else {
             return Ok(None);
         };
@@ -203,7 +211,7 @@ impl World {
             let mut input = [edited.enchant_item.take()];
             let accepted = edited.container_click(&mut input, click, container);
             if accepted {
-                edited.enchant_open = true;
+                edited.drop_cursor_on_close = true;
                 edited.enchant_item = input[0].take();
                 if edited.enchant_item != inv.enchant_item {
                     edited.enchant_costs = self.enchant_offers(*p, edited.enchant_item.as_ref())?;
@@ -220,6 +228,10 @@ impl World {
         let accepted = edited.container_click(&mut slots, click, container);
         if accepted {
             let mut staged = BTreeMap::new();
+            if let Container::Cart(id) = container {
+                let (key, chunk) = self.stage_cargo(*id, &slots)?;
+                staged.insert(key, chunk);
+            }
             for (h, &p) in container.positions().iter().enumerate() {
                 let key = p.column();
                 let col = &mut staged
@@ -234,7 +246,9 @@ impl World {
                             Container::Dispenser(_) => "Trap",
                             Container::Furnace(_) => "Furnace",
                             Container::Brewing(_) => "Cauldron",
-                            Container::Workbench(_) | Container::Enchant(_) => unreachable!(),
+                            Container::Workbench(_)
+                            | Container::Enchant(_)
+                            | Container::Cart(_) => unreachable!(),
                         },
                     );
                 }

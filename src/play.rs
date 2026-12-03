@@ -29,7 +29,7 @@ use tokio::{
     sync::broadcast,
     time::{self, Instant},
 };
-use window::ContainerWindow;
+use window::{ContainerUpdate, ContainerWindow};
 
 #[derive(Clone, Copy, serde::Serialize, serde::Deserialize)]
 pub struct Pose {
@@ -167,7 +167,7 @@ pub struct Game {
     give_players: Vec<String>,
     pub creative: bool,
     pub level_type: &'static str,
-    containers: broadcast::Sender<(BlockPos, Option<i32>)>,
+    containers: broadcast::Sender<(ContainerUpdate, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
     ticks: std::sync::atomic::AtomicI64,
     pub stop: tokio::sync::watch::Sender<bool>,
@@ -336,7 +336,7 @@ impl Game {
             match world.dispense(pos) {
                 Ok(events) => {
                     if !events.packets.is_empty() {
-                        let _ = self.containers.send((pos, None));
+                        let _ = self.containers.send((ContainerUpdate::Block(pos), None));
                     }
                     self.mob_events(&mut world, events);
                 }
@@ -467,7 +467,7 @@ impl Game {
                             data: packet.into(),
                         });
                     }
-                    let _ = self.containers.send((pos, None));
+                    let _ = self.containers.send((ContainerUpdate::Block(pos), None));
                 }
                 Err(e) => eprintln!("Container tick at {pos:?}: {e}"),
                 Ok(None) => {}
@@ -682,7 +682,7 @@ impl Game {
                     .extend(slot_packet(selected as i16, inv.slots[selected].as_ref()));
             }
             if !updates.changes.is_empty() {
-                let _ = containers.send((p, None));
+                let _ = containers.send((ContainerUpdate::Block(p), None));
             }
             for (key, packet) in updates.changes {
                 let _ = channel.send(Event {
@@ -1163,7 +1163,7 @@ async fn play_loop(
                 }
                 event=containers.recv()=>{
                     if let Some(w)=&window{
-                        let relevant=match event{Ok((p,except))=>except!=Some(id) && w.near(p),Err(_)=>true};
+                        let relevant=match event{Ok((change,except))=>except!=Some(id) && w.affected(change),Err(_)=>true};
                         if relevant{
                             if let Some(state)=w.snapshot(game,inventory).await?{send(out,&state).await?;}
                             else{send(out,&[0x65,w.id]).await?;ground::release_grid(game,*pose,name,inventory).await?;window=None;rejected=None;}
@@ -1197,6 +1197,12 @@ async fn play_loop(
                 }
                 _=pickups.tick()=>{
                     if credits {continue;}
+                    if let Some(w)=&window && matches!(w.container, Container::Cart(_)) && !w.usable(game,pose) {
+                        send(out,&[0x65,w.id]).await?;
+                        ground::release_grid(game,*pose,name,inventory).await?;
+                        window=None;
+                        rejected=None;
+                    }
                     if sleeping && let Some((next,anchor,packet))=game.wake(id,false).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
@@ -1334,6 +1340,26 @@ async fn play_loop(
                 }
             }
             Action::UseEntity(target) if target < 0 && window.is_none() => {
+                let cargo = game
+                    .world
+                    .lock()
+                    .unwrap()
+                    .cargo_in_reach(target, pose.pos, true);
+                if cargo {
+                    ground::release_grid(game, *pose, name, inventory).await?;
+                    window_id = window_id % 100 + 1;
+                    if let Some((w, packets)) =
+                        ContainerWindow::open(window_id, Container::Cart(target), game, inventory)
+                            .await?
+                    {
+                        inventory.drop_cursor_on_close = true;
+                        send(out, &packets).await?;
+                        window = Some(w);
+                        rejected = None;
+                        last_click = None;
+                    }
+                    continue;
+                }
                 let packet = game.use_cart(id, target);
                 if !packet.is_empty() {
                     send(out, &packet).await?;
@@ -1508,10 +1534,10 @@ async fn play_loop(
                     }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
                         if let Some(w) = &window
-                            && !w.usable(&candidate)
+                            && !w.usable(game, &candidate)
                         {
                             send(out, &[0x65, w.id]).await?;
-                            ground::release_grid(game, *pose, name, inventory).await?;
+                            ground::release_grid(game, candidate, name, inventory).await?;
                             window = None;
                             rejected = None;
                         }
@@ -1566,7 +1592,7 @@ async fn play_loop(
                 if let Some(window) = &window
                     && rejected.is_none()
                     && window.id == w
-                    && window.usable(pose)
+                    && window.usable(game, pose)
                     && let Container::Enchant(table) = window.container
                 {
                     let world = game.world.clone();
@@ -1835,15 +1861,11 @@ async fn play_loop(
                 }
                 if let Some(container) = chest {
                     ground::release_grid(game, *pose, name, inventory).await?;
-                    inventory.enchant_open = matches!(container, Container::Enchant(_));
+                    inventory.drop_cursor_on_close = matches!(container, Container::Enchant(_));
                     window_id = window_id % 100 + 1;
-                    let w = ContainerWindow {
-                        id: window_id,
-                        container,
-                    };
-                    if let Some(contents) = w.snapshot(game, inventory).await? {
-                        let mut packets = w.header();
-                        packets.extend(contents);
+                    if let Some((w, packets)) =
+                        ContainerWindow::open(window_id, container, game, inventory).await?
+                    {
                         send(out, &packets).await?;
                         window = Some(w);
                         rejected = None;

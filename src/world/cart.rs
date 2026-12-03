@@ -1,4 +1,5 @@
 //! Native 1.2.5 minecarts and their protocol-29 object identities.
+mod cargo;
 mod engine;
 mod motion;
 use super::{
@@ -6,12 +7,8 @@ use super::{
     eye::read_vector,
     object::{self, MovingObject, column},
     rail,
-    random::{self, Draw},
 };
-use crate::{
-    inventory::{Item, PlayerState},
-    play::Pose,
-};
+use crate::{inventory::PlayerState, play::Pose};
 use anyhow::{Context, Result};
 use engine::Engine;
 use fastnbt::Value;
@@ -20,12 +17,14 @@ use std::collections::{BTreeSet, HashMap};
 #[derive(Clone, Copy, PartialEq)]
 enum CartBody {
     Passenger,
+    Chest,
     Furnace(Engine),
 }
 impl CartBody {
     fn kind(self) -> u8 {
         match self {
             Self::Passenger => 0,
+            Self::Chest => 1,
             Self::Furnace(_) => 2,
         }
     }
@@ -96,6 +95,9 @@ impl Cart {
             ("FallDistance".into(), Value::Float(0.)),
             ("Rotation".into(), Value::List(vec![Value::Float(0.); 2])),
         ]);
+        if self.body == CartBody::Chest {
+            tag.insert("Items".into(), Value::List(Vec::new()));
+        }
         self.update_tag(&mut tag);
         Value::Compound(tag)
     }
@@ -148,6 +150,7 @@ impl World {
             }
             let body = match tag.get("Type").and_then(Value::as_i64) {
                 Some(0) => CartBody::Passenger,
+                Some(1) => CartBody::Chest,
                 Some(2) => CartBody::Furnace(Engine::read(tag)),
                 _ => continue,
             };
@@ -179,6 +182,7 @@ impl World {
     ) -> Result<bool> {
         let body = match state.slots[slot].as_ref().map(|i| i.id) {
             Some(328) => CartBody::Passenger,
+            Some(342) => CartBody::Chest,
             Some(343) => CartBody::Furnace(Engine::default()),
             _ => return Ok(false),
         };
@@ -308,29 +312,7 @@ impl World {
         cart.direction *= -1;
         let key = column(cart.pos);
         if cart.damage > 40 {
-            let index =
-                object::record(&self.columns[&key].level, id).context("missing broken cart")?;
-            let mut draw = Draw(random::seed()?);
-            let mut scatter = || f64::from(draw.next(2001) - 1000) / 10000.;
-            let mut chunk = self.columns[&key].clone();
-            chunk.level.entities()?.remove(index);
-            let pieces: &[i16] = match cart.body {
-                CartBody::Passenger => &[328],
-                CartBody::Furnace(_) => &[328, 61],
-            };
-            let mut drops = Vec::new();
-            for &id in pieces {
-                let motion = [scatter(), 0.2, scatter()];
-                let item = Item::new(id, 1, 0);
-                let index = chunk.level.append_drop(cart.pos, &item, 10, motion)?;
-                drops.push((index, item, motion));
-            }
-            self.save_batch([&chunk])?;
-            self.entity_removed(key, index);
-            self.columns.insert(key, chunk);
-            for (index, item, motion) in drops {
-                self.register_drop(key, index, cart.pos, item, 10, motion);
-            }
+            self.dismantle_cart(&cart)?;
             cart.sync(self, &mut events, true);
             self.carts.remove(&id);
         } else {

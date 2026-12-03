@@ -108,6 +108,7 @@ mod enchanted_tools;
 mod enchanting;
 mod encounters;
 mod experience;
+mod freight;
 mod items;
 mod locomotives;
 mod minecarts;

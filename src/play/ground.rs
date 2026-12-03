@@ -22,7 +22,7 @@ pub(super) async fn release_grid(
     name: &str,
     inventory: &mut PlayerState,
 ) -> Result<()> {
-    if !inventory.enchant_open
+    if !inventory.drop_cursor_on_close
         && inventory.enchant_item.is_none()
         && inventory.bench.iter().all(Option::is_none)
     {

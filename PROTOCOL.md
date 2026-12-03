@@ -158,3 +158,7 @@ Placing item 328 on rail sends object spawn 17, kind 10, with a zero data field.
 ## Furnace minecarts
 
 Placing item 343 on rail produces object 17, type 12, with zero data. Entity use 07, action 0, supplies coal or charcoal from the selected slot. Byte field 16 of metadata packet 28 carries the burning flag in its low bit. The original sent this change when the engine began smoking and again when it ran out of fuel. Native Minecart Type 2 records carry a signed-short Fuel and double PushX and PushZ. [Fuel, travel and native interoperability](COMPATIBILITY.md#furnace-minecarts)
+
+## Storage minecarts
+
+Using a storage cart (object 17, type 11) sends a chest window 64, kind 0, title `container.minecart`, with 27 slots. Window items 68 contains those 27 followed by the player’s 36 inventory slots. Left, right and shift clicks use the existing transaction acknowledgment. Packet 65 closes a distant or destroyed cart. Type 1 Minecart records keep the native Items list on the entity in its current column. [Cargo, range and interchange evidence](COMPATIBILITY.md#storage-minecarts)

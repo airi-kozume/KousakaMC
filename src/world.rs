@@ -880,7 +880,7 @@ impl World {
         };
         inv.cursor = record.cursor;
         inv.enchant_item = record.enchant_item;
-        inv.enchant_open = record.enchant_open;
+        inv.drop_cursor_on_close = record.drop_cursor_on_close;
         inv.bed_spawn = match (record.spawn_x, record.spawn_y, record.spawn_z) {
             (Some(x), Some(y), Some(z))
                 if x.unsigned_abs() < 30_000_000 && z.unsigned_abs() < 30_000_000 =>
@@ -935,7 +935,7 @@ impl World {
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
             enchant_item: inventory.enchant_item.clone(),
-            enchant_open: inventory.enchant_open,
+            drop_cursor_on_close: inventory.drop_cursor_on_close,
             workbench: inventory.bench_records(),
         };
         let mut gz = GzEncoder::new(Vec::new(), Compression::fast());
@@ -973,8 +973,8 @@ struct PlayerRecord {
     cursor: Option<crate::inventory::Item>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     enchant_item: Option<crate::inventory::Item>,
-    #[serde(default)]
-    enchant_open: bool,
+    #[serde(default, alias = "EnchantOpen")]
+    drop_cursor_on_close: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     workbench: Vec<crate::inventory::SavedSlot>,
 }
