@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, orchards
+
+Sapling growth revision `4b119f8` and pursuit regression revision `921db06` went live at 04:37 Eastern. Oak, spruce, birch and jungle saplings grow with daylight and time or with bone meal. Planting four jungle saplings in a square can produce a large tree. Two network players grew all four species and revisited the trunks after restarting. A separate pair verified naturally sampled growth, a blocked sapling, tool consumption and a drop after removing the soil. Two original-server players reproduced all four species, four jungle trunks and the blocked planting. Exact canopy shapes and large-tree branches remain open. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
+
+The full suite exposed a test assumption about dry land. Water had begun flowing across an Enderman's pursuit path after its escape. The two players now collect the source before testing pursuit. Five consecutive focused replays passed. All 87 tests passed on each of Linux debug, Linux release and native Windows release, plus eight extended multiplayer scenarios. The save directories matched the stopped backups. The Windows localhost and LAN probes reached the Ely.by server. [QA archive](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-orchard) · [World backup](/home/peridot/kousaka-backups/pre-orchard-54TPEkMc)
+
 ## December 3, buckets and currents
 
 Revision `78c1cdf` went live at 04:26 Eastern. In Survival, craft a bucket from three iron ingots, pour it on grass and collect the source again. Water crosses seven blocks on level ground. Overworld lava travels three. Water meeting flowing lava can make cobblestone, and water beside a lava source can make obsidian. The generated server is **127.0.0.1:25567** from Windows or **192.168.68.68:25567** on the LAN.
