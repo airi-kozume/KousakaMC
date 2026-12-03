@@ -18,7 +18,7 @@ fn explorers(dir: &Path, locs: [(&str, [f64; 3]); 2]) -> Result<()> {
     Ok(())
 }
 
-async fn fly_to(peer: &mut Peer, dest: [f64; 3]) -> Result<()> {
+pub(super) async fn fly_to(peer: &mut Peer, dest: [f64; 3]) -> Result<()> {
     let start = peer.pos;
     let steps = start
         .iter()

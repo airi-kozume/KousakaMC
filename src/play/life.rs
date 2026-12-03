@@ -104,10 +104,10 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
     packet
 }
 
-pub(super) fn fire_packet(actor: i32, burning: bool) -> Vec<u8> {
+pub(super) fn flags_packet(actor: i32, flags: u8) -> Vec<u8> {
     let mut packet = vec![0x28];
     packet.extend(actor.to_be_bytes());
-    packet.extend([0, u8::from(burning), 0x7f]);
+    packet.extend([0, flags, 0x7f]);
     packet
 }
 
@@ -187,6 +187,7 @@ pub(super) struct Survival {
     last: Instant,
     hurt_until: Option<Instant>,
     pub meal: Option<(Instant, usize, i16)>,
+    pub bow: Option<(Instant, usize)>,
     pub fall: f64,
 }
 impl Default for Survival {
@@ -195,6 +196,7 @@ impl Default for Survival {
             last: Instant::now(),
             hurt_until: Some(Instant::now() + Duration::from_secs(3)),
             meal: None,
+            bow: None,
             fall: 0.,
         }
     }
@@ -277,12 +279,9 @@ impl Survival {
             };
             if (previous_fire > 0) != (state.life.fire > 0) {
                 let burning = state.life.fire > 0;
-                let flags = fire_packet(actor, burning);
-                if let Some(av) = game.avatars.lock().unwrap().get_mut(&actor) {
-                    av.burning = burning;
+                if let Some(flags) = game.set_flag(actor, 1, burning) {
+                    out.extend(flags);
                 }
-                game.player_event(actor, flags.clone());
-                out.extend(flags);
             }
             let amount = if contact.lava {
                 4
@@ -389,6 +388,10 @@ impl Survival {
             if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {
                 a.alive = false;
             }
+            self.bow = None;
+            if let Some(flags) = game.set_flag(actor, 16, false) {
+                status.extend(flags);
+            }
             status.extend(crate::inventory::window_items(0, &state.slots));
             status.extend(state.cursor_packet());
             self.meal = None;
@@ -397,6 +400,21 @@ impl Survival {
     }
 }
 impl Game {
+    pub(super) fn set_flag(&self, actor: i32, mask: u8, on: bool) -> Option<Vec<u8>> {
+        let flags = {
+            let mut players = self.avatars.lock().unwrap();
+            let a = players.get_mut(&actor)?;
+            let f = if on { a.flags | mask } else { a.flags & !mask };
+            if f == a.flags {
+                return None;
+            }
+            a.flags = f;
+            f
+        };
+        let packet = flags_packet(actor, flags);
+        self.player_event(actor, packet.clone());
+        Some(packet)
+    }
     pub(super) fn player_event(&self, actor: i32, data: Vec<u8>) {
         let data: std::sync::Arc<[u8]> = data.into();
         for (&id, av) in self.avatars.lock().unwrap().iter() {
@@ -509,7 +527,7 @@ impl Game {
             a.pose = spawn;
             a.alive = true;
             a.air = next.life.air;
-            a.burning = false;
+            a.flags = 0;
             a.hand = (-1, 0);
             a.seen.clear();
             a.moved = true;

@@ -1,0 +1,342 @@
+//! Player-drawn bows and native Arrow records in the owning Anvil column.
+use super::{MobEvents, Projectile, column, distance};
+use crate::{
+    inventory::{Item, PlayerState},
+    play::Pose,
+    world::{BlockPos, Column, Coord, Tags, World, eye::read_vector},
+};
+use anyhow::{Context, Result, ensure};
+use fastnbt::Value;
+use std::collections::{BTreeMap, HashSet};
+
+pub(super) struct Arrow {
+    pub shooter: String,
+    pub collectible: bool,
+    pub damage: f64,
+    pub critical: bool,
+    pub tile: (u16, u8),
+}
+
+impl Projectile {
+    fn arrow_record(&self, tag: &mut Tags) {
+        let a = self.arrow.as_ref().unwrap();
+        let vector = |p: [f64; 3]| Value::List(p.map(Value::Double).to_vec());
+        tag.insert("id".into(), Value::String("Arrow".into()));
+        tag.insert("Pos".into(), vector(self.pos));
+        tag.insert("Motion".into(), vector(self.velocity));
+        let [x, y, z] = self.velocity;
+        tag.insert(
+            "Rotation".into(),
+            Value::List(vec![
+                Value::Float(x.atan2(z).to_degrees() as f32),
+                Value::Float(y.atan2(x.hypot(z)).to_degrees() as f32),
+            ]),
+        );
+        tag.insert("KousakaRuntimeId".into(), Value::Int(self.id));
+        tag.insert("KousakaShooter".into(), Value::String(a.shooter.clone()));
+        tag.insert("KousakaCritical".into(), Value::Byte(i8::from(a.critical)));
+        tag.insert("KousakaArrowAge".into(), Value::Short(self.age as i16));
+        tag.insert("damage".into(), Value::Double(a.damage));
+        tag.insert("player".into(), Value::Byte(i8::from(a.collectible)));
+        tag.insert(
+            "inGround".into(),
+            Value::Byte(i8::from(self.lodged.is_some())),
+        );
+        tag.insert(
+            "shake".into(),
+            Value::Byte(if self.lodged.is_some() {
+                7u16.saturating_sub(self.age) as i8
+            } else {
+                0
+            }),
+        );
+        let p = self.lodged;
+        tag.insert("xTile".into(), Value::Short(p.map_or(-1, |v| v.x as i16)));
+        tag.insert(
+            "yTile".into(),
+            Value::Short(p.map_or(-1, |v| i16::from(v.y))),
+        );
+        tag.insert("zTile".into(), Value::Short(p.map_or(-1, |v| v.z as i16)));
+        tag.insert("inTile".into(), Value::Byte(a.tile.0 as i8));
+        tag.insert("inData".into(), Value::Byte(a.tile.1 as i8));
+    }
+
+    fn native_arrow(t: &Tags, id: i32) -> Option<Self> {
+        let pos = read_vector(t, "Pos")?;
+        let velocity = read_vector(t, "Motion")?.map(|v| v.clamp(-3.9, 3.9));
+        let n = |key: &str| t.get(key).and_then(Value::as_i64).unwrap_or(0);
+        let lodged = if n("inGround") != 0 {
+            // The period format stores low coordinate shorts, even in distant regions.
+            let absolute = |axis: usize, key: &str| {
+                let origin = pos[axis].floor() as i32;
+                origin + ((n(key) as i16).wrapping_sub(origin as i16) as i32)
+            };
+            Some(BlockPos {
+                x: absolute(0, "xTile"),
+                y: u8::try_from(n("yTile")).ok()?,
+                z: absolute(2, "zTile"),
+            })
+        } else {
+            None
+        };
+        let damage = match t.get("damage") {
+            Some(Value::Double(d)) if d.is_finite() => d.clamp(0., 100.),
+            _ => 2.,
+        };
+        Some(Self {
+            id,
+            kind: 60,
+            owner: 0,
+            pos,
+            velocity,
+            age: t
+                .get("KousakaArrowAge")
+                .and_then(Value::as_i64)
+                .unwrap_or_else(|| {
+                    if lodged.is_some() {
+                        7 - n("shake").clamp(0, 7)
+                    } else {
+                        0
+                    }
+                })
+                .clamp(0, 1200) as u16,
+            lodged,
+            acceleration: [0.; 3],
+            viewers: HashSet::new(),
+            arrow: Some(Arrow {
+                shooter: match t.get("KousakaShooter") {
+                    Some(Value::String(s)) => s.clone(),
+                    _ => String::new(),
+                },
+                collectible: n("player") != 0,
+                critical: n("KousakaCritical") != 0,
+                damage,
+                tile: (u16::from(n("inTile") as u8), n("inData") as u8),
+            }),
+        })
+    }
+
+    pub(super) fn impact_damage(&self) -> Result<i16> {
+        let a = self.arrow.as_ref().unwrap();
+        let base = (distance(self.velocity, [0.; 3]) * a.damage).ceil() as i16;
+        let bonus = if a.critical {
+            (crate::world::random::seed()? % (base as u64 / 2 + 2)) as i16
+        } else {
+            0
+        };
+        Ok(base + bonus)
+    }
+    fn can_collect(&self, pose: &Pose) -> bool {
+        self.arrow.as_ref().is_some_and(|v| v.collectible)
+            && self.lodged.is_some()
+            && self.age >= 7
+            && (self.pos[0] - pose.pos[0]).abs() < 1.25
+            && (self.pos[2] - pose.pos[2]).abs() < 1.25
+            && (pose.pos[1] - 0.4..pose.pos[1] + 2.25).contains(&self.pos[1])
+    }
+}
+
+impl World {
+    pub(in crate::world) fn index_arrows(&mut self, key: Coord, col: &mut Column) {
+        let Some(Value::List(entities)) = col.extra.get_mut("Entities") else {
+            return;
+        };
+        for v in entities {
+            if let Value::Compound(t) = v
+                && matches!(t.get("id"),Some(Value::String(s)) if s=="Arrow")
+                && let Some(shot) = Projectile::native_arrow(t, self.next_drop_id)
+                && column(shot.pos) == key
+            {
+                t.insert("KousakaRuntimeId".into(), Value::Int(self.entity_id()));
+                self.projectiles.push(shot);
+            }
+        }
+    }
+    pub(in crate::world) fn forget_arrows(&mut self, key: Coord) {
+        self.projectiles
+            .retain(|s| s.arrow.is_none() || column(s.pos) != key);
+    }
+    fn arrow_index(&self, key: Coord, id: i32) -> Result<usize> {
+        let Some(Value::List(entities)) = self
+            .columns
+            .get(&key)
+            .and_then(|c| c.level.extra.get("Entities"))
+        else {
+            anyhow::bail!("missing arrow column {key:?}")
+        };
+        entities.iter().position(|v| matches!(v,Value::Compound(t) if t.get("KousakaRuntimeId")==Some(&Value::Int(id)))).context("missing native arrow")
+    }
+    pub(super) fn save_arrow_motion(
+        &mut self,
+        shot: &Projectile,
+        old: Coord,
+        ended: bool,
+    ) -> Result<()> {
+        let i = self.arrow_index(old, shot.id)?;
+        let new = column(shot.pos);
+        if !ended && old == new {
+            let Value::Compound(tag) =
+                &mut self.columns.get_mut(&old).unwrap().level.entities()?[i]
+            else {
+                unreachable!()
+            };
+            shot.arrow_record(tag);
+            self.dirty_timers.insert(old);
+            return Ok(());
+        }
+        let mut chunks = BTreeMap::from([(old, self.columns[&old].clone())]);
+        let Value::Compound(mut tag) = chunks.get_mut(&old).unwrap().level.entities()?.remove(i)
+        else {
+            unreachable!()
+        };
+        if !ended {
+            ensure!(
+                self.columns.contains_key(&new),
+                "unloaded arrow destination"
+            );
+            shot.arrow_record(&mut tag);
+            chunks.insert(new, self.columns[&new].clone());
+            chunks
+                .get_mut(&new)
+                .unwrap()
+                .level
+                .entities()?
+                .push(Value::Compound(tag));
+        }
+        self.save_batch(chunks.values())?;
+        self.columns.extend(chunks);
+        self.entity_removed(old, i);
+        Ok(())
+    }
+
+    pub(crate) fn discharge_bow(
+        &mut self,
+        actor: i32,
+        name: &str,
+        pose: Pose,
+        inv: &mut PlayerState,
+        slot: usize,
+        ticks: u32,
+    ) -> Result<MobEvents> {
+        let mut events = MobEvents::default();
+        let charge = f64::from(ticks.min(20)) / 20.;
+        let speed = charge * (2. + charge);
+        let ammo = (36..45).chain(9..36).find(|&s| {
+            inv.slots[s]
+                .as_ref()
+                .is_some_and(|i| i.id == 262 && i.count > 0)
+        });
+        if speed < 0.3
+            || (!self.creative && ammo.is_none())
+            || self.projectiles.len() >= 1024
+            || inv.slots[slot].as_ref().is_none_or(|i| i.id != 261)
+        {
+            return Ok(events);
+        }
+        let mut edited = inv.clone();
+        if !self.creative
+            && let Some(s) = ammo
+        {
+            let stack = edited.slots[s].as_mut().unwrap();
+            stack.count -= 1;
+            if stack.count == 0 {
+                edited.slots[s] = None;
+            }
+        }
+        let bow = edited.slots[slot].as_mut().unwrap();
+        bow.damage = bow.damage.saturating_add(1);
+        if bow.damage > 384 {
+            edited.slots[slot] = None;
+        }
+        let [yaw, pitch] = pose.look.map(|r| f64::from(r).to_radians());
+        let pos = [
+            pose.pos[0] - yaw.cos() * 0.16,
+            pose.pos[1] + 1.52,
+            pose.pos[2] - yaw.sin() * 0.16,
+        ];
+        let mut direction = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ];
+        let random = crate::world::random::seed()?.to_le_bytes();
+        for (n, d) in direction.iter_mut().enumerate() {
+            *d += (f64::from(random[n * 2]) + f64::from(random[n * 2 + 1]) - 255.) * 0.000075;
+        }
+        let mut shot = Projectile {
+            id: self.entity_id(),
+            kind: 60,
+            owner: actor,
+            pos,
+            velocity: direction.map(|v| v * speed),
+            age: 0,
+            lodged: None,
+            acceleration: [0.; 3],
+            viewers: HashSet::new(),
+            arrow: Some(Arrow {
+                shooter: name.to_owned(),
+                collectible: !self.creative,
+                damage: 2.,
+                critical: ticks >= 20,
+                tile: (0, 0),
+            }),
+        };
+        let key = column(pos);
+        ensure!(self.load(key)?, "missing bow launch column");
+        let mut c = self.columns[&key].clone();
+        let mut t = Tags::from([
+            ("Fire".into(), Value::Short(0)),
+            ("Air".into(), Value::Short(300)),
+            ("OnGround".into(), Value::Byte(0)),
+            ("FallDistance".into(), Value::Float(0.)),
+        ]);
+        shot.arrow_record(&mut t);
+        c.level.entities()?.push(Value::Compound(t));
+        self.save_transaction([&c], Some((name, Self::player_bytes(&pose, &edited)?)))?;
+        self.columns.insert(key, c);
+        *inv = edited;
+        shot.update_viewers(&self.subscriptions, &mut events);
+        self.projectiles.push(shot);
+        Ok(events)
+    }
+
+    pub(crate) fn has_lodged_arrow(&self, pose: &Pose) -> bool {
+        self.projectiles.iter().any(|s| s.can_collect(pose))
+    }
+    pub(crate) fn collect_arrows(
+        &mut self,
+        actor: i32,
+        name: &str,
+        pose: &Pose,
+        inv: &mut PlayerState,
+    ) -> Result<Vec<(Coord, Vec<u8>)>> {
+        let mut packets = Vec::new();
+        let mut i = 0;
+        while i < self.projectiles.len() {
+            let s = &self.projectiles[i];
+            if !s.can_collect(pose) {
+                i += 1;
+                continue;
+            }
+            let mut edited = inv.clone();
+            if edited.collect(&Item::new(262, 1, 0)) == 0 {
+                break;
+            }
+            let key = column(s.pos);
+            let index = self.arrow_index(key, s.id)?;
+            let mut c = self.columns[&key].clone();
+            c.level.entities()?.remove(index);
+            self.save_transaction([&c], Some((name, Self::player_bytes(pose, &edited)?)))?;
+            let s = self.projectiles.swap_remove(i);
+            self.columns.insert(key, c);
+            self.entity_removed(key, index);
+            *inv = edited;
+            let mut p = vec![0x16];
+            p.extend(s.id.to_be_bytes());
+            p.extend(actor.to_be_bytes());
+            p.extend(s.destroy());
+            packets.push((key, p));
+        }
+        Ok(packets)
+    }
+}

@@ -57,6 +57,7 @@ impl GroundView {
         if self.seen.is_empty()
             && let Ok(world) = game.world.try_lock()
             && !world.has_visible_drops(view)
+            && !world.has_lodged_arrow(&pose)
         {
             return Ok(None);
         }
@@ -71,6 +72,17 @@ impl GroundView {
             let mut packet = Vec::new();
             let mut changed = false;
             let mut seen = HashMap::new();
+            for (col, data) in w.collect_arrows(actor, &key, &pose, &mut inv)? {
+                changed = true;
+                w.revision += 1;
+                let _ = events.send(Event {
+                    exclude: Some(actor),
+                    only: None,
+                    column: Some((col, w.revision)),
+                    data: data.clone().into(),
+                });
+                packet.extend(data);
+            }
             let mut collected_xp = false;
             for item in w.visible_drops(&view) {
                 let old = previous.get(&item.id);

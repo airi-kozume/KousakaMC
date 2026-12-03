@@ -94,6 +94,7 @@ impl Running {
     }
 }
 
+mod archery;
 mod courtyard;
 mod dimensions;
 mod dragon;

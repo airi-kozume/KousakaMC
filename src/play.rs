@@ -69,7 +69,7 @@ impl Pose {
     }
 }
 struct Avatar {
-    burning: bool,
+    flags: u8,
     air: i16,
     bed: Option<bed::Sleeper>,
     name: String,
@@ -82,22 +82,15 @@ struct Avatar {
     hand: (i16, i16),
 }
 impl Avatar {
-    fn spawn(
-        id: i32,
-        name: &str,
-        pose: &Pose,
-        hand: (i16, i16),
-        air: i16,
-        burning: bool,
-    ) -> Vec<u8> {
+    fn spawn(id: i32, name: &str, pose: &Pose, hand: (i16, i16), air: i16, flags: u8) -> Vec<u8> {
         let mut out = vec![0x14];
         out.extend(id.to_be_bytes());
         put_string(&mut out, name);
         pose.fixed(&mut out);
         out.extend(hand.0.max(0).to_be_bytes());
         out.extend(equipment(id, hand));
-        if burning {
-            out.extend(life::fire_packet(id, true));
+        if flags != 0 {
+            out.extend(life::flags_packet(id, flags));
         }
         if air != 300 {
             out.extend(life::air_packet(id, air));
@@ -434,14 +427,14 @@ impl Game {
                     a.alive,
                     a.bed,
                     a.air,
-                    a.burning,
+                    a.flags,
                 )
             })
             .collect();
         for (&viewer, av) in avatars.iter_mut() {
             let center = av.pose.column();
             let mut packet = Vec::new();
-            for (id, pose, moved, name, hand, alive, bed, air, burning) in &players {
+            for (id, pose, moved, name, hand, alive, bed, air, flags) in &players {
                 if *id == viewer {
                     continue;
                 }
@@ -450,7 +443,7 @@ impl Game {
                     && (center.0 - col.0).abs() <= self.distance
                     && (center.1 - col.1).abs() <= self.distance;
                 if visible && av.seen.insert(*id) {
-                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *burning));
+                    packet.extend(Avatar::spawn(*id, name, pose, *hand, *air, *flags));
                     if let Some(sleeper) = bed {
                         packet.extend(sleeper.packet(*id));
                     }
@@ -801,7 +794,7 @@ pub async fn run(
                         &avatar.pose,
                         avatar.hand,
                         avatar.air,
-                        avatar.burning,
+                        avatar.flags,
                     ));
                     if let Some(b) = avatar.bed {
                         init.extend(b.packet(*other));
@@ -814,10 +807,10 @@ pub async fn run(
             }
             let burning = !state.creative && inventory.life.health > 0 && inventory.life.fire > 0;
             if burning {
-                init.extend(life::fire_packet(id, true));
+                init.extend(life::flags_packet(id, 1));
             }
             let avatar = Avatar {
-                burning,
+                flags: u8::from(burning),
                 air: inventory.life.air,
                 bed: None,
                 name: username,
@@ -1010,6 +1003,18 @@ async fn play_loop(
             )
         {
             continue;
+        }
+        let cancel_bow = match &incoming {
+            Action::Select(slot) => i32::from(*slot) + 36 != selected as i32,
+            Action::Creative(slot, _) => i32::from(*slot) == selected as i32,
+            Action::InventoryClick(_) | Action::Dig(4, _, _) | Action::Place(_, 0..=5) => true,
+            _ => false,
+        };
+        if cancel_bow
+            && survival.bow.take().is_some()
+            && let Some(flags) = game.set_flag(id, 16, false)
+        {
+            send(out, &flags).await?;
         }
         match incoming {
             // The client echoes the new feet in a position/look packet. Movement
@@ -1267,6 +1272,28 @@ async fn play_loop(
             }
             Action::Dig(5, _, _) => {
                 survival.meal = None;
+                if let Some((start, slot)) = survival.bow.take()
+                    && slot == selected
+                    && window.is_none()
+                {
+                    if let Some(flags) = game.set_flag(id, 16, false) {
+                        send(out, &flags).await?;
+                    }
+                    let state = game.clone();
+                    let mut inv = inventory.clone();
+                    let owner = name.to_ascii_lowercase();
+                    let aim = *pose;
+                    let ticks = (start.elapsed().as_millis() / 50).min(20) as u32;
+                    *inventory = tokio::task::spawn_blocking(move || {
+                        let mut w = state.world.lock().unwrap();
+                        let events = w.discharge_bow(id, &owner, aim, &mut inv, selected, ticks)?;
+                        state.mob_events(&mut w, events);
+                        Ok::<_, anyhow::Error>(inv)
+                    })
+                    .await??;
+                    game.equip(id, inventory.slots[selected].as_ref());
+                    send(out, &window_items(0, &inventory.slots)).await?;
+                }
             }
             Action::Dig(4, _, _) if window.is_none() => {
                 if let Some(mut item) = inventory.slots[selected].clone() {
@@ -1347,6 +1374,20 @@ async fn play_loop(
                 }
             }
             Action::Place(p, face) if face < 6 || face == 255 => {
+                if face == 255
+                    && window.is_none()
+                    && inventory.slots[selected]
+                        .as_ref()
+                        .is_some_and(|i| i.id == 261)
+                {
+                    if game.creative || inventory.slots[9..].iter().flatten().any(|i| i.id == 262) {
+                        survival.bow.get_or_insert((Instant::now(), selected));
+                        if let Some(flags) = game.set_flag(id, 16, true) {
+                            send(out, &flags).await?;
+                        }
+                    }
+                    continue;
+                }
                 if face == 255
                     && !inventory.slots[selected]
                         .as_ref()

@@ -115,17 +115,29 @@ impl World {
         {
             return Ok(None);
         }
+        let mut events = MobEvents::default();
+        self.detonate_crystal(id, players, &mut events)?;
+        Ok(Some(events))
+    }
+    pub(crate) fn detonate_crystal(
+        &mut self,
+        id: i32,
+        players: &[MobPlayer],
+        events: &mut MobEvents,
+    ) -> Result<()> {
+        let Some(c) = self.crystals.get(&id).copied() else {
+            return Ok(());
+        };
         let key = c.cell().column();
         let Some(Value::List(list)) = self.columns[&key].level.extra.get("Entities") else {
-            return Ok(None);
+            return Ok(());
         };
         let Some(index) = list.iter().position(
             |v| matches!(v, Value::Compound(t) if t.get("KousakaRuntimeId")==Some(&Value::Int(id))),
         ) else {
-            return Ok(None);
+            return Ok(());
         };
-        let mut events = MobEvents::default();
-        self.explode(c.pos, 6., Some((key, index, id)), players, &mut events)?;
-        Ok(Some(events))
+        self.explode(c.pos, 6., Some((key, index, id)), players, events)?;
+        Ok(())
     }
 }

@@ -1946,7 +1946,7 @@ def main():
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
-    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","dragon","dragon-death","dragon-heal"), default="enter")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
@@ -1969,6 +1969,8 @@ def main():
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
+    mode.add_argument("--archery", choices=("shots","recipes"))
+    mode.add_argument("--recover-arrow", type=Path, metavar="WORLD")
     mode.add_argument("--mob-experience", action="store_true")
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
@@ -1980,10 +1982,13 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience, world / "world")
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
+        if options.recover_arrow:
+            x,y,z=options.cage
+            stage_visitors(world / "world", (x,y,z-3), offsets=(.5,3.5))
         if options.sunlight_experience:
             stage_visitors(world / "world", (10,4,10), offsets=(-1.5,12.5))
         if options.experience:
@@ -1992,6 +1997,10 @@ def main():
             x, y, z = options.cage
             if options.end_trial == "enter":
                 stage_visitors(world / "world", (x-4,y+1,z), offsets=(1.5,0.5))
+            elif options.end_trial == "dragon-shot":
+                stage_visitors(world / "world", (0,128,-9), 1, offsets=(.5,5.5))
+            elif options.end_trial == "crystal-shot":
+                stage_visitors(world / "world", (x,y+1,z-11), 1, offsets=(.5,3.5))
             elif options.end_trial in ("crystal","crystal-survival","dragon","dragon-death","dragon-heal"):
                 stage_visitors(world / "world", (x,y,z), 1)
             elif options.end_trial == "credits":
@@ -2019,7 +2028,20 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.experience:
+                    if options.archery:
+                        import reference_archery as bows
+                        if options.archery == "shots": bows.bow_trial(port,player,string)
+                        else: bows.recipes(port,player)
+                    elif options.recover_arrow:
+                        import reference_archery as bows
+                        bows.recover_arrow(port,player,string)
+                    elif options.end and options.end_trial == "dragon-shot":
+                        import reference_archery as bows
+                        bows.dragon_shot(port,player)
+                    elif options.end and options.end_trial == "crystal-shot":
+                        import reference_archery as bows
+                        bows.crystal_shot(port,player,tuple(options.cage))
+                    elif options.experience:
                         experience_trial(port,player)
                     elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))

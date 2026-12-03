@@ -1,4 +1,5 @@
 //! Protocol 29 projectile flight, collision and explosion effects.
+mod arrow;
 use super::{BlockPos, Coord, Mob, MobPlayer, World, mob_list};
 use crate::play::Hit;
 use crate::world::ground::motion::extent;
@@ -35,6 +36,7 @@ pub(crate) struct Projectile {
     velocity: [f64; 3],
     age: u16,
     lodged: Option<BlockPos>,
+    arrow: Option<arrow::Arrow>,
     acceleration: [f64; 3],
     viewers: HashSet<i32>,
 }
@@ -74,6 +76,10 @@ impl Projectile {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
         p.extend(self.owner.to_be_bytes());
+        if self.owner == 0 {
+            p.extend(crate::protocol::velocity(self.id, self.velocity));
+            return p;
+        }
         for v in if matches!(self.kind, 63 | 64) {
             self.acceleration
         } else {
@@ -136,6 +142,7 @@ impl World {
                 [0.; 3]
             },
             lodged: None,
+            arrow: None,
             viewers: HashSet::new(),
         };
         shot.update_viewers(&self.subscriptions, out);
@@ -153,6 +160,9 @@ impl World {
         let colliders: Vec<_> = self.loaded_mobs().filter(|m| m.health > 0).collect();
         for mut shot in std::mem::take(&mut self.projectiles) {
             shot.update_viewers(&self.subscriptions, &mut out);
+            let original = column(shot.pos);
+            let was_lodged = shot.lodged;
+            let old_age = shot.age;
             let mut ended = false;
             for _ in 0..ticks.min(40) {
                 if let Some(p) = shot.lodged {
@@ -161,7 +171,13 @@ impl World {
                         ended = true;
                         break;
                     }
-                    if !self.projectile_blocked(shot.pos) {
+                    let dislodged = shot.arrow.as_ref().map_or_else(
+                        || !self.projectile_blocked(shot.pos),
+                        |a| self.block(p) != a.tile,
+                    );
+                    if dislodged {
+                        shot.velocity = shot.velocity.map(|v| v * 0.18);
+                        shot.age = 0;
                         shot.lodged = None;
                     } else {
                         continue;
@@ -178,13 +194,37 @@ impl World {
                             && self.contains(p)
                         {
                             shot.lodged = Some(p);
-                            shot.velocity = [0.; 3];
+                            if let Some(a) = &mut shot.arrow {
+                                a.tile = self.block(p);
+                                a.critical = false;
+                            } else {
+                                shot.velocity = [0.; 3];
+                            }
                             shot.age = 0;
                             break;
                         }
                         ended = true;
+                    } else if shot.kind == 60
+                        && let Some(id) = self
+                            .crystals
+                            .values()
+                            .find(|c| {
+                                (c.pos[0] - shot.pos[0]).abs() <= 1.
+                                    && (c.pos[2] - shot.pos[2]).abs() <= 1.
+                                    && (c.pos[1] - 0.15..=c.pos[1] + 2.).contains(&shot.pos[1])
+                            })
+                            .map(|c| c.id)
+                    {
+                        self.detonate_crystal(id, players, &mut out)?;
+                        ended = true;
                     } else if let Some(p) = players.iter().find(|p| {
-                        (p.pos[0] - shot.pos[0]).abs() <= 0.4
+                        (shot.age >= 5
+                            || (p.id != shot.owner
+                                && !shot
+                                    .arrow
+                                    .as_ref()
+                                    .is_some_and(|a| a.shooter.eq_ignore_ascii_case(&p.name))))
+                            && (p.pos[0] - shot.pos[0]).abs() <= 0.4
                             && (p.pos[2] - shot.pos[2]).abs() <= 0.4
                             && (p.pos[1] - 0.1..p.pos[1] + 1.9).contains(&shot.pos[1])
                     }) {
@@ -192,32 +232,64 @@ impl World {
                             out.hits.push((
                                 p.id,
                                 Hit {
-                                    amount: if shot.kind == 60 { 2 } else { 4 },
+                                    amount: if shot.arrow.is_some() {
+                                        shot.impact_damage()?
+                                    } else if shot.kind == 60 {
+                                        2
+                                    } else {
+                                        4
+                                    },
                                     source: std::array::from_fn(|a| shot.pos[a] - shot.velocity[a]),
                                     impulse: None,
                                 },
                             ));
                         }
                         ended = true;
-                    } else if let Some(m) = colliders.iter().find(|m| {
+                    } else if let Some((m, part)) = colliders.iter().find_map(|m| {
                         if m.id == shot.owner {
-                            return false;
+                            return None;
+                        }
+                        if m.kind == 63 {
+                            return (1..=7)
+                                .find(|&part| m.dragon_part_distance(part, shot.pos) < 0.1)
+                                .map(|part| (m, part));
                         }
                         let [w, h, _] = m.half_size();
-                        (m.pos[0] - shot.pos[0]).abs() <= w + 0.1
+                        ((m.pos[0] - shot.pos[0]).abs() <= w + 0.1
                             && (m.pos[2] - shot.pos[2]).abs() <= w + 0.1
-                            && (m.pos[1] - 0.1..m.pos[1] + 2. * h + 0.1).contains(&shot.pos[1])
+                            && (m.pos[1] - 0.1..m.pos[1] + 2. * h + 0.1).contains(&shot.pos[1]))
+                        .then_some((m, 0))
                     }) {
-                        let amount = match shot.kind {
+                        let mut amount = match shot.kind {
                             61 if m.kind == 61 => 3,
                             61 => 0,
+                            60 if shot.arrow.is_some() => shot.impact_damage()?,
                             60 => 3,
                             64 if matches!(m.kind, 56 | 57 | 61 | 62) => 0,
                             _ => 5,
                         };
+                        if part > 1 {
+                            amount = 1 + amount / 4;
+                        }
+                        let attacker =
+                            shot.arrow
+                                .as_ref()
+                                .filter(|a| !a.shooter.is_empty())
+                                .map(|a| {
+                                    (
+                                        crate::play::Pose {
+                                            pos: std::array::from_fn(|n| {
+                                                shot.pos[n] - shot.velocity[n]
+                                            }),
+                                            look: [0.; 2],
+                                        },
+                                        a.shooter.as_str(),
+                                    )
+                                });
                         if amount > 0
                             && let Some((k, i, current)) = self.locate_mob(m.id)
-                            && let Some(packet) = self.damage_mob(k, i, &current, amount, None)?
+                            && let Some(packet) =
+                                self.damage_mob(k, i, &current, amount, attacker)?
                         {
                             out.packets.push(packet);
                         }
@@ -247,6 +319,28 @@ impl World {
                 if shot.age >= 200 {
                     ended = true;
                     break;
+                }
+            }
+            if shot.arrow.is_some() {
+                self.save_arrow_motion(&shot, original, ended)?;
+                if !ended
+                    && (was_lodged != shot.lodged
+                        || (shot.lodged.is_none() && old_age / 5 != shot.age / 5))
+                {
+                    let mut p = vec![0x22];
+                    p.extend(shot.id.to_be_bytes());
+                    for v in shot.pos {
+                        p.extend(((v * 32.).floor() as i32).to_be_bytes());
+                    }
+                    let [x, y, z] = shot.velocity;
+                    p.push((x.atan2(z).to_degrees() * 256. / 360.) as i32 as u8);
+                    p.push((y.atan2(x.hypot(z)).to_degrees() * 256. / 360.) as i32 as u8);
+                    if shot.lodged.is_none() {
+                        p.extend(crate::protocol::velocity(shot.id, shot.velocity));
+                    }
+                    for id in &shot.viewers {
+                        out.targeted.push((*id, p.clone()));
+                    }
                 }
             }
             if ended {

@@ -23,6 +23,9 @@ pub(in crate::world) fn newborn() -> Value {
 }
 impl Mob {
     pub(super) fn dragon_part_in_reach(&self, part: i32, feet: [f64; 3]) -> bool {
+        self.dragon_part_distance(part, [feet[0], feet[1] + 1.62, feet[2]]) < 6.
+    }
+    pub(super) fn dragon_part_distance(&self, part: i32, point: [f64; 3]) -> f64 {
         let yaw = f64::from(self.yaw).to_radians();
         // Offsets along the body and across its wings, with a reach check from the player's eyes.
         let (forward, side, width) = match part {
@@ -33,20 +36,19 @@ impl Mob {
             5 => (-8., 0., 1.5),
             6 => (0., 4.5, 2.),
             7 => (0., -4.5, 2.),
-            _ => return false,
+            _ => return f64::INFINITY,
         };
         let center = [
             self.pos[0] - yaw.sin() * forward + yaw.cos() * side,
             self.pos[1] + 1.5,
             self.pos[2] + yaw.cos() * forward + yaw.sin() * side,
         ];
-        let eye = [feet[0], feet[1] + 1.62, feet[2]];
         center
             .iter()
-            .zip(eye)
+            .zip(point)
             .map(|(c, p)| ((c - p).abs() - width).max(0.).powi(2))
             .sum::<f64>()
-            < 36.
+            .sqrt()
     }
 }
 impl World {

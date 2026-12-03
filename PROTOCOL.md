@@ -104,3 +104,7 @@ The dragon uses mob type 63 and integer metadata field 16 for boss health. Reser
 ## Experience
 
 Spawn experience orb 1A carries an entity ID, three fixed-point i32 coordinates and a signed short value. Collect 16 identifies the orb and its collector. Experience 2B carries a float level fraction, a short level and a short total. Native player saves use full integer totals and levels. Original observers recorded values 617, 307, 73 and 3 in each 1,000-point dragon wave, followed at the end by four 2,477s, a 73, a 17 and two ones. [Gameplay and genuine HUD](COMPATIBILITY.md#experience-orbs-levels-and-the-dragon-reward)
+
+## Bows and arrows
+
+Using a held bow sends 0F with face 255. Releasing it sends digging packet 0E with status 5. Player metadata byte 0 sets bit 4 while drawing. Original observers saw object 17 type 60 with the shooter’s entity ID and a velocity vector when that ID was positive. A zero data field omits the appended velocity shorts. The flight uses fixed-point movement and velocity packets. An embedded collectible arrow uses pickup 16 and entity removal 1D. Native Arrow records include the short block coordinates, byte block ID and data, in-ground and pickup flags, a double damage value, position and motion. [Original and genuine gameplay](COMPATIBILITY.md#bows-and-player-fired-arrows)
