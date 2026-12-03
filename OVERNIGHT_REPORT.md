@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, passenger trains and detector rails
+
+Build `caa697a` went live at 12:04 Eastern. A genuine 1.2.5 passenger rode across a chunk boundary while another connected player operated the departure lever. The original ran the same Kousaka station, and the two saved carts stopped within one millionth of a block of each other. A Kousaka Survival crew recovered a cart and operated a detector from the original server’s save. Riders, distant observers and reconnecting players have separate regression checks. [Original, genuine and network comparisons](COMPATIBILITY.md#minecarts-and-detector-rails)
+
+All 201 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. All three live worlds matched their stopped backups. Windows reached the Ely.by-enabled services through loopback and the host’s LAN address. In flat Survival QA on port **25566**, try building a station with a stone end stop, powered rail, lever and an unpowered rail for braking. Right-click once to board and again to get out. [Full regression and deployment logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-railcars/certified) · [Stopped world backups](/home/peridot/kousaka-backups/pre-railcars-YHk20E8j)
+
 ## December 3, railway construction
 
 Build `633a740` went live at 11:38 Eastern. Players can build a junction, throw its lever, run powered track across chunk boundaries and recover rails when their supports break or water washes over them. A genuine 1.2.5 client watched the eastern arm switch between its north and south approaches. Each server reopened and operated a junction saved by the other. The deployed build includes the three track recipes and the empty minecart recipe. Usable minecarts and detector activation are in development. [Gameplay, reference and graphical checks](COMPATIBILITY.md#rails-and-junctions)
