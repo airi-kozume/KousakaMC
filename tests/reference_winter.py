@@ -187,3 +187,78 @@ def visit_shore(angler, watcher):
         "Two original players found the explorers' cobblestone on ice in biome 12 and removed it without disturbing the ice.",
         flush=True,
     )
+
+
+def harvest(actor, watcher, string):
+    import struct
+
+    actor.wait(lambda: actor.block((34, 3, 8)) is not None)
+    # Keep the builder's cabin clear. The miner can reach all stations from the center.
+    sites = [
+        ((32, 4, 8), 78, 5),
+        ((33, 4, 9), 78, 1),
+        ((34, 4, 10), 80, 5),
+        ((35, 4, 10), 80, 1),
+        ((33, 4, 6), 78, 4),
+        ((35, 4, 6), 80, 4),
+        ((36, 4, 9), 79, 2),
+        ((37, 4, 8), 79, 3),
+        ((35, 6, 8), 79, 2),
+    ]
+    for p, block, slot in sites:
+        x, y, z = p
+        if y == 6:
+            actor.select(5)
+            for yy in (4, 5):
+                actor.use((x, yy - 1, z), 1, 5)
+                actor.expect({(x, yy, z): (5, 0)})
+        actor.select(block)
+        actor.use((x, y - 1, z), 1, block)
+        actor.expect({p: (block, 0)})
+        watcher.expect({p: (block, 0)})
+        if y == 6:
+            for yy in (5, 4):
+                actor.dig((x, yy, z))
+                actor.expect({(x, yy, z): (0, 0)})
+    actor.send(bytes([3]) + string("/gamemode QA 0"))
+    actor.wait(lambda: actor.mode == 0)
+    for p, block, slot in sites:
+        for c in (actor, watcher):
+            c.watched_blocks.add(p)
+        prior = set(actor.drops)
+        actor.send(bytes([16]) + struct.pack(">h", slot))
+        start = time.monotonic()
+        actor.dig(p)
+        time.sleep(0.065)
+        actor.send(bytes([14]) + struct.pack(">BiBiB", 2, *p, 1))
+        actor.wait(lambda: actor.block(p)[0] != block)
+        elapsed = time.monotonic() - start
+        watcher.wait(lambda: watcher.block(p)[0] != block)
+        for c in (actor, watcher):
+            c.pump(0.25)
+        rows = [
+            (e, stack, pos)
+            for e, (stack, pos, _) in actor.drops.items()
+            if e not in prior
+        ]
+        shared = [
+            stack
+            for e, stack, pos in rows
+            if e in watcher.drops and watcher.drops[e][0] == stack
+        ]
+        print(
+            "Harvest",
+            p,
+            "block",
+            block,
+            "hotbar",
+            slot,
+            "became",
+            actor.block(p),
+            watcher.block(p),
+            "shared drops",
+            shared,
+            "break seconds",
+            round(elapsed, 3),
+            flush=True,
+        )

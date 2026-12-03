@@ -99,6 +99,7 @@ mod armor;
 mod armor_enchantments;
 mod boats;
 mod brewing;
+mod cold_harvest;
 mod courtyard;
 mod dimensions;
 mod dispensers;

@@ -20,7 +20,8 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         23 | 61 | 62 => 3.5,
         24 | 35 | 100 | 99 => 0.8,
         20 | 89 | 102 | 123 | 124 => 0.3,
-        18 | 26 => 0.2,
+        78 => 0.1,
+        18 | 26 | 80 => 0.2,
         79 => 0.5,
         30 => 4.,
         27 | 28 | 66 => 0.7,
@@ -39,7 +40,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|79|98|108|109|112..=114|116|117|121);
     let effective = (rock || matches!(id, 27 | 28 | 66)) && pick
         || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 107)
-        || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
+        || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110);
     let speed = if id == 18 && tool == 359 {
         15.
     } else if id == 18 && matches!(tool, 267 | 268 | 272 | 276 | 283) {
@@ -72,6 +73,7 @@ fn can_harvest(id: u16, tool: i16) -> bool {
         _ => 0,
     };
     match id {
+        78 | 80 => matches!(tool, 269 | 273 | 256 | 277 | 284),
         30 => matches!(tool, 267 | 268 | 272 | 276 | 283 | 359),
         49 => tier == 4,
         14 | 41 | 56 | 57 | 73 | 74 => tier >= 3,
@@ -125,7 +127,7 @@ fn harvest_with(
     if silk
         && matches!(
             id,
-            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 82 | 89 | 110
+            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 80 | 82 | 89 | 110
         )
     {
         let block = if id == 74 { 73 } else { id };
@@ -134,6 +136,9 @@ fn harvest_with(
             1,
             if id == 18 { i16::from(meta) } else { 0 },
         )));
+    }
+    if matches!(id, 78 | 80) {
+        return Ok(Some(Item::new(332, if id == 78 { 1 } else { 4 }, 0)));
     }
     let fortune = i32::from(fortune);
     if matches!(id, 13 | 16 | 21 | 56 | 73 | 74 | 89) {

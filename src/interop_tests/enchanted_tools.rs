@@ -35,7 +35,7 @@ pub(super) fn equip(w: &World, name: &str, pos: [f64; 3], items: Vec<Item>) -> R
     }
     w.save_player(name, &Pose { pos, look: [0.; 2] }, &inv)
 }
-async fn mine(peer: &mut Peer, p: [i32; 3]) -> Result<()> {
+pub(super) async fn mine(peer: &mut Peer, p: [i32; 3]) -> Result<()> {
     peer.dig(p[0], p[1] as u8, p[2]).await?;
     peer.dig_status(p[0], p[1] as u8, p[2], 2).await
 }

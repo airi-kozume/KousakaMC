@@ -100,6 +100,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             from reference_mob_fire import run
             run(actor, watcher, roof)
             return
+        if scenario == "winter-tools":
+            from reference_winter import harvest
+            harvest(actor,watcher,string)
+            return
         if scenario == "winter-load":
             from reference_winter import reopen
             reopen(actor, watcher)

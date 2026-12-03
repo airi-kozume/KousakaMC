@@ -385,7 +385,13 @@ impl World {
                 }
                 let held = s.inventory.slots[s.selected].as_ref();
                 if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
-                    effects.drops.push((p, item));
+                    if clicked == 80 && item.id == 332 {
+                        effects
+                            .drops
+                            .extend((0..item.count).map(|_| (p, Item::new(332, 1, 0))));
+                    } else {
+                        effects.drops.push((p, item));
+                    }
                 }
                 if super::break_ticks(clicked, held).is_some_and(|ticks| ticks > 0)
                     && super::mining::wear_tool(&mut s.inventory.slots[s.selected], clicked)
