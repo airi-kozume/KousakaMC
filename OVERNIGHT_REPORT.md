@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, boats
+
+Build `a8d2486` went live at 12:52 Eastern with Ely.by enabled. Players can craft a five-plank boat, launch it, board, steer, dismount and recover three planks and two sticks from a broken hull. A genuine Minecraft 1.2.5 client sailed an original-server boat across a chunk boundary on Kousaka. Three independent network clients observed a high-speed wreck at X 40.25, the same shoreline contact as the original server. Both servers reopened a boat saved by the other. Water currents, boat-to-boat collisions and precise buoyancy and turning remain open. [Boat comparisons and screenshots](COMPATIBILITY.md#boats)
+
+All 218 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer house and courtyard scenarios passed. All three world directories matched their stopped backups, including the Creative house. The Windows host reached the loopback and LAN endpoints and Ely.by rejected an unjoined challenge. A second physical LAN device remains untested. Play generated Survival at **127.0.0.1:25567** on Windows or **192.168.68.68:25567** from the LAN. The Creative house is on **25565**. For a client test, craft a boat with five planks, launch it from a shore, turn across open water, and compare a slow landing with a fast one. [Release results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-boats/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-boats-yMj4sfPT)
+
 ## December 3, minecart collisions
 
 Build `5d564f9` went live at 12:39 Eastern on all three Ely.by servers. A furnace cart can push an occupied coach or a loaded wagon across chunks. Two opposing engines hold their spacing. An ordinary cart launched by powered rails can keep a wagon moving after both leave the powered track. Two players unloaded all 23 wool from a moving original-server freight save after Kousaka resumed it. The original also resumed a Kousaka train. A genuine Minecraft 1.2.5 player fueled an engine and watched it push the empty coach while the cart on a parallel line stayed parked. Curved and mixed-grade impacts still need comparisons. [Comparison and screenshots](COMPATIBILITY.md#cart-collisions)
