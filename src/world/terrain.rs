@@ -11,6 +11,7 @@ pub(super) use stronghold::frame;
 mod ravine;
 mod repair;
 mod structures;
+mod winter;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
 use fastnbt::{IntArray, Value};
 
@@ -47,7 +48,7 @@ impl Terrain {
             tz,
         )
     }
-    pub(super) fn surface(self, x: i32, z: i32) -> (i32, i8) {
+    fn surface(self, x: i32, z: i32) -> (i32, i8) {
         let land = self.noise(x, z, 192, 1);
         let ridges = self.noise(x, z, 120, 2).max(0.);
         let hill = ridges * (land + 0.6).clamp(0., 1.);
@@ -87,7 +88,7 @@ impl Terrain {
                     for y in (SEA + 1..=h + 6).rev() {
                         let read = |y| c.read(BlockPos { x, y: y as u8, z }).0;
                         if matches!(read(y), 2 | 3 | 12 | 13)
-                            && read(y + 1) == 0
+                            && matches!(read(y + 1), 0 | 78)
                             && read(y + 2) == 0
                         {
                             return Ok([x, y + 1, z]);
@@ -120,6 +121,7 @@ impl Terrain {
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
                 ("KousakaRavines".into(), Value::Byte(features.ravines)),
+                ("KousakaWinter".into(), Value::Byte(features.winter)),
                 (
                     "KousakaStrongholds".into(),
                     Value::Byte(features.strongholds),
@@ -133,7 +135,8 @@ impl Terrain {
         let villages = self.villages(key);
         for z in oz..oz + 16 {
             for x in ox..ox + 16 {
-                let (mut h, biome) = self.surface(x, z);
+                let (mut h, base_biome) = self.surface(x, z);
+                let biome = self.land_biome(key, features, (x, z), (h, base_biome), &villages);
                 for village in &villages {
                     h = village.grade(x, z, h);
                 }
@@ -192,7 +195,7 @@ impl Terrain {
             }
         }
         self.veins(&mut c);
-        self.vegetation(&mut c, &villages);
+        self.vegetation(&mut c, &villages, features);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
         for village in villages {
@@ -205,6 +208,9 @@ impl Terrain {
                 .find(|s| s.cell() == (key.0.div_euclid(8), key.1.div_euclid(8)))
         {
             site.build(&mut c, self)?;
+        }
+        if features.winter != 0 {
+            winter::cover(&mut c);
         }
         Ok(c)
     }
@@ -272,13 +278,14 @@ impl Terrain {
             }
         }
     }
-    fn vegetation(self, c: &mut Column, villages: &[structures::Village]) {
+    fn vegetation(self, c: &mut Column, villages: &[structures::Village], features: Features) {
         let (ox, oz) = (c.x * 16, c.z * 16);
         for gz in (oz - 2).div_euclid(5)..=(oz + 17).div_euclid(5) {
             for gx in (ox - 2).div_euclid(5)..=(ox + 17).div_euclid(5) {
                 let mut r = Draw(self.hash(gx, gz, 52));
                 let (x, z) = (gx * 5 + r.next(5), gz * 5 + r.next(5));
-                let (h, b) = self.surface(x, z);
+                let (h, base_biome) = self.surface(x, z);
+                let b = self.land_biome((c.x, c.z), features, (x, z), (h, base_biome), villages);
                 if h <= SEA + 1 || b == 2 || villages.iter().any(|v| v.distance(x, z) <= 32) {
                     continue;
                 }
@@ -288,7 +295,11 @@ impl Terrain {
                 if lateral * lateral + dh * dh <= 16. {
                     continue;
                 }
-                let tree = r.next(if b == 4 { 3 } else { 27 }) == 0;
+                let tree = r.next(match b {
+                    4 => 3,
+                    12 | 13 => 180,
+                    _ => 27,
+                }) == 0;
                 if tree {
                     let height = 4 + r.next(3);
                     let wood = if b == 4 && r.next(5) == 0 { 2 } else { 0 };

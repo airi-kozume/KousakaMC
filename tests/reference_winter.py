@@ -170,3 +170,20 @@ def landscape(angler, watcher, x, z):
             trunks[biome],
             flush=True,
         )
+
+
+def visit_shore(angler, watcher):
+    marks = {(-232, 63, 72): (4, 0), (-232, 62, 72): (79, 0)}
+    for peer in (angler, watcher):
+        peer.wait(lambda: peer.position is not None, seconds=20)
+        peer.expect(marks)
+        cx, cz = -232 // 16, 72 // 16
+        biomes = peer.columns[cx, cz][1][-256:]
+        assert biomes[72 % 16 * 16 + -232 % 16] == 12
+    angler.dig((-232, 63, 72))
+    for peer in (angler, watcher):
+        peer.expect({(-232, 63, 72): (0, 0), (-232, 62, 72): (79, 0)})
+    print(
+        "Two original players found the explorers' cobblestone on ice in biome 12 and removed it without disturbing the ice.",
+        flush=True,
+    )

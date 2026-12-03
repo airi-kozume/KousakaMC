@@ -57,7 +57,17 @@ impl World {
                             continue;
                         }
                         if let std::collections::btree_map::Entry::Vacant(e) = baseline.entry(key) {
-                            e.insert((terrain.column_layout(key, false)?, terrain.column(key)?));
+                            e.insert((
+                                terrain.column_layout(key, false)?,
+                                terrain.generate(
+                                    key,
+                                    true,
+                                    super::Features {
+                                        winter: 0,
+                                        ..super::Features::CURRENT
+                                    },
+                                )?,
+                            ));
                             self.load(key)?;
                         }
                         let (old, new) = &baseline[&key];

@@ -25,7 +25,7 @@ fn surface(peer: &Peer, x: i32, z: i32) -> i32 {
         .find(|&y| {
             matches!(
                 peer.at(x, y, z).id,
-                1..=5 | 12 | 13 | 17 | 18 | 24 | 53 | 60
+                1..=5 | 12 | 13 | 17 | 18 | 24 | 53 | 60 | 79
             )
         })
         .expect("surface") as i32
@@ -1144,6 +1144,147 @@ async fn two_saved_eyes_finish_once_and_the_returned_item_can_be_collected() -> 
             assert!(p.objects.is_empty());
             assert!(p.observed_drops(381).await?.is_empty());
         }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_survival_explorers_mark_a_newly_frozen_shore_and_return_from_the_forest() -> Result<()>
+{
+    timeout(Duration::from_secs(70), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "scout", [-215.5, 65., 82.5], &[(4, 3, 0)])?;
+            environment::supplies(&w, "guide", [-214.5, 65., 82.5], &[])?;
+        }
+        let game = start(tmp.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Guide").await?;
+        for peer in [&mut a, &mut b] {
+            ensure!(
+                peer.biome(-216, 82) == 4 && peer.biome(-232, 72) == 12,
+                "warm bank and ice plains"
+            );
+            ensure!(
+                peer.at(-232, 62, 72).id == 79 && peer.at(-232, 63, 72).id == 0,
+                "frozen inlet"
+            );
+            ensure!(
+                (-246..=-234)
+                    .any(|x| (79..=87)
+                        .any(|z| peer.at(x, (surface(peer, x, z) + 1) as u8, z).id == 78)),
+                "snow bank"
+            );
+            hike(peer, (-233, 72)).await?;
+        }
+        a.hotbar = 4;
+        a.use_face(-232, 62, 72, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-232, 63, 72], 4, 0).await?;
+        }
+        for peer in [&mut a, &mut b] {
+            hike(peer, (-215, 82)).await?;
+        }
+        game.stop().await?;
+        let game = start(tmp.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Guide").await?;
+        for peer in [&mut a, &mut b] {
+            hike(peer, (-233, 72)).await?;
+            ensure!(peer.at(-232, 63, 72).id == 4 && peer.at(-232, 62, 72).id == 79);
+        }
+        ensure!(a.initial_inventory[36] == Some((4, 2, 0)));
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_WINTER_COAST") {
+            let dest = Path::new(&dest);
+            export_region_fixture(tmp.path(), dest)?;
+            World::open(dest)?.save_player(
+                "houseprobe",
+                &Pose {
+                    pos: [-239.5, 65., 84.5],
+                    look: [-149., 12.],
+                },
+                &PlayerState::empty(),
+            )?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_climbers_cross_from_snowy_hills_to_ice_plains() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, x) in [("climber", 220.5), ("guide", 221.5)] {
+                environment::supplies(&w, name, [x, 91., -115.5], &[])?;
+            }
+        }
+        let game = start(tmp.path()).await?;
+        let mut a = join(&game, "Climber").await?;
+        let mut b = join(&game, "Guide").await?;
+        for peer in [&mut a, &mut b] {
+            ensure!(peer.biome(220, -116) == 13 && peer.biome(220, -104) == 12);
+            let mut snow = 0;
+            for z in -117..=-104 {
+                let y = (surface(peer, 220, z) + 1) as u8;
+                snow += usize::from(peer.at(220, y, z).id == 78);
+            }
+            ensure!(snow >= 5, "found {snow} snow layers on the ridge");
+            hike(peer, (220, -103)).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn explorers_follow_the_existing_world_frontier_to_an_untouched_frozen_cove() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("frontier");
+        if let Some(copy) = std::env::var_os("KOUSAKA_QA_SAVED_FRONTIER") {
+            export_region_fixture(Path::new(&copy), &dir)?;
+        }
+        {
+            let w = World::open_generated(
+                &dir,
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, x) in [("hiker", -247.5), ("ranger", -246.5)] {
+                environment::supplies(&w, name, [x, 70., -15.5], &[])?;
+            }
+        }
+        let game = start(&dir).await?;
+        let mut a = join(&game, "Hiker").await?;
+        let mut b = join(&game, "Ranger").await?;
+        for peer in [&mut a, &mut b] {
+            hike(peer, (-272, -16)).await?;
+            ensure!(peer.biome(-272, -16) == 12 && peer.at(-272, 62, -16).id == 79);
+            ensure!((-288..=-279).any(|x| {
+                (-23..=-15).any(|z| peer.at(x, (surface(peer, x, z) + 1) as u8, z).id == 78)
+            }));
+        }
+        game.stop().await?;
+        let game = start(&dir).await?;
+        let ranger = join(&game, "Ranger").await?;
+        ensure!(ranger.pos[0].floor() as i32 == -272 && ranger.at(-272, 62, -16).id == 79);
         game.stop().await
     })
     .await?

@@ -733,6 +733,7 @@ impl World {
         if !self.ground.contains_key(&key) {
             self.index_ground(key, &chunk.level)?;
         }
+        self.forget_saved_climate(key);
         self.index_eyes(key, &chunk.level);
         self.index_projectiles(key, &mut chunk.level);
         self.index_crystals(key, &mut chunk.level);

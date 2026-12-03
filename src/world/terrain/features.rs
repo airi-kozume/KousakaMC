@@ -16,32 +16,82 @@ pub(in crate::world) struct Features {
     pub(super) ravines: i8,
     #[serde(default, rename = "KousakaStrongholds")]
     pub(in crate::world) strongholds: i8,
+    #[serde(default, rename = "KousakaWinter")]
+    pub(super) winter: i8,
+    #[serde(skip)]
+    pub(super) legacy_neighbors: u16,
     #[serde(default, rename = "KousakaFortresses")]
     pub(in crate::world) fortresses: i8,
 }
 
 impl Features {
     pub(super) const CURRENT: Self = Self {
+        winter: 1,
+        legacy_neighbors: 0,
         ravines: 1,
         strongholds: 1,
         fortresses: 1,
     };
     pub(super) const LEGACY: Self = Self {
+        winter: 0,
+        legacy_neighbors: 0,
         ravines: 0,
         strongholds: 0,
         fortresses: 0,
     };
+    pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
+        if self.winter == 0 {
+            return false;
+        }
+        if self.legacy_neighbors == 0 {
+            return true;
+        }
+        // Keep border trees intact at an upgrade frontier. New neighboring cells
+        // share climate and trees across their boundary normally.
+        let span = CELL * 16;
+        let ox = key.0.div_euclid(CELL) * span;
+        let oz = key.1.div_euclid(CELL) * span;
+        for dz in -1..=1 {
+            for dx in -1..=1 {
+                if self.legacy_neighbors & (1 << ((dz + 1) * 3 + dx + 1)) != 0 {
+                    let left = ox + dx * span;
+                    let back = oz + dz * span;
+                    if (left - 5..left + span + 5).contains(&x)
+                        && (back - 5..back + span + 5).contains(&z)
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
 }
 impl World {
     /// A cell inherits its first saved column's policy. Old columns have no
     /// marker. Every multi-column feature inherits the same policy across a save upgrade.
     pub(in crate::world) fn terrain_features(&mut self, key: Coord) -> Result<Features> {
         let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
+        let mut f = self.cell_features(cell)?;
+        if f.winter != 0 && self.dimension == crate::world::Dimension::Overworld {
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    if (dx, dz) != (0, 0)
+                        && self.cell_features((cell.0 + dx, cell.1 + dz))?.winter == 0
+                    {
+                        f.legacy_neighbors |= 1 << ((dz + 1) * 3 + dx + 1);
+                    }
+                }
+            }
+        }
+        Ok(f)
+    }
+    fn cell_features(&mut self, cell: Coord) -> Result<Features> {
         if let Some(&enabled) = self.feature_cells.get(&cell) {
             return Ok(enabled);
         }
         let mut enabled = Features::CURRENT;
-        if let Some(file) = self.read_region(&self.region(key))? {
+        if let Some(file) = self.read_region(&self.region((cell.0 * CELL, cell.1 * CELL)))? {
             let mut r = Region::from_stream(file)?;
             let x = (cell.0 * CELL).rem_euclid(32) as usize;
             let z = (cell.1 * CELL).rem_euclid(32) as usize;

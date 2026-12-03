@@ -473,6 +473,10 @@ impl Peer {
         }
         Ok((p, id, meta))
     }
+    pub(super) fn biome(&self, x: i32, z: i32) -> u8 {
+        let c = &self.chunks[&(x.div_euclid(16), z.div_euclid(16))];
+        c.data[c.data.len() - 256 + (16 * z.rem_euclid(16) + x.rem_euclid(16)) as usize]
+    }
     pub(super) fn at(&self, x: i32, y: u8, z: i32) -> Voxel {
         self.chunks[&(x.div_euclid(16), z.div_euclid(16))].at(x, y, z)
     }

@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub(super) struct Winter {
     centers: Vec<Coord>,
     active: Vec<Coord>,
-    // Climate from saved columns outside the view. An absent column uses generator climate.
+    // Climate from saved columns outside the view, including known absent columns.
     saved: HashMap<Coord, Option<ByteArray>>,
 }
 
@@ -64,6 +64,10 @@ fn cold(biome: i8) -> bool {
 }
 
 impl World {
+    pub(in crate::world) fn forget_saved_climate(&mut self, key: Coord) {
+        self.weather.winter.saved.remove(&key);
+    }
+
     fn winter_biome(&mut self, p: BlockPos) -> Result<bool> {
         let key = p.column();
         let index = p.index() % 256;
@@ -79,10 +83,12 @@ impl World {
                 .map(|c| c.level.biomes);
             self.weather.winter.saved.insert(key, climate);
         }
-        Ok(match &self.weather.winter.saved[&key] {
-            Some(biomes) => biomes.get(index).is_some_and(|b| cold(*b)),
-            None => self.terrain.is_some_and(|t| cold(t.surface(p.x, p.z).1)),
-        })
+        // New cold terrain starts with its snow and ice already in place. Only
+        // read saved or resident columns when the weather samples beyond a player's view.
+        Ok(self.weather.winter.saved[&key]
+            .as_ref()
+            .and_then(|biomes| biomes.get(index))
+            .is_some_and(|b| cold(*b)))
     }
 
     pub(crate) fn winter_ticks(
