@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, furnace minecarts
+
+Build `47dc99e` went live at 12:14 Eastern. A genuine Minecraft 1.2.5 player placed a furnace cart, used coal and saw it depart smoking. Two automated Survival players supplied charcoal, followed an engine across a chunk boundary, restarted while it was moving and salvaged the separate cart and furnace. Each server resumed an engine saved by the other. [Reference trials and genuine client screenshots](COMPATIBILITY.md#furnace-minecarts)
+
+All 205 tests passed on Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. Every live world matched its stopped backup, including the Creative house. The Windows host reached loopback and its LAN address with Ely.by enabled. To try the engine in flat QA on port **25566**, stand behind it on a straight rail and right-click with coal. [Full regression and deployment results](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-locomotives/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-locomotives-6O6Car8g)
+
 ## December 3, passenger trains and detector rails
 
 Build `caa697a` went live at 12:04 Eastern. A genuine 1.2.5 passenger rode across a chunk boundary while another connected player operated the departure lever. The original ran the same Kousaka station, and the two saved carts stopped within one millionth of a block of each other. A Kousaka Survival crew recovered a cart and operated a detector from the original server’s save. Riders, distant observers and reconnecting players have separate regression checks. [Original, genuine and network comparisons](COMPATIBILITY.md#minecarts-and-detector-rails)
