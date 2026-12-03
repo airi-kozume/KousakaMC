@@ -117,6 +117,7 @@ mod reactions;
 mod redstone;
 mod splash;
 mod survival;
+mod tnt;
 use peer::*;
 
 #[tokio::test]

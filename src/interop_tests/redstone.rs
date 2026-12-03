@@ -16,7 +16,7 @@ async fn face(p: &mut Peer, yaw: f32) -> Result<()> {
     Ok(())
 }
 
-async fn craft(p: &mut Peer, ingredients: &[(i16, &[i16])], result: i16) -> Result<()> {
+pub(super) async fn craft(p: &mut Peer, ingredients: &[(i16, &[i16])], result: i16) -> Result<()> {
     for (i, &(id, cells)) in ingredients.iter().enumerate() {
         p.set_stack(36 + i as i16, id, cells.len() as i8, 0).await?;
     }

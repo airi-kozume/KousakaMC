@@ -75,6 +75,7 @@ class ReferencePlayer:
         self.destroyed = {}
         self.object_times = {}
         self.explosions = []
+        self.explosion_times = []
         self.orbs = {}
         self.experience = []
         self.trace_entity = None
@@ -224,6 +225,7 @@ class ReferencePlayer:
             assert 0 <= count <= 65536
             blocks = list(struct.iter_unpack(">bbb", self.read(count * 3)))
             self.explosions.append(((x, y, z), strength, blocks))
+            self.explosion_times.append(time.monotonic())
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
@@ -2025,6 +2027,9 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
+    mode.add_argument("--primed", choices=("flint","power","chain","save","reopen","recipes","water","flame"))
+    args.add_argument("--primed-world",type=Path)
+    args.add_argument("--export-primed",type=Path)
     mode.add_argument("--redstone", choices=("torch","wall","burnout","repeater","pulse","stairs","import","recipes"))
     args.add_argument("--redstone-import",type=Path)
     args.add_argument("--armor-trial",choices=("melee","arrow","fall","lava","blast","dive","seabed","outfit","recipes"))
@@ -2093,6 +2098,8 @@ def main():
         args.error("--export-brew requires a brewing trial and a new destination")
     if options.export_nether and (not options.nether or options.export_nether.exists()):
         args.error("--export-nether requires a Nether trial and a new destination")
+    if options.export_primed and (not options.primed or options.export_primed.exists()):
+        args.error("--export-primed requires a TNT trial and a new destination")
     jar = options.jar.resolve()
     if hashlib.sha1(jar.read_bytes()).hexdigest() != "d8321edc9470e56b8ad5c67bbd16beba25843336":
         raise ValueError("This reference test expects the original 1.2.5 server")
@@ -2100,6 +2107,10 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.primed:
+            if options.primed_world: shutil.copytree(options.primed_world,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",tuple(options.cage),offsets=(.5,2.5),equipment=[(0,261,50,1)] if options.primed=="flame" else ())
         if options.redstone:
             if options.redstone=="import":
                 if not options.redstone_import: args.error("use --redstone-import with the lit circuit save")
@@ -2179,7 +2190,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.redstone:
+                    if options.primed:
+                        import reference_primed
+                        reference_primed.run(port,player,string,options.primed,tuple(options.cage))
+                    elif options.redstone:
                         import reference_redstone
                         reference_redstone.run(port, player, options.redstone)
                     elif options.nether:
@@ -2322,6 +2336,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_primed:
+                shutil.copytree(world/"world",options.export_primed)
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
             if options.export_melee:

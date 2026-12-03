@@ -225,9 +225,8 @@ impl World {
         if changes.is_empty() {
             return Ok(Updates::default());
         }
-        self.update_wires(&mut changes)?;
         let mut effects = Default::default();
-        self.update_power(&mut changes, &mut effects);
+        self.update_power(&mut changes, &mut effects)?;
         self.commit_blocks(&changes, effects)
     }
 }

@@ -425,7 +425,12 @@ impl World {
         }
         Ok(out)
     }
-    fn blast_impact(&self, center: [f64; 3], pos: [f64; 3], radius: f32) -> f64 {
+    pub(in crate::world) fn blast_impact(
+        &self,
+        center: [f64; 3],
+        pos: [f64; 3],
+        radius: f32,
+    ) -> f64 {
         let d = distance(center, pos) / (2. * f64::from(radius));
         if d >= 1. {
             return 0.;
@@ -529,7 +534,9 @@ impl World {
             })
             .collect();
         let remove = source.map(|(key, index, _)| (key, index));
+        let impulses = self.tnt_impulses(center, radius);
         let changes = self.blast_blocks(&records, remove)?;
+        self.push_tnt(impulses, out)?;
         if let Some((_, _, id)) = source {
             self.reacting_mobs.remove(&id);
             self.crystals.remove(&id);

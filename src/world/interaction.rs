@@ -38,6 +38,7 @@ pub struct SurvivalEdit<'a> {
 }
 #[derive(Default)]
 pub(super) struct Effects<'a> {
+    pub(super) primed: Vec<(BlockPos, i16)>,
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
     signal_timers: Vec<(BlockPos, u8, i32)>,
@@ -336,8 +337,7 @@ impl World {
                 }
             }
         }
-        self.update_wires(&mut changes)?;
-        self.update_power(&mut changes, &mut effects);
+        self.update_power(&mut changes, &mut effects)?;
         if let Some(s) = survival {
             if placed {
                 if let Some(item) = s.inventory.slots[s.selected].as_mut() {
@@ -423,7 +423,6 @@ impl World {
         changes.sort_by_key(|c| c.pos);
         changes.dedup_by_key(|c| c.pos);
         self.update_attachments(&mut changes);
-        self.update_wires(&mut changes)?;
         let mut effects = Effects {
             remove_entity,
             ..Default::default()
@@ -436,17 +435,19 @@ impl World {
                 continue;
             }
             rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
-            if rng % 100 < 30
+            if id == 46 {
+                effects.primed.push((c.pos, 10 + (rng % 20) as i16));
+            } else if rng % 100 < 30
                 && let Some(item) = super::mining::harvest(id, meta, 278)?
             {
                 effects.drops.push((c.pos, item));
             }
         }
-        self.update_power(&mut changes, &mut effects);
+        self.update_power(&mut changes, &mut effects)?;
         self.commit_blocks(&changes, effects)
     }
 
-    fn update_attachments(&self, changes: &mut Vec<Change>) {
+    pub(super) fn update_attachments(&self, changes: &mut Vec<Change>) {
         for i in 0..changes.len() {
             let c = changes[i];
             if c.id != 0 {
@@ -475,7 +476,38 @@ impl World {
         }
     }
 
-    pub(super) fn update_power(&self, changes: &mut Vec<Change>, effects: &mut Effects<'_>) {
+    pub(super) fn update_power(
+        &mut self,
+        changes: &mut Vec<Change>,
+        effects: &mut Effects<'_>,
+    ) -> Result<()> {
+        self.update_wires(changes)?;
+        let mut candidates = BTreeSet::new();
+        for change in changes.iter() {
+            if change.id == 46 {
+                candidates.insert(change.pos);
+            }
+            for side in (0..6).filter_map(|f| change.pos.adjacent(f)) {
+                for p in std::iter::once(side).chain((0..6).filter_map(|f| side.adjacent(f))) {
+                    if self.block(p).0 == 46 {
+                        candidates.insert(p);
+                    }
+                }
+            }
+        }
+        let mut primed = false;
+        for p in candidates {
+            let read = |q| self.planned(changes, q);
+            if read(p).0 == 46 && super::wire::receives_signal(&read, p) {
+                changes.push(Change::new(p, 0, 0));
+                effects.primed.push((p, 80));
+                primed = true;
+            }
+        }
+        if primed {
+            self.update_attachments(changes);
+            self.update_wires(changes)?;
+        }
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);
@@ -558,6 +590,7 @@ impl World {
                 changes.push(Change::new(base, id as u8, m ^ 4));
             }
         }
+        Ok(())
     }
 
     fn hinge(&self, p: BlockPos, id: u8, facing: u8) -> u8 {
@@ -630,6 +663,18 @@ impl World {
                 .or_insert_with(|| self.columns[&key].clone())
                 .level
                 .entities()?[index] = fastnbt::Value::Compound(tag);
+        }
+        let mut charges = Vec::new();
+        for (p, fuse) in effects.primed {
+            let charge = super::tnt::Primed::ignite(self.entity_id(), p, fuse)?;
+            let key = p.column();
+            staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone())
+                .level
+                .entities()?
+                .push(charge.native());
+            charges.push(charge);
         }
         let mut orbs = Vec::new();
         for (pos, value) in effects.orbs {
@@ -808,6 +853,9 @@ impl World {
         }
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
+        for charge in charges {
+            self.primed.insert(charge.id, charge);
+        }
         if let Some((key, mob)) = birth {
             self.record_birth(key, mob);
         }

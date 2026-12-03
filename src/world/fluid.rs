@@ -315,8 +315,7 @@ impl World {
                 effects.drops.push((change.pos, item));
             }
         }
-        self.update_wires(&mut changes)?;
-        self.update_power(&mut changes, &mut effects);
+        self.update_power(&mut changes, &mut effects)?;
         self.commit_blocks(&changes, effects)
     }
 }

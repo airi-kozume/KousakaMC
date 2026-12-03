@@ -307,6 +307,10 @@ impl Game {
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
+        match world.step_tnt(ticks.max(0) as u32, &positions) {
+            Ok(events) => self.mob_events(&mut world, events),
+            Err(e) => eprintln!("TNT tick: {e}"),
+        }
         let flames = world.crystal_fire();
         publish("End crystal", world.revision, flames);
         let fires = world.fire_ticks(ticks);

@@ -29,6 +29,7 @@ mod sign;
 mod storage;
 mod switch;
 mod terrain;
+mod tnt;
 mod trees;
 mod wire;
 use anyhow::{Context, Result, ensure};
@@ -309,6 +310,7 @@ pub struct World {
     projectiles: Vec<mob::Projectile>,
     eyes: HashMap<i32, eye::Eye>,
     crystals: HashMap<i32, crystal::Crystal>,
+    primed: HashMap<i32, tnt::Primed>,
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     mob_targets: HashMap<i32, i32>,
@@ -493,6 +495,7 @@ impl World {
             projectiles: Vec::new(),
             eyes: HashMap::new(),
             crystals: HashMap::new(),
+            primed: HashMap::new(),
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             mob_targets: HashMap::new(),
@@ -694,6 +697,7 @@ impl World {
             self.forget_eyes(old);
             self.forget_projectiles(old);
             self.forget_crystals(old);
+            self.forget_tnt(old);
             self.columns.remove(&old);
             self.ground.remove(&old);
             self.mob_columns.remove(&old);
@@ -708,6 +712,7 @@ impl World {
         self.index_eyes(key, &chunk.level);
         self.index_projectiles(key, &mut chunk.level);
         self.index_crystals(key, &mut chunk.level);
+        self.index_tnt(key, &mut chunk.level);
         self.index_mobs(key, &mut chunk.level)?;
         self.resident.push_back(key);
         self.columns.insert(key, chunk);

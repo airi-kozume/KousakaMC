@@ -43,6 +43,14 @@ impl World {
         {
             return Ok(None);
         }
+        if self.block(action.target).0 == 46 {
+            let mut changes = vec![Change::new(action.target, 0, 0)];
+            let mut effects = Effects::default();
+            effects.primed.push((action.target, 80));
+            self.update_attachments(&mut changes);
+            self.update_power(&mut changes, &mut effects)?;
+            return Ok(Some(self.commit_blocks(&changes, effects)?));
+        }
         if self.block(p).0 != 0 || !self.supported_flame(p) {
             return Ok(Some(Updates::default()));
         }
