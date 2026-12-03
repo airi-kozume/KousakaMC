@@ -41,6 +41,28 @@ async fn jump(actor: &mut Peer, descending: bool) -> Result<()> {
 }
 
 #[tokio::test]
+async fn referee_sees_the_immediate_recoil_when_a_moving_player_is_struck() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        arena(dir.path(), 267, &[(19, 2)])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Partner").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        b.step([8.5, 4., 8.6], true).await?;
+        b.fence().await?;
+        a.attack(b.entity).await?;
+        let v = b.velocity(b.entity).await?;
+        assert_eq!(c.velocity(b.entity).await?, v);
+        // The independent sockets can straddle the 50 ms world-tick boundary.
+        assert!(v == [0, 2298, 3338] || v == [0, 2985, 6115], "{v:?}");
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
 async fn sprint_survives_an_immune_hit_then_both_duelists_can_attack_at_once() -> Result<()> {
     timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir()?;

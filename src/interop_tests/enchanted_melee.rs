@@ -58,13 +58,13 @@ async fn two_duelists_compare_weapon_materials_sharpness_and_knockback_with_a_re
             assert_eq!(c.velocity(target).await?, impulse);
             c.status(target, 2).await?;
             if slot == 0 {
-                assert!((3330..=3345).contains(&impulse[2]), "{impulse:?}");
-                assert!((2290..=2305).contains(&impulse[1]));
+                // The duelist last reported its feet at entry, over three seconds ago.
+                assert_eq!(impulse, [0, 2985, 6115]);
                 for p in [&mut a, &mut b, &mut c] {
                     p.animation(target, 7).await?;
                 }
             } else {
-                assert!((950..=958).contains(&impulse[2]));
+                assert_eq!(impulse, [0, 2201, 1747]);
             }
             tokio::time::sleep(Duration::from_millis(570)).await;
         }
