@@ -487,7 +487,7 @@ impl World {
         id: i32,
         pose: Pose,
         name: &str,
-        damage: i16,
+        strike: crate::play::MeleeStrike,
     ) -> Result<Option<(Coord, Vec<u8>)>> {
         let Some((key, index, mob)) = self.locate_mob(id) else {
             let parent = self
@@ -497,6 +497,10 @@ impl World {
                 && dragon.dragon_part_in_reach(id - dragon.id, pose.pos)
                 && let Some((key, index, mob)) = self.locate_mob(dragon.id)
             {
+                let damage = strike.damage_against(63)?;
+                if damage == 0 {
+                    return Ok(None);
+                }
                 let amount = if id == dragon.id + 1 {
                     damage
                 } else {
@@ -526,13 +530,17 @@ impl World {
         {
             return Ok(None);
         }
+        let damage = strike.damage_against(mob.kind)?;
+        if damage == 0 {
+            return Ok(None);
+        }
         self.damage_mob(
             key,
             index,
             &mob,
             damage,
             Some((pose, name)),
-            Default::default(),
+            strike.impact_against(mob.kind),
         )
     }
     fn damage_mob(
@@ -570,7 +578,22 @@ impl World {
             tag.insert("Fire".into(), Value::Short((fire as i16).max(weapon.fire)));
             burning = true;
         }
-        let hp = i64::from(mob.health) - i64::from(damage);
+        let damage = if weapon.physical && matches!(mob.kind, 54 | 57) {
+            let carry = tag
+                .get("KousakaArmorRemainder")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .clamp(0, 24);
+            let points = i64::from(damage) * 23 + carry;
+            tag.insert(
+                "KousakaArmorRemainder".into(),
+                Value::Byte((points % 25) as i8),
+            );
+            points / 25
+        } else {
+            i64::from(damage)
+        };
+        let hp = i64::from(mob.health) - damage;
         let mut drops = Vec::new();
         let mut packet = vec![0x26];
         packet.extend(id.to_be_bytes());
@@ -605,12 +628,15 @@ impl World {
                     tag.insert("KousakaDeathExperience".into(), Value::Short(xp));
                 }
             }
-            for item in loot::loot(mob, credited || attacker.is_some(), burning)? {
+            for item in loot::loot(mob, credited || attacker.is_some(), burning, weapon.looting)? {
                 let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
                 drops.push((i, pos, item));
             }
             3
         };
+        if weapon.magic {
+            packet.extend(crate::protocol::animation(id, 7));
+        }
         if status == 3 && matches!(mob.kind, 55 | 62) && mob.variant > 1 {
             self.split_slime(mob, key, chunk)?;
         } else {

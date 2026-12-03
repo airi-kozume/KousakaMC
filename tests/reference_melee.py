@@ -1,0 +1,96 @@
+"""Black-box melee trials between independent protocol-29 players."""
+import struct
+import time
+
+
+def duel(port,actor,string,rounds,effect):
+    target=type(actor)(port,"Watcher")
+    command=lambda s:actor.send(bytes([3])+string(s))
+    try:
+        for p in (actor,target):
+            p.wait(lambda:p.position is not None)
+        command("/op Watcher")
+        x,z=actor.position
+        actor.move(x+.5,4.,z+.5)
+        target.move(x+.5,4.,z+2.5)
+        target.trace_entity=target.entity
+        actor.trace_entity=target.entity
+        command("/gamemode QA 0")
+        actor.wait(lambda:actor.mode==0)
+        command("/gamemode Watcher 0")
+        target.wait(lambda:target.mode==0)
+        for i in range(rounds):
+            time.sleep(3.4)
+            target.move(x+.5,4.,z+2.5)
+            target.hurt_motion.clear()
+            target.health_events.clear()
+            target.flag_events.clear()
+            actor.send(bytes([7])+struct.pack(">iiB",actor.entity,target.entity,1))
+            target.wait(lambda:target.health_events and target.health_events[-1][1]<20)
+            hp=target.health_events[-1][1]
+            target.pump(.16)
+            actor.pump(.1)
+            print("Strike",i,"damage",20-hp,"motion",target.hurt_motion,"flags",target.flag_events,"animations",actor.animations[-4:],target.animations[-4:],flush=True)
+            if effect==20:
+                target.pump(9.0)
+                print("Burn",target.health_events,"flags",target.flag_events,"animations",actor.animations[-4:],target.animations[-4:],flush=True)
+                return
+            if i+1==rounds:return
+            target.send(bytes([3])+string("/kill"))
+            target.wait(lambda:target.health[0]<=0)
+            corrections=len(target.corrections)
+            target.send(bytes([9])+struct.pack(">ibbH",0,1,0,256)+string("flat"))
+            target.wait(lambda:len(target.corrections)>corrections and target.health[0]==20)
+            corrections=len(target.corrections)
+            command("/tp Watcher QA")
+            target.wait(lambda:len(target.corrections)>corrections)
+    finally:
+        target.close()
+
+
+def hunt(port, actor, string, species, rounds, once):
+    """Both clients watch each numbered egg, strike and roll of dropped items."""
+    watcher = type(actor)(port, "Watcher")
+    command = lambda line: actor.send(bytes([3]) + string(line))
+    try:
+        for peer in (actor, watcher):
+            peer.wait(lambda: peer.position is not None)
+        x, z = actor.position
+        command("/time set 15500")
+        watcher.move(x+.5, 4., z+.5)
+        actor.move(x+.5, 4., z+2.5)
+        watcher.select(383, damage=species)
+        command("/gamemode QA 0")
+        actor.wait(lambda: actor.mode == 0)
+        for encounter in range(rounds):
+            previous = set(watcher.mobs)
+            old_drops = set(watcher.drops)
+            watcher.use((x, 3, z+2), 1, 383, damage=species)
+            watcher.wait(lambda: any(i not in previous and r[0] == species for i,r in watcher.mobs.items()))
+            mob = next(i for i,r in watcher.mobs.items() if i not in previous and r[0] == species)
+            actor.wait(lambda: mob in actor.mobs)
+            for peer in (actor, watcher):
+                peer.trace_entity = mob
+                peer.hurt_motion.clear()
+            for swing in range(40):
+                px,py,pz = (v/32 for v in watcher.mobs[mob][1])
+                actor.move(px,py,pz-2.)
+                for peer in (actor,watcher):
+                    peer.status.pop(mob,None)
+                actor.send(bytes([7])+struct.pack(">iiB",actor.entity,mob,1))
+                for peer in (actor, watcher):
+                    peer.wait(lambda: peer.status.get(mob) in (2,3))
+                watcher.pump(.18)
+                actor.pump(.1)
+                if once or watcher.status[mob] == 3:break
+                watcher.pump(.46)
+            print("Encounter",encounter,"species",species,"swings",swing+1,"status",watcher.status[mob],
+                  "motion",watcher.hurt_motion[:6],"animations",actor.animations[-4:],watcher.animations[-4:],flush=True)
+            if once:return
+            watcher.pump(.4)
+            actor.pump(.2)
+            drops=[{i:v[0] for i,v in p.drops.items() if i not in old_drops} for p in (actor,watcher)]
+            assert drops[0] == drops[1],drops
+            print("Loot",encounter,list(drops[0].values()),flush=True)
+    finally:
+        watcher.close()

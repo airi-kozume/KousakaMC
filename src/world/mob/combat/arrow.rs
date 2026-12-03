@@ -41,6 +41,8 @@ impl Projectile {
         crate::play::WeaponImpact {
             push,
             fire: if arrow.fire > 0 { 100 } else { 0 },
+            physical: true,
+            ..Default::default()
         }
     }
     fn arrow_record(&self, tag: &mut Tags) {
@@ -267,10 +269,11 @@ impl World {
             return Ok(events);
         }
         let equipped = inv.slots[slot].as_ref().unwrap();
-        let power = equipped.enchantment(48).min(5);
-        let punch = equipped.enchantment(49).min(2);
-        let flame = equipped.enchantment(50) > 0;
-        let free = self.creative || equipped.enchantment(51) > 0;
+        let [power, punch, flame, infinity] = equipped.enchantment_levels([48, 49, 50, 51]);
+        let power = power.min(5);
+        let punch = punch.min(2);
+        let flame = flame > 0;
+        let free = self.creative || infinity > 0;
         let mut edited = inv.clone();
         if !free && let Some(s) = ammo {
             let stack = edited.slots[s].as_mut().unwrap();

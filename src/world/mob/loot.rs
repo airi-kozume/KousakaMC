@@ -15,8 +15,8 @@ pub(super) fn experience(mob: &Mob) -> Result<i16> {
     })
 }
 
-pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool) -> Result<Vec<Item>> {
-    let mut rolls = [0u32; 2];
+pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool, looting: u8) -> Result<Vec<Item>> {
+    let mut rolls = [0u32; 4];
     for roll in &mut rolls {
         *roll = getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))?;
     }
@@ -27,12 +27,13 @@ pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool) -> Result<Vec<It
     if mob.age < 0 {
         return Ok(out);
     }
-    let count = rolls[0] % 3;
+    let bonus = |i: usize| rolls[i + 2] % (1 + u32::from(looting));
+    let count = rolls[0] % 3 + bonus(0);
     match mob.kind {
         50 => add(289, count, 0),
         51 => {
             add(262, count, 0);
-            add(352, rolls[1] % 3, 0);
+            add(352, rolls[1] % 3 + bonus(1), 0);
         }
         52 | 59 => {
             add(287, count, 0);
@@ -43,21 +44,25 @@ pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool) -> Result<Vec<It
         54 => add(367, count, 0),
         55 if mob.variant == 1 => add(341, count, 0),
         56 => {
-            add(370, rolls[1] % 2, 0);
+            add(370, rolls[1] % 2 + bonus(1), 0);
             add(289, count, 0);
         }
         57 => {
-            add(367, rolls[0] % 2, 0);
-            add(371, rolls[1] % 2, 0);
+            add(367, rolls[0] % 2 + bonus(0), 0);
+            add(371, rolls[1] % 2 + bonus(1), 0);
         }
-        58 => add(368, rolls[0] % 2, 0),
-        61 if player_kill => add(369, rolls[0] % 2, 0),
+        58 => add(368, rolls[0] % (2 + u32::from(looting)), 0),
+        61 if player_kill => add(369, rolls[0] % (2 + u32::from(looting)), 0),
         62 if mob.variant > 1 => add(378, count.saturating_sub(1), 0),
         90 => add(if burning { 320 } else { 319 }, count, 0),
         91 if mob.variant & 16 == 0 => add(35, 1, i16::from(mob.variant & 15)),
         92 | 96 => {
             add(334, count, 0);
-            add(if burning { 364 } else { 363 }, 1 + rolls[1] % 3, 0);
+            add(
+                if burning { 364 } else { 363 },
+                1 + rolls[1] % 3 + bonus(1),
+                0,
+            );
         }
         93 => {
             add(288, count, 0);
@@ -66,7 +71,7 @@ pub(super) fn loot(mob: &Mob, player_kill: bool, burning: bool) -> Result<Vec<It
         94 => add(351, 1 + count, 0),
         97 => add(332, rolls[0] % 16, 0),
         99 => {
-            add(265, 3 + count, 0);
+            add(265, 3 + rolls[0] % 3, 0);
             add(38, rolls[1] % 3, 0);
         }
         _ => {}

@@ -1163,8 +1163,11 @@ impl Peer {
         }
     }
     pub(super) async fn woke(&mut self, id: i32) -> Result<()> {
+        self.animation(id, 3).await
+    }
+    pub(super) async fn animation(&mut self, id: i32, action: u8) -> Result<()> {
         loop {
-            if let Some(i) = self.animations.iter().position(|v| *v == (id, 3)) {
+            if let Some(i) = self.animations.iter().position(|v| *v == (id, action)) {
                 self.animations.remove(i);
                 return Ok(());
             }

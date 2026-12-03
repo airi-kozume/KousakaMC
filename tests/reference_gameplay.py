@@ -2007,6 +2007,11 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--melee-weapon",nargs=3,type=int,metavar=("ITEM","EFFECT","LEVEL"))
+    args.add_argument("--melee-rounds",type=int,default=1)
+    args.add_argument("--melee-mob",type=int)
+    args.add_argument("--melee-once",action="store_true")
+    args.add_argument("--export-melee",type=Path)
     mode.add_argument("--enchanted-bow", nargs=2, type=int, metavar=("EFFECT","LEVEL"))
     args.add_argument("--bow-trial", choices=("player","flight","empty","chicken","wall"),default="player")
     args.add_argument("--bow-draw",type=float,default=.40)
@@ -2077,6 +2082,9 @@ def main():
             if options.enchant_import: shutil.copytree(options.enchant_import,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(9,4,9) if options.enchant_import else (1032,4,1032),offsets=(.5,2.5),xp_level=options.enchant_level,xp_progress=options.enchant_progress)
+        if options.melee_weapon:
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,*options.melee_weapon)])
         if options.enchanted_bow:
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2128,7 +2136,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -2167,6 +2175,11 @@ def main():
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.melee_weapon:
+                        import reference_melee
+                        if options.melee_mob:
+                            reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once)
+                        else: reference_melee.duel(port,player,string,options.melee_rounds,options.melee_weapon[1])
                     elif options.enchanted_bow:
                         import reference_enchanted_bows
                         if options.enchanted_arrow_world: reference_enchanted_bows.revisit(port,player,string)
@@ -2276,6 +2289,8 @@ def main():
                         proc.wait()
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
+            if options.export_melee:
+                shutil.copytree(world/"world",options.export_melee)
             if options.export_bow:
                 shutil.copytree(world/"world",options.export_bow)
             if options.export_enchant:

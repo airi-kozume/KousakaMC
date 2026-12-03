@@ -155,6 +155,9 @@ impl Game {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct WeaponImpact {
     pub push: [f64; 3],
+    pub looting: u8,
+    pub physical: bool,
+    pub magic: bool,
     pub fire: i16,
 }
 pub(crate) struct Hit {
@@ -476,7 +479,13 @@ impl Game {
             }
         }
     }
-    pub(super) fn attack(&self, actor: i32, target: i32, amount: i16) -> bool {
+    pub(super) fn attack(
+        &self,
+        actor: i32,
+        target: i32,
+        amount: i16,
+        weapon: WeaponImpact,
+    ) -> bool {
         if self.creative || actor == target || amount == 0 {
             return false;
         }
@@ -497,14 +506,15 @@ impl Game {
         {
             return false;
         }
-        b.hits
-            .try_send(Hit {
-                amount,
-                source: a.pose.pos,
-                impulse: None,
-                weapon: Default::default(),
-            })
-            .is_ok()
+        let mut hit = Hit {
+            amount,
+            source: a.pose.pos,
+            impulse: None,
+            weapon,
+        };
+        let [x, y, z] = hit.velocity(b.pose);
+        hit.impulse = Some([x * 0.546, (y - 0.08) * 0.98, z * 0.546]);
+        b.hits.try_send(hit).is_ok()
     }
 }
 
@@ -583,15 +593,5 @@ impl Game {
         }
         *state = next;
         Ok((spawn, view, out))
-    }
-}
-
-pub(super) fn melee_damage(held: i16) -> i16 {
-    match held {
-        268 | 283 => 4,
-        272 => 5,
-        267 => 6,
-        276 => 7,
-        _ => 1,
     }
 }

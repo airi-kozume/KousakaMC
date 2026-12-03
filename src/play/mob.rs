@@ -161,17 +161,14 @@ pub(super) async fn attack(
     pose: Pose,
     name: &str,
     id: i32,
-    amount: i16,
+    strike: super::MeleeStrike,
 ) -> Result<bool> {
-    if amount == 0 {
-        return Ok(false);
-    }
     let world = game.world.clone();
     let events = game.events.clone();
     let name = name.to_owned();
     tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
-        if let Some((key, out)) = w.hurt_mob(id, pose, &name, amount)? {
+        if let Some((key, out)) = w.hurt_mob(id, pose, &name, strike)? {
             let _ = events.send(Event {
                 exclude: None,
                 only: None,

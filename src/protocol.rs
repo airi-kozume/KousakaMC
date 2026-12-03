@@ -61,6 +61,13 @@ pub async fn send(w: &mut (impl AsyncWrite + Unpin), packet: &[u8]) -> Result<()
     Ok(())
 }
 
+pub(crate) fn animation(entity: i32, action: u8) -> Vec<u8> {
+    let mut out = vec![0x12];
+    out.extend(entity.to_be_bytes());
+    out.push(action);
+    out
+}
+
 pub(crate) fn flags_packet(actor: i32, flags: u8) -> Vec<u8> {
     let mut packet = vec![0x28];
     packet.extend(actor.to_be_bytes());

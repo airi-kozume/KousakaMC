@@ -1,6 +1,8 @@
 mod action;
 mod bed;
 mod life;
+mod melee;
+pub(crate) use melee::MeleeStrike;
 mod potion;
 use action::{Action, action};
 pub use life::Life;
@@ -1068,6 +1070,9 @@ async fn play_loop(
                     let fresh = ignite && inventory.life.fire<=0;
                     if ignite {inventory.life.fire=inventory.life.fire.max(hit.weapon.fire);}
                     let mut packet=survival.damage(game,id,name,*pose,inventory,hit.amount).await?;
+                    if !packet.is_empty() && hit.weapon.magic {
+                        let effect=crate::protocol::animation(id,7);game.player_event(id,effect.clone());packet.extend(effect);
+                    }
                     if fresh && inventory.life.health>0 && let Some(flags)=game.set_flag(id,1,true){packet.extend(flags);}
                     if !packet.is_empty() && inventory.life.health>0 {
                         let velocity=hit.velocity(*pose);
@@ -1230,10 +1235,7 @@ async fn play_loop(
                 }
             }
             Action::Attack(target) => {
-                let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
-                let amount = (life::melee_damage(held) + 3 * inventory.potency(5)
-                    - 2 * inventory.potency(18))
-                .max(0);
+                let strike = MeleeStrike::from_hand(inventory, selected, *pose);
                 let hit = if target < 0 {
                     let state = game.clone();
                     let pos = pose.pos;
@@ -1249,9 +1251,14 @@ async fn play_loop(
                     .await??;
                     false
                 } else if target >= (1 << 30) {
-                    mob::attack(game, *pose, name, target, amount).await?
+                    mob::attack(game, *pose, name, target, strike).await?
                 } else {
-                    game.attack(id, target, amount)
+                    game.attack(
+                        id,
+                        target,
+                        strike.damage_against(0)?,
+                        strike.impact_against(0),
+                    )
                 };
                 if hit && !game.creative {
                     if crate::world::wear_in_combat(&mut inventory.slots[selected]) {

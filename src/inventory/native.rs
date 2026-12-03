@@ -23,27 +23,27 @@ impl Item {
         Ok(Some(tag))
     }
     pub(crate) fn enchantment(&self, id: i16) -> i16 {
+        self.enchantment_levels([id])[0]
+    }
+    pub(crate) fn enchantment_levels<const N: usize>(&self, ids: [i16; N]) -> [i16; N] {
+        let mut levels = [0; N];
         let Ok(Some(Value::Compound(tag))) = self.unpack_tag() else {
-            return 0;
+            return levels;
         };
         let Some(Value::List(entries)) = tag.get("ench") else {
-            return 0;
+            return levels;
         };
-        entries
-            .iter()
-            .find_map(|entry| {
-                let Value::Compound(row) = entry else {
-                    return None;
-                };
-                if row.get("id") != Some(&Value::Short(id)) {
-                    return None;
-                }
-                match row.get("lvl") {
-                    Some(Value::Short(lvl)) => Some((*lvl).clamp(0, 255)),
-                    _ => None,
-                }
-            })
-            .unwrap_or(0)
+        for entry in entries {
+            if let Value::Compound(row) = entry
+                && let (Some(Value::Short(id)), Some(Value::Short(lvl))) =
+                    (row.get("id"), row.get("lvl"))
+                && let Some(index) = ids.iter().position(|key| key == id)
+                && levels[index] == 0
+            {
+                levels[index] = (*lvl).clamp(0, 255);
+            }
+        }
+        levels
     }
     pub fn matches(&self, other: &Self) -> bool {
         self.count == other.count && self.compatible(other)

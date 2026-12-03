@@ -163,9 +163,7 @@ impl Game {
             a.pose = next;
             a.moved = true;
             drop(avatars);
-            let mut packet = vec![0x12];
-            packet.extend(id.to_be_bytes());
-            packet.push(3);
+            let mut packet = crate::protocol::animation(id, 3);
             game.player_event(id, packet.clone());
             packet.extend(next.correction());
             Ok(Some((next, intact.then_some(bed.head), packet)))

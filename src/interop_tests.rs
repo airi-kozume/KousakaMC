@@ -100,6 +100,7 @@ mod courtyard;
 mod dimensions;
 mod dragon;
 mod enchanted_bows;
+mod enchanted_melee;
 mod enchanted_tools;
 mod enchanting;
 mod encounters;
