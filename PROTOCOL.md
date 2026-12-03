@@ -100,3 +100,7 @@ Login 01 carries the saved dimension as an i32. Entering the End switches worlds
 A crystal uses object spawn 17 with type 51, its fixed-point position and object data zero. The original server sent the explosion at the crystal’s precise coordinates with strength 6 and destroyed the entity with 1D. [Pillar and crystal evidence](COMPATIBILITY.md#end-pillars-and-crystals)
 
 The dragon uses mob type 63 and integer metadata field 16 for boss health. Reserve the next seven entity IDs for the client’s multipart dragon. In period-server sword trials child ID +1 took full damage, while hits on +2, +3, +4, +6 and +7 gave reduced damage from the sampled position. Two original peers saw the ten-second death ascent and the exit blocks at the dragon’s death coordinates. [Dragon observations](COMPATIBILITY.md#the-ender-dragon-and-exit-fountain)
+
+## Experience
+
+Spawn experience orb 1A carries an entity ID, three fixed-point i32 coordinates and a signed short value. Collect 16 identifies the orb and its collector. Experience 2B carries a float level fraction, a short level and a short total. Native player saves use full integer totals and levels. Original observers recorded values 617, 307, 73 and 3 in each 1,000-point dragon wave, followed at the end by four 2,477s, a 73, a 17 and two ones. [Gameplay and genuine HUD](COMPATIBILITY.md#experience-orbs-levels-and-the-dragon-reward)

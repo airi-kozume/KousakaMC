@@ -10,6 +10,7 @@ mod furnace;
 mod ground;
 pub use furnace::{fuel, smelt};
 use ground::GroundItem;
+pub(crate) use ground::experience::Experience;
 mod interaction;
 mod light;
 mod mining;

@@ -1,4 +1,5 @@
 //! Numeric protocol entities backed by native Item entries in the chunk Entities list.
+pub(super) mod experience;
 pub(super) mod motion;
 
 use super::{Chunk, Column, Coord, Tags, View, World};
@@ -10,10 +11,15 @@ use anyhow::{Result, ensure};
 use fastnbt::Value;
 
 #[derive(Clone)]
+enum Payload {
+    Stack(Item),
+    Experience(i16),
+}
+#[derive(Clone)]
 pub struct GroundItem {
     pub id: i32,
     pub pos: [f64; 3],
-    pub item: Item,
+    payload: Payload,
     motion: [f64; 3],
     grounded: bool,
     index: usize,
@@ -21,19 +27,33 @@ pub struct GroundItem {
     age: i16,
 }
 impl GroundItem {
-    pub fn spawn(&self) -> Vec<u8> {
-        let mut out = vec![0x15];
-        out.extend(self.id.to_be_bytes());
-        out.extend(self.item.id.to_be_bytes());
-        out.push(self.item.count as u8);
-        out.extend(self.item.damage.to_be_bytes());
-        for n in self.pos {
-            out.extend(((n * 32.).floor() as i32).to_be_bytes());
+    pub fn count(&self) -> i8 {
+        match &self.payload {
+            Payload::Stack(item) => item.count,
+            Payload::Experience(_) => 1,
         }
-        out.extend(
-            self.motion
-                .map(|n| (n * 128.).clamp(-128., 127.) as i8 as u8),
-        );
+    }
+    pub fn is_orb(&self) -> bool {
+        matches!(self.payload, Payload::Experience(_))
+    }
+    pub fn spawn(&self) -> Vec<u8> {
+        let mut out = vec![if self.is_orb() { 0x1a } else { 0x15 }];
+        out.extend(self.id.to_be_bytes());
+        if let Payload::Stack(item) = &self.payload {
+            out.extend(item.id.to_be_bytes());
+            out.push(item.count as u8);
+            out.extend(item.damage.to_be_bytes());
+        }
+        for n in self.fixed() {
+            out.extend(n.to_be_bytes());
+        }
+        match self.payload {
+            Payload::Stack(_) => out.extend(
+                self.motion
+                    .map(|n| (n * 128.).clamp(-128., 127.) as i8 as u8),
+            ),
+            Payload::Experience(v) => out.extend(v.to_be_bytes()),
+        }
         out
     }
     pub fn column(&self) -> Coord {
@@ -57,13 +77,27 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
     let Value::Compound(t) = value else {
         return Ok(None);
     };
-    if !matches!(t.get("id"),Some(Value::String(id)) if id=="Item") {
-        return Ok(None);
-    }
-    let Some(Value::List(coords)) = t.get("Pos") else {
-        return Ok(None);
+    let payload = match t.get("id") {
+        Some(Value::String(name)) if name == "XPOrb" => {
+            let Some(v) = t
+                .get("Value")
+                .and_then(Value::as_i64)
+                .and_then(|v| i16::try_from(v).ok())
+                .filter(|v| *v > 0)
+            else {
+                return Ok(None);
+            };
+            Payload::Experience(v)
+        }
+        Some(Value::String(name)) if name == "Item" => {
+            let Some(Value::Compound(stack)) = t.get("Item") else {
+                return Ok(None);
+            };
+            Payload::Stack(Item::from_stack(stack)?)
+        }
+        _ => return Ok(None),
     };
-    let Some(Value::Compound(stack)) = t.get("Item") else {
+    let Some(Value::List(coords)) = t.get("Pos") else {
         return Ok(None);
     };
     let [Value::Double(x), Value::Double(y), Value::Double(z)] = coords.as_slice() else {
@@ -99,7 +133,7 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         pos: [*x, *y, *z],
         motion,
         grounded: t.get("OnGround").and_then(Value::as_i64) == Some(1),
-        item: Item::from_stack(stack)?,
+        payload,
         delay,
         age: t
             .get("Age")
@@ -190,7 +224,7 @@ impl World {
             id,
             index,
             pos,
-            item,
+            payload: Payload::Stack(item),
             delay,
             age: 0,
             motion,
@@ -204,7 +238,7 @@ impl World {
         inv: &PlayerState,
         item: Item,
     ) -> Result<()> {
-        self.drop_stacks(pose, Some((name, inv)), vec![item], true)
+        self.drop_stacks(pose, Some((name, inv)), vec![item], true, 0)
     }
     pub fn release_grid(&mut self, pose: &Pose, name: &str, inv: &mut PlayerState) -> Result<()> {
         if inv.bench.iter().all(Option::is_none) {
@@ -212,7 +246,7 @@ impl World {
         }
         let mut edited = inv.clone();
         let items = edited.bench.iter_mut().filter_map(Option::take).collect();
-        self.drop_stacks(pose, Some((name, &edited)), items, true)?;
+        self.drop_stacks(pose, Some((name, &edited)), items, true, 0)?;
         *inv = edited;
         Ok(())
     }
@@ -226,12 +260,14 @@ impl World {
         items.extend(next.bench.iter_mut().filter_map(Option::take));
         items.extend(next.cursor.take());
         next.update_result();
-        self.drop_stacks(pose, Some((name, &next)), items, false)?;
+        let xp = next.life.xp.level.saturating_mul(7).min(100);
+        next.life.xp = Default::default();
+        self.drop_stacks(pose, Some((name, &next)), items, false, xp)?;
         *state = next;
         Ok(())
     }
     pub fn give_item(&mut self, pose: &Pose, item: Item) -> Result<()> {
-        self.drop_stacks(pose, None, vec![item], true)
+        self.drop_stacks(pose, None, vec![item], true, 0)
     }
     fn drop_stacks(
         &mut self,
@@ -239,6 +275,7 @@ impl World {
         player: Option<(&str, &PlayerState)>,
         items: Vec<Item>,
         thrown: bool,
+        experience: i32,
     ) -> Result<()> {
         let [x, y, z] = pose.pos;
         let pos = [x, y + if thrown { 1.32 } else { 0.25 }, z];
@@ -258,12 +295,21 @@ impl World {
                 motion,
             ));
         }
+        let mut orbs = vec![];
+        for value in experience::split(experience) {
+            let motion = experience::release_motion()?;
+            let index = chunk.level.append_orb(pos, value, motion)?;
+            orbs.push((index, value, motion));
+        }
         let record = match player {
             Some((name, inv)) => Some((name, Self::player_bytes(pose, inv)?)),
             None => None,
         };
         self.save_transaction([&chunk], record)?;
         self.columns.insert(key, chunk);
+        for (index, value, motion) in orbs {
+            self.register_orb(index, pos, value, motion);
+        }
         for (index, item, motion) in inserted {
             self.register_drop(key, index, pos, item, 40, motion);
         }
@@ -347,13 +393,21 @@ impl World {
             return Ok(false);
         };
         let mut edited = inv.clone();
-        let count = edited.collect(&ground.item);
-        if count == 0 {
-            return Ok(false);
-        }
+        let left = match &ground.payload {
+            Payload::Stack(item) => {
+                let count = edited.collect(item);
+                if count == 0 {
+                    return Ok(false);
+                }
+                item.count - count
+            }
+            Payload::Experience(value) => {
+                edited.life.xp.add(*value);
+                0
+            }
+        };
         let mut chunk: Chunk = self.columns[&key].clone();
         let entities = chunk.level.entities()?;
-        let left = ground.item.count - count;
         if left == 0 {
             entities.remove(ground.index);
         } else if let Value::Compound(tag) = &mut entities[ground.index] {
@@ -370,13 +424,13 @@ impl World {
             for i in items.iter_mut().filter(|i| i.index > ground.index) {
                 i.index -= 1;
             }
-        } else {
-            items
-                .iter_mut()
-                .find(|i| i.id == ground.id)
-                .unwrap()
-                .item
-                .count = left;
+        } else if let Payload::Stack(stack) = &mut items
+            .iter_mut()
+            .find(|i| i.id == ground.id)
+            .unwrap()
+            .payload
+        {
+            stack.count = left;
         }
         if items.is_empty() {
             self.ground.remove(&key);

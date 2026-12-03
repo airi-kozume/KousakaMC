@@ -8,6 +8,8 @@ use tokio::time::Instant;
 #[derive(Clone, Copy, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Life {
+    #[serde(flatten)]
+    pub(crate) xp: crate::world::Experience,
     #[serde(rename = "Health")]
     pub health: i16,
     #[serde(rename = "Fire")]
@@ -26,6 +28,7 @@ pub struct Life {
 impl Default for Life {
     fn default() -> Self {
         Self {
+            xp: Default::default(),
             health: 20,
             fire: 0,
             air: 300,
@@ -39,7 +42,10 @@ impl Default for Life {
 impl Life {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            (-19..=300).contains(&self.air)
+            self.xp.level >= 0
+                && self.xp.total >= 0
+                && (0.0..1.0).contains(&self.xp.progress)
+                && (-19..=300).contains(&self.air)
                 && (0..=20).contains(&self.health)
                 && (0..=20).contains(&self.food)
                 && (0.0..=20.0).contains(&self.saturation)
@@ -490,6 +496,7 @@ impl Game {
         out.extend(next.packets());
         out.extend(next.cursor_packet());
         out.extend(next.life.packet());
+        out.extend(next.life.xp.packet());
         out.extend(chunks);
         let mut remove = vec![0x1d];
         remove.extend(actor.to_be_bytes());

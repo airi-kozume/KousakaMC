@@ -126,7 +126,6 @@ async fn two_fliers_fight_the_generated_dragon_restart_during_its_ascent_and_exi
 
 #[tokio::test]
 async fn two_players_watch_an_injured_dragon_heal_and_break_its_crystal() -> Result<()> {
-    use fastnbt::Value;
     timeout(Duration::from_secs(30), async {
         let dir = tempfile::tempdir()?;
         explorers(
@@ -141,37 +140,8 @@ async fn two_players_watch_an_injured_dragon_heal_and_break_its_crystal() -> Res
             end.fixture_blocks(&[(crate::world::BlockPos { x: 2, y: 74, z: 3 }, 20, 0)])?;
         }
         // Stage a wounded native dragon in its own generated column on this disposable save.
-        let f = std::fs::OpenOptions::new()
-            .read(true)
-            .write(true)
-            .open(dir.path().join("DIM1/region/r.0.0.mca"))?;
-        let mut reg = fastanvil::Region::from_stream(f)?;
-        let mut n: Value = fastnbt::from_bytes(&reg.read_chunk(0, 0)?.unwrap())?;
-        let Value::Compound(root) = &mut n else {
-            unreachable!()
-        };
-        let Some(Value::Compound(level)) = root.get_mut("Level") else {
-            unreachable!()
-        };
-        let Some(Value::List(es)) = level.get_mut("Entities") else {
-            unreachable!()
-        };
-        let t = es
-            .iter_mut()
-            .find_map(|e| match e {
-                Value::Compound(t) if t.get("id") == Some(&Value::String("EnderDragon".into())) => {
-                    Some(t)
-                }
-                _ => None,
-            })
-            .unwrap();
-        t.insert("Health".into(), Value::Short(150));
-        t.insert(
-            "Pos".into(),
-            Value::List([0.5, 90., 15.5].map(Value::Double).to_vec()),
-        );
-        reg.write_chunk(0, 0, &fastnbt::to_bytes(&n)?)?;
-        drop(reg);
+        stage_boss(dir.path(), [0.5, 90., 15.5], 150, 0)?;
+
         let game = Running::settings(dir.path(), &[], Some(Mode::Creative), 3, false).await?;
         let mut a = Peer::join_dimension(game.addr, "Breaker", "default", 1).await?;
         let mut b = Peer::join_dimension(game.addr, "Watcher", "default", 1).await?;
@@ -197,6 +167,123 @@ async fn two_players_watch_an_injured_dragon_heal_and_break_its_crystal() -> Res
                 .await?;
         }
         game.stop().await
+    })
+    .await?
+}
+
+fn stage_boss(dir: &Path, pos: [f64; 3], hp: i16, age: i16) -> Result<()> {
+    use fastnbt::Value;
+    let f = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(dir.join("DIM1/region/r.0.0.mca"))?;
+    let mut reg = fastanvil::Region::from_stream(f)?;
+    let mut n: Value = fastnbt::from_bytes(&reg.read_chunk(0, 0)?.unwrap())?;
+    let Value::Compound(root) = &mut n else {
+        unreachable!()
+    };
+    let Some(Value::Compound(level)) = root.get_mut("Level") else {
+        unreachable!()
+    };
+    let Some(Value::List(entities)) = level.get_mut("Entities") else {
+        unreachable!()
+    };
+    let tag = entities
+        .iter_mut()
+        .find_map(|v| match v {
+            Value::Compound(t) if t.get("id") == Some(&Value::String("EnderDragon".into())) => {
+                Some(t)
+            }
+            _ => None,
+        })
+        .unwrap();
+    tag.insert("Pos".into(), Value::List(pos.map(Value::Double).to_vec()));
+    tag.insert("Health".into(), Value::Short(hp));
+    tag.insert("DeathTime".into(), Value::Short(age));
+    reg.write_chunk(0, 0, &fastnbt::to_bytes(&n)?)?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn restart_during_dragon_xp_payout_then_share_the_reward() -> Result<()> {
+    timeout(Duration::from_secs(55), async {
+        let dir = tempfile::tempdir()?;
+        explorers(
+            dir.path(),
+            [
+                ("collector", [23.5, 82., 8.5]),
+                ("witness", [24.5, 82., 8.5]),
+            ],
+        )?;
+        {
+            let mut end = World::open_end(dir.path(), Some(Mode::Creative))?;
+            end.fixture_blocks(&[(crate::world::BlockPos { x: 2, y: 74, z: 3 }, 20, 0)])?;
+        }
+        stage_boss(dir.path(), [8.5, 80., 8.5], 0, 147)?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Collector", "default", 1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Witness", "default", 1).await?;
+        for p in [&mut a, &mut b] {
+            while p.orbs.len() < 4 {
+                p.packet(0x1a).await?;
+                p.read_orb().await?;
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Collector", "default", 1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Witness", "default", 1).await?;
+        for p in [&mut a, &mut b] {
+            while p.orbs.len() < 48 {
+                p.packet(0x1a).await?;
+                p.read_orb().await?;
+            }
+            p.fence().await?;
+            assert_eq!(p.orbs.len(), 48);
+            assert_eq!(
+                p.orbs.values().map(|(_, v)| i32::from(*v)).sum::<i32>(),
+                20000
+            );
+        }
+        assert_eq!(
+            a.orbs.keys().collect::<std::collections::HashSet<_>>(),
+            b.orbs.keys().collect()
+        );
+        for (p, dx) in [(&mut a, 3.), (&mut b, -3.)] {
+            fly_to(p, [8.5 + dx, 66.5, 8.5]).await?;
+            p.packet(0x2b).await?;
+            p.read_xp().await?;
+            assert!(p.experience.unwrap().2 > 0);
+        }
+        game.stop().await?;
+        let root = World::open(dir.path())?;
+        let total = ["collector", "witness"]
+            .iter()
+            .map(|n| root.player(n).unwrap().unwrap().1.life.xp.total)
+            .sum::<i32>();
+        assert!(total > 0 && total <= 20000);
+        let mut remaining = 0;
+        for file in std::fs::read_dir(dir.path().join("DIM1/region"))? {
+            let mut region = fastanvil::Region::from_stream(std::fs::File::open(file?.path())?)?;
+            for chunk in region.iter() {
+                let chunk = chunk?;
+                let val: fastnbt::Value = fastnbt::from_bytes(&chunk.data)?;
+                if let fastnbt::Value::Compound(r) = val
+                    && let Some(fastnbt::Value::Compound(l)) = r.get("Level")
+                    && let Some(fastnbt::Value::List(entities)) = l.get("Entities")
+                {
+                    for e in entities {
+                        if let fastnbt::Value::Compound(t) = e
+                            && matches!(t.get("id"),Some(fastnbt::Value::String(s)) if s=="XPOrb")
+                        {
+                            remaining += t["Value"].as_i64().unwrap();
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(i64::from(total) + remaining, 20000);
+        Ok(())
     })
     .await?
 }

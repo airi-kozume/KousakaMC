@@ -98,6 +98,7 @@ mod courtyard;
 mod dimensions;
 mod dragon;
 mod encounters;
+mod experience;
 mod items;
 mod morning;
 mod orchard;

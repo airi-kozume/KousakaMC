@@ -278,7 +278,7 @@ impl Game {
         publish("Fire", world.revision, fires);
         let fluids = world.fluid_ticks(ticks);
         publish("Fluid", world.revision, fluids);
-        if let Err(e) = world.move_drops(ticks.max(0) as u32) {
+        if let Err(e) = world.move_drops(ticks.max(0) as u32, &positions) {
             eprintln!("Item motion: {e}");
         }
         if !positions.is_empty() {
@@ -784,6 +784,9 @@ pub async fn run(
             init.extend(chunks);
             init.extend(pose.correction());
             init.extend(inventory.packets());
+            if inventory.life.xp.total > 0 || transferred {
+                init.extend(inventory.life.xp.packet());
+            }
             if inventory.cursor.is_some() {
                 init.extend(inventory.cursor_packet());
             }

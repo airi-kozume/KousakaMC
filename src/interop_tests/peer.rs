@@ -53,6 +53,8 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) orbs: HashMap<i32, ([i32; 3], i16)>,
+    pub(super) experience: Option<(f32, i16, i16)>,
     pub(super) blasts: Vec<Blast>,
     pub(super) cages: HashMap<[i32; 3], i32>,
     pub(super) effects: Vec<(i32, [i32; 3])>,
@@ -182,6 +184,8 @@ impl Peer {
         }
         let mut peer = Self {
             objects: vec![],
+            experience: None,
+            orbs: HashMap::new(),
             blasts: vec![],
             cages,
             effects: vec![],
@@ -339,6 +343,8 @@ impl Peer {
                     self.pigs.push(pig);
                 }
                 0x1d => self.removed.push(self.socket.read_i32().await?),
+                0x1a => self.read_orb().await?,
+                0x2b => self.read_xp().await?,
                 0x17 => self.read_object().await?,
                 0x28 => self.update_fields().await?,
                 0x3c => self.read_blast().await?,
@@ -815,6 +821,25 @@ impl Peer {
         }
         Ok(())
     }
+    pub(super) async fn read_orb(&mut self) -> Result<()> {
+        let id = self.socket.read_i32().await?;
+        let pos = [
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+            self.socket.read_i32().await?,
+        ];
+        self.orbs.insert(id, (pos, self.socket.read_i16().await?));
+        self.movement.insert(id, pos);
+        Ok(())
+    }
+    pub(super) async fn read_xp(&mut self) -> Result<()> {
+        self.experience = Some((
+            self.socket.read_f32().await?,
+            self.socket.read_i16().await?,
+            self.socket.read_i16().await?,
+        ));
+        Ok(())
+    }
     pub(super) async fn read_object(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;
         let kind = self.socket.read_u8().await?;
@@ -1090,6 +1115,7 @@ impl Peer {
         self.cages.clear();
         self.movement.clear();
         self.objects.clear();
+        self.orbs.clear();
         self.pigs.clear();
         self.drops.clear();
         self.fields.clear();

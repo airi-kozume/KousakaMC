@@ -65,6 +65,7 @@ class ReferencePlayer:
         self.object_times = {}
         self.explosions = []
         self.orbs = {}
+        self.experience = []
         self.trace_entity = None
         self.hurt_motion = []
         self.movement_samples = []
@@ -135,7 +136,7 @@ class ReferencePlayer:
             self.packet_trace.append(packet)
         sizes = {5: 10, 6: 12,
                  30: 4,
-                 43: 8, 50: 9, 54: 12, 200: 5, 202: 4}
+                 50: 9, 54: 12, 200: 5, 202: 4}
         if packet==255:
             raise ConnectionError(self.text())
         if packet in sizes:
@@ -195,6 +196,8 @@ class ReferencePlayer:
             self.objects[eid] = kind, owner, (x, y, z), velocity
             self.entity_positions[eid] = (x, y, z)
             self.object_times[eid] = time.monotonic()
+        elif packet == 43:
+            self.experience.append(self.unpack(">fhh"))
         elif packet == 26:
             eid, x, y, z, value = self.unpack(">iiiih")
             self.orbs[eid] = ((x,y,z), value)
@@ -1551,6 +1554,30 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5)):
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
 
 
+def experience_trial(port, player):
+    """The copied fixture contains 25 one-point and 25 37-point native orbs."""
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        for peer in (player,observer):
+            peer.wait(lambda: peer.position is not None)
+        player.send(bytes([3]) + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        player.wait(lambda: player.experience and player.experience[-1][2] == 950, seconds=20)
+        observer.wait(lambda: len(observer.taken) == 50)
+        progress, level, total = player.experience[-1]
+        assert (level, total) == (21,950) and abs(progress-.9125) < .0001
+        assert any(level==1 and total==7 for _,level,total in player.experience)
+        initial = set(observer.orbs)
+        player.send(bytes([3]) + string("/kill"))
+        player.wait(lambda: player.health and player.health[0] <= 0)
+        observer.wait(lambda: sum(v for i,(_,v) in observer.orbs.items() if i not in initial) == 100)
+        player.send(bytes([9]) + struct.pack(">ibbH",0,1,0,256) + string("flat"))
+        player.wait(lambda: player.respawns and player.experience[-1] == (0.,0,0))
+        print("50 collected orbs, 950 XP at level 21, death released 100, respawn reset XP", flush=True)
+    finally:
+        observer.close()
+
+
 def end_trial(port, player, trial, center):
     observer = ReferencePlayer(port, "Watcher")
     try:
@@ -1847,6 +1874,7 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
@@ -1879,10 +1907,12 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end, world / "world")
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience, world / "world")
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
+        if options.experience:
+            stage_visitors(world / "world", tuple(options.cage), offsets=(.5,14.5))
         if options.end:
             x, y, z = options.cage
             if options.end_trial == "enter":
@@ -1914,7 +1944,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.end:
+                    if options.experience:
+                        experience_trial(port,player)
+                    elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))
                     elif options.eyes:
                         eye_trial(port, player)

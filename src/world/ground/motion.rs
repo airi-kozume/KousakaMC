@@ -107,7 +107,7 @@ impl World {
         Ok(allowed)
     }
 
-    pub fn move_drops(&mut self, ticks: u32) -> Result<()> {
+    pub fn move_drops(&mut self, ticks: u32, players: &[crate::world::MobPlayer]) -> Result<()> {
         if self.ground.is_empty() || ticks == 0 {
             return Ok(());
         }
@@ -129,7 +129,29 @@ impl World {
             self.load(key)?;
             let mut next = original.clone();
             for _ in 0..ticks.min(20) {
-                next.motion[1] = (next.motion[1] - 0.04).max(-3.9);
+                if next.is_orb() {
+                    let nearest = players
+                        .iter()
+                        .map(|p| {
+                            let delta = [
+                                p.pos[0] - next.pos[0],
+                                p.pos[1] + 0.8 - next.pos[1],
+                                p.pos[2] - next.pos[2],
+                            ];
+                            let d = delta[0].hypot(delta[1]).hypot(delta[2]);
+                            (d, delta)
+                        })
+                        .filter(|(d, _)| *d > 0.001 && *d < 8.)
+                        .min_by(|a, b| a.0.total_cmp(&b.0));
+                    if let Some((d, delta)) = nearest {
+                        let force = 0.1 * (1. - d / 8.).powi(2) / d;
+                        for (v, delta) in next.motion.iter_mut().zip(delta) {
+                            *v += delta * force;
+                        }
+                    }
+                }
+                next.motion[1] =
+                    (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
                 for axis in [1, 0, 2] {
                     let v = next.motion[axis];
                     let traveled = self.clip_entity(next.pos, [HALF; 3], axis, v)?;

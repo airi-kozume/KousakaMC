@@ -123,6 +123,28 @@ impl World {
         events: &mut MobEvents,
     ) -> Result<()> {
         let key = combat::column(mob.pos);
+        let previous = tag.get("DeathTime").and_then(Value::as_i64).unwrap_or(0);
+        let mut effects = Effects::default();
+        for wave in (155..=200)
+            .step_by(5)
+            .filter(|&wave| previous < wave && wave <= age)
+        {
+            let mut pos = mob.pos;
+            pos[1] += (wave - previous - 1).max(0) as f64 * 0.1;
+            effects.orbs.extend(
+                crate::world::ground::experience::split(1000)
+                    .into_iter()
+                    .map(|value| (pos, value)),
+            );
+            if wave == 200 {
+                pos[1] += 0.1;
+                effects.orbs.extend(
+                    crate::world::ground::experience::split(10000)
+                        .into_iter()
+                        .map(|value| (pos, value)),
+                );
+            }
+        }
         if age < 200 {
             let mut pos = mob.pos;
             pos[1] = (pos[1] + 0.1 * f64::from(ticks)).min(254.);
@@ -133,7 +155,13 @@ impl World {
                 "Rotation".into(),
                 Value::List(vec![Value::Float(yaw), Value::Float(0.)]),
             );
-            return self.store_moved_mob(key, index, key, tag);
+            if effects.orbs.is_empty() {
+                return self.store_moved_mob(key, index, key, tag);
+            }
+            // Commit the paid wave and its animation tick together so a restart cannot pay it twice.
+            effects.replace_entity = Some((key, index, tag));
+            self.commit_blocks(&[], effects)?;
+            return Ok(());
         }
         let x = mob.pos[0].floor() as i32;
         let z = mob.pos[2].floor() as i32;
@@ -176,7 +204,6 @@ impl World {
                 }
             }
         }
-        let mut effects = Effects::default();
         effects.remove_entity = Some((key, index));
         let updates = self.commit_blocks(&changes, effects)?;
         self.reacting_mobs.remove(&mob.id);

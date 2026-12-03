@@ -71,10 +71,18 @@ impl GroundView {
             let mut packet = Vec::new();
             let mut changed = false;
             let mut seen = HashMap::new();
+            let mut collected_xp = false;
             for item in w.visible_drops(&view) {
                 let old = previous.get(&item.id);
-                if old.is_some() && w.pickup(&item, &pose, &key, &mut inv)? {
+                if old.is_some()
+                    && (!item.is_orb() || !collected_xp)
+                    && w.pickup(&item, &pose, &key, &mut inv)?
+                {
                     changed = true;
+                    if item.is_orb() {
+                        collected_xp = true;
+                        packet.extend(inv.life.xp.packet());
+                    }
                     w.revision += 1;
                     let mut collect = vec![0x16];
                     collect.extend(item.id.to_be_bytes());
@@ -88,7 +96,7 @@ impl GroundView {
                     packet.extend(collect);
                     continue;
                 }
-                if old.map(|v| v.0) != Some(item.item.count) {
+                if old.map(|v| v.0) != Some(item.count()) {
                     if old.is_some() {
                         packet.push(0x1d);
                         packet.extend(item.id.to_be_bytes());
@@ -97,7 +105,7 @@ impl GroundView {
                 } else if old.map(|v| v.1) != Some(item.fixed()) {
                     packet.extend(item.movement());
                 }
-                seen.insert(item.id, (item.item.count, item.fixed()));
+                seen.insert(item.id, (item.count(), item.fixed()));
             }
             for &id in previous.keys().filter(|id| !seen.contains_key(id)) {
                 packet.push(0x1d);

@@ -277,7 +277,7 @@ async fn build_both_golems_then_watch_them_defend_against_a_zombie() -> Result<(
 }
 
 /// Seed only the initial native Entities list in this test's disposable Anvil file.
-fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result<()> {
+pub(super) fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result<()> {
     use fastnbt::Value;
     let world = crate::world::World::open_mode(dir, Some(crate::config::Mode::Creative))?;
     drop(world);
@@ -297,7 +297,11 @@ fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result<()> {
     region.write_chunk(0, 0, &fastnbt::to_bytes(&root)?)?;
     Ok(())
 }
-fn native_mob(name: &str, pos: [f64; 3], fields: &[(&str, fastnbt::Value)]) -> fastnbt::Value {
+pub(super) fn native_mob(
+    name: &str,
+    pos: [f64; 3],
+    fields: &[(&str, fastnbt::Value)],
+) -> fastnbt::Value {
     use fastnbt::Value;
     let mut t = std::collections::HashMap::from([
         ("id".into(), Value::String(name.into())),

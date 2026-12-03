@@ -41,6 +41,8 @@ pub(super) struct Effects<'a> {
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
     pub(super) remove_entity: Option<(Coord, usize)>,
+    pub(super) replace_entity: Option<(Coord, usize, Tags)>,
+    pub(super) orbs: Vec<([f64; 3], i16)>,
     new_mob: Option<(Coord, Tags)>,
     tile: Option<(BlockPos, Tags)>,
     pub(super) drops: Vec<(BlockPos, Item)>,
@@ -555,6 +557,27 @@ impl World {
             chunk.level.entities()?.remove(index);
             staged.insert(key, chunk);
         }
+        if let Some((key, index, tag)) = effects.replace_entity {
+            staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone())
+                .level
+                .entities()?[index] = fastnbt::Value::Compound(tag);
+        }
+        let mut orbs = Vec::new();
+        for (pos, value) in effects.orbs {
+            let key = (
+                (pos[0].floor() as i32).div_euclid(16),
+                (pos[2].floor() as i32).div_euclid(16),
+            );
+            let motion = super::ground::experience::release_motion()?;
+            let index = staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone())
+                .level
+                .append_orb(pos, value, motion)?;
+            orbs.push((index, pos, value, motion));
+        }
         for p in effects.fluid_done {
             staged
                 .entry(p.column())
@@ -690,6 +713,9 @@ impl World {
         }
         if let Some((key, index)) = effects.remove_entity {
             self.entity_removed(key, index);
+        }
+        for (index, pos, value, motion) in orbs {
+            self.register_orb(index, pos, value, motion);
         }
         for (key, index, pos, item) in drops {
             self.register_drop(key, index, pos, item, 10, [0.; 3]);
