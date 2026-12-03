@@ -152,18 +152,38 @@ async fn two_range_operators_fire_projectiles_ignite_a_wall_and_collect_bottled_
         assert_eq!(totals[0], totals[1]);
         assert!((3..=11).contains(&totals[0]), "{totals:?}");
         b.dig(11, 4, 9).await?;
-        for (_, (pos, _)) in b.orbs.clone() {
-            b.travel(
-                [f64::from(pos[0]) / 32., 4., f64::from(pos[2]) / 32.],
-                false,
-            )
-            .await?;
+        // Both players have been in attraction range throughout the firing sequence.
+        // Follow the most recent position of each uncollected orb and count both inventories.
+        for _ in 0..24 {
+            a.fence().await?;
+            b.fence().await?;
+            let credited = a.experience.map_or(0, |v| v.2) + b.experience.map_or(0, |v| v.2);
+            if credited == totals[0] {
+                break;
+            }
+            if let Some(pos) = b
+                .orbs
+                .keys()
+                .find(|id| !b.removed.contains(id))
+                .and_then(|id| b.movement.get(id))
+                .copied()
+            {
+                b.travel(
+                    [f64::from(pos[0]) / 32., 4., f64::from(pos[2]) / 32.],
+                    false,
+                )
+                .await?;
+            }
+            tokio::time::sleep(Duration::from_millis(150)).await;
         }
-        while b.experience.is_none_or(|v| v.2 < totals[0]) {
-            b.packet(0x2b).await?;
-            b.read_xp().await?;
-        }
-        assert_eq!(b.experience.unwrap().2, totals[0]);
+        assert_eq!(
+            a.experience.map_or(0, |v| v.2) + b.experience.map_or(0, |v| v.2),
+            totals[0],
+            "released {:?}, first player {:?}, second player {:?}",
+            b.orbs,
+            a.experience,
+            b.experience
+        );
         game.stop().await
     })
     .await?
