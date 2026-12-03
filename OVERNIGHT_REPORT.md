@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, enchanted bows
+
+Revision `1d14266` went live at 09:18 Eastern with Power, Punch, Flame and Infinity from `3b3324a`. A genuine client exposed an arrow lodging inside a wall. After correction, the flame remained visible when the player approached, and both servers saved the arrow two position units in front of the wall. Two hunters also found cooked chicken after rejoining a hunt interrupted by a restart. [Range trials, original imports and screenshots](COMPATIBILITY.md#enchanted-bows)
+
+All 149 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. The debug suite initially caught two garden observers sampling different growth stages. The revised check requires both to receive every stage already seen by either, then verifies those stages again after restart. All three deployed worlds matched their stopped backups. The certified executables passed the Windows loopback and LAN-address probes with Ely.by enabled. The generated Survival address is **127.0.0.1:25567** from Windows or **192.168.68.68:25567** over the LAN. A genuine-client check is to shoot a Flame bow at a wall, approach it and have a second player shoot from a different angle. [Complete verification and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-bowverified/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-bowverified-Ne84HiYR)
+
 ## December 3, enchanted tools
 
 Revision `d4154d3` went live at 08:56 Eastern with the mining implementation from `38f7cdc`. Efficiency, Fortune, Silk Touch and Unbreaking now affect mining. The full suite found that an early digging finish must also send the standing block back to the digger. The original confirmed this with a log, then both players saw it break about three seconds later. A genuine client mined and collected obsidian in a 3.22-second swing with Efficiency IV. [Mining evidence](COMPATIBILITY.md#enchanted-mining-tools) · [Early-finish comparison](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-enchanted-tools/early-wood.log)
