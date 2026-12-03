@@ -4,6 +4,7 @@ Run: python3 tests/reference_gameplay.py /path/to/server.jar
 Only the temporary loopback reference instance accepts synthetic identities.
 """
 import argparse
+import contextlib
 from concurrent.futures import ThreadPoolExecutor
 import gzip
 import hashlib
@@ -1688,7 +1689,7 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
     def vector(name, kind, layout, values):
         return named(9,name,struct.pack(">Bi",kind,len(values)) + struct.pack(layout,*values))
     root = world / "players"
-    root.mkdir(exist_ok=True)
+    root.mkdir(parents=True, exist_ok=True)
     for name,offset in zip(names,offsets):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
@@ -2148,6 +2149,8 @@ def main():
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
+    mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
+                      help="survey two explorers' copy of fresh terrain near these coordinates")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
     mode.add_argument("--walk-cadence", action="store_true")
@@ -2188,6 +2191,9 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.winter_terrain:
+            x,z = options.winter_terrain
+            stage_visitors(world / "world", (x,100,z), offsets=(.5,1.5))
         if options.weather:
             import reference_weather
             if options.weather_world:
@@ -2325,7 +2331,7 @@ def main():
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.winter_terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else 1}\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
@@ -2472,6 +2478,10 @@ def main():
                         water_trial(port,player)
                     elif options.terrain_import:
                         imported_terrain(port, player)
+                    elif options.winter_terrain:
+                        from reference_winter import landscape
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            landscape(player,watcher,*options.winter_terrain)
                     elif options.terrain:
                         terrain_sample(port, player)
                     elif options.pumpkin_golems:

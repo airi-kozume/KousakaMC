@@ -60,10 +60,113 @@ def reopen(angler, watcher):
         assert player.block((10, 6, 8)) == (0, 0)
         assert player.block((11, 3, 8)) in ((8, 0), (9, 0))
         assert player.block((11, 6, 8)) == (20, 0)
-    snow = next((x, 4, z) for x in range(7, 14) for z in range(4, 9)
-                if all(p.block((x, 4, z)) == (78, 0) for p in (angler, watcher)))
-    angler.move(snow[0] + .5, 4.125, snow[2] + 1.5)
+    snow = next(
+        (x, 4, z)
+        for x in range(7, 14)
+        for z in range(4, 9)
+        if all(p.block((x, 4, z)) == (78, 0) for p in (angler, watcher))
+    )
+    angler.move(snow[0] + 0.5, 4.125, snow[2] + 1.5)
     angler.dig(snow)
     for player in (angler, watcher):
         player.expect({snow: (0, 0)})
-    print("Both original clients recovered the ice under the roof opening, liquid under glass and a snow layer they removed at",snow,flush=True)
+    print(
+        "Both original clients recovered the ice under the roof opening, liquid under glass and a snow layer they removed at",
+        snow,
+        flush=True,
+    )
+
+
+def landscape(angler, watcher, x, z):
+    """Describe the blocks above ground without consulting generator internals."""
+    from collections import defaultdict
+
+    keys = [(x // 16 + dx, z // 16 + dz) for dx in range(-2, 3) for dz in range(-2, 3)]
+
+    def arrive(player):
+        player.wait(lambda: player.position is not None, seconds=16)
+        player.wait(lambda: len(player.columns) >= 12, seconds=25)
+        player.pump(2)
+
+    with ThreadPoolExecutor(max_workers=2) as readers:
+        list(readers.map(arrive, (angler, watcher)))
+    keys = [key for key in keys if all(key in p.columns for p in (angler, watcher))]
+    assert len(keys) >= 9, (
+        angler.position,
+        watcher.position,
+        sorted(angler.columns),
+        sorted(watcher.columns),
+    )
+    count = Counter()
+    tops, soils, cover, bark, leaves, exposed, trunks = [
+        defaultdict(Counter) for _ in range(7)
+    ]
+    examples = {}
+    for key in keys:
+        mask, data = angler.columns[key]
+        assert watcher.columns[key][1][-256:] == data[-256:]
+        for cell, biome in enumerate(data[-256:]):
+            count[biome] += 1
+            if biome not in (5, 10, 11, 12, 13, 19):
+                continue
+            px, pz = key[0] * 16 + cell % 16, key[1] * 16 + cell // 16
+            ground = next(
+                (
+                    y
+                    for y in range(124, 0, -1)
+                    if angler.block((px, y, pz))[0] in (1, 2, 3, 12, 13, 24)
+                ),
+                0,
+            )
+            if not ground:
+                continue
+            tops[biome][ground] += 1
+            soils[biome][angler.block((px, ground, pz))[0]] += 1
+            cover[biome][angler.block((px, ground + 1, pz))] += 1
+            examples.setdefault(biome, (px, ground, pz))
+            sky = next(
+                y
+                for y in range(127, ground - 1, -1)
+                if angler.block((px, y, pz))[0] != 0
+            )
+            exposed[biome][angler.block((px, sky, pz))] += 1
+            tree_height = 0
+            for y in range(ground + 1, min(128, ground + 22)):
+                block, meta = angler.block((px, y, pz))
+                if block == 17:
+                    bark[biome][meta] += 1
+                    tree_height += 1
+                if block == 18:
+                    leaves[biome][meta] += 1
+            if tree_height:
+                trunks[biome][tree_height] += 1
+    print(
+        "Seed 12529 fresh landscape",
+        (x, z),
+        len(keys),
+        "shared columns, biome cell counts",
+        sorted(count.items()),
+        flush=True,
+    )
+    for biome in sorted(tops):
+        print(
+            "Cold biome",
+            biome,
+            "sample",
+            examples[biome],
+            "ground height range",
+            (min(tops[biome]), max(tops[biome])),
+            "top ground",
+            soils[biome],
+            "first block above",
+            cover[biome],
+            "sky-facing material",
+            exposed[biome],
+            "logs",
+            bark[biome],
+            "leaves",
+            leaves[biome],
+            "trunk lengths",
+            trunks[biome],
+            flush=True,
+        )
