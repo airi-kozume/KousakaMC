@@ -2008,7 +2008,7 @@ def main():
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
     mode.add_argument("--enchanted-tool", nargs=4, type=int, metavar=("TOOL","EFFECT","LEVEL","BLOCK"))
-    args.add_argument("--tool-interrupt", choices=("cancel-start","cancel-finish","switch-finish","walk-finish"))
+    args.add_argument("--tool-interrupt", choices=("cancel-start","cancel-finish","switch-finish","walk-finish","predict"))
     args.add_argument("--tool-rounds", type=int, default=1)
     args.add_argument("--enchant-import", type=Path)
     args.add_argument("--enchant-mining", action="store_true")

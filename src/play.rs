@@ -1570,6 +1570,9 @@ async fn play_loop(
                     && start.held == inventory.slots[selected]
                 {
                     if Instant::now() + Duration::from_millis(20) < start.due {
+                        if let Some((id, meta)) = game.material(p, *pose, None).await? {
+                            send(out, &p.packet(id as u8, meta)).await?;
+                        }
                         start.pending = true;
                         mining = Some(start);
                         continue;
