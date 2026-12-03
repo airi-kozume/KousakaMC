@@ -14,7 +14,7 @@ def stage_level(world, scenario):
     def number(name, value):
         return tag(3, name, struct.pack(">i", value))
 
-    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire")
+    rain = scenario in ("rain", "sleep", "storm", "nether-rain", "exposure", "slab", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "cow-fire")
     fields = [
         number("version", 19133), number("GameType", 1), number("SpawnX", 8),
         number("SpawnY", 4), number("SpawnZ", 8), number("generatorVersion", 0),
@@ -96,6 +96,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario == "cow-fire":
+            from reference_mob_fire import run
+            run(actor, watcher, roof)
+            return
         if scenario == "storm-fire":
             from reference_lightning import watch
             for peer in (actor, watcher):

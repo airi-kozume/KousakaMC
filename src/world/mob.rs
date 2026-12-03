@@ -757,16 +757,22 @@ impl World {
             };
             let in_water = matches!(self.block(feet).0, 8 | 9);
             let wet = in_water || self.rained_on(feet);
+            let vulnerable_to_fire = mob.potency(12) == 0 && !matches!(mob.kind, 56 | 57 | 61 | 62);
+            let flame = vulnerable_to_fire && self.mob_in_flame(&mob);
             let sunny = matches!(mob.kind, 51 | 54) && !wet && self.in_sun(&mob, day);
             let fire = if wet {
                 -1
-            } else if sunny {
+            } else if sunny || flame {
                 160
             } else {
                 (old_fire - dt).max(-1)
             };
-            let burn = if fire > 0 { old_burn + dt } else { 0 };
-            let burning_damage = burn / 20;
+            let burn = if fire > 0 && !flame { old_burn + dt } else { 0 };
+            let burning_damage = if flame {
+                i64::from(hurt <= timer_ticks)
+            } else {
+                burn / 20
+            };
             if fire != old_fire || old_burn != burn % 20 {
                 t.insert("Fire".into(), Value::Short(fire as i16));
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
@@ -965,8 +971,7 @@ impl World {
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
             }
-            if burning_damage > 0 && mob.potency(12) == 0 && !matches!(mob.kind, 56 | 57 | 61 | 62)
-            {
+            if burning_damage > 0 && vulnerable_to_fire {
                 strikes.push((mob.id, burning_damage.min(20) as i16));
             }
         }

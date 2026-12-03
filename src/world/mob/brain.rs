@@ -19,6 +19,30 @@ pub(super) struct Decision {
 }
 
 impl World {
+    pub(super) fn mob_in_flame(&self, mob: &Mob) -> bool {
+        let [x, y, z] = mob.pos;
+        let [w, h, d] = mob.half_size();
+        for bx in (x - w + 0.001).floor() as i32..=(x + w - 0.001).floor() as i32 {
+            for bz in (z - d + 0.001).floor() as i32..=(z + d - 0.001).floor() as i32 {
+                for by in (y + 0.001).floor().max(0.) as i32
+                    ..=(y + 2. * h - 0.001).floor().min(255.) as i32
+                {
+                    if self
+                        .block(BlockPos {
+                            x: bx,
+                            y: by as u8,
+                            z: bz,
+                        })
+                        .0
+                        == 51
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
     pub(super) fn can_stand(&self, mob: &Mob, x: f64, y: f64, z: f64) -> bool {
         if !(1.0..254.).contains(&y) {
             return false;

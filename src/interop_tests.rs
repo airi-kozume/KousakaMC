@@ -115,6 +115,7 @@ mod lightning;
 mod locomotives;
 mod loot;
 mod minecarts;
+mod mob_fire;
 mod morning;
 mod nether;
 mod orchard;

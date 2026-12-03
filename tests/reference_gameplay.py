@@ -2069,7 +2069,7 @@ def main():
     args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "cow-fire", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")

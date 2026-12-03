@@ -1,0 +1,138 @@
+//! Keepers light and extinguish a fire inside a cattle pen.
+use super::*;
+
+async fn pen(roof: bool) -> Result<()> {
+    timeout(Duration::from_secs(27), async {
+        let tmp = tempfile::tempdir()?;
+        weather::prepare(tmp.path(), false, 12000)?;
+        {
+            let mut w = crate::world::World::open(tmp.path())?;
+            let mut walls = Vec::new();
+            for (x, z) in [(10, 8), (12, 8), (11, 7), (11, 9)] {
+                for y in [4, 5] {
+                    walls.push((environment::p(x, y, z), 20, 0));
+                }
+            }
+            if roof {
+                walls.push((environment::p(11, 6, 8), 20, 0));
+            }
+            w.fixture_blocks(&walls)?;
+            environment::supplies(&w, "keeper", [9.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "witness", [7.5, 4., 8.5], &[])?;
+        }
+        let g = Running::start(tmp.path()).await?;
+        let mut a = Peer::join(g.addr, "Keeper").await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        a.select(383, 92).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let cow = b.mob().await?.id;
+        assert_eq!(a.mob().await?.id, cow);
+        a.select(259, 0).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([11, 4, 8], 51, 0).await?;
+        }
+        if roof {
+            b.field_matches(cow, 0, |flags| flags & 1 != 0).await?;
+        }
+        for _ in 0..3 {
+            b.status(cow, 2).await?;
+        }
+        a.dig_status(11, 3, 8, 0).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([11, 4, 8], 0, 0).await?;
+        }
+        g.stop().await?;
+        let saved = splash::saved_creatures(tmp.path(), (0, 0))?;
+        assert_eq!(saved["Cow"].0, 7);
+        let g = Running::start(tmp.path()).await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        let mut c = Peer::join(g.addr, "Visitor").await?;
+        let mob = b.mob().await?;
+        assert_eq!(mob.id, c.mob().await?.id);
+        assert_eq!(mob.meta[&0] & 1, i32::from(roof));
+        if roof {
+            for p in [&mut b, &mut c] {
+                p.status(mob.id, 3).await?;
+            }
+            assert_eq!(b.drop_of_kind(364).await?.0, c.drop_of_kind(364).await?.0);
+        } else {
+            tokio::time::sleep(Duration::from_millis(1600)).await;
+            b.fence().await?;
+            c.fence().await?;
+        }
+        g.stop().await?;
+        if !roof {
+            assert_eq!(splash::saved_creatures(tmp.path(), (0, 0))?["Cow"].0, 7);
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn rain_extinguishes_a_cow_but_each_half_second_on_fire_hurts() -> Result<()> {
+    pen(false).await
+}
+
+#[tokio::test]
+async fn a_sheltered_cow_continues_burning_after_the_keeper_puts_out_the_fire() -> Result<()> {
+    pen(true).await
+}
+
+#[tokio::test]
+async fn keepers_recover_cooked_beef_from_a_native_burning_cow() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("farm");
+        if let Some(source) = std::env::var_os("KOUSAKA_QA_NATIVE_BURN") {
+            export_region_fixture(Path::new(&source), &dir)?;
+        } else {
+            weather::prepare(&dir, false, 6000)?;
+            let mut w = crate::world::World::open(&dir)?;
+            let mut roof = vec![(environment::p(11, 6, 8), 20, 0)];
+            for (x, z) in [(10, 8), (12, 8), (11, 7), (11, 9)] {
+                for y in [4, 5] {
+                    roof.push((environment::p(x, y, z), 20, 0));
+                }
+            }
+            w.fixture_blocks(&roof)?;
+            drop(w);
+            encounters::seed_entities(
+                &dir,
+                vec![encounters::native_mob(
+                    "Cow",
+                    [11.5, 4., 8.5],
+                    &[
+                        ("Health", fastnbt::Value::Short(1)),
+                        ("Fire", fastnbt::Value::Short(32)),
+                    ],
+                )],
+            )?;
+        }
+        {
+            let w = crate::world::World::open(&dir)?;
+            for (name, x) in [("keeper", 7.5), ("witness", 8.5)] {
+                environment::supplies(&w, name, [x, 4., 8.5], &[])?;
+            }
+        }
+        let g = Running::start(&dir).await?;
+        let mut a = Peer::join(g.addr, "Keeper").await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        let cow = a.mob().await?;
+        assert_eq!((cow.kind, cow.meta[&0] & 1), (92, 1));
+        assert_eq!(b.mob().await?.id, cow.id);
+        for p in [&mut a, &mut b] {
+            p.status(cow.id, 3).await?;
+        }
+        let (id, _) = a.drop_of_kind(364).await?;
+        assert_eq!(b.drop_of_kind(364).await?.0, id);
+        b.travel([11.5, 4., 8.5], false).await?;
+        let recipient = b.entity;
+        for p in [&mut a, &mut b] {
+            p.collected(id, recipient).await?;
+        }
+        g.stop().await
+    })
+    .await?
+}
