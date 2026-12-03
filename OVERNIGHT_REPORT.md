@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, pistons
+
+Normal and sticky pistons went live at 10:45 Eastern on build `09e0bbf`. Two builders crafted the pistons and operated a wool press across a chunk boundary. Both servers resumed a moving piston saved by the other. A genuine 1.2.5 client exposed a brief disappearance of the wool on retraction. Removing a redundant air update restored continuous movement in a repeat comparison with the same client on the original server. Pushing players and mobs remains open. [Piston evidence](COMPATIBILITY.md#normal-and-sticky-pistons)
+
+All 178 tests passed in Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. An earlier Windows run timed out while the armor test waited for a second health packet. The test now uses the health received alongside the hit. All three servers were empty at deployment, and their saves matched their stopped backups. Windows reached the services through the existing forwarding and the unjoined Ely.by session was rejected. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. A genuine-client check is to run a sticky piston against a colored block in flat QA on port **25566**. [Deployment and suite](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-pistoncheck/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-pistoncheck-qtzqnScu)
+
 ## December 3, TNT
 
 Revision `b9ebb42` went live at 10:23 Eastern. Players can craft TNT, recover an unprimed block, light it with flint and steel or redstone and trigger a chain across chunk borders. Submerged TNT preserved the floor in both servers. A genuine 1.2.5 client clicked the quarry lever and saw three charges clear the site to bedrock. Two network players on Kousaka resumed a fuse from an original server save. The original also reopened Kousaka's fuse and primed the neighboring blocks. A Flame arrow lodged in TNT on both servers. [Timed trials, saved entities and genuine-client screenshots](COMPATIBILITY.md#primed-tnt)
