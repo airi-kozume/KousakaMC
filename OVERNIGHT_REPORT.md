@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, enchanting tables
+
+Revision `e9766f2` went live at 08:35 Eastern. Players can craft paper, books, bookshelves and an enchantment table, spend levels and exchange enchanted equipment. The original server read an enchanted sword from a Kousaka chest. A genuine 1.2.5 client bought **Unbreaking I** for a diamond pickaxe. This release implements the table and equipment data. The effects on mining, durability, combat and armor are still in development. [Gameplay, reference comparisons and screenshots](COMPATIBILITY.md#enchanting-tables-and-bookshelves)
+
+All 141 tests passed in Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. The three live worlds matched their stopped backups. From Windows, generated Survival is **127.0.0.1:25567**, or **192.168.68.68:25567** on the LAN. For a genuine client check, surround a table with two rows of bookshelves and one block of open space, enchant a tool and check its tooltip after reconnecting. [Verification and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-enchanting/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-enchanting-nynugre5)
+
 ## December 3, splash potions
 
 Revision `6a2ac4b` went live at 08:19 Eastern with splash potions from `e86e2ef`. Three network players compared a direct hit, a nearby recipient and a player beyond the splash radius. The original server supplied duration and immunity comparisons and reloaded a projectile saved by Kousaka. Both servers lose the contents of a bottle saved in flight. A genuine 1.2.5 client threw a swiftness potion and displayed the resulting effect. [Splash tests and screenshot](COMPATIBILITY.md#splash-potions)
