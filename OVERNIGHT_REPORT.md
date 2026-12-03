@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, travel to the Nether
+
+Revision `62f6c51` went live at 07:12 Eastern. A genuine 1.2.5 client and the original server each made a round trip using the same pair of Kousaka portal frames. Three automated Survival players tested carrying supplies, staying in different dimensions, placing glass and restarting with both construction and inventories intact. The Nether now has netherrack caverns, lava seas, glowstone, soul sand, gravel and native mobs. Water buckets evaporate, lava flows seven blocks, and beds explode. The original server reproduced all three interactions in Kousaka's test chamber. Fortresses are the next build. [Nether evidence](COMPATIBILITY.md#nether-travel-and-terrain)
+
+All 120 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. The complete worlds matched their stopped backups and Windows reached the authenticated deployment. To try it, build a four-by-five obsidian frame with a two-by-three opening, light the inner bottom, step up onto it and wait about four seconds. Generated Survival is **127.0.0.1:25567** on Windows or **192.168.68.68:25567** on the host LAN address. The Creative house is on **25565**. [Verification logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-nether/certified) · [Stopped world backup](/home/peridot/kousaka-backups/pre-nether-hJu0DMFH)
+
 ## December 3, player archery
 
 Revision `027d598` went live at 06:53 Eastern with bows and persistent arrows from `ae88973`. Two players crafted, hunted, recovered missed shots and restarted with an arrow in flight. A genuine 1.2.5 Survival client destroyed a crystal from a firing platform and used one of five arrows. The original server accepted both bow recipes, reproduced the ranged crystal hit and let a player recover an arrow saved by Kousaka. The Windows replay also exposed experience occasionally sinking through grass. A two-player regression covers the fix through restart and collection. [Archery observations](COMPATIBILITY.md#bows-and-player-fired-arrows)
