@@ -43,6 +43,7 @@ class ReferencePlayer:
         self.changes = {}
         self.watched_blocks = set()
         self.block_events = []
+        self.block_actions = []
         self.actions = []
         self.window = None
         self.slots = {}
@@ -151,7 +152,7 @@ class ReferencePlayer:
             self.packet_trace.append(packet)
         sizes = {6: 12,
                  30: 4,
-                 50: 9, 54: 12, 200: 5, 202: 4}
+                 50: 9, 200: 5, 202: 4}
         if packet==255:
             raise ConnectionError(self.text())
         if packet in sizes:
@@ -174,6 +175,9 @@ class ReferencePlayer:
             x,y,z,action,a,b,c = self.unpack(">ihiBiii")
             if action == 1:
                 self.spawners[x,y,z] = (a,b,c)
+        elif packet == 54:
+            x,y,z,event,data=self.unpack(">ihiBB")
+            self.block_actions.append((time.monotonic(),(x,y,z),event,data))
         elif packet == 61:
             self.effects.append(self.unpack(">iiBii"))
         elif packet == 17:
@@ -2027,6 +2031,11 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
+    mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen"))
+    args.add_argument("--piston-world",type=Path)
+    args.add_argument("--piston-load",type=int,default=35)
+    args.add_argument("--piston-load-meta",type=int,default=0)
+    args.add_argument("--export-piston",type=Path)
     mode.add_argument("--primed", choices=("flint","power","chain","save","reopen","recipes","water","flame"))
     args.add_argument("--primed-world",type=Path)
     args.add_argument("--export-primed",type=Path)
@@ -2107,6 +2116,10 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.piston:
+            if options.piston_world: shutil.copytree(options.piston_world,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",tuple(options.cage),offsets=(.5,2.5))
         if options.primed:
             if options.primed_world: shutil.copytree(options.primed_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2190,7 +2203,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.primed:
+                    if options.piston:
+                        import reference_piston
+                        reference_piston.run(port,player,options.piston,tuple(options.cage),options.piston_load,options.piston_load_meta)
+                    elif options.primed:
                         import reference_primed
                         reference_primed.run(port,player,string,options.primed,tuple(options.cage))
                     elif options.redstone:
@@ -2336,6 +2352,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_piston:
+                shutil.copytree(world/"world",options.export_piston)
             if options.export_primed:
                 shutil.copytree(world/"world",options.export_primed)
             if options.export_brew:

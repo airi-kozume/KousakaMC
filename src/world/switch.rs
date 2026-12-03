@@ -31,11 +31,11 @@ fn entry(value: &Value) -> Option<(BlockPos, u8, i32)> {
 }
 impl Column {
     pub(super) fn has_switch_tick(&self, pos: BlockPos, block: u8) -> bool {
-        matches!(self.extra.get("TileTicks"), Some(Value::List(v)) if v.iter().filter_map(entry).any(|(p,id,_)|p==pos && id==block))
+        matches!(self.extra.get("TileTicks"), Some(Value::List(v)) if v.iter().filter_map(tick_entry).any(|(p,id,_)|p==pos && id==block))
     }
     pub(super) fn set_switch_tick(&mut self, pos: BlockPos, schedule: Option<(u8, i32)>) {
         self.set_tick(pos, schedule, |id| {
-            matches!(id, 70 | 72 | 75..=77 | 93 | 94 | 124)
+            matches!(id, 29 | 33 | 70 | 72 | 75..=77 | 93 | 94 | 124)
         });
     }
     pub(super) fn set_tick(

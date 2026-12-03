@@ -112,6 +112,7 @@ mod morning;
 mod nether;
 mod orchard;
 mod peer;
+mod pistons;
 mod potions;
 mod reactions;
 mod redstone;

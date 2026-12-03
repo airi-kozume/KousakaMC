@@ -91,7 +91,7 @@ fn solid_power(read: &Read<'_>, p: BlockPos, dust: bool) -> bool {
     })
 }
 
-fn side_power(read: &Read<'_>, p: BlockPos, face: u8, dust: bool) -> bool {
+pub(super) fn side_power(read: &Read<'_>, p: BlockPos, face: u8, dust: bool) -> bool {
     p.adjacent(face).is_some_and(|n| {
         output(read, n, face, false, dust) || supports_door(read(n).0) && solid_power(read, n, dust)
     })

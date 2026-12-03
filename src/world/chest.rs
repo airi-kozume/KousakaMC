@@ -59,19 +59,28 @@ pub(super) fn write_contents(tag: &mut Tags, slots: &[Option<Item>]) -> Result<(
     Ok(())
 }
 
+fn at(tag: &Tags, p: BlockPos) -> bool {
+    tag.get("x") == Some(&Value::Int(p.x))
+        && tag.get("y") == Some(&Value::Int(p.y.into()))
+        && tag.get("z") == Some(&Value::Int(p.z))
+}
+
 impl Column {
     pub(super) fn tile(&self, p: BlockPos) -> Option<&Tags> {
         let Value::List(tiles) = self.extra.get("TileEntities")? else {
             return None;
         };
         tiles.iter().find_map(|v| match v {
-            Value::Compound(t)
-                if t.get("x") == Some(&Value::Int(p.x))
-                    && t.get("y") == Some(&Value::Int(p.y.into()))
-                    && t.get("z") == Some(&Value::Int(p.z)) =>
-            {
-                Some(t)
-            }
+            Value::Compound(t) if at(t, p) => Some(t),
+            _ => None,
+        })
+    }
+    pub(super) fn tile_mut(&mut self, p: BlockPos) -> Option<&mut Tags> {
+        let Value::List(tiles) = self.extra.get_mut("TileEntities")? else {
+            return None;
+        };
+        tiles.iter_mut().find_map(|v| match v {
+            Value::Compound(t) if at(t, p) => Some(t),
             _ => None,
         })
     }

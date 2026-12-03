@@ -127,6 +127,7 @@ async fn eat_bread_cancel_a_meal_and_take_fall_damage() -> Result<()> {
                         face: Some(1),
                         held: (1, 0),
                         yaw: 0.,
+                        feet: [8.5, 4., 8.5],
                         in_reach: true,
                     },
                     None,

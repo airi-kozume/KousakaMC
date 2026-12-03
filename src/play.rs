@@ -311,6 +311,8 @@ impl Game {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("TNT tick: {e}"),
         }
+        let pistons = world.piston_ticks(ticks);
+        publish("Piston", world.revision, pistons);
         let flames = world.crystal_fire();
         publish("End crystal", world.revision, flames);
         let fires = world.fire_ticks(ticks);
@@ -579,6 +581,7 @@ impl Game {
                 face,
                 held,
                 yaw: pose.look[0],
+                feet: pose.pos,
                 in_reach: pose.reaches(p),
             };
             let bed = face.is_some_and(|f| f < 6)

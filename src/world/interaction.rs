@@ -27,6 +27,7 @@ pub struct Interaction {
     pub face: Option<u8>,
     pub held: (u8, u8),
     pub yaw: f32,
+    pub feet: [f64; 3],
     pub in_reach: bool,
 }
 pub struct SurvivalEdit<'a> {
@@ -38,6 +39,8 @@ pub struct SurvivalEdit<'a> {
 }
 #[derive(Default)]
 pub(super) struct Effects<'a> {
+    pub(super) moving_tiles: Vec<(BlockPos, Tags)>,
+    pub(super) piston_action: Option<(BlockPos, u8, u8)>,
     pub(super) primed: Vec<(BlockPos, i16)>,
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
@@ -82,6 +85,7 @@ impl World {
             face,
             held,
             yaw,
+            feet,
             in_reach,
         } = action;
         if !in_reach || !self.load(p.column())? {
@@ -257,6 +261,14 @@ impl World {
                                 Change::new(head, 26, facing | 8),
                             ]);
                         }
+                    } else if matches!(id, 29 | 33) {
+                        if clicked != 0 && self.block(target).0 == 0 {
+                            changes.push(Change::new(
+                                target,
+                                id,
+                                super::piston::facing(target, feet, yaw),
+                            ));
+                        }
                     } else if matches!(id, 93 | 94) {
                         if target
                             .adjacent(0)
@@ -325,6 +337,9 @@ impl World {
         for c in &changes {
             if c.pos != p && c.id == 0 {
                 let (id, meta) = self.block(c.pos);
+                if clicked == 34 && matches!(id, 29 | 33) {
+                    effects.drops.push((c.pos, Item::new(id as i16, 1, 0)));
+                }
                 if id == 6 {
                     effects
                         .drops
@@ -378,9 +393,31 @@ impl World {
             .map_or_else(|| self.block(p), |c| (u16::from(c.id), c.meta))
     }
 
-    fn remove_block_parts(&self, p: BlockPos, clicked: u16, meta: u8, changes: &mut Vec<Change>) {
+    pub(super) fn remove_block_parts(
+        &self,
+        p: BlockPos,
+        clicked: u16,
+        meta: u8,
+        changes: &mut Vec<Change>,
+    ) {
         changes.push(Change::new(p, 0, 0));
-        if clicked == 26 {
+        if clicked == 34 {
+            let face = meta & 7;
+            if face < 6
+                && let Some(base) = p.adjacent(face ^ 1)
+                && matches!(self.block(base),(29|33,m) if m==face|8)
+            {
+                changes.push(Change::new(base, 0, 0));
+            }
+        } else if matches!(clicked, 29 | 33) && meta & 8 != 0 {
+            let face = meta & 7;
+            if face < 6
+                && let Some(head) = p.adjacent(face)
+                && matches!(self.block(head),(34,m) if m&7==face)
+            {
+                changes.push(Change::new(head, 0, 0));
+            }
+        } else if clicked == 26 {
             let other_face = [3, 4, 2, 5][usize::from(meta & 3)] ^ u8::from(meta & 8 != 0);
             if let Some(other) = p.adjacent(other_face)
                 && matches!(self.block(other),(26,m) if m & !4 == (meta ^ 8) & !4)
@@ -533,12 +570,12 @@ impl World {
         }
         let mut devices = BTreeSet::new();
         for c in changes.iter() {
-            if matches!(c.id, 75 | 76 | 93 | 94 | 123 | 124) {
+            if matches!(c.id, 29 | 33 | 75 | 76 | 93 | 94 | 123 | 124) {
                 devices.insert(c.pos);
             }
             for side in (0..6).filter_map(|f| c.pos.adjacent(f)) {
                 for p in std::iter::once(side).chain((0..6).filter_map(|f| side.adjacent(f))) {
-                    if matches!(self.block(p).0, 75 | 76 | 93 | 94 | 123 | 124) {
+                    if matches!(self.block(p).0, 29 | 33 | 75 | 76 | 93 | 94 | 123 | 124) {
                         devices.insert(p);
                     }
                 }
@@ -547,6 +584,12 @@ impl World {
         for p in devices {
             let read = |q| self.planned(changes, q);
             let (id, meta) = read(p);
+            if matches!(id, 29 | 33) {
+                if meta & 7 < 6 && super::piston::powered(&read, p, meta & 7) != (meta & 8 != 0) {
+                    effects.signal_timers.push((p, id as u8, 1));
+                }
+                continue;
+            }
             if matches!(id, 75 | 76 | 93 | 94) {
                 let input = super::wire::device_input(&read, p, id, meta);
                 if matches!(id, 76 | 93) == input {
@@ -738,6 +781,9 @@ impl World {
                     drops.push((key, index, location, item));
                 }
             }
+            if old_id == 36 && id != 36 {
+                next.level.remove_tile_entity(pos);
+            }
             next.level.set(pos, id, meta);
             if id == 51 || old_id == 51 {
                 next.level
@@ -777,7 +823,9 @@ impl World {
             } else if id == 0 || old_id == 119 && id != 119 {
                 next.level.remove_tile_entity(pos);
             }
-            packets.entry(key).or_default().extend(pos.packet(id, meta));
+            if effects.piston_action.is_none() || !matches!(id, 29 | 33 | 36) {
+                packets.entry(key).or_default().extend(pos.packet(id, meta));
+            }
         }
         self.schedule_flow(wake, &mut staged, &mut packets);
         for (p, schedule) in effects.lamp_timers {
@@ -828,6 +876,11 @@ impl World {
         if let Some((p, tag)) = effects.tile {
             staged.get_mut(&p.column()).unwrap().level.put_tile(p, tag);
         }
+        let mut moving = Vec::new();
+        for (p, tag) in effects.moving_tiles {
+            staged.get_mut(&p.column()).unwrap().level.put_tile(p, tag);
+            moving.push(p);
+        }
         // Compute each affected column against the complete proposed geometry.
         // Include neighbor-only light changes in the same durable storage transaction.
         let mut refreshed = BTreeSet::new();
@@ -844,7 +897,9 @@ impl World {
                     {
                         let changed = grid.apply(&mut chunk.level);
                         if changed || lighting.contains(&k) {
-                            packets.entry(k).or_default().extend(chunk.level.packet()?);
+                            if effects.piston_action.is_none() {
+                                packets.entry(k).or_default().extend(chunk.level.packet()?);
+                            }
                             staged.insert(k, chunk);
                         }
                     }
@@ -853,6 +908,15 @@ impl World {
         }
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
+        for c in changes {
+            if c.id != 36 {
+                self.moving_pistons.remove(&c.pos);
+            }
+        }
+        self.moving_pistons.extend(moving);
+        let animation = effects
+            .piston_action
+            .map(|(p, a, d)| (p.column(), super::piston::action_packet(p, a, d)));
         for charge in charges {
             self.primed.insert(charge.id, charge);
         }
@@ -874,7 +938,7 @@ impl World {
         self.lit.extend(refreshed);
         self.revision += 1;
         Ok(Updates {
-            changes: packets.into_iter().collect(),
+            changes: animation.into_iter().chain(packets).collect(),
             correction: vec![],
             container: None,
             sign: changes

@@ -60,6 +60,7 @@ pub(super) struct Peer {
     pub(super) orbs: HashMap<i32, ([i32; 3], i16)>,
     pub(super) experience: Option<(f32, i16, i16)>,
     pub(super) blasts: Vec<Blast>,
+    pub(super) block_actions: Vec<([i32; 3], u8, u8)>,
     pub(super) cages: HashMap<[i32; 3], i32>,
     pub(super) effects: Vec<(i32, [i32; 3], i32)>,
     pub(super) fields: HashMap<i32, HashMap<u8, i32>>,
@@ -199,6 +200,7 @@ impl Peer {
             experience: None,
             orbs: HashMap::new(),
             blasts: vec![],
+            block_actions: vec![],
             cages,
             effects: vec![],
             fields: HashMap::new(),
@@ -264,6 +266,7 @@ impl Peer {
                     let (p, k) = spawner(&mut self.socket).await?;
                     self.cages.insert(p, k);
                 }
+                0x36 => self.read_block_action().await?,
                 0x3d => self.read_world_effect().await?,
                 0x82 => {
                     let (p, lines) = sign(&mut self.socket).await?;
@@ -380,6 +383,9 @@ impl Peer {
         let actual = self.change_at(p, id).await?;
         assert_eq!(actual, meta, "metadata for {id} at {p:?}");
         Ok(())
+    }
+    pub(super) fn queued_change(&self, pos: [i32; 3], id: u8) -> bool {
+        self.changes.iter().any(|c| c.0 == pos && c.1 == id)
     }
     pub(super) async fn change_at(&mut self, p: [i32; 3], id: u8) -> Result<u8> {
         loop {
@@ -585,6 +591,31 @@ impl Peer {
         Ok(())
     }
 
+    async fn read_block_action(&mut self) -> Result<()> {
+        let pos = [
+            self.socket.read_i32().await?,
+            i32::from(self.socket.read_i16().await?),
+            self.socket.read_i32().await?,
+        ];
+        let action = self.socket.read_u8().await?;
+        let direction = self.socket.read_u8().await?;
+        self.block_actions.push((pos, action, direction));
+        Ok(())
+    }
+    pub(super) async fn block_action(&mut self, pos: [i32; 3], action: u8, dir: u8) -> Result<()> {
+        loop {
+            if let Some(i) = self
+                .block_actions
+                .iter()
+                .position(|v| *v == (pos, action, dir))
+            {
+                self.block_actions.remove(i);
+                return Ok(());
+            }
+            self.packet(0x36).await?;
+            self.read_block_action().await?;
+        }
+    }
     pub(super) async fn world_effect(
         &mut self,
         kind: i32,

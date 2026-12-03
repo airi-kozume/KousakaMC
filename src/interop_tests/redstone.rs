@@ -2,12 +2,12 @@
 use super::*;
 use crate::world::World;
 
-async fn place(p: &mut Peer, item: i16, base: [i32; 3], face: u8) -> Result<()> {
+pub(super) async fn place(p: &mut Peer, item: i16, base: [i32; 3], face: u8) -> Result<()> {
     p.select(item, 0).await?;
     p.use_face(base[0], base[1] as u8, base[2], face).await
 }
 
-async fn face(p: &mut Peer, yaw: f32) -> Result<()> {
+pub(super) async fn face(p: &mut Peer, yaw: f32) -> Result<()> {
     let mut look = vec![12];
     look.extend(yaw.to_be_bytes());
     look.extend(0f32.to_be_bytes());
