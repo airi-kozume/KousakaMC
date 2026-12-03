@@ -172,3 +172,7 @@ Observers receive ordinary entity movement and velocity updates when carts push 
 ## Boats
 
 Aimed air use 0F with face 255 and item 333 launches object 17, type 1, with zero data. The client uses 07 to board and dismount. While aboard, a movement packet can carry horizontal steering in its X and Z doubles with both Y and stance set to −999. The server tracks the rider and boat separately. Boat saves carry the native Boat entity name, Pos, Motion, Rotation and OnGround. [Launch, salvage and save interchange](COMPATIBILITY.md#boats)
+
+## Music discs
+
+Using a jukebox sends world effect 0x3D with effect 1005 at the block coordinates. The data field holds item ID 2256 through 2266 on insertion and zero on ejection. Current listeners receive the event within 64 blocks even across their chunk subscription boundary. A client loading an occupied jukebox receives block 84 with metadata 1. Its native `RecordPlayer` tile stores the disc ID in the integer `Record` field. [Original-server and genuine-client trials](COMPATIBILITY.md#music-discs-and-jukeboxes)

@@ -75,6 +75,16 @@ pub(crate) fn flags_packet(actor: i32, flags: u8) -> Vec<u8> {
     packet
 }
 
+pub(crate) fn world_effect(p: crate::world::BlockPos, kind: i32, data: i32) -> Vec<u8> {
+    let mut packet = vec![0x3d];
+    packet.extend(kind.to_be_bytes());
+    packet.extend(p.x.to_be_bytes());
+    packet.push(p.y);
+    packet.extend(p.z.to_be_bytes());
+    packet.extend(data.to_be_bytes());
+    packet
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

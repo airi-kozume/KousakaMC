@@ -476,6 +476,30 @@ impl Game {
         }
     }
 
+    fn play_records(&self, records: Vec<(BlockPos, i16)>) {
+        if records.is_empty() {
+            return;
+        }
+        let players = self.avatars.lock().unwrap();
+        for (p, disc) in records {
+            let packet: Arc<[u8]> = crate::protocol::world_effect(p, 1005, disc.into()).into();
+            for (&id, player) in players.iter() {
+                let [x, y, z] = player.pose.pos;
+                if (x - f64::from(p.x)).powi(2)
+                    + (y - f64::from(p.y)).powi(2)
+                    + (z - f64::from(p.z)).powi(2)
+                    < 64. * 64.
+                {
+                    let _ = self.events.send(Event {
+                        only: Some(id),
+                        exclude: None,
+                        column: None,
+                        data: packet.clone(),
+                    });
+                }
+            }
+        }
+    }
     fn mob_events(&self, world: &mut World, events: crate::world::MobEvents) {
         if !events.packets.is_empty() {
             world.revision += 1;
@@ -496,6 +520,7 @@ impl Game {
                 data: data.into(),
             });
         }
+        self.play_records(events.records);
         if !events.hits.is_empty() || !events.doses.is_empty() {
             let avatars = self.avatars.lock().unwrap();
             for (id, dose) in events.doses {
@@ -612,7 +637,7 @@ impl Game {
     }
 
     async fn build(
-        &self,
+        self: &Arc<Self>,
         actor: Builder<'_>,
         p: BlockPos,
         face: Option<u8>,
@@ -631,6 +656,7 @@ impl Game {
         let creative = self.creative;
         let channel = self.events.clone();
         let containers = self.containers.clone();
+        let game = self.clone();
         let (result, edited) = tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
             let held = inv.slots[selected]
@@ -662,6 +688,10 @@ impl Game {
                 Default::default()
             } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
+            } else if let Some(update) =
+                world.use_jukebox(&action, &pose, &name, &mut inv, selected)?
+            {
+                update
             } else if bed
                 || world.place_cart(&action, &pose, &name, &mut inv, selected)?
                 || world.spawn_egg(&action, &pose, &name, &mut inv, selected)?
@@ -701,6 +731,7 @@ impl Game {
                     data: packet.into(),
                 });
             }
+            game.play_records(updates.records);
             Ok::<_, anyhow::Error>((
                 (updates.correction, updates.sign, updates.container, bed),
                 inv,
@@ -759,7 +790,7 @@ struct Mining {
     pending: bool,
 }
 async fn finish_dig(
-    game: &Game,
+    game: &Arc<Game>,
     id: i32,
     builder: Builder<'_>,
     p: BlockPos,

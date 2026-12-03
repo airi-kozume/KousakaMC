@@ -50,6 +50,7 @@ impl Projectile {
     pub(super) fn weapon_impact(&self) -> crate::play::WeaponImpact {
         let Some(arrow) = &self.arrow else {
             return crate::play::WeaponImpact {
+                skeleton_arrow: self.skeleton_arrow,
                 fire: if self.kind == 64 && self.owner == 0 {
                     100
                 } else {
@@ -159,6 +160,7 @@ impl Projectile {
             acceleration: [0.; 3],
             viewers: HashSet::new(),
             splash: None,
+            skeleton_arrow: false,
             arrow: Some(Arrow {
                 shooter: match t.get("KousakaShooter") {
                     Some(Value::String(s)) => s.clone(),
@@ -343,6 +345,7 @@ impl World {
             acceleration: [0.; 3],
             viewers: HashSet::new(),
             splash: None,
+            skeleton_arrow: false,
             arrow: Some(Arrow {
                 shooter: name.to_owned(),
                 collectible: !free,

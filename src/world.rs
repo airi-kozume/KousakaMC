@@ -16,6 +16,7 @@ use ground::GroundItem;
 pub(crate) use ground::experience::Experience;
 mod enchanting;
 mod interaction;
+mod jukebox;
 mod light;
 mod mining;
 mod mob;

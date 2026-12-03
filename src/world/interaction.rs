@@ -49,13 +49,14 @@ pub(super) struct Effects<'a> {
     pub(super) replace_entity: Option<(Coord, usize, Tags)>,
     pub(super) orbs: Vec<([f64; 3], i16)>,
     new_mob: Option<(Coord, Tags)>,
-    tile: Option<(BlockPos, Tags)>,
+    pub(super) tile: Option<(BlockPos, Tags)>,
     pub(super) drops: Vec<(BlockPos, Item)>,
     pub(super) player: Option<(&'a str, Vec<u8>)>,
 }
 
 #[derive(Default)]
 pub struct Updates {
+    pub(crate) records: Vec<(BlockPos, i16)>,
     pub changes: Vec<(Coord, Vec<u8>)>,
     pub correction: Vec<u8>,
     pub sign: Option<BlockPos>,
@@ -330,10 +331,8 @@ impl World {
         }
         if changes.is_empty() {
             return Ok(Updates {
-                changes: vec![],
                 correction: self.correction(&correct),
-                sign: None,
-                container: None,
+                ..Default::default()
             });
         }
         let mut effects = Effects::default();
@@ -716,6 +715,7 @@ impl World {
         let mut packets = BTreeMap::<Coord, Vec<u8>>::new();
         let mut lighting = BTreeSet::new();
         let mut drops = Vec::new();
+        let mut records = Vec::new();
         let mut birth = None;
         if let Some((key, tag)) = effects.new_mob {
             birth = Some((key, super::mob::Mob::from_tag(&tag).context("new golem")?));
@@ -808,13 +808,28 @@ impl World {
                 ];
                 for item in stacks.into_iter().flatten() {
                     let index = next.level.append_drop(location, &item, 10, [0.; 3])?;
-                    drops.push((key, index, location, item));
+                    drops.push((key, index, location, item, [0.; 3]));
                 }
             }
             if old_id == 36 && id != 36 {
                 next.level.remove_tile_entity(pos);
             }
+            if old_id == 84 && (id != 84 || meta == 0) {
+                if let Some(disc) = super::jukebox::record(next.level.tile(pos)) {
+                    let (location, velocity) = super::jukebox::eject(pos)?;
+                    let item = Item::new(disc, 1, 0);
+                    let index = next.level.append_drop(location, &item, 10, velocity)?;
+                    drops.push((key, index, location, item, velocity));
+                    records.push((pos, 0));
+                }
+                if id != 84 {
+                    next.level.remove_tile_entity(pos);
+                }
+            }
             next.level.set(pos, id, meta);
+            if id == 84 && old_id != 84 {
+                next.level.put_tile(pos, super::jukebox::tile(pos));
+            }
             if id == 51 || old_id == 51 {
                 next.level
                     .set_tick(pos, (id == 51).then_some((51, 35)), |i| i == 51);
@@ -904,7 +919,7 @@ impl World {
                 .unwrap()
                 .level
                 .append_drop(location, &item, 10, [0.; 3])?;
-            drops.push((key, index, location, item));
+            drops.push((key, index, location, item, [0.; 3]));
         }
         if let Some((p, tag)) = effects.tile {
             staged.get_mut(&p.column()).unwrap().level.put_tile(p, tag);
@@ -962,8 +977,8 @@ impl World {
         for (index, pos, value, motion) in orbs {
             self.register_orb(index, pos, value, motion);
         }
-        for (key, index, pos, item) in drops {
-            self.register_drop(key, index, pos, item, 10, [0.; 3]);
+        for (key, index, pos, item, velocity) in drops {
+            self.register_drop(key, index, pos, item, 10, velocity);
         }
         for change in changes {
             self.pristine.remove(&change.pos.column());
@@ -971,6 +986,7 @@ impl World {
         self.lit.extend(refreshed);
         self.revision += 1;
         Ok(Updates {
+            records,
             changes: animation.into_iter().chain(packets).collect(),
             correction: vec![],
             container: None,

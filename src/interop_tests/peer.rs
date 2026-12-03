@@ -856,8 +856,14 @@ impl Peer {
         self.drops.iter().any(|d| d.stack.0 == item)
     }
     pub(super) async fn drop_of_kind(&mut self, id: i16) -> Result<(i32, (i16, i8, i16))> {
+        self.drop_in_range(id..=id).await
+    }
+    pub(super) async fn drop_in_range(
+        &mut self,
+        ids: std::ops::RangeInclusive<i16>,
+    ) -> Result<(i32, (i16, i8, i16))> {
         loop {
-            if let Some(i) = self.drops.iter().position(|d| d.stack.0 == id) {
+            if let Some(i) = self.drops.iter().position(|d| ids.contains(&d.stack.0)) {
                 let d = self.drops.remove(i);
                 return Ok((d.id, d.stack));
             }

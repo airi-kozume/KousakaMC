@@ -13,15 +13,7 @@ pub(super) fn powered(read: &dyn Fn(BlockPos) -> (u16, u8), p: BlockPos) -> bool
             .is_some_and(|above| super::wire::receives_signal(read, above))
 }
 
-pub(super) fn effect(p: BlockPos, kind: i32, data: i32) -> Vec<u8> {
-    let mut packet = vec![0x3d];
-    packet.extend(kind.to_be_bytes());
-    packet.extend(p.x.to_be_bytes());
-    packet.push(p.y);
-    packet.extend(p.z.to_be_bytes());
-    packet.extend(data.to_be_bytes());
-    packet
-}
+use crate::protocol::world_effect as effect;
 
 impl World {
     pub(crate) fn ready_dispensers(&mut self, elapsed: i32) -> Vec<BlockPos> {

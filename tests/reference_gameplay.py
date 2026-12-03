@@ -2051,6 +2051,12 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
+    args.add_argument("--record-player-kill",action="store_true")
+    mode.add_argument("--jukebox",choices=("recipe","all","keep","break","survival","reopen","late","distance"))
+    args.add_argument("--record-distance",type=float,default=63.)
+    args.add_argument("--record-world",type=Path)
+    args.add_argument("--export-records",type=Path)
     mode.add_argument("--rare-bow-import",type=Path,metavar="WORLD",help="recover an exported skeleton bow on the original server")
     mode.add_argument("--melee-weapon",nargs=3,type=int,metavar=("ITEM","EFFECT","LEVEL"))
     args.add_argument("--melee-rounds",type=int,default=1)
@@ -2161,6 +2167,15 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.record_hunt:
+            shutil.copytree(options.record_hunt,world/"world")
+            stage_visitors(world/"world",(8,4,12),offsets=(.5,8.5),equipment=[(0,267,0,0)])
+        if options.jukebox:
+            if options.record_world:
+                shutil.copytree(options.record_world,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            x,y,z = options.cage
+            stage_visitors(world/"world",(x,y,z),offsets=(-2.5,options.record_distance if options.jukebox=="distance" else 2.5))
         if options.rare_bow_import:
             shutil.copytree(options.rare_bow_import,world/"world")
             stage_visitors(world/"world",(8,4,5),offsets=(.5,3.5))
@@ -2251,8 +2266,8 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
-        (world / "ops.txt").write_text("QA\n")
+            f"spawn-monsters={str(bool(options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+        (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
                                     cwd=world, stdin=subprocess.PIPE, stdout=log, stderr=log)
@@ -2308,6 +2323,12 @@ def main():
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.record_hunt:
+                        import reference_records
+                        reference_records.hunt(port,player,string,options.record_player_kill)
+                    elif options.jukebox:
+                        import reference_records
+                        reference_records.jukebox(port,player,string,options.jukebox,tuple(options.cage))
                     elif options.rare_bow_import:
                         import reference_loot
                         reference_loot.recover_bow(port,player,string)
@@ -2441,6 +2462,8 @@ def main():
                 shutil.copytree(world/"world",options.export_primed)
             if options.export_brew:
                 shutil.copytree(world / "world",options.export_brew)
+            if options.export_records:
+                shutil.copytree(world/"world",options.export_records)
             if options.export_melee:
                 shutil.copytree(world/"world",options.export_melee)
             if options.export_bow:

@@ -55,6 +55,7 @@ impl World {
             },
             age: 0,
             lodged: None,
+            skeleton_arrow: false,
             arrow: (kind == 60).then(|| Arrow {
                 shooter: String::new(),
                 collectible: true,
@@ -171,7 +172,7 @@ impl World {
             let [x, y, z] = pos.map(|n| (n + 0.5).floor() as i32);
             out.packets.push((
                 key,
-                crate::world::dispenser::effect(
+                crate::protocol::world_effect(
                     BlockPos {
                         x,
                         y: y.clamp(0, 255) as u8,

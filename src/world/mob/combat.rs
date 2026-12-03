@@ -9,6 +9,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Default)]
 pub(crate) struct MobEvents {
+    pub records: Vec<(BlockPos, i16)>,
     pub hits: Vec<(i32, Hit)>,
     pub doses: Vec<(i32, crate::play::SplashHit)>,
     pub targeted: Vec<(i32, Vec<u8>)>,
@@ -39,6 +40,7 @@ pub(crate) struct Projectile {
     age: u16,
     lodged: Option<BlockPos>,
     arrow: Option<arrow::Arrow>,
+    skeleton_arrow: bool,
     splash: Option<i16>,
     acceleration: [f64; 3],
     viewers: HashSet<i32>,
@@ -153,6 +155,7 @@ impl World {
             },
             lodged: None,
             arrow: None,
+            skeleton_arrow: mob.kind == 51 && kind == 60,
             splash: None,
             viewers: HashSet::new(),
         };
@@ -598,6 +601,7 @@ impl World {
         }
         out.packets.push((column(center), packet));
         out.packets.extend(changes.changes);
+        out.records.extend(changes.records);
         out.hits.extend(hits);
         for (id, damage) in victims {
             if let Some((k, i, m)) = self.locate_mob(id)

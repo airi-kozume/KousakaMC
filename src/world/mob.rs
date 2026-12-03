@@ -640,7 +640,14 @@ impl World {
                 &mut self.equipment_loot_rng,
             )? {
                 let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
-                drops.push((i, pos, item));
+                drops.push((i, pos, item, [0.; 3]));
+            }
+            if mob.kind == 50 && weapon.skeleton_arrow {
+                let mut draw = super::random::Draw(super::random::seed()?);
+                let disc = Item::new(2256 + draw.next(10) as i16, 1, 0);
+                let motion = draw.item_toss();
+                let i = chunk.level.append_drop(mob.pos, &disc, 10, motion)?;
+                drops.push((i, mob.pos, disc, motion));
             }
             3
         };
@@ -655,8 +662,8 @@ impl World {
             self.reacting_mobs.insert(id, key);
         } else if status == 3 {
             self.reacting_mobs.remove(&id);
-            for (i, pos, item) in drops {
-                self.register_drop(key, i, pos, item, 10, [0.; 3]);
+            for (i, pos, item, velocity) in drops {
+                self.register_drop(key, i, pos, item, 10, velocity);
             }
         }
         self.revision += 1;

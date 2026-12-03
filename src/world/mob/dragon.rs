@@ -213,6 +213,7 @@ impl World {
             self.mob_columns.remove(&key);
         }
         events.packets.extend(updates.changes);
+        events.records.extend(updates.records);
         Ok(())
     }
 }

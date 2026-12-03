@@ -49,6 +49,7 @@ impl MeleeStrike {
                 fire: 80 * fire.min(2),
                 looting: looting.min(3) as u8,
                 physical: true,
+                skeleton_arrow: false,
                 magic: false,
                 critical: falling && base > 0,
             },

@@ -74,7 +74,9 @@ impl Item {
         };
         Some((
             block,
-            if block == 18 {
+            if block == 84 {
+                0
+            } else if block == 18 {
                 4 | (self.damage as u8 & 3)
             } else {
                 self.damage as u8 & 15

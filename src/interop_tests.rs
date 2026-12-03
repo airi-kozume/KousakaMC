@@ -122,6 +122,8 @@ mod pistons;
 mod potions;
 mod rails;
 mod reactions;
+mod record_hunt;
+mod records;
 mod redstone;
 mod splash;
 mod strikes;

@@ -195,6 +195,7 @@ impl Cause {
 pub(crate) struct WeaponImpact {
     pub push: [f64; 3],
     pub looting: u8,
+    pub skeleton_arrow: bool,
     pub physical: bool,
     pub magic: bool,
     pub critical: bool,
