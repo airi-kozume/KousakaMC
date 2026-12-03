@@ -231,11 +231,20 @@ async fn two_hunters_rejoin_a_burning_chicken_and_find_cooked_meat_after_its_dea
             )],
         )?;
         {
-            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut pen = Vec::new();
+            for (x, z) in [(7, 11), (9, 11), (8, 10), (8, 12)] {
+                for y in [4, 5] {
+                    pen.push((environment::p(x, y, z), 20, 0));
+                }
+            }
+            // The open roof gives the archer on the scaffold a clear shot into the pen.
+            pen.push((environment::p(8, 6, 10), 5, 0));
+            w.fixture_blocks(&pen)?;
             equip(
                 &w,
                 "hunter",
-                [8.5, 4., 7.5],
+                [8.5, 7., 10.875],
                 vec![tool(261, &[(50, 1)])?, Item::new(262, 1, 0)],
             )?;
             equip(&w, "partner", [12.5, 4., 10.5], vec![])?;
