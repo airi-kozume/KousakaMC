@@ -388,8 +388,9 @@ async fn a_piston_pushes_the_other_player_across_a_chunk_edge_without_a_camera_t
         b.fence().await?;
         assert_eq!(b.corrections, 0);
         let mut late = Peer::join(game.addr, "Witness").await?;
-        late.fence().await?;
-        assert_eq!(late.movement[&b.entity], [532, 128, 304]);
+        // The rider is already still. Its named spawn can be the only position packet.
+        late.mob_position(b.entity, |pos| pos == [532, 128, 304])
+            .await?;
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let b = Peer::join(game.addr, "Rider").await?;

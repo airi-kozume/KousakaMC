@@ -261,124 +261,129 @@ impl Peer {
             if expected.contains(&id) {
                 return Ok(id);
             }
-            match id {
-                0x84 => {
-                    let (p, k) = spawner(&mut self.socket).await?;
-                    self.cages.insert(p, k);
-                }
-                0x36 => self.read_block_action().await?,
-                0x3d => self.read_world_effect().await?,
-                0x82 => {
-                    let (p, lines) = sign(&mut self.socket).await?;
-                    self.signs.insert(p, lines);
-                }
-                3 => {
-                    text(&mut self.socket).await?;
-                }
-                0x35 => {
-                    let c = self.read_change().await?;
-                    self.changes.push(c);
-                }
-                0x33 => {
-                    let (key, col) = Column::read(&mut self.socket).await?;
-                    self.chunks.insert(key, col);
-                }
-                0x32 => {
-                    let x = self.socket.read_i32().await?;
-                    let z = self.socket.read_i32().await?;
-                    if self.socket.read_u8().await? == 0 {
-                        self.chunks.remove(&(x, z));
-                    }
-                }
-                0 => {
-                    let id = self.socket.read_i32().await?;
-                    let mut echo = vec![0];
-                    echo.extend(id.to_be_bytes());
-                    self.socket.write_all(&echo).await?;
-                }
-                8 => {
-                    self.vitals = Some((
-                        self.socket.read_i16().await?,
-                        self.socket.read_i16().await?,
-                        self.socket.read_f32().await?,
-                    ));
-                }
-                0x26 => self
-                    .statuses
-                    .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
-                0x11 => {
-                    let b = self.read_bed().await?;
-                    self.beds.push(b);
-                }
-                0x12 => self
-                    .animations
-                    .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
-                0x0d => {
-                    self.corrections += 1;
-                    skip(&mut self.socket, 41).await?;
-                }
-                0x67 => {
-                    let w = self.socket.read_u8().await?;
-                    let slot = self.socket.read_i16().await?;
-                    self.read_slot(w, slot).await?;
-                }
-                0x15 => {
-                    let drop = self.read_drop().await?;
-                    self.drops.push(drop);
-                }
-                0x16 => self
-                    .collections
-                    .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
-                0x65 => skip(&mut self.socket, 1).await?,
-                0x69 => self.read_property().await?,
-                4 => skip(&mut self.socket, 8).await?,
-                0x14 => {
-                    let id = self.socket.read_i32().await?;
-                    text(&mut self.socket).await?;
-                    let pos = [
-                        self.socket.read_i32().await?,
-                        self.socket.read_i32().await?,
-                        self.socket.read_i32().await?,
-                    ];
-                    self.movement.insert(id, pos);
-                    skip(&mut self.socket, 4).await?;
-                }
-                0x68 => {
-                    let w = self.socket.read_u8().await?;
-                    let n = self.socket.read_u16().await?;
-                    for slot in 0..n {
-                        self.read_slot(w, slot as i16).await?;
-                    }
-                }
-                5 => self.read_equipment().await?,
-                0x1f | 0x21 | 0x22 => {
-                    self.read_movement(id).await?;
-                }
-                0x23 => self.read_head().await?,
-                0x20 => {
-                    let id = self.socket.read_i32().await?;
-                    self.read_look(id).await?;
-                }
-                0x1c => self.read_velocity().await?,
-                0x18 => {
-                    let pig = self.read_mob().await?;
-                    self.pigs.push(pig);
-                }
-                0x1d => self.removed.push(self.socket.read_i32().await?),
-                0x1a => self.read_orb().await?,
-                0x29 => self.read_effect().await?,
-                0x2a => {
-                    let target = self.socket.read_i32().await?;
-                    let effect = self.socket.read_u8().await?;
-                    self.potions.remove(&(target, effect));
-                }
-                0x2b => self.read_xp().await?,
-                0x17 => self.read_object().await?,
-                0x28 => self.update_fields().await?,
-                0x3c => self.read_blast().await?,
-                _ => anyhow::bail!("unexpected packet {id:#x}"),
-            }
+            self.observe_packet(id).await?;
         }
+    }
+
+    async fn observe_packet(&mut self, id: u8) -> Result<()> {
+        match id {
+            0x84 => {
+                let (p, k) = spawner(&mut self.socket).await?;
+                self.cages.insert(p, k);
+            }
+            0x36 => self.read_block_action().await?,
+            0x3d => self.read_world_effect().await?,
+            0x82 => {
+                let (p, lines) = sign(&mut self.socket).await?;
+                self.signs.insert(p, lines);
+            }
+            3 => {
+                text(&mut self.socket).await?;
+            }
+            0x35 => {
+                let c = self.read_change().await?;
+                self.changes.push(c);
+            }
+            0x33 => {
+                let (key, col) = Column::read(&mut self.socket).await?;
+                self.chunks.insert(key, col);
+            }
+            0x32 => {
+                let x = self.socket.read_i32().await?;
+                let z = self.socket.read_i32().await?;
+                if self.socket.read_u8().await? == 0 {
+                    self.chunks.remove(&(x, z));
+                }
+            }
+            0 => {
+                let id = self.socket.read_i32().await?;
+                let mut echo = vec![0];
+                echo.extend(id.to_be_bytes());
+                self.socket.write_all(&echo).await?;
+            }
+            8 => {
+                self.vitals = Some((
+                    self.socket.read_i16().await?,
+                    self.socket.read_i16().await?,
+                    self.socket.read_f32().await?,
+                ));
+            }
+            0x26 => self
+                .statuses
+                .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
+            0x11 => {
+                let b = self.read_bed().await?;
+                self.beds.push(b);
+            }
+            0x12 => self
+                .animations
+                .push((self.socket.read_i32().await?, self.socket.read_u8().await?)),
+            0x0d => {
+                self.corrections += 1;
+                skip(&mut self.socket, 41).await?;
+            }
+            0x67 => {
+                let w = self.socket.read_u8().await?;
+                let slot = self.socket.read_i16().await?;
+                self.read_slot(w, slot).await?;
+            }
+            0x15 => {
+                let drop = self.read_drop().await?;
+                self.drops.push(drop);
+            }
+            0x16 => self
+                .collections
+                .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
+            0x65 => skip(&mut self.socket, 1).await?,
+            0x69 => self.read_property().await?,
+            4 => skip(&mut self.socket, 8).await?,
+            0x14 => {
+                let id = self.socket.read_i32().await?;
+                text(&mut self.socket).await?;
+                let pos = [
+                    self.socket.read_i32().await?,
+                    self.socket.read_i32().await?,
+                    self.socket.read_i32().await?,
+                ];
+                self.movement.insert(id, pos);
+                skip(&mut self.socket, 4).await?;
+            }
+            0x68 => {
+                let w = self.socket.read_u8().await?;
+                let n = self.socket.read_u16().await?;
+                for slot in 0..n {
+                    self.read_slot(w, slot as i16).await?;
+                }
+            }
+            5 => self.read_equipment().await?,
+            0x1f | 0x21 | 0x22 => {
+                self.read_movement(id).await?;
+            }
+            0x23 => self.read_head().await?,
+            0x20 => {
+                let id = self.socket.read_i32().await?;
+                self.read_look(id).await?;
+            }
+            0x1c => self.read_velocity().await?,
+            0x18 => {
+                let pig = self.read_mob().await?;
+                self.pigs.push(pig);
+            }
+            0x1d => self.removed.push(self.socket.read_i32().await?),
+            0x1a => self.read_orb().await?,
+            0x29 => self.read_effect().await?,
+            0x2a => {
+                let target = self.socket.read_i32().await?;
+                let effect = self.socket.read_u8().await?;
+                self.potions.remove(&(target, effect));
+            }
+            0x2b => self.read_xp().await?,
+            0x17 => self.read_object().await?,
+            0x28 => self.update_fields().await?,
+            0x3c => self.read_blast().await?,
+            _ => anyhow::bail!("unexpected packet {id:#x}"),
+        }
+        Ok(())
     }
     pub(super) async fn change(&mut self, id: u8) -> Result<()> {
         self.expect_change([9, 4, 8], id, 0).await
@@ -1140,7 +1145,9 @@ impl Peer {
             {
                 return Ok(pos);
             }
-            self.next_movement().await?;
+            // A first sighting can already carry the requested position.
+            let packet = self.socket.read_u8().await?;
+            self.observe_packet(packet).await?;
         }
     }
     async fn read_look(&mut self, id: i32) -> Result<()> {
