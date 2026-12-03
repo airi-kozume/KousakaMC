@@ -3,7 +3,7 @@
 import time
 
 
-def run(port, player, string):
+def run(port, player, string, matrix=None):
     observer = type(player)(port, "Watcher")
     try:
         for p in (player, observer):
@@ -18,10 +18,11 @@ def run(port, player, string):
         player.select(379)
         player.use((x + 1, 3, z), 1, 379)
         player.expect({stand: (117, 0)})
-        for slot, (item, count) in enumerate(
-            [(373, 1), (373, 1), (373, 1), (372, 2), (382, 1)], 36
-        ):
-            player.select(item, slot, count)
+        ingredient, *bottles = matrix or (372, 0, 0, 0)
+        for i, damage in enumerate(bottles):
+            player.select(373, 36 + i, 1, damage)
+        player.select(ingredient, 39, 2)
+        player.select(382, 40, 1)
         player.send(bytes([3]) + string("/gamemode QA 0"))
         player.wait(lambda: player.mode == 0)
         for p in (player, observer):
@@ -41,13 +42,36 @@ def run(port, player, string):
             assert player.acks[w, seq], (slot, predicted)
 
         for i in range(3):
-            click(31 + i, (373, 1, 0))
+            click(31 + i, (373, 1, bottles[i]))
             click(i, None)
-            observer.wait(lambda: observer.slots.get((ow, i)) == (373, 1, 0))
+            observer.wait(lambda: observer.slots.get((ow, i)) == (373, 1, bottles[i]))
             observer.wait(lambda: observer.block(stand) == (117, (1 << (i + 1)) - 1))
-        click(34, (372, 2, 0))
+        click(34, (ingredient, 2, 0))
         click(3, None)
         start = time.monotonic()
+        if matrix:
+            until = time.monotonic() + 25
+            started = False
+            while time.monotonic() < until:
+                for p in (player, observer):
+                    p.pump(0.12)
+                started |= player.properties.get((w, 0), 0) > 0
+                if started and observer.slots.get((ow, 3)) == (ingredient, 1, 0):
+                    break
+                if not started and time.monotonic() - start > 2:
+                    break
+            print(
+                "MIX",
+                ingredient,
+                bottles,
+                [observer.slots[ow, i][2] for i in range(3)],
+                "brewed",
+                started,
+                "stand",
+                stand,
+                flush=True,
+            )
+            return
         player.wait(lambda: player.properties.get((w, 0), 0) > 0)
         print("Initial brewing countdown", player.properties[w, 0], flush=True)
 
@@ -81,3 +105,96 @@ def run(port, player, string):
         print("Healing potions", [observer.slots[ow, i] for i in range(4)], flush=True)
     finally:
         observer.close()
+
+
+def resume(port, player, string):
+    other = type(player)(port, "Watcher")
+    try:
+        player.send(bytes([3]) + string("/op Watcher"))
+        for p in (player, other):
+            p.wait(lambda: p.position is not None and p.block((9, 4, 7)) == (117, 7))
+            p.use((9, 4, 7), 1, -1)
+            p.wait(lambda: p.window is not None)
+            assert p.window[1:] == (5, "container.brewing", 4)
+        start = time.monotonic()
+        times = []
+        while time.monotonic() - start < 27:
+            for p in (player, other):
+                p.pump(0.1)
+            times.append(player.properties.get((player.window[0], 0), 0))
+            if all(
+                p.slots.get((p.window[0], i)) == (373, 1, 16)
+                for p in (player, other)
+                for i in range(3)
+            ):
+                break
+        else:
+            raise AssertionError("Original did not finish the Kousaka batch")
+        print(
+            "Imported stand completed in",
+            round(time.monotonic() - start, 2),
+            "seconds; maximum observed countdown",
+            max(times),
+            "contents",
+            [other.slots[other.window[0], i] for i in range(4)],
+            flush=True,
+        )
+    finally:
+        other.close()
+
+
+def bottles(port, player, string):
+    import struct
+
+    other = type(player)(port, "Watcher")
+    try:
+        for p in (player, other):
+            p.wait(lambda: p.position is not None)
+        x, z = player.position
+        player.send(bytes([3]) + string("/tp Watcher QA"))
+        other.wait(lambda: len(other.corrections) > 1)
+        stand = (x - 1, 4, z)
+        player.select(379)
+        player.use((x - 1, 3, z), 1, 379)
+        player.expect({stand: (117, 0)})
+
+        def aim(pitch):
+            player.send(
+                bytes([13])
+                + struct.pack(">ddddffB", x + 0.5, 4.0, 5.62, z + 0.5, -90.0, pitch, 1)
+            )
+
+        player.select(326)
+        aim(55.0)
+        player.use((-1, 255, -1), 255, 326)
+        player.wait(lambda: player.block((x + 1, 4, z)) in ((8, 0), (9, 0)))
+        for creative, count in ((True, 3), (True, 1), (False, 3)):
+            if not creative:
+                player.select(374, count=count)
+                player.send(bytes([3]) + string("/gamemode QA 0"))
+                player.wait(lambda: player.mode == 0)
+            else:
+                player.select(374, count=count)
+            aim(40.0)
+            player.use((-1, 255, -1), 255, 374)
+            player.pump(0.6)
+            player.window = None
+            player.use(stand, 1, 374)
+            player.wait(lambda: player.window is not None)
+            w = player.window[0]
+            player.wait(lambda: (w, 39) in player.slots)
+            print(
+                "Authoritative fill",
+                creative,
+                count,
+                [
+                    (i, player.slots.get((w, i)))
+                    for i in range(4, 40)
+                    if player.slots.get((w, i))
+                ],
+                flush=True,
+            )
+            player.send(bytes([0x65, w]))
+        print("Water after both fills", player.block((x + 1, 4, z)), flush=True)
+    finally:
+        other.close()

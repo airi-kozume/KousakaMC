@@ -4,3 +4,5 @@
 /world-survival-qa/
 
 /world-overworld/
+
+/tests/__pycache__/

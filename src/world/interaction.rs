@@ -120,6 +120,12 @@ impl World {
                     ..Default::default()
                 });
             }
+            Some(_) if clicked == 117 => {
+                return Ok(Updates {
+                    container: Some(Container::Brewing(p)),
+                    ..Default::default()
+                });
+            }
             Some(_) if matches!(clicked, 61 | 62) => {
                 return Ok(Updates {
                     container: Some(Container::Furnace(p)),
@@ -620,10 +626,17 @@ impl World {
                 next.level.set_tick(pos, None, |id| matches!(id, 8..=11));
             }
             if matches!(id, 0 | 119)
-                && matches!(old_id, 54 | 61 | 62)
+                && matches!(old_id, 54 | 61 | 62 | 117)
                 && let Some(tag) = next.level.tile(pos)
             {
-                let stacks = super::chest::contents(tag, if old_id == 54 { 27 } else { 3 })?;
+                let stacks = super::chest::contents(
+                    tag,
+                    match old_id {
+                        54 => 27,
+                        117 => 4,
+                        _ => 3,
+                    },
+                )?;
                 let location = [
                     f64::from(pos.x) + 0.5,
                     f64::from(pos.y) + 0.25,
@@ -652,6 +665,9 @@ impl World {
             }
             if old_id == 52 && id != 52 {
                 next.level.remove_tile_entity(pos);
+            }
+            if id == 117 && old_id != 117 {
+                next.level.new_container(pos, "Cauldron");
             }
             if id == 54 {
                 next.level.new_container(pos, "Chest");

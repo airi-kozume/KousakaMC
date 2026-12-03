@@ -212,12 +212,14 @@ impl PlayerState {
         &mut self,
         chest: &mut [Option<Item>],
         c: &Click,
-        furnace: bool,
+        container: &crate::world::Container,
     ) -> bool {
         let n = usize::try_from(c.slot).unwrap_or(usize::MAX);
         if n >= chest.len() + 36 || c.right > 1 {
             return false;
         }
+        let furnace = matches!(container, crate::world::Container::Furnace(_));
+        let brewing = matches!(container, crate::world::Container::Brewing(_));
         let on_chest = n < chest.len();
         let slot = if on_chest {
             &mut chest[n]
@@ -228,6 +230,24 @@ impl PlayerState {
             return false;
         }
         if !c.shift {
+            if brewing
+                && on_chest
+                && let Some(item) = &self.cursor
+            {
+                if n == 3 && !super::brewing::ingredient(item.id)
+                    || n < 3 && !matches!(item.id, 373 | 374)
+                {
+                    return true;
+                }
+                if n < 3 {
+                    if slot.is_none() {
+                        return transfer(&mut self.cursor, slot, 1);
+                    }
+                    if item.count != 1 || slot.as_ref().is_some_and(|s| s.compatible(item)) {
+                        return true;
+                    }
+                }
+            }
             if furnace && n == 2 && self.cursor.is_some() {
                 return slot
                     .as_ref()
@@ -242,7 +262,22 @@ impl PlayerState {
             into_slots(&mut stack, &mut self.slots[9..], true);
             chest[n] = stack;
         } else {
-            if furnace {
+            if brewing
+                && stack
+                    .as_ref()
+                    .is_some_and(|s| super::brewing::ingredient(s.id))
+            {
+                transfer(&mut stack, &mut chest[3], 64);
+            } else if brewing && stack.as_ref().is_some_and(|s| matches!(s.id, 373 | 374)) {
+                for bottle in chest[..3].iter_mut().filter(|s| s.is_none()) {
+                    if transfer(&mut stack, bottle, 1) {
+                        break;
+                    }
+                }
+            } else if brewing {
+                let target = if n - chest.len() < 27 { 36..45 } else { 9..36 };
+                into_slots(&mut stack, &mut self.slots[target], false);
+            } else if furnace {
                 if let Some(item) = &stack {
                     if crate::world::smelt(item.id).is_some() {
                         transfer(&mut stack, &mut chest[0], 64);

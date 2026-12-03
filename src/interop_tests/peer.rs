@@ -314,6 +314,7 @@ impl Peer {
                 0x16 => self
                     .collections
                     .push((self.socket.read_i32().await?, self.socket.read_i32().await?)),
+                0x65 => skip(&mut self.socket, 1).await?,
                 0x69 => skip(&mut self.socket, 5).await?,
                 4 => skip(&mut self.socket, 8).await?,
                 0x14 => {

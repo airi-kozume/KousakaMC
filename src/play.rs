@@ -347,8 +347,18 @@ impl Game {
         if let Err(e) = world.age_drops(furnace_ticks) {
             eprintln!("Dropped items: {e}");
         }
-        for pos in world.loaded_furnaces() {
-            match world.heat_furnace(pos, furnace_ticks) {
+        for station in world.loaded_stations() {
+            let (pos, changes) = match station {
+                Container::Brewing(p) => (
+                    p,
+                    world
+                        .brew(p, furnace_ticks)
+                        .map(|changed| changed.then(crate::world::Updates::default)),
+                ),
+                Container::Furnace(p) => (p, world.heat_furnace(p, furnace_ticks)),
+                _ => continue,
+            };
+            match changes {
                 Ok(Some(updates)) => {
                     for (key, packet) in updates.changes {
                         let _ = self.events.send(Event {
@@ -360,7 +370,7 @@ impl Game {
                     }
                     let _ = self.containers.send((pos, None));
                 }
-                Err(e) => eprintln!("Furnace at {pos:?}: {e}"),
+                Err(e) => eprintln!("Container tick at {pos:?}: {e}"),
                 Ok(None) => {}
             }
         }
@@ -530,6 +540,9 @@ impl Game {
                 && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
             {
                 world.cast_eye(&pose, &name, &mut inv, selected)?
+            } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 374)
+            {
+                world.fill_bottle(&pose, &name, &mut inv, selected)?
             } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if bed || world.spawn_egg(&action, &pose, &name, &mut inv, selected)? {
@@ -1458,7 +1471,7 @@ async fn play_loop(
                 if face == 255
                     && !inventory.slots[selected]
                         .as_ref()
-                        .is_some_and(|i| matches!(i.id, 325..=327 | 381))
+                        .is_some_and(|i| matches!(i.id, 325..=327 | 374 | 381))
                 {
                     if !game.creative {
                         survival.eat(inventory, selected);

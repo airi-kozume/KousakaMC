@@ -1,3 +1,4 @@
+pub(crate) mod brewing;
 mod click;
 mod native;
 mod recipe;
@@ -63,6 +64,7 @@ impl Item {
             323 => 63,
             324 => 64,
             355 => 26,
+            379 => 117,
             330 => 71,
             331 => 55,
             1..=124 => self.id as u8,

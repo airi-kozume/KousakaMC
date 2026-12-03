@@ -1,7 +1,7 @@
 //! Loaded furnace tile entities use the period input, fuel and output slot order.
 use super::{
     BlockPos, Tags, World,
-    chest::{contents, write_contents},
+    chest::{Container, contents, write_contents},
     interaction::Updates,
 };
 use crate::inventory::Item;
@@ -54,7 +54,7 @@ impl World {
     pub fn furnace_progress(&self, p: BlockPos) -> Option<[i16; 3]> {
         self.columns.get(&p.column())?.level.tile(p).map(progress)
     }
-    pub fn loaded_furnaces(&self) -> Vec<BlockPos> {
+    pub fn loaded_stations(&self) -> Vec<Container> {
         let mut positions = Vec::new();
         for (&col, chunk) in &self.columns {
             let Some(Value::List(tiles)) = chunk.level.extra.get("TileEntities") else {
@@ -62,14 +62,18 @@ impl World {
             };
             for v in tiles {
                 if let Value::Compound(t) = v
-                    && matches!(t.get("id"),Some(Value::String(id)) if id=="Furnace")
+                    && let Some(Value::String(id)) = t.get("id")
                     && let (Some(Value::Int(x)), Some(Value::Int(y)), Some(Value::Int(z))) =
                         (t.get("x"), t.get("y"), t.get("z"))
                     && let Ok(y) = u8::try_from(*y)
                 {
                     let pos = BlockPos { x: *x, y, z: *z };
                     if pos.column() == col {
-                        positions.push(pos);
+                        match id.as_str() {
+                            "Furnace" => positions.push(Container::Furnace(pos)),
+                            "Cauldron" => positions.push(Container::Brewing(pos)),
+                            _ => (),
+                        }
                     }
                 }
             }

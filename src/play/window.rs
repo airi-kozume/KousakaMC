@@ -23,6 +23,7 @@ impl ContainerWindow {
     pub fn header(&self) -> Vec<u8> {
         let (kind, title) = match &self.container {
             Container::Furnace(_) => (2, "container.furnace"),
+            Container::Brewing(_) => (5, "container.brewing"),
             Container::Workbench(_) => (1, "Crafting"),
             Container::Chest(halves) if halves.len() == 2 => (0, "Large chest"),
             Container::Chest(_) => (0, "Chest"),
@@ -40,7 +41,8 @@ impl ContainerWindow {
             let mut w = world.lock().unwrap();
             let slots = w.container_items(&container)?;
             let properties = match container {
-                Container::Furnace(p) => w.furnace_progress(p),
+                Container::Furnace(p) => w.furnace_progress(p).map(Vec::from),
+                Container::Brewing(p) => Some(vec![w.brew_time(p)]),
                 _ => None,
             };
             Ok::<_, anyhow::Error>((slots, properties))
@@ -77,11 +79,27 @@ impl ContainerWindow {
         let key = name.to_ascii_lowercase();
         let mut state = inventory.clone();
         let notify = game.containers.clone();
+        let events = game.events.clone();
         let (state, result) = tokio::task::spawn_blocking(move || {
-            let result = world
-                .lock()
-                .unwrap()
-                .container_click(&container, &mut state, &click, &key, &pose)?;
+            let mut world = world.lock().unwrap();
+            let old = if let Container::Brewing(p) = container {
+                Some((p, world.block(p)))
+            } else {
+                None
+            };
+            let result = world.container_click(&container, &mut state, &click, &key, &pose)?;
+            if let Some((p, before)) = old {
+                let after = world.block(p);
+                if after.0 == 117 && after != before {
+                    world.revision += 1;
+                    let _ = events.send(super::Event {
+                        exclude: None,
+                        only: None,
+                        column: Some((p.column(), world.revision)),
+                        data: p.packet(117, after.1).into(),
+                    });
+                }
+            }
             if !matches!(container, Container::Workbench(_)) && result.as_ref().is_some_and(|r| r.0)
             {
                 let _ = notify.send((container.positions()[0], Some(actor)));

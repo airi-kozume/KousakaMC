@@ -11,19 +11,21 @@ use std::collections::BTreeMap;
 pub enum Container {
     Chest(Vec<BlockPos>),
     Furnace(BlockPos),
+    Brewing(BlockPos),
     Workbench(BlockPos),
 }
 impl Container {
     pub fn positions(&self) -> &[BlockPos] {
         match self {
             Self::Chest(chest) => chest,
-            Self::Furnace(p) | Self::Workbench(p) => std::slice::from_ref(p),
+            Self::Furnace(p) | Self::Brewing(p) | Self::Workbench(p) => std::slice::from_ref(p),
         }
     }
     pub fn slots_per_block(&self) -> usize {
         match self {
             Self::Chest(_) => 27,
             Self::Furnace(_) => 3,
+            Self::Brewing(_) => 4,
             Self::Workbench(_) => 9,
         }
     }
@@ -87,6 +89,9 @@ impl Column {
             ("z".into(), Value::Int(p.z)),
             ("Items".into(), Value::List(vec![])),
         ]);
+        if id == "Cauldron" {
+            t.insert("BrewTime".into(), Value::Short(0));
+        }
         if id == "Furnace" {
             t.insert("CookTime".into(), Value::Short(0));
             t.insert("BurnTime".into(), Value::Short(0));
@@ -125,6 +130,9 @@ impl World {
                 return Ok((self.load(p.column())? && self.block(*p).0 == 58).then(Vec::new));
             }
             Container::Chest(chest) if self.chest_halves(chest[0])?.as_deref() != Some(chest) => {
+                return Ok(None);
+            }
+            Container::Brewing(p) if !self.load(p.column())? || self.block(*p).0 != 117 => {
                 return Ok(None);
             }
             Container::Furnace(p)
@@ -168,11 +176,7 @@ impl World {
         }
         let count = container.slots_per_block();
         let mut edited = inv.clone();
-        let accepted = edited.container_click(
-            &mut slots,
-            click,
-            matches!(container, Container::Furnace(_)),
-        );
+        let accepted = edited.container_click(&mut slots, click, container);
         if accepted {
             let mut staged = BTreeMap::new();
             for (h, &p) in container.positions().iter().enumerate() {
@@ -187,11 +191,17 @@ impl World {
                         match container {
                             Container::Chest(_) => "Chest",
                             Container::Furnace(_) => "Furnace",
+                            Container::Brewing(_) => "Cauldron",
                             Container::Workbench(_) => unreachable!(),
                         },
                     );
                 }
                 let mut tag = col.tile(p).unwrap().clone();
+                if matches!(container, Container::Brewing(_)) {
+                    let old = contents(&tag, 4)?;
+                    super::brewing::changed(&mut tag, &old, &slots);
+                    col.set(p, 117, super::brewing::bottle_mask(&slots));
+                }
                 write_contents(&mut tag, &slots[h * count..(h + 1) * count])?;
                 col.put_tile(p, tag);
             }

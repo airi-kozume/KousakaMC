@@ -57,6 +57,7 @@ class ReferencePlayer:
         self.reasons = []
         self.spawners = {}
         self.effects = []
+        self.potion_events = []
         self.packet_trace = None
         self.mobs = {}
         self.births = {}
@@ -230,6 +231,10 @@ class ReferencePlayer:
             if eid in self.mobs:
                 kind, _, meta = self.mobs[eid]
                 self.mobs[eid] = kind, coords, meta
+        elif packet == 41:
+            self.potion_events.append(self.unpack(">iBBh"))
+        elif packet == 42:
+            self.potion_events.append(self.unpack(">iB"))
         elif packet == 40:
             eid, = self.unpack(">i")
             fields = self.metadata()
@@ -1955,6 +1960,12 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--brewing", action="store_true")
+    mode.add_argument("--drink", type=int)
+    mode.add_argument("--splash", type=int)
+    mode.add_argument("--brew-bottles", action="store_true")
+    mode.add_argument("--brew-import", type=Path, help="resume a Kousaka brewing stand on the original server")
+    mode.add_argument("--brew-matrix", type=int, nargs=4, metavar=("INGREDIENT", "FIRST", "SECOND", "THIRD"))
+    args.add_argument("--export-brew",type=Path,help="save the stopped original brewing fixture in a new directory")
     mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--fire", action="store_true")
@@ -1981,6 +1992,8 @@ def main():
     options = args.parse_args()
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
+    if options.export_brew and (not (options.brewing or options.brew_matrix) or options.export_brew.exists()):
+        args.error("--export-brew requires a brewing trial and a new destination")
     if options.export_nether and (not options.nether or options.export_nether.exists()):
         args.error("--export-nether requires a Nether trial and a new destination")
     jar = options.jar.resolve()
@@ -1990,6 +2003,9 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.brew_import:
+            shutil.copytree(options.brew_import,world/"world")
+            stage_visitors(world/"world",(9,4,8),offsets=(.5,2.5))
         if options.nether_import:
             shutil.copytree(options.nether_import, world / "world")
             starting = list(options.cage)
@@ -2042,9 +2058,19 @@ def main():
                     if options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
-                    elif options.brewing:
+                    elif options.drink is not None or options.splash is not None:
+                        import reference_potions
+                        damage = options.splash if options.splash is not None else options.drink
+                        reference_potions.use(port, player, string, damage, options.splash is not None)
+                    elif options.brew_bottles:
                         import reference_brewing
-                        reference_brewing.run(port,player,string)
+                        reference_brewing.bottles(port, player, string)
+                    elif options.brew_import:
+                        import reference_brewing
+                        reference_brewing.resume(port, player, string)
+                    elif options.brewing or options.brew_matrix:
+                        import reference_brewing
+                        reference_brewing.run(port, player, string, options.brew_matrix)
                     elif options.archery:
                         import reference_archery as bows
                         if options.archery == "shots": bows.bow_trial(port,player,string)
@@ -2130,6 +2156,8 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.export_brew:
+                shutil.copytree(world / "world",options.export_brew)
             if options.export_nether:
                 shutil.copytree(world / "world", options.export_nether)
 
