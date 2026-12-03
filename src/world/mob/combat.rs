@@ -4,7 +4,6 @@ mod dispenser;
 mod splash;
 use super::{BlockPos, Coord, Mob, MobPlayer, World, mob_list};
 use crate::play::Hit;
-use crate::world::ground::motion::extent;
 use anyhow::Result;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
@@ -103,9 +102,10 @@ impl Projectile {
 impl World {
     pub(super) fn projectile_blocked(&self, pos: [f64; 3]) -> bool {
         let Some(p) = cell(pos) else { return true };
-        let (id, m) = self.block(p);
         !self.contains(p)
-            || extent(id, m).is_some_and(|(lo, hi)| (lo..hi).contains(&pos[1].fract()))
+            || self.any_collision_box(p, |lo, hi| {
+                (0..3).all(|axis| (lo[axis]..hi[axis]).contains(&pos[axis]))
+            })
     }
     pub(super) fn clear_ray(&self, from: [f64; 3], to: [f64; 3]) -> bool {
         let n = (distance(from, to) * 8.).ceil() as usize;

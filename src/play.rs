@@ -83,6 +83,7 @@ struct Avatar {
     alive: bool,
     hits: tokio::sync::mpsc::Sender<life::Hit>,
     splashes: tokio::sync::mpsc::Sender<SplashHit>,
+    piston: tokio::sync::watch::Sender<()>,
     kick: tokio::sync::watch::Sender<Option<String>>,
     seen: HashSet<i32>,
     equipment: Equipment,
@@ -258,6 +259,19 @@ impl Game {
             }
         }
     }
+    async fn stream_to(&self, id: i32, pose: Pose, view: &View) -> Result<Option<(View, Vec<u8>)>> {
+        let world = self.world.clone();
+        let old = view.clone();
+        let distance = self.distance;
+        tokio::task::spawn_blocking(move || {
+            world
+                .lock()
+                .unwrap()
+                .view(id, pose.column(), distance, &old)
+        })
+        .await?
+    }
+
     fn living_players(&self) -> Vec<crate::world::MobPlayer> {
         self.avatars
             .lock()
@@ -320,6 +334,27 @@ impl Game {
                     self.mob_events(&mut world, events);
                 }
                 Err(e) => eprintln!("Dispenser at {pos:?}: {e}"),
+            }
+        }
+        let contacts = world.piston_contacts(ticks);
+        if !contacts.is_empty() {
+            if let Err(e) = world.push_ground_items(&contacts) {
+                eprintln!("Piston item contact: {e}");
+            }
+            if let Err(e) = world.push_mobs(&contacts) {
+                eprintln!("Piston creature contact: {e}");
+            }
+            let mut avatars = self.avatars.lock().unwrap();
+            for av in avatars.values_mut().filter(|a| a.alive && a.bed.is_none()) {
+                match world.pushed_position(&contacts, av.pose.pos, [0.3, 0.9, 0.3], true) {
+                    Ok(pos) if pos != av.pose.pos => {
+                        av.pose.pos = pos;
+                        av.moved = true;
+                        av.piston.send_replace(());
+                    }
+                    Err(e) => eprintln!("Piston player contact: {e}"),
+                    _ => {}
+                }
             }
         }
         let pistons = world.piston_ticks(ticks);
@@ -968,6 +1003,7 @@ pub async fn run(
                 alive: inventory.life.health > 0,
                 hits,
                 splashes,
+                piston: tokio::sync::watch::channel(()).0,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
                 equipment: Equipment::from_inventory(&inventory, selected),
@@ -997,6 +1033,12 @@ pub async fn run(
         keepalive,
     )
     .await;
+    if !matches!(result, Ok(Some(_))) {
+        let avatars = game.avatars.lock().unwrap();
+        if let Some(av) = avatars.get(&id).filter(|a| a.alive) {
+            pose = av.pose;
+        }
+    }
     let world = game.world.clone();
     if let Some((next, anchor, _)) = game.wake(id, true).await? {
         pose = next;
@@ -1038,7 +1080,13 @@ async fn play_loop(
     keepalive: &mut Keepalive,
 ) -> Result<Option<(Dimension, usize)>> {
     let mut stop = game.stop.subscribe();
-    let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
+    let (mut kicked, mut piston) = {
+        let avatars = game.avatars.lock().unwrap();
+        (
+            avatars[&id].kick.subscribe(),
+            avatars[&id].piston.subscribe(),
+        )
+    };
     let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
     let mut mobs = mob::MobView::default();
@@ -1076,6 +1124,18 @@ async fn play_loop(
                     send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
                 v=&mut read => break v?,
+                Ok(())=piston.changed()=>{
+                    let shifted=game.avatars.lock().unwrap()[&id].pose;
+                    if shifted.column() != pose.column()
+                        && let Some((next, packets)) = game.stream_to(id, shifted, view).await?
+                    {
+                        send(out, &packets).await?;
+                        *view = next;
+                    }
+                    // Each client simulates the visible block action locally. A second position
+                    // correction here makes the rider jump a second time on screen.
+                    *pose=shifted;
+                }
                 _=async {
                     if let Some(m) = mining.as_ref().filter(|m| m.pending) {time::sleep_until(m.due).await;}
                     else {std::future::pending::<()>().await;}
@@ -1330,16 +1390,7 @@ async fn play_loop(
                         .all(|(a, b)| (a - b).abs() <= 16.)
                 {
                     if candidate.column() != pose.column() {
-                        let world = game.world.clone();
-                        let old = view.clone();
-                        let distance = game.distance;
-                        let updated = tokio::task::spawn_blocking(move || {
-                            world
-                                .lock()
-                                .unwrap()
-                                .view(id, candidate.column(), distance, &old)
-                        })
-                        .await??;
+                        let updated = game.stream_to(id, candidate, view).await?;
                         let Some((next, packets)) = updated else {
                             send(out, &pose.correction()).await?;
                             continue;

@@ -195,7 +195,8 @@ class ReferencePlayer:
         elif packet == 20:
             eid, = self.unpack(">i")
             self.players[self.text()] = eid
-            self.read(16)
+            x, y, z, _, _, _ = self.unpack(">iiiBBh")
+            self.entity_positions[eid] = (x, y, z)
         elif packet == 28:
             entity, vx, vy, vz = self.unpack(">ihhh")
             if entity in self.objects:
@@ -2042,7 +2043,8 @@ def main():
     args.add_argument("--export-dispenser",type=Path)
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
-    mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen"))
+    mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen","person","person-load","person-top","person-lift","person-retract","person-wall","item","pig"))
+    args.add_argument("--piston-offset", type=float,default=0.5)
     args.add_argument("--piston-world",type=Path)
     args.add_argument("--piston-load",type=int,default=35)
     args.add_argument("--piston-load-meta",type=int,default=0)
@@ -2225,7 +2227,7 @@ def main():
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
                     elif options.piston:
                         import reference_piston
-                        reference_piston.run(port,player,options.piston,tuple(options.cage),options.piston_load,options.piston_load_meta)
+                        reference_piston.run(port,player,options.piston,tuple(options.cage),options.piston_load,options.piston_load_meta,options.piston_offset)
                     elif options.primed:
                         import reference_primed
                         reference_primed.run(port,player,string,options.primed,tuple(options.cage))

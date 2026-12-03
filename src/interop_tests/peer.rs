@@ -333,9 +333,15 @@ impl Peer {
                 0x69 => self.read_property().await?,
                 4 => skip(&mut self.socket, 8).await?,
                 0x14 => {
-                    skip(&mut self.socket, 4).await?;
+                    let id = self.socket.read_i32().await?;
                     text(&mut self.socket).await?;
-                    skip(&mut self.socket, 16).await?;
+                    let pos = [
+                        self.socket.read_i32().await?,
+                        self.socket.read_i32().await?,
+                        self.socket.read_i32().await?,
+                    ];
+                    self.movement.insert(id, pos);
+                    skip(&mut self.socket, 4).await?;
                 }
                 0x68 => {
                     let w = self.socket.read_u8().await?;

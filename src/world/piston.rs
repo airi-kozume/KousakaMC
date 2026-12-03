@@ -1,10 +1,12 @@
 //! Protocol-29 piston actions and native moving-piston tile entities.
+mod contact;
 use super::{
     BlockPos, Column, Tags, Updates, World,
     interaction::{Change, Effects},
     wire,
 };
 use anyhow::Result;
+pub(crate) use contact::PistonContact;
 use fastnbt::Value;
 use std::collections::BTreeSet;
 

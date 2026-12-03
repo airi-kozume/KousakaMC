@@ -361,3 +361,186 @@ async fn orient_pistons_on_all_six_faces_and_raise_a_vertical_payload() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_piston_pushes_the_other_player_across_a_chunk_edge_without_a_camera_teleport()
+-> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Engineer").await?;
+        let mut b = Peer::join(game.addr, "Rider").await?;
+        a.travel([14.5, 4., 7.5], false).await?;
+        b.travel([15.5, 4., 11.5], false).await?;
+        face(&mut a, 90.).await?;
+        place(&mut a, 33, [14, 3, 9], 1).await?;
+        place(&mut a, 69, [14, 3, 10], 1).await?;
+        b.expect_change([14, 4, 9], 33, 5).await?;
+        b.change_at([14, 4, 10], 69).await?;
+        b.travel([15.5, 4., 9.5], false).await?;
+        a.mob_position(b.entity, |p| p == [496, 128, 304]).await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_RIDER_LAB") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        a.use_face(14, 4, 10, 1).await?;
+        b.block_action([14, 4, 9], 0, 5).await?;
+        a.mob_position(b.entity, |p| p == [532, 128, 304]).await?;
+        b.fence().await?;
+        assert_eq!(b.corrections, 0);
+        let mut late = Peer::join(game.addr, "Witness").await?;
+        late.fence().await?;
+        assert_eq!(late.movement[&b.entity], [532, 128, 304]);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let b = Peer::join(game.addr, "Rider").await?;
+        assert_eq!(b.pos, [16.625, 4., 9.5]);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn riders_clear_an_upward_head_stay_on_top_of_a_sliding_block_and_stop_at_a_wall()
+-> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Mechanic").await?;
+        let mut b = Peer::join(game.addr, "Volunteer").await?;
+        a.travel([8.5, 6., 8.5], true).await?;
+        b.travel([9.5, 4., 5.5], false).await?;
+        place(&mut a, 29, [8, 3, 8], 1).await?;
+        b.expect_change([8, 4, 8], 29, 1).await?;
+        a.travel([8.5, 4., 5.5], false).await?;
+        place(&mut a, 69, [8, 3, 9], 1).await?;
+        b.change_at([8, 4, 9], 69).await?;
+        b.travel([8.5, 5., 8.5], false).await?;
+        a.mob_position(b.entity, |v| v == [272, 160, 272]).await?;
+        a.use_face(8, 4, 9, 1).await?;
+        a.mob_position(b.entity, |v| v == [272, 196, 272]).await?;
+        a.travel([13.5, 4., 7.5], false).await?;
+        face(&mut a, 90.).await?;
+        place(&mut a, 29, [13, 3, 9], 1).await?;
+        place(&mut a, 35, [14, 3, 9], 1).await?;
+        place(&mut a, 69, [13, 3, 10], 1).await?;
+        b.expect_change([14, 4, 9], 35, 0).await?;
+        b.travel([14.5, 5., 9.5], false).await?;
+        a.mob_position(b.entity, |v| v == [464, 160, 304]).await?;
+        a.use_face(13, 4, 10, 1).await?;
+        b.expect_change([15, 4, 9], 35, 0).await?;
+        b.fence().await?;
+        a.fence().await?;
+        assert_eq!(a.movement[&b.entity], [464, 160, 304]);
+        a.use_face(13, 4, 10, 1).await?;
+        b.block_action([13, 4, 9], 1, 5).await?;
+        b.expect_change([14, 4, 9], 35, 0).await?;
+        a.dig(14, 4, 9).await?;
+        b.expect_change([14, 4, 9], 0, 0).await?;
+        place(&mut a, 4, [15, 3, 9], 1).await?;
+        b.expect_change([15, 4, 9], 4, 0).await?;
+        b.travel([14.5, 4., 9.5], false).await?;
+        a.mob_position(b.entity, |v| v == [464, 128, 304]).await?;
+        a.use_face(13, 4, 10, 1).await?;
+        a.mob_position(b.entity, |v| v == [470, 128, 304]).await?;
+        b.fence().await?;
+        assert_eq!(b.corrections, 0);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_piston_pushes_a_pig_across_a_chunk_border_and_both_farmers_find_it_after_restart()
+-> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        a.travel([14.5, 4., 7.5], false).await?;
+        b.travel([16.1, 4., 10.6], false).await?;
+        b.select(296, 0).await?;
+        face(&mut a, 90.).await?;
+        place(&mut a, 29, [14, 3, 9], 1).await?;
+        place(&mut a, 69, [14, 3, 10], 1).await?;
+        a.select(383, 90).await?;
+        a.use_face(15, 3, 9, 1).await?;
+        let pig = a.mob().await?;
+        let seen = b.mob().await?;
+        assert_eq!((pig.id, pig.kind, pig.pos), (seen.id, 90, [496, 128, 304]));
+        a.select(280, 0).await?;
+        a.use_face(14, 4, 10, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.mob_position(pig.id, |pos| pos == [532, 128, 304]).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        let mut a = Peer::join(game.addr, "Farmer").await?;
+        for p in [&mut a, &mut b] {
+            let saved = p.mob().await?;
+            assert_eq!((saved.kind, saved.pos), (90, [532, 128, 304]));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn players_toss_wool_down_in_front_of_a_piston_and_recover_it_in_the_next_chunk() -> Result<()>
+{
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Machine").await?;
+        let mut b = Peer::join(game.addr, "Courier").await?;
+        a.travel([14.5, 4., 6.5], false).await?;
+        face(&mut a, 90.).await?;
+        place(&mut a, 33, [14, 3, 9], 1).await?;
+        place(&mut a, 69, [14, 3, 10], 1).await?;
+        b.travel([15.5, 5., 9.5], true).await?;
+        b.select(35, 11).await?;
+        let mut look = vec![12];
+        look.extend(0f32.to_be_bytes());
+        look.extend(90f32.to_be_bytes());
+        look.push(0);
+        b.socket.write_all(&look).await?;
+        b.dig_status(0, 0, 0, 4).await?;
+        b.travel([18.5, 4., 12.5], false).await?;
+        let item = a.spawned_item((35, 1, 11)).await?;
+        assert_eq!(b.spawned_item((35, 1, 11)).await?.0, item.0);
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        a.fence().await?;
+        let before = a.movement[&item.0];
+        assert_eq!(before[1], 132);
+        a.use_face(14, 4, 10, 1).await?;
+        let after = a.mob_position(item.0, |pos| pos[0] >= 16 * 32).await?;
+        let settled = a
+            .mob_position(item.0, |pos| pos[0] >= before[0] + 36)
+            .await?;
+        assert!(after[0] <= settled[0]);
+        assert_eq!(settled, [before[0] + 36, before[1], before[2]]);
+        b.mob_position(item.0, |pos| pos == settled).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Machine").await?;
+        let mut b = Peer::join(game.addr, "Courier").await?;
+        let (id, restored) = a.spawned_item((35, 1, 11)).await?;
+        assert_eq!(restored, settled);
+        b.travel(
+            [
+                f64::from(restored[0]) / 32.,
+                4.,
+                f64::from(restored[2]) / 32.,
+            ],
+            false,
+        )
+        .await?;
+        let collector = b.entity;
+        for p in [&mut a, &mut b] {
+            p.collected(id, collector).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

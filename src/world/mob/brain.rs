@@ -3,7 +3,6 @@ use super::{
     BlockPos, Mob, MobPlayer, World,
     combat::{column, distance},
 };
-use crate::world::ground::motion::extent;
 
 pub(super) enum Action {
     Melee(i32, i16),
@@ -35,14 +34,17 @@ impl World {
                 if !self.contains(feet) {
                     return false;
                 }
-                let (floor, m) = self.block(feet.adjacent(0).unwrap());
-                if !extent(floor, m).is_some_and(|(_, top)| top == 1.) {
+                let overlaps_footprint = |lo: [f64; 3], hi: [f64; 3]| {
+                    x + w > lo[0] && x - w < hi[0] && z + w > lo[2] && z - w < hi[2]
+                };
+                if !self.any_collision_box(feet.adjacent(0).unwrap(), |lo, hi| {
+                    overlaps_footprint(lo, hi) && hi[1] == y
+                }) {
                     return false;
                 }
                 for cy in feet.y..=(y + 2. * h).floor() as u8 {
-                    let (id, m) = self.block(BlockPos { y: cy, ..feet });
-                    if extent(id, m).is_some_and(|(lo, hi)| {
-                        y < f64::from(cy) + hi && y + 2. * h > f64::from(cy) + lo
+                    if self.any_collision_box(BlockPos { y: cy, ..feet }, |lo, hi| {
+                        overlaps_footprint(lo, hi) && y < hi[1] && y + 2. * h > lo[1]
                     }) {
                         return false;
                     }

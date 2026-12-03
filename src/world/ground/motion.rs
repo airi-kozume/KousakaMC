@@ -83,24 +83,21 @@ impl World {
                     return Ok(0.);
                 }
                 for y in lo[1].max(0)..=hi[1].min(255) {
-                    let (id, meta) = self.block(BlockPos { x, y: y as u8, z });
-                    let Some((bottom, top)) = extent(id, meta) else {
-                        continue;
-                    };
-                    if top <= bottom {
-                        continue;
-                    }
-                    let low = [x as f64, y as f64 + bottom, z as f64];
-                    let high = [low[0] + 1., y as f64 + top, low[2] + 1.];
-                    if (0..3).any(|i| {
-                        i != axis && (pos[i] + half[i] <= low[i] || pos[i] - half[i] >= high[i])
+                    let p = BlockPos { x, y: y as u8, z };
+                    if self.any_collision_box(p, |low, high| {
+                        if (0..3).any(|i| {
+                            i != axis && (pos[i] + half[i] <= low[i] || pos[i] - half[i] >= high[i])
+                        }) {
+                            return false;
+                        }
+                        if delta > 0. && pos[axis] + half[axis] <= low[axis] + 1e-9 {
+                            allowed = allowed.min((low[axis] - pos[axis] - half[axis]).max(0.));
+                        } else if delta < 0. && pos[axis] - half[axis] >= high[axis] - 1e-9 {
+                            allowed = allowed.max((high[axis] - pos[axis] + half[axis]).min(0.));
+                        }
+                        allowed == 0.
                     }) {
-                        continue;
-                    }
-                    if delta > 0. && pos[axis] + half[axis] <= low[axis] + 1e-9 {
-                        allowed = allowed.min((low[axis] - pos[axis] - half[axis]).max(0.));
-                    } else if delta < 0. && pos[axis] - half[axis] >= high[axis] - 1e-9 {
-                        allowed = allowed.max((high[axis] - pos[axis] + half[axis]).min(0.));
+                        return Ok(0.);
                     }
                 }
             }
@@ -194,50 +191,89 @@ impl World {
             {
                 continue;
             }
-            let dest = column(next.pos);
-            let mut native = match &self.columns[&key].level.extra["Entities"] {
-                Value::List(es) => es[original.index].clone(),
-                _ => anyhow::bail!("invalid entity list"),
+            self.store_ground_motion(key, &original, next)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn push_ground_items(
+        &mut self,
+        contacts: &[crate::world::piston::PistonContact],
+    ) -> Result<()> {
+        let ids: Vec<_> = self
+            .ground
+            .iter()
+            .flat_map(|(&key, items)| items.iter().map(move |i| (key, i.id)))
+            .collect();
+        for (key, id) in ids {
+            let Some(original) = self
+                .ground
+                .get(&key)
+                .and_then(|items| items.iter().find(|i| i.id == id))
+                .cloned()
+            else {
+                continue;
             };
-            let Value::Compound(tag) = &mut native else {
-                anyhow::bail!("invalid dropped item")
-            };
-            tag.insert(
-                "Pos".into(),
-                Value::List(next.pos.map(Value::Double).to_vec()),
-            );
-            tag.insert(
-                "Motion".into(),
-                Value::List(next.motion.map(Value::Double).to_vec()),
-            );
-            tag.insert("OnGround".into(), Value::Byte(i8::from(next.grounded)));
-            if key == dest {
-                self.columns.get_mut(&key).unwrap().level.entities()?[original.index] = native;
-                self.dirty_timers.insert(key);
-                *self
-                    .ground
-                    .get_mut(&key)
-                    .unwrap()
-                    .iter_mut()
-                    .find(|i| i.id == id)
-                    .unwrap() = next;
-            } else {
-                let mut src = self.columns[&key].clone();
-                let mut dst = self.columns[&dest].clone();
-                src.level.entities()?.remove(original.index);
-                let entities = dst.level.entities()?;
-                next.index = entities.len();
-                entities.push(native);
-                self.save_batch([&src, &dst])?;
-                self.columns.extend([(key, src), (dest, dst)]);
-                let items = self.ground.get_mut(&key).unwrap();
-                items.retain(|item| item.id != id);
-                if items.is_empty() {
-                    self.ground.remove(&key);
-                }
-                self.entity_removed(key, original.index);
-                self.ground.entry(dest).or_default().push(next);
+            let pos = self.pushed_position(contacts, original.pos, [HALF; 3], original.is_orb())?;
+            if pos != original.pos {
+                let mut next = original.clone();
+                next.pos = pos;
+                self.store_ground_motion(key, &original, next)?;
             }
+        }
+        Ok(())
+    }
+
+    fn store_ground_motion(
+        &mut self,
+        key: crate::world::Coord,
+        original: &GroundItem,
+        mut next: GroundItem,
+    ) -> Result<()> {
+        let id = next.id;
+        let dest = column(next.pos);
+        let mut native = match &self.columns[&key].level.extra["Entities"] {
+            Value::List(es) => es[original.index].clone(),
+            _ => anyhow::bail!("invalid entity list"),
+        };
+        let Value::Compound(tag) = &mut native else {
+            anyhow::bail!("invalid dropped item")
+        };
+        tag.insert(
+            "Pos".into(),
+            Value::List(next.pos.map(Value::Double).to_vec()),
+        );
+        tag.insert(
+            "Motion".into(),
+            Value::List(next.motion.map(Value::Double).to_vec()),
+        );
+        tag.insert("OnGround".into(), Value::Byte(i8::from(next.grounded)));
+        if key == dest {
+            self.columns.get_mut(&key).unwrap().level.entities()?[original.index] = native;
+            self.dirty_timers.insert(key);
+            *self
+                .ground
+                .get_mut(&key)
+                .unwrap()
+                .iter_mut()
+                .find(|i| i.id == id)
+                .unwrap() = next;
+        } else {
+            let mut src = self.columns[&key].clone();
+            let mut dst = self.columns[&dest].clone();
+            src.level.entities()?.remove(original.index);
+            let entities = dst.level.entities()?;
+            next.index = entities.len();
+            entities.push(native);
+            self.save_batch([&src, &dst])?;
+            self.columns.extend([(key, src), (dest, dst)]);
+            let items = self.ground.get_mut(&key).unwrap();
+            items.retain(|item| item.id != id);
+            if items.is_empty() {
+                self.ground.remove(&key);
+            }
+            self.entity_removed(key, original.index);
+            self.ground.entry(dest).or_default().push(next);
         }
         Ok(())
     }

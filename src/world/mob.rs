@@ -953,6 +953,31 @@ impl World {
         }
         Ok(out)
     }
+    pub(crate) fn push_mobs(&mut self, contacts: &[super::piston::PistonContact]) -> Result<()> {
+        let mobs: Vec<_> = self.loaded_mobs().collect();
+        for mob in mobs {
+            let pos = self.pushed_position(contacts, mob.pos, mob.half_size(), true)?;
+            if pos == mob.pos {
+                continue;
+            }
+            let Some((key, index, _)) = self.locate_mob(mob.id) else {
+                continue;
+            };
+            let Value::Compound(mut tag) =
+                self.columns.get_mut(&key).unwrap().level.entities()?[index].clone()
+            else {
+                continue;
+            };
+            tag.insert("Pos".into(), Value::List(pos.map(Value::Double).to_vec()));
+            let dest = combat::column(pos);
+            self.store_moved_mob(key, index, dest, tag)?;
+            if let Some(column) = self.reacting_mobs.get_mut(&mob.id) {
+                *column = dest;
+            }
+        }
+        Ok(())
+    }
+
     fn store_moved_mob(&mut self, key: Coord, index: usize, dest: Coord, t: Tags) -> Result<()> {
         if dest == key {
             self.columns.get_mut(&key).unwrap().level.entities()?[index] = Value::Compound(t);
