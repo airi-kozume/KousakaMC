@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, minecart collisions
+
+Build `5d564f9` went live at 12:39 Eastern on all three Ely.by servers. A furnace cart can push an occupied coach or a loaded wagon across chunks. Two opposing engines hold their spacing. An ordinary cart launched by powered rails can keep a wagon moving after both leave the powered track. Two players unloaded all 23 wool from a moving original-server freight save after Kousaka resumed it. The original also resumed a Kousaka train. A genuine Minecraft 1.2.5 player fueled an engine and watched it push the empty coach while the cart on a parallel line stayed parked. Curved and mixed-grade impacts still need comparisons. [Comparison and screenshots](COMPATIBILITY.md#cart-collisions)
+
+All 213 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer construction scenarios passed. All three saves matched their stopped backups byte for byte, including the Creative house. The Windows host reached its loopback and LAN endpoints through the existing forwarding, and Ely.by rejected an unjoined session. Generated Survival is at **127.0.0.1:25567** on Windows or **192.168.68.68:25567** on the LAN. The Creative house is on **25565** and flat Survival QA is on **25566**. To try a train in QA, place an empty cart three blocks ahead of a furnace cart on a straight. Stand behind the furnace cart and right-click it with coal. [Full verification](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-trains/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-trains-xbtifEBh)
+
 ## December 3, freight trains
 
 The three Ely.by-enabled services are running build `398de99`, deployed at 12:22 Eastern. Storage carts now carry a shared 27-slot inventory along with their position and motion. An automated Survival crew loaded a train, watched it depart, restarted it and verified that two attempts to take its last stack had exactly one winner. The original and Kousaka each opened a loaded cart saved by the other. A genuine Minecraft 1.2.5 client shift-clicked 45 blue wool from an original-server cart into its hotbar. [Cargo and cursor evidence](COMPATIBILITY.md#storage-minecarts)
