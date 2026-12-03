@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, piston contact with players, mobs and items
+
+Revision `321d322` went live at 11:33 Eastern. The original and Kousaka pushed the same genuine 1.2.5 client from X 15.5 to 16.625 and saved the same coordinates. Network players also tried a wall, an upward stroke, standing atop a sliding payload, a pig and loose wool crossing a chunk boundary. A late observer and returning players saw the new positions. [Original and multiplayer measurements](COMPATIBILITY.md#piston-contact-with-entities)
+
+The full regression run exposed a villager stopping on an exact block edge and a client test waiting for an extra movement packet after a stationary rider had already appeared. The walking collision and observer checks are corrected. All 188 tests passed on Linux debug, Linux release and native Windows release, followed by eight seeded multiplayer scenarios. All three saves matched their stopped backups. Ely.by rejected an unjoined session, and Windows reached the servers on loopback and its LAN address. For a client check, stand in front of a horizontal piston in flat QA on port **25566**, switch it and reconnect. [Suite and connectivity](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-riderwatch/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-riderwatch-Kps4avkm)
+
 ## December 3, dispensers
 
 Dispensers went live at 11:12 Eastern on revision `ee780a7`. Two players stocked and fired a shared dispenser across a chunk boundary. The original server and Kousaka each resumed a pending shot saved by the other. A genuine 1.2.5 client loaded blue wool, watched one piece leave the machine and found the other in its inventory. The Windows run caught two viewers receiving different launch positions for the same item. They now receive the same initial position and velocity. [Dispenser comparisons and six multiplayer scenarios](COMPATIBILITY.md#dispensers)
