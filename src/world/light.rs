@@ -56,7 +56,10 @@ impl Column {
         let (block, sky) = self.sections.iter().find(|s| s.y == p.section()).map_or(
             (
                 0,
-                if self.biomes[(p.x.rem_euclid(16) + 16 * p.z.rem_euclid(16)) as usize] == 9 {
+                if matches!(
+                    self.biomes[(p.x.rem_euclid(16) + 16 * p.z.rem_euclid(16)) as usize],
+                    8 | 9
+                ) {
                     0
                 } else {
                     15
@@ -269,7 +272,7 @@ impl World {
 
     pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
         if !self.lit.contains(&key) {
-            if self.terrain.is_some() || self.dimension == super::Dimension::End {
+            if self.terrain.is_some() || self.dimension != super::Dimension::Overworld {
                 // Compute nine interiors together, with a full column of light sources on every edge.
                 let center = (key.0.div_euclid(3) * 3 + 1, key.1.div_euclid(3) * 3 + 1);
                 let grid = self.light_grid(center, 2, &BTreeMap::new())?;

@@ -52,6 +52,7 @@ pub enum Dimension {
     #[default]
     Overworld = 0,
     End = 1,
+    Nether = -1,
 }
 pub type Coord = (i32, i32);
 pub type View = HashMap<Coord, u64>;
@@ -320,7 +321,7 @@ pub struct World {
     dir: PathBuf,
     players: PathBuf,
     pub dimension: Dimension,
-    end_seed: i64,
+    dimension_seed: i64,
     flat: bool,
     terrain: Option<terrain::Terrain>,
     new_terrain: HashSet<Coord>,
@@ -386,14 +387,16 @@ impl World {
     ) -> Result<Self> {
         Self::open_dimension(dir, mode, generator, seed, Dimension::Overworld)
     }
+    #[cfg(test)]
     pub(crate) fn open_end(root: &Path, mode: Option<crate::config::Mode>) -> Result<Self> {
-        Self::open_dimension(
-            root,
-            mode,
-            crate::config::Generator::Flat,
-            None,
-            Dimension::End,
-        )
+        Self::open_realm(root, mode, Dimension::End)
+    }
+    pub(crate) fn open_realm(
+        root: &Path,
+        mode: Option<crate::config::Mode>,
+        dimension: Dimension,
+    ) -> Result<Self> {
+        Self::open_dimension(root, mode, crate::config::Generator::Flat, None, dimension)
     }
     fn open_dimension(
         root_dir: &Path,
@@ -405,6 +408,7 @@ impl World {
         let storage = match dimension {
             Dimension::Overworld => root_dir.to_owned(),
             Dimension::End => root_dir.join("DIM1"),
+            Dimension::Nether => root_dir.join("DIM-1"),
         };
         let dir = storage.as_path();
         fs::create_dir_all(dir)?;
@@ -420,7 +424,7 @@ impl World {
         if fresh {
             ensure!(
                 dimension == Dimension::Overworld,
-                "End requires an Overworld level.dat"
+                "dimension requires an Overworld level.dat"
             );
             ensure!(
                 fs::read_dir(dir)?.all(|e| e.is_ok_and(|e| e.file_name() == "kousaka.lock")),
@@ -465,6 +469,7 @@ impl World {
         let spawn = match dimension {
             Dimension::Overworld => [coord("SpawnX")?, coord("SpawnY")?, coord("SpawnZ")?],
             Dimension::End => end::ARRIVAL,
+            Dimension::Nether => [0, 64, 0],
         };
         ensure!(
             (0..256).contains(&spawn[1])
@@ -498,11 +503,11 @@ impl World {
             dir: dir.to_owned(),
             players: root_dir.join("kousaka-players").join("ely.by"),
             dimension,
-            end_seed: data.get("RandomSeed").and_then(Value::as_i64).unwrap_or(0),
+            dimension_seed: data.get("RandomSeed").and_then(Value::as_i64).unwrap_or(0),
             new_terrain: Default::default(),
             feature_cells: Default::default(),
             terrain: match data.get("KousakaTerrainVersion") {
-                _ if dimension == Dimension::End => None,
+                _ if dimension != Dimension::Overworld => None,
                 None => None,
                 Some(Value::Int(1))
                     if data.get("generatorName") == Some(&Value::String("default".into())) =>
@@ -514,7 +519,7 @@ impl World {
                 }
                 _ => anyhow::bail!("unsupported Kousaka terrain version"),
             },
-            flat: dimension == Dimension::Overworld
+            flat: dimension != Dimension::End
                 && data.get("generatorName") == Some(&Value::String("flat".into())),
             creative: mode.map_or_else(
                 || data.get("GameType") != Some(&Value::Int(0)),
@@ -629,13 +634,17 @@ impl World {
             );
 
             chunk
-        } else if self.dimension == Dimension::End {
+        } else if self.dimension != Dimension::Overworld {
             self.new_terrain.insert(key);
+            let terrain = terrain::Terrain {
+                seed: self.dimension_seed,
+            };
             Chunk {
-                level: terrain::Terrain {
-                    seed: self.end_seed,
-                }
-                .end_column(key),
+                level: if self.dimension == Dimension::End {
+                    terrain.end_column(key)
+                } else {
+                    terrain.nether_column(key)
+                },
                 extra: Tags::new(),
             }
         } else if let Some(terrain) = self.terrain {
@@ -839,6 +848,7 @@ impl World {
         inv.dimension = match record.dimension {
             0 => Dimension::Overworld,
             1 => Dimension::End,
+            -1 => Dimension::Nether,
             other => anyhow::bail!("unsupported saved player dimension {other}"),
         };
         inv.cursor = record.cursor;

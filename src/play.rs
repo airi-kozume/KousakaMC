@@ -238,13 +238,18 @@ impl Game {
     }
     #[cfg(test)]
     pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
-        let players = self.living_players();
-        self.world.lock().unwrap().spawn_group(
-            &players,
-            self.age.load(std::sync::atomic::Ordering::Relaxed),
-            true,
-            seed,
-        )
+        for game in self.dimensions() {
+            let players = game.living_players();
+            if !players.is_empty() {
+                game.world.lock().unwrap().spawn_group(
+                    &players,
+                    game.age.load(std::sync::atomic::Ordering::Relaxed),
+                    true,
+                    seed,
+                )?;
+            }
+        }
+        Ok(())
     }
     pub fn simulate(&self, ticks: i32, furnace_ticks: u32, clock: i64) {
         let positions = self.living_players();
@@ -648,8 +653,34 @@ pub(crate) struct Keepalive {
     pending: Option<i32>,
     counter: i32,
 }
+#[derive(Default)]
+struct PortalContact {
+    entered: Option<Instant>,
+    outside: Option<Instant>,
+    cooldown: bool,
+}
+impl PortalContact {
+    fn update(&mut self, inside: bool) -> bool {
+        if inside {
+            self.outside = None;
+            !self.cooldown
+                && self.entered.get_or_insert_with(Instant::now).elapsed() >= Duration::from_secs(4)
+        } else {
+            self.entered = None;
+            if self.cooldown
+                && self.outside.get_or_insert_with(Instant::now).elapsed()
+                    >= Duration::from_millis(500)
+            {
+                self.cooldown = false;
+            }
+            false
+        }
+    }
+}
 pub(crate) struct Transfer {
     pub dimension: Dimension,
+    source: Dimension,
+    origin: Pose,
     selected: usize,
     inventory: PlayerState,
 }
@@ -664,6 +695,10 @@ pub async fn run(
 ) -> Result<Option<Transfer>> {
     let state = game.clone();
     let transferred = arrival.is_some();
+    let portal_arrival = arrival.as_ref().is_some_and(|t| {
+        t.inventory.life.health > 0
+            && (t.source == Dimension::Nether || t.dimension == Dimension::Nether)
+    });
     let selected = arrival.as_ref().map_or(36, |t| t.selected);
     let username = name.to_owned();
     let (hits, mut damage) = tokio::sync::mpsc::channel(16);
@@ -688,8 +723,12 @@ pub async fn run(
                     inv.bed_spawn = bed;
                 }
                 inv.dimension = state.dimension;
-                let pose = if state.dimension == Dimension::End {
-                    let (pose, updates) = world.prepare_end_arrival(&key, &inv)?;
+                let pose = if state.dimension == Dimension::End || portal_arrival {
+                    let (pose, updates) = if portal_arrival {
+                        world.prepare_nether_arrival(transfer.origin, &key, &inv)?
+                    } else {
+                        world.prepare_end_arrival(&key, &inv)?
+                    };
                     for (column, data) in updates.changes {
                         let _ = state.events.send(Event {
                             exclude: None,
@@ -841,6 +880,7 @@ pub async fn run(
         &mut view,
         &mut damage,
         transferred,
+        portal_arrival,
         selected,
         keepalive,
     )
@@ -860,6 +900,8 @@ pub async fn run(
     .await??;
     Ok(result?.map(|(dimension, selected)| Transfer {
         dimension,
+        source: game.dimension,
+        origin: pose,
         selected,
         inventory,
     }))
@@ -878,6 +920,7 @@ async fn play_loop(
     view: &mut View,
     damage: &mut tokio::sync::mpsc::Receiver<life::Hit>,
     mut awaiting_respawn_position: bool,
+    portal_arrival: bool,
     mut selected: usize,
     keepalive: &mut Keepalive,
 ) -> Result<Option<(Dimension, usize)>> {
@@ -886,6 +929,10 @@ async fn play_loop(
     let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
     let mut mobs = mob::MobView::default();
+    let mut portal = PortalContact {
+        cooldown: portal_arrival,
+        ..Default::default()
+    };
     let mut sleeping = false;
     let mut credits = false;
     let mut pickups = time::interval(Duration::from_millis(150));
@@ -942,6 +989,13 @@ async fn play_loop(
                     if credits {continue;}
                     if sleeping && let Some((next,anchor,packet))=game.wake(id,false).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
+                    }
+                    if game.dimension != Dimension::End && inventory.life.health > 0 && !awaiting_respawn_position {
+                        let inside=game.world.lock().unwrap().touches_nether_portal(pose.pos);
+                        if portal.update(inside) {
+                            let dest = if game.dimension == Dimension::Nether {Dimension::Overworld} else {Dimension::Nether};
+                            return Ok(Some((dest,selected)));
+                        }
                     }
                     let entities=mobs.update(game,view,id).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
@@ -1171,6 +1225,16 @@ async fn play_loop(
                         credits = true;
                         send(out, &[0x46, 4, 0]).await?;
                         continue;
+                    }
+                    if pos.is_some()
+                        && (portal.entered.is_some() || portal.cooldown)
+                        && !game
+                            .world
+                            .lock()
+                            .unwrap()
+                            .touches_nether_portal(candidate.pos)
+                    {
+                        portal.update(false);
                     }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
                         if let Some(w) = &window
@@ -1461,8 +1525,8 @@ async fn play_loop(
             Action::Respawn if credits => return Ok(Some((Dimension::Overworld, selected))),
             Action::Respawn => {
                 if inventory.life.health == 0 {
-                    if game.dimension == Dimension::End {
-                        // Keep the dead End record until the Overworld arrival has been committed.
+                    if game.dimension != Dimension::Overworld {
+                        // Keep the dead dimension record until the Overworld arrival has been committed.
                         return Ok(Some((Dimension::Overworld, 36)));
                     }
                     let (next, world_view, packet) =

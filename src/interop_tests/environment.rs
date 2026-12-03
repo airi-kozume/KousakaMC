@@ -353,7 +353,7 @@ async fn noon_burns_an_exposed_zombie_and_spares_a_torch_lit_shelter() -> Result
     .await?
 }
 
-async fn aim_bucket(peer: &mut Peer, pitch: f32, item: i16) -> Result<()> {
+pub(super) async fn aim_bucket(peer: &mut Peer, pitch: f32, item: i16) -> Result<()> {
     let mut look = vec![0x0c];
     look.extend((-90_f32).to_be_bytes());
     look.extend(pitch.to_be_bytes());

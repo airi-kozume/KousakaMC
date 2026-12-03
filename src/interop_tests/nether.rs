@@ -137,3 +137,306 @@ async fn an_incomplete_z_frame_lights_a_fire_then_survival_players_complete_it()
     })
     .await?
 }
+
+#[tokio::test]
+async fn survival_party_uses_one_linked_nether_portal_and_returns_after_restart() -> Result<()> {
+    use crate::world::BlockPos;
+    timeout(Duration::from_secs(75), async {
+        let dir = tempfile::tempdir()?;
+        let source = [327i32, 5, -169];
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut edges = vec![];
+            for u in -1..=2 {
+                for y in -1..=3 {
+                    if !(0..=1).contains(&u) || !(0..=2).contains(&y) {
+                        edges.push((
+                            BlockPos {
+                                x: source[0] + u,
+                                y: (source[1] + y) as u8,
+                                z: source[2],
+                            },
+                            49,
+                            0,
+                        ));
+                    }
+                }
+            }
+            w.fixture_blocks(&edges)?;
+            for (name, dx) in [("scout", 0.), ("mason", 1.), ("resident", 2.)] {
+                environment::supplies(
+                    &w,
+                    name,
+                    [327.5 + dx, 4., -171.5],
+                    &[(259, 1, 0), (20, 3, 0)],
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Scout").await?;
+        let mut b = Peer::join(game.addr, "Mason").await?;
+        let mut home = Peer::join(game.addr, "Resident").await?;
+        a.use_face(327, 4, -169, 1).await?;
+        for p in [&mut a, &mut b, &mut home] {
+            p.expect_change(source, 90, 0).await?;
+        }
+        let entrance = [327.5, 5., -168.5];
+        b.step(entrance, true).await?;
+        a.step(entrance, true).await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        b.step([328.5, 4., -171.5], true).await?;
+        a.arrive(-1, "flat").await?;
+        b.fence().await?;
+        assert_eq!(b.at(327, 5, -169).id, 90);
+        let landing = a.pos;
+        let [x, y, z] = landing.map(|v| v.floor() as i32);
+        assert!((x - 41).abs() <= 17 && (z + 22).abs() <= 17 && (1..=123).contains(&y));
+        assert_eq!(
+            (a.at(x, 0, z).id, a.at(x, 127, z).id, a.at(x, 128, z).id),
+            (7, 7, 0)
+        );
+        assert_eq!((a.at(x, y as u8, z).id, a.at(x, y as u8, z).sky), (90, 0));
+        assert_eq!(a.at(x, y as u8 - 1, z).id, 49);
+        assert!(a.at(x, y as u8, z).light >= 11);
+        let along_x = landing[0].fract() == 0.;
+        let (dx, dz) = if along_x { (0, 1) } else { (1, 0) };
+        let outside = [
+            f64::from(x + dx) + 0.5,
+            f64::from(y),
+            f64::from(z + dz) + 0.5,
+        ];
+        a.step(outside, true).await?;
+        b.step(entrance, true).await?;
+        b.arrive(-1, "flat").await?;
+        assert_eq!(b.pos, landing);
+        environment::held(&mut a, 1, 20, 0).await?;
+        a.use_face(x + dx, y as u8 - 1, z + dz, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([x + dx, y, z + dz], 20, 0).await?;
+        }
+        home.fence().await?;
+        assert_eq!(home.at(327, 5, -169).id, 90);
+        b.step(
+            [
+                outside[0] + f64::from(dx),
+                outside[1],
+                outside[2] + f64::from(dz),
+            ],
+            true,
+        )
+        .await?;
+        b.fence().await?;
+        game.stop().await?;
+        assert!(dir.path().join("DIM-1/region").is_dir());
+        assert!(!dir.path().join("DIM-1/level.dat").exists());
+        if let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_NETHER_PORTAL") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Scout", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Mason", "flat", -1).await?;
+        assert!(
+            (b.pos[0] - landing[0])
+                .abs()
+                .max((b.pos[2] - landing[2]).abs())
+                >= 1.5,
+            "observer rejoined at {:?}",
+            b.pos
+        );
+        for p in [&mut a, &mut b] {
+            assert_eq!(p.at(x + dx, y as u8, z + dz).id, 20);
+        }
+        a.step(landing, true).await?;
+        a.arrive(0, "flat").await?;
+        assert_eq!(a.pos, [328., 5.5, -168.5]);
+        assert_eq!(a.at(327, 5, -169).id, 90);
+        let mut home = Peer::join(game.addr, "Resident").await?;
+        let marker = [326, 4, -171];
+        environment::held(&mut a, 1, 20, 0).await?;
+        a.use_face(marker[0], 3, marker[2], 1).await?;
+        home.expect_change(marker, 20, 0).await?;
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        let (_, inv) = w.player("scout")?.unwrap();
+        assert_eq!(inv.dimension, crate::world::Dimension::Overworld);
+        assert_eq!(inv.slots[37].as_ref().unwrap().count, 1);
+        assert_eq!(
+            w.player("mason")?.unwrap().1.dimension,
+            crate::world::Dimension::Nether
+        );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_nether_miners_empty_water_spread_lava_and_try_a_bed() -> Result<()> {
+    use crate::{
+        inventory::{Item, PlayerState},
+        play::Pose,
+        world::Dimension,
+    };
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let root = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut realm = World::open_realm(dir.path(), Some(Mode::Survival), Dimension::Nether)?;
+            let mut room = Vec::new();
+            for x in 0..=25 {
+                for z in 0..=20 {
+                    for y in 69..=74 {
+                        room.push((environment::p(x, y, z), if y == 69 { 49 } else { 0 }, 0));
+                    }
+                }
+            }
+            realm.fixture_blocks(&room)?;
+            for (name, x) in [("miner", 9.5), ("witness", 11.5)] {
+                let mut inv = PlayerState::empty();
+                inv.dimension = Dimension::Nether;
+                for (i, item) in [326, 327, 355].into_iter().enumerate() {
+                    inv.slots[36 + i] = Some(Item::new(item, 1, 0));
+                }
+                root.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 70., 10.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_NETHER_RANGE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Miner", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Witness", "flat", -1).await?;
+        environment::aim_bucket(&mut a, 55., 326).await?;
+        a.fence().await?;
+        b.fence().await?;
+        assert_eq!((a.at(10, 70, 10).id, b.at(10, 70, 10).id), (0, 0));
+        environment::held(&mut a, 1, 327, 0).await?;
+        environment::aim_bucket(&mut a, 55., 327).await?;
+        for p in [&mut a, &mut b] {
+            p.step([5.5, 70., 2.5], true).await?;
+            p.fence().await?;
+        }
+        for p in [&mut a, &mut b] {
+            p.expect_change([17, 70, 10], 10, 7).await?;
+            p.fence().await?;
+            for x in 10..=17 {
+                let v = p.at(x, 70, 10);
+                assert!(matches!(v.id, 10 | 11));
+                assert_eq!(v.meta, (x - 10) as u8);
+            }
+            assert_eq!(p.at(18, 70, 10).id, 0);
+        }
+        a.step([5.5, 70., 2.5], true).await?;
+        environment::held(&mut a, 2, 355, 0).await?;
+        a.use_face(4, 69, 2, 1).await?;
+        b.expect_change([4, 70, 2], 26, 0).await?;
+        a.use_face(4, 70, 2, 1).await?;
+        let blast = a.blast().await?;
+        assert_eq!(blast.radius, 5.);
+        assert_eq!(b.blast().await?, blast);
+        game.stop().await?;
+        let root = World::open(dir.path())?;
+        let (_, inv) = root.player("miner")?.unwrap();
+        if inv.life.health > 0 {
+            assert!(
+                inv.slots[..]
+                    .iter()
+                    .flatten()
+                    .filter(|s| s.id == 325)
+                    .count()
+                    == 2
+            );
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn nether_explorers_sample_the_bedrock_caverns_and_three_native_species() -> Result<()> {
+    use crate::{inventory::PlayerState, play::Pose, world::Dimension};
+    timeout(Duration::from_secs(55), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let mut n = World::open_realm(dir.path(), Some(Mode::Creative), Dimension::Nether)?;
+            n.load((0, 0))?;
+            let floor = (34..110)
+                .find(|&y| {
+                    n.block(environment::p(8, y, 8)).0 == 0
+                        && n.block(environment::p(8, y + 1, 8)).0 == 0
+                })
+                .unwrap();
+            for (name, x) in [("scout", 8.5), ("watcher", 9.5)] {
+                let mut inv = PlayerState::empty();
+                inv.dimension = Dimension::Nether;
+                w.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, f64::from(floor), 8.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        let game = Running::settings(dir.path(), &[], Some(Mode::Creative), 3, false).await?;
+        let mut a = Peer::join_dimension(game.addr, "Scout", "flat", -1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Watcher", "flat", -1).await?;
+        let mut materials = std::collections::HashSet::new();
+        for x in (-42..56).step_by(3) {
+            for z in (-42..56).step_by(3) {
+                assert_eq!(
+                    (a.at(x, 0, z).id, b.at(x, 127, z).id, b.at(x, 128, z).id),
+                    (7, 7, 0)
+                );
+                for y in 1..127 {
+                    let v = a.at(x, y, z);
+                    assert_eq!(v.sky, 0);
+                    materials.insert(v.id);
+                }
+            }
+        }
+        for id in [0, 7, 11, 13, 87, 88, 89] {
+            assert!(materials.contains(&id), "missing Nether material {id}");
+        }
+        for seed in 0..50 {
+            game.state.upgrade().unwrap().replay_hostile_spawns(seed)?;
+        }
+        let mut seen = std::collections::HashMap::new();
+        while seen.len() < 3 {
+            let m = a.mob().await?;
+            assert!(matches!(m.kind, 56 | 57 | 62));
+            seen.entry(m.kind).or_insert(m.id);
+        }
+        let mut confirmed = std::collections::HashSet::new();
+        while confirmed.len() < 3 {
+            let m = b.mob().await?;
+            assert!(matches!(m.kind, 56 | 57 | 62));
+            if seen.get(&m.kind) == Some(&m.id) {
+                confirmed.insert(m.kind);
+            }
+        }
+        for (x, z) in [
+            (20., 9.),
+            (34., 16.),
+            (48., 16.),
+            (34., 16.),
+            (20., 9.),
+            (8., 9.),
+        ] {
+            a.travel([x, a.pos[1], z], true).await?;
+            a.fence().await?;
+            assert_eq!(a.at(x as i32, 127, z as i32).id, 7);
+        }
+        game.stop().await?;
+        Ok(())
+    })
+    .await?
+}

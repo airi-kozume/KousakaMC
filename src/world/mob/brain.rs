@@ -54,7 +54,7 @@ impl World {
 
     pub(super) fn in_sun(&self, m: &Mob, day: i64) -> bool {
         let time = day.rem_euclid(24000);
-        if (12000..=23500).contains(&time) {
+        if self.dimension != crate::world::Dimension::Overworld || (12000..=23500).contains(&time) {
             return false;
         }
         let [x, y, z] = m.pos;

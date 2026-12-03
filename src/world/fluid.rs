@@ -121,10 +121,18 @@ impl World {
             }
             (Change::new(p, if bucket == 326 { 8 } else { 10 }, 0), 325)
         };
+        let evaporates = bucket == 326 && self.dimension == super::Dimension::Nether;
         let mut effects = Effects::default();
         if !self.creative {
             inv.slots[slot] = Some(Item::new(replacement, 1, 0));
-            effects.player = Some((name, Self::player_bytes(pose, inv)?));
+            if evaporates {
+                self.save_player(name, pose, inv)?;
+            } else {
+                effects.player = Some((name, Self::player_bytes(pose, inv)?));
+            }
+        }
+        if evaporates {
+            return Ok(Updates::default());
         }
         self.commit_blocks(&[change], effects)
     }
@@ -191,7 +199,11 @@ impl World {
             (family(id) == Some(base)).then_some(m)
         };
         let below = p.adjacent(0);
-        let stride = if base == 8 { 1 } else { 2 };
+        let stride = if base == 8 || self.dimension == super::Dimension::Nether {
+            1
+        } else {
+            2
+        };
         if base == 10
             && (1..6)
                 .filter_map(|f| p.adjacent(f))

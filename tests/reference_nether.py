@@ -1,11 +1,39 @@
 """Observe obsidian portal frames and Nether travel on the period server."""
+import struct
 import time
 
 
-def portal(port, player, string, trial):
+def portal(port, player, string, trial, at):
     other=type(player)(port,"Watcher")
     try:
         for p in (player,other):p.wait(lambda:p.position is not None)
+        if trial == "ecology":
+            until=time.monotonic()+70
+            seen=set()
+            while time.monotonic()<until and len(seen)<3:
+                for p in (player,other):p.pump(.5)
+                common=set(player.births)&set(other.births)
+                seen={player.births[i][0] for i in common}
+                assert seen <= {56,57,61,62},seen
+            print("Original Nether species seen by both players",sorted(seen),flush=True)
+            assert seen
+            return
+        if trial == "environment":
+            return environment(player, other, string, at)
+        if trial == "linked":
+            x,y,z=at
+            player.wait(lambda:player.block((x,y,z))==(90,0))
+            print("Arrived beside imported frame",player.corrections,player.block((x,y,z)),flush=True)
+            for _ in range(65):
+                player.move(x+.5,y,z+.5)
+                player.pump(.08)
+                if any(r[0][0]==0 for r in player.respawns):
+                    break
+            print("Imported portal corrections",player.corrections[-4:],"respawns",player.respawns,flush=True)
+            player.wait(lambda:any(r[0][0]==0 for r in player.respawns),seconds=9)
+            player.wait(lambda:len(player.corrections)>=2)
+            print("Original returned through imported Kousaka portal",player.corrections[-1],flush=True)
+            return
         x,z=player.position
         player.send(bytes([3])+string("/tp Watcher QA"))
         other.wait(lambda:len(other.corrections)>=2)
@@ -62,7 +90,7 @@ def portal(port, player, string, trial):
                       for b in range(cy-4,cy+6) for c in range(cz-4,cz+5)
                       if b>=0 and (player.block((a,b,c)) or (-1,))[0] in (49,90)]
         print("Destination frame",portal_tiles,flush=True)
-        if trial != "return":return
+        if not trial.startswith("return"):return
         # Step off the portal, then re-enter after the arrival cooldown.
         surface=[(a,b,c) for a,b,c,v in portal_tiles if v[0]==90 and b==cy]
         along_x=len({a for a,b,c in surface})>1
@@ -77,7 +105,7 @@ def portal(port, player, string, trial):
         player.move(outside[0]+.5,float(cy),outside[2]+.5)
         player.pump(.5)
         print("Outside portal",outside,player.corrections[-3:], [player.block((outside[0],cy+i,outside[2])) for i in (-1,0,1)],flush=True)
-        player.pump(16)
+        player.pump(0.2 if trial == "return-short" else 16)
         original_count=len(player.corrections)
         tile=next(p for p in surface)
         # Use the center of one of the six actual portal blocks.
@@ -88,3 +116,38 @@ def portal(port, player, string, trial):
         print("Returned from Nether",round(time.monotonic()-started,3),"seconds",player.corrections[-1],flush=True)
     finally:
         other.close()
+
+
+def environment(player, other, string, at):
+    x,y,z=at
+    player.select(326)
+    player.send(bytes([3])+string("/gamemode QA 0"))
+    player.wait(lambda:player.mode==0)
+    def bucket(item):
+        player.send(bytes([13])+struct.pack(">ddddffB",x+.5,y,y+1.62,z+.5,-90.,55.,1))
+        player.use((-1,255,-1),255,item)
+    bucket(326)
+    player.wait(lambda:player.slots.get((0,36))==(325,1,0))
+    for p in (player,other):
+        p.pump(.45)
+        assert p.block((x+1,y,z))==(0,0)
+    print("Survival water bucket emptied in the Nether. Source remained air for both players. Effects",player.effects,other.effects,flush=True)
+    player.send(bytes([3])+string("/gamemode QA 1"))
+    player.wait(lambda:player.mode==1)
+    player.select(327)
+    t=time.monotonic()
+    bucket(327)
+    for p in (player,other):
+        p.wait(lambda:p.block((x+8,y,z)) in ((10,7),(11,7)),seconds=19)
+        row=[p.block((x+d,y,z)) for d in range(1,10)]
+        assert [m for _,m in row[:8]]==list(range(8)) and row[8][0]==0,row
+        print("Nether lava row",row,"after",round(time.monotonic()-t,3),"seconds",flush=True)
+    player.move(x-3.5,y,z-7.5)
+    player.send(bytes([12])+struct.pack(">ffB",0.,0.,1))
+    player.select(355)
+    player.use((x-5,y-1,z-8),1,355)
+    player.expect({(x-5,y,z-8):(26,0)})
+    player.use((x-5,y,z-8),1,355)
+    for p in (player,other):
+        p.wait(lambda:bool(p.explosions))
+        print("Nether bed blast",p.explosions[-1][:2],flush=True)

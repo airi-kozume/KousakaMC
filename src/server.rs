@@ -20,10 +20,12 @@ use tokio::{
     time::timeout,
 };
 
+type Realms = [tokio::sync::OnceCell<Arc<crate::play::Game>>; 2];
+
 pub struct Server<P> {
     pub cfg: Config,
     game: Arc<crate::play::Game>,
-    end: Arc<tokio::sync::OnceCell<Arc<crate::play::Game>>>,
+    realms: Arc<Realms>,
     provider: P,
     names: Mutex<HashSet<String>>,
     next_id: AtomicI32,
@@ -40,14 +42,20 @@ impl<P> Server<P> {
             &cfg,
             None,
         );
-        let end = Arc::new(tokio::sync::OnceCell::new());
-        if cfg.world.join("DIM1/kousaka-pending").is_dir() {
-            let realm = crate::world::World::open_end(&cfg.world, cfg.game_mode)?;
-            let _ = end.set(crate::play::Game::new(realm, &cfg, Some(&game)));
+        use crate::world::Dimension::{End, Nether};
+        let realms: Arc<Realms> = Arc::default();
+        for ((dimension, path), cell) in [(Nether, "DIM-1"), (End, "DIM1")]
+            .into_iter()
+            .zip(realms.iter())
+        {
+            if cfg.world.join(path).join("kousaka-pending").is_dir() {
+                let world = crate::world::World::open_realm(&cfg.world, cfg.game_mode, dimension)?;
+                let _ = cell.set(crate::play::Game::new(world, &cfg, Some(&game)));
+            }
         }
         Ok(Self {
             game,
-            end,
+            realms,
             cfg,
             provider,
             names: Mutex::default(),
@@ -69,16 +77,20 @@ impl<P> Server<P> {
         &self,
         dimension: crate::world::Dimension,
     ) -> Result<Arc<crate::play::Game>> {
-        if dimension == crate::world::Dimension::Overworld {
-            return Ok(self.game.clone());
-        }
-        self.end
+        use crate::world::Dimension::*;
+        let i = match dimension {
+            Overworld => return Ok(self.game.clone()),
+            Nether => 0,
+            End => 1,
+        };
+        self.realms[i]
             .get_or_try_init(|| async {
                 let path = self.cfg.world.clone();
                 let mode = self.cfg.game_mode;
-                let world =
-                    tokio::task::spawn_blocking(move || crate::world::World::open_end(&path, mode))
-                        .await??;
+                let world = tokio::task::spawn_blocking(move || {
+                    crate::world::World::open_realm(&path, mode, dimension)
+                })
+                .await??;
                 Ok::<_, anyhow::Error>(crate::play::Game::new(world, &self.cfg, Some(&self.game)))
             })
             .await
@@ -134,7 +146,7 @@ pub async fn serve<P: Provider>(
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (heat, mut batches) = tokio::sync::mpsc::channel::<i64>(1);
     let simulation = state.game.clone();
-    let end_simulation = Arc::clone(&state.end);
+    let realms = Arc::clone(&state.realms);
     let worker = tokio::task::spawn_blocking(move || {
         let mut previous = 0;
         let mut last_heat = 0;
@@ -147,8 +159,8 @@ pub async fn serve<P: Provider>(
                 0
             };
             simulation.simulate((age - previous) as i32, heat, age);
-            if let Some(end) = end_simulation.get() {
-                end.simulate((age - previous) as i32, heat, age);
+            for realm in realms.iter().filter_map(|cell| cell.get()) {
+                realm.simulate((age - previous) as i32, heat, age);
             }
             previous = age;
         }
@@ -160,7 +172,7 @@ pub async fn serve<P: Provider>(
         let (stream, addr) = tokio::select! {
             _=&mut stop=>break,
             _=requested.wait_for(|v|*v)=>break,
-            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);if let Some(end)=state.end.get(){end.tick(age);}let _=heat.try_send(age);continue;}
+            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);for realm in state.realms.iter().filter_map(|cell|cell.get()){realm.tick(age);}let _=heat.try_send(age);continue;}
             Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
             res=listener.accept()=>res?,
         };
@@ -182,10 +194,10 @@ pub async fn serve<P: Provider>(
     drop(heat);
     worker.await?;
     let game = state.game.clone();
-    let end = state.end.get().cloned();
+    let realms = state.realms.clone();
     tokio::task::spawn_blocking(move || {
-        if let Some(end) = end {
-            end.save_time()?;
+        for realm in realms.iter().filter_map(|cell| cell.get()) {
+            realm.save_time()?;
         }
         game.save_time()
     })
@@ -257,10 +269,10 @@ async fn connection<P: Provider>(
     let entity = state.next_id.fetch_add(1, Ordering::Relaxed);
     let root_game = state.game.clone();
     let key = name.to_ascii_lowercase();
-    let open_end = state.end.get().cloned();
+    let realms = state.realms.clone();
     let saved = tokio::task::spawn_blocking(move || {
-        if let Some(end) = open_end {
-            end.flush_pending()?;
+        for realm in realms.iter().filter_map(|cell| cell.get()) {
+            realm.flush_pending()?;
         }
         root_game.saved_dimension(&key)
     })

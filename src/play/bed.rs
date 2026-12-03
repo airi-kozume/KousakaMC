@@ -47,7 +47,7 @@ impl Game {
             let Some((head, dir)) = world.bed_head(p)? else {
                 return Ok((None, vec![]));
             };
-            if world.dimension == crate::world::Dimension::End {
+            if world.dimension != crate::world::Dimension::Overworld {
                 let blast = head
                     .adjacent([3, 4, 2, 5][usize::from(dir)])
                     .unwrap_or(head);

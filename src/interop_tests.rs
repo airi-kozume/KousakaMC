@@ -17,7 +17,7 @@ use tokio::{
 fn export_region_fixture(world: &Path, dest: &Path) -> Result<()> {
     std::fs::create_dir(dest)?;
     std::fs::copy(world.join("level.dat"), dest.join("level.dat"))?;
-    for region in ["region", "DIM1/region"] {
+    for region in ["region", "DIM1/region", "DIM-1/region"] {
         if !world.join(region).is_dir() {
             continue;
         }

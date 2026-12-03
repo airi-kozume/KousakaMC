@@ -910,11 +910,17 @@ impl World {
         seed: u64,
     ) -> Result<()> {
         let end = self.dimension == super::Dimension::End;
+        let nether = self.dimension == super::Dimension::Nether;
         let (limit, pool): (usize, &[u8]) = if end {
             if !hostile {
                 return Ok(());
             }
             (32, &[58])
+        } else if nether {
+            if !hostile {
+                return Ok(());
+            }
+            (24, &[57, 57, 57, 56, 62])
         } else if hostile {
             (32, &[50, 51, 52, 54])
         } else {
@@ -956,14 +962,14 @@ impl World {
             }
             let col = &self.columns[&key].level;
             let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
-            if !end && !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
+            if !end && !nether && !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
                 || (!hostile && matches!(col.biomes[horiz], 0 | 2 | 7 | 10 | 11 | 16 | 17))
             {
                 continue;
             }
             let surface = col.height_map[horiz];
             // Choose an actual floor below the open surface on alternate hostile trials.
-            let y = if hostile && !end && trial % 2 == 1 {
+            let y = if nether || hostile && !end && trial % 2 == 1 {
                 let mut candidates = Vec::new();
                 for y in 1..surface.min(253) {
                     let p = BlockPos { x, y: y as u8, z };
@@ -988,7 +994,7 @@ impl World {
             let near = |a: [f64; 3]| {
                 pos.iter().zip(a).map(|(v, w)| (v - w).powi(2)).sum::<f64>() < 24. * 24.
             };
-            if near(self.spawn.map(f64::from)) || players.iter().any(|p| near(p.pos)) {
+            if (!nether && near(self.spawn.map(f64::from))) || players.iter().any(|p| near(p.pos)) {
                 continue;
             }
             let feet = BlockPos { x, y: y as u8, z };
@@ -1007,15 +1013,19 @@ impl World {
                 continue;
             }
             let light = col.brightness(feet, day);
-            if (hostile && light > 7) || (!hostile && light < 9) {
+            if (!nether && hostile && light > 7) || (!hostile && light < 9) {
                 continue;
             }
             let id = self.mob_id(species.0);
+            let entity = tag(pos, id, species);
+            let mob = Mob::from_tag(&entity).context("new creature")?;
+            if nether && !self.can_stand(&mob, pos[0], pos[1], pos[2]) {
+                continue;
+            }
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());
-            let entity = tag(pos, id, species);
-            births.push((key, Mob::from_tag(&entity).context("new surface creature")?));
+            births.push((key, mob));
             chunk.level.entities()?.push(Value::Compound(entity));
             if births.len() >= budget {
                 break;

@@ -3,6 +3,7 @@
 mod dungeon;
 mod end;
 mod features;
+mod nether;
 mod stronghold;
 pub(super) use features::Features;
 pub(super) use stronghold::frame;
