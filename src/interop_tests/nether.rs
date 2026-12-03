@@ -515,28 +515,37 @@ async fn soul_sand_gardeners_harvest_and_replant_wart_and_observe_its_stages() -
         for p in [&mut a, &mut b, &mut surface] {
             p.fence().await?;
         }
-        let mut advanced = 0;
-        let mut sample = None;
+        // A running garden can grow between two clients' chat round trips.
+        // Both clients must receive every stage already seen by either peer.
+        let mut observed = Vec::new();
         for x in 0..32 {
             for z in 0..32 {
-                let v = a.at(x, 70, z);
-                if v.meta > 0 {
-                    advanced += 1;
-                    sample = Some((x, z, v.meta));
+                let first = a.at(x, 70, z);
+                let second = b.at(x, 70, z);
+                assert_eq!((first.id, second.id), (115, 115));
+                let stage = first.meta.max(second.meta);
+                assert!(stage <= 3);
+                if stage > 0 {
+                    observed.push((x, z, stage));
                 }
-                assert_eq!((v.id, v.meta), (b.at(x, 70, z).id, b.at(x, 70, z).meta));
                 assert_eq!(
                     surface.at(x, 70, z).meta,
                     if (x, z) == (9, 10) { 3 } else { 0 }
                 );
             }
         }
-        assert!(advanced > 8);
+        assert!(observed.len() > 8);
+        for peer in [&mut a, &mut b] {
+            while observed.iter().any(|&(x, z, m)| peer.at(x, 70, z).meta < m) {
+                peer.fence().await?;
+            }
+        }
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let p = Peer::join_dimension(game.addr, "Watcher", "flat", -1).await?;
-        let (x, z, m) = sample.unwrap();
-        assert!(p.at(x, 70, z).meta >= m);
+        for (x, z, stage) in observed {
+            assert!(p.at(x, 70, z).meta >= stage);
+        }
         game.stop().await
     })
     .await?
