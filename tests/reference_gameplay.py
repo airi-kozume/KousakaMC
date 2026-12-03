@@ -1631,7 +1631,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0.):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=()):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1645,6 +1645,15 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
+        if equipment and name=="QA":
+            contents=b""
+            for slot, item, effect, level in equipment:
+                stack=named(1,"Slot",struct.pack(">b",slot))+named(2,"id",struct.pack(">h",item))+named(1,"Count",bytes([1]))+named(2,"Damage",bytes(2))
+                if level:
+                    row=named(2,"id",struct.pack(">h",effect))+named(2,"lvl",struct.pack(">h",level))+bytes(1)
+                    stack+=named(10,"tag",named(9,"ench",struct.pack(">Bi",10,1)+row)+bytes(1))
+                contents+=stack+bytes(1)
+            fields+=named(9,"Inventory",struct.pack(">Bi",10,len(equipment))+contents)
         if (xp_level or xp_progress) and name=="QA":
             total=sum(7 + 7*level//2 for level in range(xp_level)) + int(xp_progress*(7+7*xp_level//2))
             fields+=named(3,"XpLevel",struct.pack(">i",xp_level))+named(3,"XpTotal",struct.pack(">i",total))+named(5,"XpP",struct.pack(">f",xp_progress))
@@ -1998,6 +2007,9 @@ def main():
     args.add_argument("--enchant-level", type=int, default=60)
     args.add_argument("--enchant-creative", action="store_true")
     args.add_argument("--enchant-progress", type=float, default=0.)
+    mode.add_argument("--enchanted-tool", nargs=4, type=int, metavar=("TOOL","EFFECT","LEVEL","BLOCK"))
+    args.add_argument("--tool-interrupt", choices=("cancel-start","cancel-finish","switch-finish","walk-finish"))
+    args.add_argument("--tool-rounds", type=int, default=1)
     args.add_argument("--enchant-import", type=Path)
     args.add_argument("--enchant-mining", action="store_true")
     args.add_argument("--enchant-shift", action="store_true")
@@ -2059,6 +2071,10 @@ def main():
             if options.enchant_import: shutil.copytree(options.enchant_import,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(9,4,9) if options.enchant_import else (1032,4,1032),offsets=(.5,2.5),xp_level=options.enchant_level,xp_progress=options.enchant_progress)
+        if options.enchanted_tool:
+            (world/"world").mkdir(exist_ok=True)
+            tool,effect,level,_=options.enchanted_tool
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(0,tool,effect,level)])
         if options.splash_resume:
             shutil.copytree(options.splash_resume,world/"world")
         if options.splash_flight is not None or options.splash_resume:
@@ -2141,6 +2157,9 @@ def main():
                         import reference_potions
                         damage = options.splash if options.splash is not None else options.drink
                         reference_potions.use(port, player, string, damage, options.splash is not None, options.potion_creative, options.splash_pitch, options.potion_distance)
+                    elif options.enchanted_tool:
+                        import reference_enchanted_tools
+                        reference_enchanted_tools.run(port,player,string,options.enchanted_tool,options.tool_rounds,options.tool_interrupt)
                     elif options.enchant:
                         import reference_enchanting
                         if options.enchant_import: reference_enchanting.inspect_chest(port, player, string)

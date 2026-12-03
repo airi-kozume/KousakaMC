@@ -22,6 +22,29 @@ impl Item {
         ensure!(matches!(tag, Value::Compound(_)), "invalid item tag");
         Ok(Some(tag))
     }
+    pub(crate) fn enchantment(&self, id: i16) -> i16 {
+        let Ok(Some(Value::Compound(tag))) = self.unpack_tag() else {
+            return 0;
+        };
+        let Some(Value::List(entries)) = tag.get("ench") else {
+            return 0;
+        };
+        entries
+            .iter()
+            .find_map(|entry| {
+                let Value::Compound(row) = entry else {
+                    return None;
+                };
+                if row.get("id") != Some(&Value::Short(id)) {
+                    return None;
+                }
+                match row.get("lvl") {
+                    Some(Value::Short(lvl)) => Some((*lvl).clamp(0, 255)),
+                    _ => None,
+                }
+            })
+            .unwrap_or(0)
+    }
     pub fn matches(&self, other: &Self) -> bool {
         self.count == other.count && self.compatible(other)
     }

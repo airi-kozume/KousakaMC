@@ -655,9 +655,30 @@ struct Builder<'a> {
 struct Mining {
     pos: BlockPos,
     block: (u16, u8),
-    tool: i16,
-    started: Instant,
-    ticks: u32,
+    held: Option<Item>,
+    due: Instant,
+    pending: bool,
+}
+async fn finish_dig(
+    game: &Game,
+    id: i32,
+    builder: Builder<'_>,
+    p: BlockPos,
+    material: Option<(u16, u8)>,
+) -> Result<Vec<u8>> {
+    let (correction, _, _, _) = game
+        .build(
+            Builder {
+                inventory: &mut *builder.inventory,
+                ..builder
+            },
+            p,
+            None,
+            material,
+        )
+        .await?;
+    game.equip(id, builder.inventory.slots[builder.selected].as_ref());
+    Ok(correction)
 }
 struct Presence<'a> {
     game: &'a Game,
@@ -1013,6 +1034,17 @@ async fn play_loop(
                     send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
                 v=&mut read => break v?,
+                _=async {
+                    if let Some(m) = mining.as_ref().filter(|m| m.pending) {time::sleep_until(m.due).await;}
+                    else {std::future::pending::<()>().await;}
+                } => {
+                    let m = mining.take().unwrap();
+                    if inventory.life.health>0 && !sleeping && !credits && !awaiting_respawn_position
+                        && inventory.slots[selected] == m.held && pose.reaches(m.pos) {
+                        let changes=finish_dig(game,id,Builder{name,pose:*pose,selected,inventory},m.pos,Some(m.block)).await?;
+                        if !changes.is_empty(){send(out,&changes).await?;}
+                    }
+                }
                 event=containers.recv()=>{
                     if let Some(w)=&window{
                         let relevant=match event{Ok((p,except))=>except!=Some(id) && w.near(p),Err(_)=>true};
@@ -1347,6 +1379,7 @@ async fn play_loop(
             Action::Select(s) => {
                 ensure!((0..9).contains(&s), "Invalid hotbar slot");
                 if selected != 36 + s as usize {
+                    mining = None;
                     survival.meal = None;
                 }
                 selected = 36 + s as usize;
@@ -1502,11 +1535,13 @@ async fn play_loop(
                 ground::drop_item(game, *pose, name, inventory, item).await?;
             }
             Action::Dig(1, _, _) => {
-                mining = None;
+                // The reference still completes a finish packet it already accepted.
+                if !mining.as_ref().is_some_and(|m| m.pending) {
+                    mining = None;
+                }
             }
             Action::Dig(status @ (0 | 2), p, face) => {
                 let mut mined = None;
-                let tool = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
                 if status == 0 {
                     let received = Instant::now();
                     mining = None;
@@ -1514,43 +1549,46 @@ async fn play_loop(
                         continue;
                     };
                     if !game.creative
-                        && let Some(ticks) = crate::world::break_ticks(block.0, tool)
+                        && let Some(ticks) =
+                            crate::world::break_ticks(block.0, inventory.slots[selected].as_ref())
                     {
                         if ticks > 1 {
                             mining = Some(Mining {
                                 pos: p,
                                 block,
-                                tool,
-                                started: received,
-                                ticks,
+                                held: inventory.slots[selected].clone(),
+                                due: received + Duration::from_millis(u64::from(ticks - 1) * 50),
+                                pending: false,
                             });
                             continue;
                         }
                         mined = Some(block);
                     }
                 } else if !game.creative
-                    && let Some(start) = mining.take()
+                    && let Some(mut start) = mining.take()
                     && start.pos == p
-                    && start.tool == tool
-                    && start.started.elapsed()
-                        >= Duration::from_millis(u64::from(start.ticks.saturating_sub(1)) * 50 - 20)
+                    && start.held == inventory.slots[selected]
                 {
+                    if Instant::now() + Duration::from_millis(20) < start.due {
+                        start.pending = true;
+                        mining = Some(start);
+                        continue;
+                    }
                     mined = Some(start.block);
                 }
-                let (correction, _, _, _) = game
-                    .build(
-                        Builder {
-                            name,
-                            pose: *pose,
-                            selected,
-                            inventory,
-                        },
-                        p,
-                        None,
-                        mined,
-                    )
-                    .await?;
-                game.equip(id, inventory.slots[selected].as_ref());
+                let correction = finish_dig(
+                    game,
+                    id,
+                    Builder {
+                        name,
+                        pose: *pose,
+                        selected,
+                        inventory,
+                    },
+                    p,
+                    mined,
+                )
+                .await?;
                 if !correction.is_empty() {
                     send(out, &correction).await?;
                 }

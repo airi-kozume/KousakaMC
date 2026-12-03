@@ -396,12 +396,15 @@ async fn survival_miners_harvest_all_six_naturally_exposed_ores() -> Result<()> 
                 n => (n as i16, 1..=1, 0),
             };
             let (entity, stack) = peer.drop_of_kind(expected).await?;
-            assert!(range.contains(&stack.1));
-            assert_eq!(stack.2, meta);
+            assert_eq!(stack, (expected, 1, meta));
+            let other = peer.observed_drops(expected).await?;
+            assert!(other.iter().all(|(_, n, _)| *n == 1));
+            let count = 1 + other.len() as i8;
+            assert!(range.contains(&count), "ore {ore} dropped {count} units");
             peer.step([p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5], true)
                 .await?;
             peer.collected(entity, peer.entity).await?;
-            eprintln!("seed {SEED}, ore {ore} at {p:?} yielded {stack:?}");
+            eprintln!("seed {SEED}, ore {ore} at {p:?} yielded {count} of {stack:?}");
         }
         game.stop().await
     })

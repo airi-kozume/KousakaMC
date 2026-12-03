@@ -107,6 +107,16 @@ impl World {
         match face {
             None if clicked != 0 => {
                 self.remove_block_parts(p, clicked, meta, &mut changes);
+                if clicked == 79
+                    && survival.is_some()
+                    && self.dimension != super::Dimension::Nether
+                    && p.adjacent(0).is_some_and(|q| {
+                        let (id, meta) = self.block(q);
+                        matches!(id, 8..=11) || super::ground::motion::extent(id, meta).is_some()
+                    })
+                {
+                    changes[0] = Change::new(p, 8, 0);
+                }
             }
             Some(_) if clicked == 116 => {
                 return Ok(Updates {
@@ -316,7 +326,6 @@ impl World {
         self.update_wires(&mut changes)?;
         self.update_power(&mut changes, &mut effects);
         if let Some(s) = survival {
-            let tool = s.inventory.slots[s.selected].as_ref().map_or(0, |i| i.id);
             if placed {
                 if let Some(item) = s.inventory.slots[s.selected].as_mut() {
                     item.count -= 1;
@@ -334,14 +343,11 @@ impl World {
                         }
                     }
                 }
-                if clicked == 47 {
-                    effects
-                        .drops
-                        .extend((0..3).map(|_| (p, Item::new(340, 1, 0))));
-                } else if let Some(item) = super::mining::harvest(clicked, meta, tool)? {
+                let held = s.inventory.slots[s.selected].as_ref();
+                if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
                     effects.drops.push((p, item));
                 }
-                if super::break_ticks(clicked, tool).is_some_and(|ticks| ticks > 0)
+                if super::break_ticks(clicked, held).is_some_and(|ticks| ticks > 0)
                     && super::mining::wear_tool(&mut s.inventory.slots[s.selected], clicked)
                 {
                     effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
@@ -711,7 +717,7 @@ impl World {
             }
         }
         for (pos, item) in effects.drops.into_iter().flat_map(|(p, mut item)| {
-            let stacks = if item.id == 372 {
+            let stacks = if matches!(item.id, 263 | 264 | 331 | 337 | 340 | 348 | 351 | 372) {
                 let n = item.count;
                 item.count = 1;
                 n

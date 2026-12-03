@@ -2,7 +2,8 @@
 use crate::inventory::Item;
 
 // None denotes an unimplemented or indestructible block.
-pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
+pub fn break_ticks(id: u16, held: Option<&Item>) -> Option<u32> {
+    let tool = held.map_or(0, |i| i.id);
     let hardness: f64 = match id {
         2 => 0.6,
         3 | 12 | 88 | 92 => 0.5,
@@ -16,17 +17,22 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
         23 | 61 | 62 => 3.5,
         24 | 35 | 100 | 99 => 0.8,
         20 | 89 | 102 | 123 | 124 => 0.3,
-        18 | 26 | 79 => 0.2,
+        18 | 26 => 0.2,
+        79 => 0.5,
+        30 => 4.,
         117 => 0.5,
         54 | 58 => 2.5,
         69 | 77 | 70 | 72 => 0.5,
         6 | 31 | 32 | 37..=40 | 50 | 55 | 59 | 75 | 76 | 115 => 0.,
         _ => return None,
     };
+    if !can_harvest(id, tool) {
+        return Some((hardness * 100.).ceil() as u32);
+    }
     let pick = matches!(tool, 270 | 274 | 257 | 278 | 285);
     let axe = matches!(tool, 271 | 275 | 258 | 279 | 286);
     let shovel = matches!(tool, 269 | 273 | 256 | 277 | 284);
-    let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|98|108|109|112..=114|116|117|121);
+    let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|79|98|108|109|112..=114|116|117|121);
     let effective = rock && pick
         || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107)
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
@@ -45,7 +51,13 @@ pub fn break_ticks(id: u16, tool: i16) -> Option<u32> {
     } else {
         1.
     };
-    Some((hardness * if can_harvest(id, tool) { 30. } else { 100. } / speed).ceil() as u32)
+    let efficiency = held.map_or(0, |i| i.enchantment(32));
+    let bonus = if efficiency > 0 {
+        f64::from(efficiency).powi(2) + 1.
+    } else {
+        0.
+    };
+    Some((hardness * 30. / (speed + bonus)).ceil() as u32)
 }
 fn can_harvest(id: u16, tool: i16) -> bool {
     let tier = match tool {
@@ -56,6 +68,7 @@ fn can_harvest(id: u16, tool: i16) -> bool {
         _ => 0,
     };
     match id {
+        30 => matches!(tool, 267 | 268 | 272 | 276 | 283 | 359),
         49 => tier == 4,
         14 | 41 | 56 | 57 | 73 | 74 => tier >= 3,
         15 | 21 | 22 | 42 => tier >= 2,
@@ -83,8 +96,66 @@ fn can_harvest(id: u16, tool: i16) -> bool {
     }
 }
 pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Item>> {
+    harvest_with(id, meta, tool, 0, false)
+}
+pub(super) fn player_harvest(
+    id: u16,
+    meta: u8,
+    held: Option<&Item>,
+) -> anyhow::Result<Option<Item>> {
+    let tool = held.map_or(0, |i| i.id);
+    let fortune = held.map_or(0, |i| i.enchantment(35).min(3));
+    let silk = held.is_some_and(|i| i.enchantment(33) > 0);
+    harvest_with(id, meta, tool, fortune, silk)
+}
+fn harvest_with(
+    id: u16,
+    meta: u8,
+    tool: i16,
+    fortune: i16,
+    silk: bool,
+) -> anyhow::Result<Option<Item>> {
     if !can_harvest(id, tool) {
         return Ok(None);
+    }
+    if silk
+        && matches!(
+            id,
+            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 82 | 89 | 110
+        )
+    {
+        let block = if id == 74 { 73 } else { id };
+        return Ok(Some(Item::new(
+            block as i16,
+            1,
+            if id == 18 { i16::from(meta) } else { 0 },
+        )));
+    }
+    let fortune = i32::from(fortune);
+    if matches!(id, 13 | 16 | 21 | 56 | 73 | 74 | 89) {
+        let mut rng = super::plants::draws()?;
+        let multiple = if fortune > 0 {
+            (rng.next(fortune + 2) - 1).max(0) + 1
+        } else {
+            1
+        };
+        let (drop, count, damage) = match id {
+            13 => (
+                if rng.next(10 - 3 * fortune) == 0 {
+                    318
+                } else {
+                    13
+                },
+                1,
+                0,
+            ),
+            16 => (263, multiple, 0),
+            21 => (351, (4 + rng.next(5)) * multiple, 4),
+            56 => (264, multiple, 0),
+            73 | 74 => (331, 4 + rng.next(2) + rng.next(fortune + 1), 0),
+            _ => (348, (2 + rng.next(3) + rng.next(fortune + 1)).min(4), 0),
+        };
+        return Ok(Some(Item::new(drop, count as i8, damage)));
     }
     if id == 115 {
         let n = if meta >= 3 {
@@ -94,16 +165,9 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
         };
         return Ok(Some(Item::new(372, n, 0)));
     }
-    if matches!(id, 21 | 73 | 74) {
-        let roll =
-            getrandom::u32().map_err(|_| anyhow::anyhow!("ore loot randomness unavailable"))?;
-        return Ok(Some(if id == 21 {
-            Item::new(351, 4 + (roll % 5) as i8, 4)
-        } else {
-            Item::new(331, 4 + (roll % 2) as i8, 0)
-        }));
-    }
     let (item, damage) = match id {
+        47 => return Ok(Some(Item::new(340, 3, 0))),
+        82 => return Ok(Some(Item::new(337, 4, 0))),
         49 | 116 => (id, 0),
         117 => (379, 0),
         59 => (if meta == 7 { 296 } else { 295 }, 0),
@@ -125,8 +189,6 @@ pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Ite
         2 | 60 | 110 => (3, 0),
         1 => (4, 0),
         62 => (61, 0),
-        16 => (263, 0),
-        56 => (264, 0),
         64 => (324, 0),
         71 => (330, 0),
         26 => (355, 0),
@@ -191,13 +253,23 @@ fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
         359 => 238,
         _ => return false,
     };
-    item.damage = item
-        .damage
-        .saturating_add(if matches!(item.id, 267 | 268 | 272 | 276 | 283) {
-            sword
-        } else {
-            other
-        });
+    let cost = if matches!(item.id, 267 | 268 | 272 | 276 | 283) {
+        sword
+    } else {
+        other
+    };
+    let unbreaking = item.enchantment(34).min(3) as u32;
+    let points = if unbreaking == 0 {
+        cost
+    } else {
+        (0..cost)
+            .filter(|_| getrandom::u32().unwrap_or(0).is_multiple_of(unbreaking + 1))
+            .count() as i16
+    };
+    if points == 0 {
+        return false;
+    }
+    item.damage = item.damage.saturating_add(points);
     if item.damage > max {
         *slot = None;
     }
