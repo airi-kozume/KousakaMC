@@ -47,6 +47,20 @@ impl Game {
             let Some((head, dir)) = world.bed_head(p)? else {
                 return Ok((None, vec![]));
             };
+            if world.dimension == crate::world::Dimension::End {
+                let blast = head
+                    .adjacent([3, 4, 2, 5][usize::from(dir)])
+                    .unwrap_or(head);
+                let center = [
+                    f64::from(blast.x) + 0.5,
+                    f64::from(blast.y) + 0.5,
+                    f64::from(blast.z) + 0.5,
+                ];
+                let mut effects = crate::world::MobEvents::default();
+                world.explode(center, 5., None, &game.living_players(), &mut effects)?;
+                game.mob_events(&mut world, effects);
+                return Ok((None, Vec::new()));
+            }
             let mut avatars = game.avatars.lock().unwrap();
             let why = if avatars
                 .values()

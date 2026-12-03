@@ -29,13 +29,17 @@ impl Game {
             });
         let reply = match command {
             "list" => {
-                let mut names: Vec<_> = self
-                    .avatars
-                    .lock()
-                    .unwrap()
-                    .values()
-                    .map(|v| v.name.clone())
-                    .collect();
+                let mut names = Vec::new();
+                for dimension in self.dimensions() {
+                    names.extend(
+                        dimension
+                            .avatars
+                            .lock()
+                            .unwrap()
+                            .values()
+                            .map(|a| a.name.clone()),
+                    );
+                }
                 names.sort_unstable();
                 let mut lines = vec![format!("{} player(s) online", names.len())];
                 lines.extend(names.chunks(6).map(|group| group.join(", ")));
@@ -66,7 +70,12 @@ impl Game {
                         };
                         let mut packet = vec![4];
                         packet.extend(time.to_be_bytes());
-                        self.publish(None, packet);
+                        for game in self.dimensions() {
+                            if game.dimension != self.dimension {
+                                game.age.store(time, Ordering::Relaxed);
+                            }
+                            game.publish(None, packet.clone());
+                        }
                         format!("World time is {time}")
                     }
                     _ => "Usage: /time set <ticks> or /time add <ticks>".into(),
@@ -76,30 +85,28 @@ impl Game {
                 let (target, reason) = args
                     .split_once(' ')
                     .unwrap_or((args, "Kicked by an operator"));
-                if let Some(avatar) = self
-                    .avatars
-                    .lock()
-                    .unwrap()
-                    .values()
-                    .find(|a| a.name.eq_ignore_ascii_case(target))
-                {
-                    avatar
-                        .kick
-                        .send_replace(Some(reason.chars().take(100).collect()));
-                    format!("Kicked {}", avatar.name)
-                } else {
-                    "Player is offline".into()
+                for game in self.dimensions() {
+                    if let Some(avatar) = game
+                        .avatars
+                        .lock()
+                        .unwrap()
+                        .values()
+                        .find(|a| a.name.eq_ignore_ascii_case(target))
+                    {
+                        avatar
+                            .kick
+                            .send_replace(Some(reason.chars().take(100).collect()));
+                        return vec![format!("Kicked {}", avatar.name)];
+                    }
                 }
+                "Player is offline".into()
             }
             "say" if !args.is_empty() => {
                 let name = sender.unwrap_or("Server");
-                self.publish(
-                    None,
-                    message(
-                        3,
-                        &format!("[{name}] {}", args.chars().take(100).collect::<String>()),
-                    ),
-                );
+                self.announce(message(
+                    3,
+                    &format!("[{name}] {}", args.chars().take(100).collect::<String>()),
+                ));
                 "Announcement sent".into()
             }
             "stop" if args.is_empty() => {
@@ -130,23 +137,26 @@ impl Game {
         {
             return usage.into();
         }
-        let mut world = self.world.lock().unwrap();
-        let target = self
-            .avatars
-            .lock()
-            .unwrap()
-            .values()
-            .find(|a| a.name.eq_ignore_ascii_case(target))
-            .map(|a| (a.name.clone(), a.pose));
-        let Some((name, pose)) = target else {
-            return "Player is offline".into();
-        };
-        match world.give_item(&pose, crate::inventory::Item::new(id, count, damage)) {
-            Ok(()) => format!("Gave {name} {count} of {id}:{damage}"),
-            Err(e) => {
-                eprintln!("Giving item to {name}: {e}");
-                "Could not save the item".into()
+        for game in self.dimensions() {
+            let mut world = game.world.lock().unwrap();
+            let player = game
+                .avatars
+                .lock()
+                .unwrap()
+                .values()
+                .find(|a| a.name.eq_ignore_ascii_case(target))
+                .map(|a| (a.name.clone(), a.pose));
+            if let Some((name, pose)) = player {
+                return match world.give_item(&pose, crate::inventory::Item::new(id, count, damage))
+                {
+                    Ok(()) => format!("Gave {name} {count} of {id}:{damage}"),
+                    Err(e) => {
+                        eprintln!("Giving item to {name}: {e}");
+                        "Could not save the item".into()
+                    }
+                };
             }
         }
+        "Player is offline".into()
     }
 }

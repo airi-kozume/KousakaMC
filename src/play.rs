@@ -11,7 +11,7 @@ mod window;
 use crate::{
     inventory::{Item, PlayerState, slot_packet, window_items},
     protocol::{message, put_string, send},
-    world::{BlockPos, Container, Coord, Interaction, SurvivalEdit, View, World},
+    world::{BlockPos, Container, Coord, Dimension, Interaction, SurvivalEdit, View, World},
 };
 use anyhow::{Result, ensure};
 use std::{
@@ -124,6 +124,8 @@ struct Event {
     data: Arc<[u8]>,
 }
 pub struct Game {
+    pub(crate) dimension: Dimension,
+    peers: Arc<Mutex<Vec<std::sync::Weak<Game>>>>,
     world: Arc<Mutex<World>>,
     avatars: Mutex<HashMap<i32, Avatar>>,
     events: broadcast::Sender<Event>,
@@ -141,8 +143,11 @@ pub struct Game {
     pub stop: tokio::sync::watch::Sender<bool>,
 }
 impl Game {
-    pub fn new(world: World, cfg: &crate::config::Config) -> Self {
-        Self {
+    pub fn new(world: World, cfg: &crate::config::Config, parent: Option<&Arc<Game>>) -> Arc<Self> {
+        let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
+        let shared = Arc::new(Self {
+            peers: Arc::clone(&peers),
+            dimension: world.dimension,
             origin: world.spawn,
             creative: world.creative,
             level_type: world.level_type(),
@@ -150,15 +155,49 @@ impl Game {
             spawn_animals: cfg.spawn_animals,
             spawn_monsters: cfg.spawn_monsters,
             containers: broadcast::channel(256).0,
-            age: world.time().into(),
+            age: parent
+                .map_or_else(
+                    || world.time(),
+                    |g| g.age.load(std::sync::atomic::Ordering::Relaxed),
+                )
+                .into(),
             ticks: 0.into(),
             operators: cfg.operators.clone(),
             give_players: cfg.give_players.clone(),
-            stop: tokio::sync::watch::channel(false).0,
+            stop: parent
+                .map(|g| g.stop.clone())
+                .unwrap_or_else(|| tokio::sync::watch::channel(false).0),
             world: Arc::new(Mutex::new(world)),
             avatars: Mutex::default(),
             events: broadcast::channel(512).0,
+        });
+        peers.lock().unwrap().push(Arc::downgrade(&shared));
+        shared
+    }
+    fn dimensions(&self) -> Vec<Arc<Game>> {
+        self.peers
+            .lock()
+            .unwrap()
+            .iter()
+            .filter_map(std::sync::Weak::upgrade)
+            .collect()
+    }
+    fn announce(&self, packet: Vec<u8>) {
+        for game in self.dimensions() {
+            game.publish(None, packet.clone());
         }
+    }
+    pub(crate) fn flush_pending(&self) -> Result<()> {
+        self.world.lock().unwrap().finish_pending()
+    }
+    pub(crate) fn saved_dimension(&self, name: &str) -> Result<Dimension> {
+        Ok(self
+            .world
+            .lock()
+            .unwrap()
+            .player(name)?
+            .map(|(_, inv)| inv.dimension)
+            .unwrap_or_default())
     }
     fn publish(&self, exclude: Option<i32>, data: Vec<u8>) {
         let _ = self.events.send(Event {
@@ -443,7 +482,7 @@ impl Game {
         let [x, y, z] = pose.pos;
         x.abs() < 30_000_000.
             && z.abs() < 30_000_000.
-            && (0.0..=256.0).contains(&y)
+            && (-4096.0..=256.0).contains(&y)
             && pose.look.iter().all(|v| v.is_finite())
     }
 
@@ -609,14 +648,28 @@ impl Drop for Presence<'_> {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct Keepalive {
+    pending: Option<i32>,
+    counter: i32,
+}
+pub(crate) struct Transfer {
+    pub dimension: Dimension,
+    selected: usize,
+    inventory: PlayerState,
+}
 pub async fn run(
     game: &Arc<Game>,
     id: i32,
     name: &str,
     input: &mut (impl AsyncRead + Unpin),
     out: &mut (impl AsyncWrite + Unpin),
-) -> Result<()> {
+    arrival: Option<Transfer>,
+    keepalive: &mut Keepalive,
+) -> Result<Option<Transfer>> {
     let state = game.clone();
+    let transferred = arrival.is_some();
+    let selected = arrival.as_ref().map_or(36, |t| t.selected);
     let username = name.to_owned();
     let (hits, mut damage) = tokio::sync::mpsc::channel(16);
     let (init, mut events, mut pose, mut inventory, mut view) =
@@ -631,9 +684,47 @@ pub async fn run(
                 ],
                 look: [0.; 2],
             };
-            let (mut pose, mut inventory) = world
-                .player(&username.to_ascii_lowercase())?
-                .unwrap_or_else(|| {
+            let key = username.to_ascii_lowercase();
+            let (mut pose, mut inventory) = if let Some(transfer) = arrival {
+                let mut inv = transfer.inventory;
+                if inv.life.health == 0 {
+                    let bed = inv.bed_spawn;
+                    inv = PlayerState::empty();
+                    inv.bed_spawn = bed;
+                }
+                inv.dimension = state.dimension;
+                let pose = if state.dimension == Dimension::End {
+                    let (pose, updates) = world.prepare_end_arrival(&key, &inv)?;
+                    for (column, data) in updates.changes {
+                        let _ = state.events.send(Event {
+                            exclude: None,
+                            only: None,
+                            column: Some((column, world.revision)),
+                            data: data.into(),
+                        });
+                    }
+                    pose
+                } else {
+                    let mut home = Pose {
+                        pos: [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5],
+                        look: [0.; 2],
+                    };
+                    if let Some(b) = inv.bed_spawn {
+                        if world.bed_head(b)?.is_some()
+                            && let Some(pos) = world.bed_exit(b)?
+                        {
+                            home.pos = pos;
+                        } else {
+                            inv.bed_spawn = None;
+                        }
+                    }
+                    world.clear_spawn(&mut home)?;
+                    world.save_player(&key, &home, &inv)?;
+                    home
+                };
+                (pose, inv)
+            } else {
+                world.player(&key)?.unwrap_or_else(|| {
                     (
                         spawn,
                         if state.creative {
@@ -642,12 +733,21 @@ pub async fn run(
                             PlayerState::empty()
                         },
                     )
-                });
+                })
+            };
             if !state.valid_pose(&pose) {
                 pose = spawn;
             }
             world.release_grid(&pose, &username.to_ascii_lowercase(), &mut inventory)?;
-            let mut init = vec![6];
+            let mut init = Vec::new();
+            if transferred {
+                init.push(9);
+                init.extend((state.dimension as i32).to_be_bytes());
+                init.extend([1, u8::from(state.creative)]);
+                init.extend(256u16.to_be_bytes());
+                put_string(&mut init, state.level_type);
+            }
+            init.push(6);
             for v in state.origin {
                 init.extend(v.to_be_bytes());
             }
@@ -658,7 +758,7 @@ pub async fn run(
                 u8::from(state.creative),
                 u8::from(state.creative),
             ]);
-            if !state.creative {
+            if !state.creative || inventory.life.health < 20 {
                 init.extend(inventory.life.packet());
             }
             init.push(4);
@@ -718,11 +818,11 @@ pub async fn run(
                 name: username,
                 pose,
                 moved: false,
-                alive: state.creative || inventory.life.health > 0,
+                alive: inventory.life.health > 0,
                 hits,
                 kick: tokio::sync::watch::channel(None).0,
                 seen,
-                hand: hand(inventory.slots[36].as_ref()),
+                hand: hand(inventory.slots[selected].as_ref()),
             };
 
             avatars.insert(id, avatar);
@@ -742,6 +842,9 @@ pub async fn run(
         &mut events,
         &mut view,
         &mut damage,
+        transferred,
+        selected,
+        keepalive,
     )
     .await;
     let world = game.world.clone();
@@ -750,13 +853,18 @@ pub async fn run(
         inventory.bed_spawn = anchor;
     }
     let key = name.to_ascii_lowercase();
-    tokio::task::spawn_blocking(move || {
+    let inventory = tokio::task::spawn_blocking(move || {
         let mut w = world.lock().unwrap();
         w.release_grid(&pose, &key, &mut inventory)?;
-        w.save_player(&key, &pose, &inventory)
+        w.save_player(&key, &pose, &inventory)?;
+        Ok::<_, anyhow::Error>(inventory)
     })
     .await??;
-    result
+    Ok(result?.map(|(dimension, selected)| Transfer {
+        dimension,
+        selected,
+        inventory,
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -771,15 +879,17 @@ async fn play_loop(
     events: &mut broadcast::Receiver<Event>,
     view: &mut View,
     damage: &mut tokio::sync::mpsc::Receiver<life::Hit>,
-) -> Result<()> {
+    mut awaiting_respawn_position: bool,
+    mut selected: usize,
+    keepalive: &mut Keepalive,
+) -> Result<Option<(Dimension, usize)>> {
     let mut stop = game.stop.subscribe();
     let mut kicked = game.avatars.lock().unwrap()[&id].kick.subscribe();
-    let mut selected = 36;
     let mut survival = life::Survival::default();
     let mut ground = ground::GroundView::default();
     let mut mobs = mob::MobView::default();
     let mut sleeping = false;
-    let mut awaiting_respawn_position = false;
+    let mut credits = false;
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
@@ -794,8 +904,7 @@ async fn play_loop(
         Duration::from_secs(10),
     );
     timer.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
-    let mut pending = None;
-    let mut counter = 0i32;
+    let gate_transfer = awaiting_respawn_position;
     let mut rate_window = Instant::now();
     let mut count = 0;
     loop {
@@ -804,9 +913,9 @@ async fn play_loop(
         tokio::pin!(read);
         let incoming = loop {
             tokio::select! {
-                _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(());}
+                _=async {let _=stop.wait_for(|done|*done).await;} => {send(out,&message(0xff,"Server shutting down")).await?;return Ok(None);}
                 reason = async { kicked.wait_for(|v|v.is_some()).await.map(|r|r.as_ref().unwrap().clone()) } => {
-                    send(out,&message(0xff,&reason?)).await?; return Ok(());
+                    send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
                 v=&mut read => break v?,
                 event=containers.recv()=>{
@@ -819,6 +928,7 @@ async fn play_loop(
                     }
                 }
                 Some(hit)=damage.recv()=>{
+                    if credits {continue;}
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
@@ -831,13 +941,16 @@ async fn play_loop(
                     if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                 }
                 _=pickups.tick()=>{
+                    if credits {continue;}
                     if sleeping && let Some((next,anchor,packet))=game.wake(id,false).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
                     let entities=mobs.update(game,view,id).await?;
                     if !entities.is_empty(){send(out,&entities).await?;}
-                    if !game.creative {
-                        let packet=survival.tick(game,inventory,selected,id,name,*pose).await?;
+                    if pose.pos[1]< -64. || !game.creative {
+                        let packet=if pose.pos[1]< -64. {
+                            survival.apply_damage(game,id,name,*pose,inventory,4).await?
+                        } else {survival.tick(game,inventory,selected,id,name,*pose).await?};
                         if !packet.is_empty(){send(out,&packet).await?;game.equip(id,inventory.slots[selected].as_ref());}
                         if inventory.life.health==0 {continue;}
                     }
@@ -856,9 +969,9 @@ async fn play_loop(
                     if event.exclude!=Some(id) && event.only.is_none_or(|target|target==id) && event.column.is_none_or(|(col,rev)|view.get(&col).is_some_and(|&floor|rev>floor)){send(out,&event.data).await?;}
                 }
                 _=timer.tick()=>{
-                    ensure!(pending.is_none(),"Keepalive timed out");
-                    counter=counter.wrapping_add(1);pending=Some(counter);
-                    let mut packet=vec![0];packet.extend(counter.to_be_bytes());send(out,&packet).await?;
+                    ensure!(keepalive.pending.is_none(),"Keepalive timed out");
+                    keepalive.counter=keepalive.counter.wrapping_add(1);keepalive.pending=Some(keepalive.counter);
+                    let mut packet=vec![0];packet.extend(keepalive.counter.to_be_bytes());send(out,&packet).await?;
                 }
             }
         };
@@ -868,8 +981,7 @@ async fn play_loop(
         }
         count += 1;
         ensure!(count <= 200, "Too many packets");
-        if !game.creative
-            && inventory.life.health == 0
+        if (credits || inventory.life.health == 0)
             && !matches!(
                 incoming,
                 Action::Respawn | Action::Exit | Action::Chat(_) | Action::Echo(_)
@@ -881,6 +993,15 @@ async fn play_loop(
             && !matches!(
                 incoming,
                 Action::Exit | Action::Echo(_) | Action::Chat(_) | Action::LeaveBed
+            )
+        {
+            continue;
+        }
+        if gate_transfer
+            && awaiting_respawn_position
+            && !matches!(
+                incoming,
+                Action::Move(..) | Action::Echo(_) | Action::Chat(_) | Action::Exit
             )
         {
             continue;
@@ -906,8 +1027,8 @@ async fn play_loop(
             }
             Action::Exit => break,
             Action::Echo(v) => {
-                ensure!(pending == Some(v), "Unexpected keepalive");
-                pending = None;
+                ensure!(keepalive.pending == Some(v), "Unexpected keepalive");
+                keepalive.pending = None;
             }
             Action::Chat(s) => {
                 if !s.is_empty() && !s.chars().any(char::is_control) {
@@ -923,7 +1044,7 @@ async fn play_loop(
                             send(out, &message(3, &line)).await?;
                         }
                     } else {
-                        game.publish(None, message(3, &format!("<{name}> {s}")));
+                        game.announce(message(3, &format!("<{name}> {s}")));
                     }
                 }
             }
@@ -1012,6 +1133,20 @@ async fn play_loop(
                                 }
                             }
                         }
+                    }
+                    if pos.is_some() && game.world.lock().unwrap().touches_end_portal(candidate.pos)
+                    {
+                        if inventory.life.health == 0 {
+                            continue;
+                        }
+                        if game.dimension == Dimension::Overworld {
+                            return Ok(Some((Dimension::End, selected)));
+                        }
+                        *pose = candidate;
+                        game.avatars.lock().unwrap().get_mut(&id).unwrap().alive = false;
+                        credits = true;
+                        send(out, &[0x46, 4, 0]).await?;
+                        continue;
                     }
                     if candidate.pos != pose.pos || candidate.look != pose.look {
                         if let Some(w) = &window
@@ -1263,8 +1398,13 @@ async fn play_loop(
                 })
                 .await??;
             }
+            Action::Respawn if credits => return Ok(Some((Dimension::Overworld, selected))),
             Action::Respawn => {
-                if inventory.life.health == 0 && !game.creative {
+                if inventory.life.health == 0 {
+                    if game.dimension == Dimension::End {
+                        // Keep the dead End record until the Overworld arrival has been committed.
+                        return Ok(Some((Dimension::Overworld, 36)));
+                    }
                     let (next, world_view, packet) =
                         game.respawn(id, name, inventory, view).await?;
                     *pose = next;
@@ -1285,5 +1425,5 @@ async fn play_loop(
             _ => {}
         }
     }
-    Ok(())
+    Ok(None)
 }

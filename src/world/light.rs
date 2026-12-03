@@ -53,16 +53,22 @@ pub(super) fn sky_loss(day: i64) -> u8 {
 }
 impl Column {
     pub(super) fn brightness(&self, p: super::BlockPos, day: i64) -> u8 {
-        let (block, sky) = self
-            .sections
-            .iter()
-            .find(|s| s.y == p.section())
-            .map_or((0, 15), |s| {
+        let (block, sky) = self.sections.iter().find(|s| s.y == p.section()).map_or(
+            (
+                0,
+                if self.biomes[(p.x.rem_euclid(16) + 16 * p.z.rem_euclid(16)) as usize] == 9 {
+                    0
+                } else {
+                    15
+                },
+            ),
+            |s| {
                 (
                     nibble(&s.block_light, p.index()),
                     nibble(&s.sky_light, p.index()),
                 )
-            });
+            },
+        );
         block.max(sky.saturating_sub(sky_loss(day)))
     }
 }
@@ -86,6 +92,7 @@ pub(super) struct LightGrid {
     sky: Vec<u8>,
     block: Vec<u8>,
     heights: Vec<i32>,
+    skylit: bool,
 }
 
 fn propagate(light: &mut [u8], opacity: &[u8], queue: &mut VecDeque<usize>, width: usize) {
@@ -127,6 +134,7 @@ impl LightGrid {
         origin: Coord,
         span: usize,
         cols: impl Iterator<Item = &'a Column> + Clone,
+        skylit: bool,
     ) -> Self {
         let width = span * 16;
         let plane = width * width;
@@ -167,27 +175,30 @@ impl LightGrid {
             }
         }
         propagate(&mut block, &opacity_map, &mut queue, width);
-        for horizontal in 0..plane {
-            let mut direct = 15u8;
-            for i in (horizontal..len).step_by(plane).rev() {
-                let loss = opacity_map[i];
-                direct = direct.saturating_sub(if direct == 15 { loss } else { loss.max(1) });
-                sky[i] = direct;
+        if skylit {
+            for horizontal in 0..plane {
+                let mut direct = 15u8;
+                for i in (horizontal..len).step_by(plane).rev() {
+                    let loss = opacity_map[i];
+                    direct = direct.saturating_sub(if direct == 15 { loss } else { loss.max(1) });
+                    sky[i] = direct;
+                }
             }
-        }
-        let shaded_layers = *heights.iter().max().unwrap() as usize;
-        for (i, &level) in sky[..plane * shaded_layers].iter().enumerate() {
-            if level > 1 {
-                queue.push_back(i);
+            let shaded_layers = *heights.iter().max().unwrap() as usize;
+            for (i, &level) in sky[..plane * shaded_layers].iter().enumerate() {
+                if level > 1 {
+                    queue.push_back(i);
+                }
             }
+            propagate(&mut sky, &opacity_map, &mut queue, width);
         }
-        propagate(&mut sky, &opacity_map, &mut queue, width);
         Self {
             origin,
             width,
             sky,
             block,
             heights,
+            skylit,
         }
     }
 
@@ -212,7 +223,10 @@ impl LightGrid {
             }
             let s = match c.sections.binary_search_by_key(&(sy as i8), |s| s.y) {
                 Ok(i) => &mut c.sections[i],
-                Err(i) if sky.iter().any(|&v| v != -1) || block.iter().any(|&v| v != 0) => {
+                Err(i)
+                    if sky.iter().any(|&v| v != if self.skylit { -1 } else { 0 })
+                        || block.iter().any(|&v| v != 0) =>
+                {
                     c.sections.insert(i, Section::empty(sy as i8));
                     &mut c.sections[i]
                 }
@@ -249,12 +263,13 @@ impl World {
             origin,
             (2 * radius + 1) as usize,
             cols,
+            self.dimension == super::Dimension::Overworld,
         ))
     }
 
     pub(super) fn ensure_light(&mut self, key: Coord) -> Result<()> {
         if !self.lit.contains(&key) {
-            if self.terrain.is_some() {
+            if self.terrain.is_some() || self.dimension == super::Dimension::End {
                 // Compute nine interiors together, with a full column of light sources on every edge.
                 let center = (key.0.div_euclid(3) * 3 + 1, key.1.div_euclid(3) * 3 + 1);
                 let grid = self.light_grid(center, 2, &BTreeMap::new())?;

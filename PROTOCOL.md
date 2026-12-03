@@ -92,3 +92,7 @@ On the original server, the placement directions sampled at yaw 0, 90, 180 and 2
 ## Thrown Eyes of Ender
 
 Item 381 uses a face-255 air action. Original-server observers received object spawn 17 with type 72, data zero and no appended velocity shorts. Subsequent 1C velocity packets and movement updates carried the flight. Despawn used 1D. The observers saw effect 1002 at launch and either a loose eye item or shatter effect 2003 at the endpoint. The native saved entity name is `EyeOfEnderSignal`. [Flight measurements](COMPATIBILITY.md#following-eyes-of-ender)
+
+## End travel and credits
+
+Login 01 carries the saved dimension as an i32. Entering the End switches worlds on the existing connection with 09, dimension 1, difficulty 1, the current mode, height 256 and level type `default`. Kousaka loads the destination terrain and sends the position before accepting further gameplay there. A player using the End exit receives 46 with reason 4 and value 0. The client requests respawn using 09 when the credits are dismissed. The server then sends 09 for dimension 0. A void death also accepts 09, after health reaches zero. [Reference and multiplayer checks](COMPATIBILITY.md#the-end)

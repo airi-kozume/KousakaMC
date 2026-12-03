@@ -812,7 +812,7 @@ impl World {
         if players.is_empty() {
             return Ok(());
         }
-        if animals && clock >= self.next_passive {
+        if self.dimension == super::Dimension::Overworld && animals && clock >= self.next_passive {
             self.next_passive = clock + 400;
             self.spawn_group(players, day, false, super::random::seed()?)?;
         }
@@ -829,7 +829,13 @@ impl World {
         hostile: bool,
         seed: u64,
     ) -> Result<()> {
-        let (limit, pool): (usize, &[u8]) = if hostile {
+        let end = self.dimension == super::Dimension::End;
+        let (limit, pool): (usize, &[u8]) = if end {
+            if !hostile {
+                return Ok(());
+            }
+            (32, &[58])
+        } else if hostile {
             (32, &[50, 51, 52, 54])
         } else {
             (10, &[90, 91, 92, 93])
@@ -870,14 +876,14 @@ impl World {
             }
             let col = &self.columns[&key].level;
             let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
-            if !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
+            if !end && !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
                 || (!hostile && matches!(col.biomes[horiz], 0 | 2 | 7 | 10 | 11 | 16 | 17))
             {
                 continue;
             }
             let surface = col.height_map[horiz];
             // Choose an actual floor below the open surface on alternate hostile trials.
-            let y = if hostile && trial % 2 == 1 {
+            let y = if hostile && !end && trial % 2 == 1 {
                 let mut candidates = Vec::new();
                 for y in 1..surface.min(253) {
                     let p = BlockPos { x, y: y as u8, z };
@@ -907,7 +913,10 @@ impl World {
             }
             let feet = BlockPos { x, y: y as u8, z };
             let floor = self.block(feet.adjacent(0).unwrap()).0;
-            if self.block(feet).0 != 0
+            if (end
+                && (floor != 121
+                    || self.block(feet.adjacent(1).unwrap().adjacent(1).unwrap()).0 != 0))
+                || self.block(feet).0 != 0
                 || self.block(feet.adjacent(1).unwrap()).0 != 0
                 || if hostile {
                     opacity(floor) != 15

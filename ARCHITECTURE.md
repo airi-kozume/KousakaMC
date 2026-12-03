@@ -28,6 +28,8 @@ The shared clock ticks at 20 Hz. A separate monotonic tick count drives simulati
 
 Loaded entity state drives wire-visible item motion, pickup, creature movement and pressure plates. Crossing a region boundary commits the source removal and destination insertion together. Each session tracks the last fixed-point position it sent. A player entering an existing view receives full spawn data for its current entities.
 
+The Overworld owns the session registry and level metadata. The End opens on first use and has its own region directory, transaction journal, simulation, subscriptions and entity visibility. Both dimensions resolve players through the same provider-scoped records. Transfers retain the verified connection, admission slot, selected item and keepalive state. A transfer to the End commits the arrival platform and destination player record together. Startup recovers pending dimension writes before routing returning players.
+
 ## Creature simulation and reference method
 
 The creature simulation uses species and native Anvil tags for decisions, health, timers and movement. Combat targets live Survival avatars. Projectile flight advances on simulation ticks and tests the swept path against blocks, players and other mobs. The server tracks the viewers of each projectile as it moves between their loaded areas. A lethal melee hit saves the dying creature and its drops together. The blast transaction removes its source creeper and applies block, lighting and container changes together.

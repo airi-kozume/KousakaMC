@@ -280,7 +280,7 @@ impl World {
         }
         (1. - d) * f64::from(exposed) / 27.
     }
-    pub(super) fn explode(
+    pub(crate) fn explode(
         &mut self,
         center: [f64; 3],
         radius: f32,

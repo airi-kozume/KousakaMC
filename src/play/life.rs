@@ -341,7 +341,22 @@ impl Survival {
         state: &mut PlayerState,
         amount: i16,
     ) -> Result<Vec<u8>> {
-        if !self.can_take_damage(game, state) {
+        if game.creative {
+            return Ok(vec![]);
+        }
+        self.apply_damage(game, actor, name, pose, state, amount)
+            .await
+    }
+    pub(super) async fn apply_damage(
+        &mut self,
+        game: &Game,
+        actor: i32,
+        name: &str,
+        pose: Pose,
+        state: &mut PlayerState,
+        amount: i16,
+    ) -> Result<Vec<u8>> {
+        if state.life.health == 0 || self.hurt_until.is_some_and(|until| until > Instant::now()) {
             return Ok(vec![]);
         }
         self.hurt_until = Some(Instant::now() + Duration::from_millis(500));
@@ -468,7 +483,7 @@ impl Game {
         // column while it is dead, then release the camera directly at its feet.
         out.push(9);
         out.extend(0i32.to_be_bytes());
-        out.extend([1, 0]);
+        out.extend([1, u8::from(self.creative)]);
         out.extend(256u16.to_be_bytes());
         super::put_string(&mut out, self.level_type);
         out.extend(spawn.correction());

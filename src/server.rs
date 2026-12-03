@@ -23,13 +23,14 @@ use tokio::{
 pub struct Server<P> {
     pub cfg: Config,
     game: Arc<crate::play::Game>,
+    end: Arc<tokio::sync::OnceCell<Arc<crate::play::Game>>>,
     provider: P,
     names: Mutex<HashSet<String>>,
     next_id: AtomicI32,
 }
 impl<P> Server<P> {
     pub fn new(cfg: Config, provider: P) -> Result<Self> {
-        let game = Arc::new(crate::play::Game::new(
+        let game = crate::play::Game::new(
             crate::world::World::open_generated(
                 &cfg.world,
                 cfg.game_mode,
@@ -37,9 +38,16 @@ impl<P> Server<P> {
                 cfg.world_seed,
             )?,
             &cfg,
-        ));
+            None,
+        );
+        let end = Arc::new(tokio::sync::OnceCell::new());
+        if cfg.world.join("DIM1/kousaka-pending").is_dir() {
+            let realm = crate::world::World::open_end(&cfg.world, cfg.game_mode)?;
+            let _ = end.set(crate::play::Game::new(realm, &cfg, Some(&game)));
+        }
         Ok(Self {
             game,
+            end,
             cfg,
             provider,
             names: Mutex::default(),
@@ -55,6 +63,26 @@ impl<P> Server<P> {
     #[cfg(test)]
     pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
         self.game.replay_hostile_spawns(seed)
+    }
+
+    async fn dimension(
+        &self,
+        dimension: crate::world::Dimension,
+    ) -> Result<Arc<crate::play::Game>> {
+        if dimension == crate::world::Dimension::Overworld {
+            return Ok(self.game.clone());
+        }
+        self.end
+            .get_or_try_init(|| async {
+                let path = self.cfg.world.clone();
+                let mode = self.cfg.game_mode;
+                let world =
+                    tokio::task::spawn_blocking(move || crate::world::World::open_end(&path, mode))
+                        .await??;
+                Ok::<_, anyhow::Error>(crate::play::Game::new(world, &self.cfg, Some(&self.game)))
+            })
+            .await
+            .cloned()
     }
 
     pub fn console(&self, line: &str) {
@@ -106,6 +134,7 @@ pub async fn serve<P: Provider>(
     clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let (heat, mut batches) = tokio::sync::mpsc::channel::<i64>(1);
     let simulation = state.game.clone();
+    let end_simulation = Arc::clone(&state.end);
     let worker = tokio::task::spawn_blocking(move || {
         let mut previous = 0;
         let mut last_heat = 0;
@@ -118,6 +147,9 @@ pub async fn serve<P: Provider>(
                 0
             };
             simulation.simulate((age - previous) as i32, heat, age);
+            if let Some(end) = end_simulation.get() {
+                end.simulate((age - previous) as i32, heat, age);
+            }
             previous = age;
         }
     });
@@ -128,7 +160,7 @@ pub async fn serve<P: Provider>(
         let (stream, addr) = tokio::select! {
             _=&mut stop=>break,
             _=requested.wait_for(|v|*v)=>break,
-            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);let _=heat.try_send(age);continue;}
+            _=clock.tick()=>{age=age.wrapping_add(1);state.game.tick(age);if let Some(end)=state.end.get(){end.tick(age);}let _=heat.try_send(age);continue;}
             Some(_)=clients.join_next(),if !clients.is_empty()=>continue,
             res=listener.accept()=>res?,
         };
@@ -150,7 +182,14 @@ pub async fn serve<P: Provider>(
     drop(heat);
     worker.await?;
     let game = state.game.clone();
-    tokio::task::spawn_blocking(move || game.save_time()).await?
+    let end = state.end.get().cloned();
+    tokio::task::spawn_blocking(move || {
+        if let Some(end) = end {
+            end.save_time()?;
+        }
+        game.save_time()
+    })
+    .await?
 }
 
 async fn connection<P: Provider>(
@@ -216,18 +255,49 @@ async fn connection<P: Provider>(
         Err(reason) => return send(&mut output, &message(0xff, reason)).await,
     };
     let entity = state.next_id.fetch_add(1, Ordering::Relaxed);
+    let root_game = state.game.clone();
+    let key = name.to_ascii_lowercase();
+    let open_end = state.end.get().cloned();
+    let saved = tokio::task::spawn_blocking(move || {
+        if let Some(end) = open_end {
+            end.flush_pending()?;
+        }
+        root_game.saved_dimension(&key)
+    })
+    .await??;
+    let mut game = state.dimension(saved).await?;
     send(
         &mut output,
         &login(
             entity,
             state.cfg.max_players,
-            state.game.creative,
-            state.game.level_type,
+            game.creative,
+            game.level_type,
+            game.dimension,
         ),
     )
     .await?;
     eprintln!("Verified {name} joined as entity {entity}");
-    let result = crate::play::run(&state.game, entity, &name, &mut input, &mut output).await;
+    let result = async {
+        let mut arrival = None;
+        let mut keepalive = crate::play::Keepalive::default();
+        while let Some(transfer) = crate::play::run(
+            &game,
+            entity,
+            &name,
+            &mut input,
+            &mut output,
+            arrival,
+            &mut keepalive,
+        )
+        .await?
+        {
+            game = state.dimension(transfer.dimension).await?;
+            arrival = Some(transfer);
+        }
+        Ok(())
+    }
+    .await;
     if result.is_err() {
         let _ = send(&mut output, &message(0xff, "Play session ended")).await;
     }

@@ -1,6 +1,7 @@
 //! Anvil world storage, streaming and simulation.
 mod chest;
 pub use chest::Container;
+mod end;
 mod eye;
 mod fire;
 mod fluid;
@@ -42,6 +43,13 @@ use std::{
 };
 use tempfile::NamedTempFile;
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(i32)]
+pub enum Dimension {
+    #[default]
+    Overworld = 0,
+    End = 1,
+}
 pub type Coord = (i32, i32);
 pub type View = HashMap<Coord, u64>;
 type Tags = HashMap<String, Value>;
@@ -306,6 +314,9 @@ pub struct World {
     subscriptions: HashMap<i32, (Coord, i32)>,
     dirty_timers: HashSet<Coord>,
     dir: PathBuf,
+    players: PathBuf,
+    pub dimension: Dimension,
+    end_seed: i64,
     flat: bool,
     terrain: Option<terrain::Terrain>,
     new_terrain: HashSet<Coord>,
@@ -369,6 +380,29 @@ impl World {
         generator: crate::config::Generator,
         seed: Option<i64>,
     ) -> Result<Self> {
+        Self::open_dimension(dir, mode, generator, seed, Dimension::Overworld)
+    }
+    pub(crate) fn open_end(root: &Path, mode: Option<crate::config::Mode>) -> Result<Self> {
+        Self::open_dimension(
+            root,
+            mode,
+            crate::config::Generator::Flat,
+            None,
+            Dimension::End,
+        )
+    }
+    fn open_dimension(
+        root_dir: &Path,
+        mode: Option<crate::config::Mode>,
+        generator: crate::config::Generator,
+        seed: Option<i64>,
+        dimension: Dimension,
+    ) -> Result<Self> {
+        let storage = match dimension {
+            Dimension::Overworld => root_dir.to_owned(),
+            Dimension::End => root_dir.join("DIM1"),
+        };
+        let dir = storage.as_path();
         fs::create_dir_all(dir)?;
         let lock = File::options()
             .create(true)
@@ -377,9 +411,13 @@ impl World {
             .write(true)
             .open(dir.join("kousaka.lock"))?;
         lock.try_lock().context("world already open")?;
-        let level_path = dir.join("level.dat");
+        let level_path = root_dir.join("level.dat");
         let fresh = !level_path.try_exists()?;
         if fresh {
+            ensure!(
+                dimension == Dimension::Overworld,
+                "End requires an Overworld level.dat"
+            );
             ensure!(
                 fs::read_dir(dir)?.all(|e| e.is_ok_and(|e| e.file_name() == "kousaka.lock")),
                 "refusing to initialize a nonempty world directory"
@@ -420,7 +458,10 @@ impl World {
             Some(Value::Int(v)) => Ok(*v),
             _ => anyhow::bail!("missing spawn coordinate {key}"),
         };
-        let spawn = [coord("SpawnX")?, coord("SpawnY")?, coord("SpawnZ")?];
+        let spawn = match dimension {
+            Dimension::Overworld => [coord("SpawnX")?, coord("SpawnY")?, coord("SpawnZ")?],
+            Dimension::End => end::ARRIVAL,
+        };
         ensure!(
             (0..256).contains(&spawn[1])
                 && spawn[0].unsigned_abs() < 30_000_000
@@ -450,9 +491,13 @@ impl World {
             subscriptions: Default::default(),
             dirty_timers: HashSet::new(),
             dir: dir.to_owned(),
+            players: root_dir.join("kousaka-players").join("ely.by"),
+            dimension,
+            end_seed: data.get("RandomSeed").and_then(Value::as_i64).unwrap_or(0),
             new_terrain: Default::default(),
             feature_cells: Default::default(),
             terrain: match data.get("KousakaTerrainVersion") {
+                _ if dimension == Dimension::End => None,
                 None => None,
                 Some(Value::Int(1))
                     if data.get("generatorName") == Some(&Value::String("default".into())) =>
@@ -464,7 +509,8 @@ impl World {
                 }
                 _ => anyhow::bail!("unsupported Kousaka terrain version"),
             },
-            flat: data.get("generatorName") == Some(&Value::String("flat".into())),
+            flat: dimension == Dimension::Overworld
+                && data.get("generatorName") == Some(&Value::String("flat".into())),
             creative: mode.map_or_else(
                 || data.get("GameType") != Some(&Value::Int(0)),
                 |m| m.creative(),
@@ -529,7 +575,10 @@ impl World {
                 .filter_map(|key| self.columns.get(key)),
         )?;
         self.dirty_timers.clear();
-        self.save_level()
+        if self.dimension == Dimension::Overworld {
+            self.save_level()?;
+        }
+        Ok(())
     }
 
     pub fn level_type(&self) -> &'static str {
@@ -575,6 +624,15 @@ impl World {
             );
 
             chunk
+        } else if self.dimension == Dimension::End {
+            self.new_terrain.insert(key);
+            Chunk {
+                level: terrain::Terrain {
+                    seed: self.end_seed,
+                }
+                .end_column(key),
+                extra: Tags::new(),
+            }
         } else if let Some(terrain) = self.terrain {
             let features = self.terrain_features(key)?;
             self.new_terrain.insert(key);
@@ -710,7 +768,8 @@ impl World {
             for cx in (x - 0.3 + 1e-7).floor() as i32..=(x + 0.3 - 1e-7).floor() as i32 {
                 for cz in (z - 0.3 + 1e-7).floor() as i32..=(z + 0.3 - 1e-7).floor() as i32 {
                     self.load((cx.div_euclid(16), cz.div_euclid(16)))?;
-                    for cy in y.floor() as i32..=((y + 1.8 - 1e-7).floor() as i32).min(255) {
+                    for cy in (y.floor() as i32).max(0)..=((y + 1.8 - 1e-7).floor() as i32).min(255)
+                    {
                         let (id, m) = self.block(BlockPos {
                             x: cx,
                             y: cy as u8,
@@ -748,7 +807,7 @@ impl World {
     }
 
     fn player_dir(&self) -> PathBuf {
-        self.dir.join("kousaka-players").join("ely.by")
+        self.players.clone()
     }
 
     pub fn player(
@@ -768,6 +827,11 @@ impl World {
         ensure!(bytes.len() <= LIMIT, "oversize player record");
         let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
         let mut inv = crate::inventory::PlayerState::restore(record.inventory)?;
+        inv.dimension = match record.dimension {
+            0 => Dimension::Overworld,
+            1 => Dimension::End,
+            other => anyhow::bail!("unsupported saved player dimension {other}"),
+        };
         inv.cursor = record.cursor;
         inv.bed_spawn = match (record.spawn_x, record.spawn_y, record.spawn_z) {
             (Some(x), Some(y), Some(z))
@@ -803,7 +867,7 @@ impl World {
         tmp.write_all(&Self::player_bytes(pose, inventory)?)?;
         tmp.as_file().sync_all()?;
         tmp.persist(dir.join(format!("player-{name}.dat")))?;
-        Ok(())
+        storage::sync_dir(&dir)
     }
     fn player_bytes(
         pose: &crate::play::Pose,
@@ -816,7 +880,7 @@ impl World {
             life: inventory.life,
             pos: pose.pos,
             rotation: pose.look,
-            dimension: 0,
+            dimension: inventory.dimension as i32,
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
             workbench: inventory.bench_records(),

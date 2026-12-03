@@ -1,6 +1,7 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
 mod dungeon;
+mod end;
 mod features;
 mod stronghold;
 pub(super) use features::Features;

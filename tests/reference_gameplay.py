@@ -54,6 +54,7 @@ class ReferencePlayer:
         self.flags = {}
         self.status = {}
         self.respawns = []
+        self.reasons = []
         self.spawners = {}
         self.effects = []
         self.packet_trace = None
@@ -144,7 +145,7 @@ class ReferencePlayer:
             self.entity, = self.unpack(">i")
             self.text()
             self.text()
-            self.read(11)
+            self.mode, self.login_dimension, *_ = self.unpack(">iiBBB")
         elif packet == 3:
             self.chats.append(self.text())
         elif packet == 4:
@@ -260,6 +261,7 @@ class ReferencePlayer:
             self.changes[x, y, z] = (block, meta)
         elif packet == 70:
             reason, value = self.unpack(">BB")
+            self.reasons.append((reason, value))
             if reason == 3:
                 self.mode = value
         elif packet == 100:
@@ -318,6 +320,9 @@ class ReferencePlayer:
 
     def use(self, p, face, item, damage=0):
         self.actions.append(("use", p, face, item))
+        if item == -1:
+            self.send(bytes([15]) + struct.pack(">iBiBh", *p, face, -1))
+            return
         packet=b"\x0f"+struct.pack(">iBiBhBh",*p,face,item,1,damage)
         self.send(packet + (struct.pack(">h",-1) if tagged_item(item) else b""))
 
@@ -1525,7 +1530,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5)):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1535,11 +1540,96 @@ def stage_visitors(world, cage):
         return named(9,name,struct.pack(">Bi",kind,len(values)) + struct.pack(layout,*values))
     root = world / "players"
     root.mkdir(exist_ok=True)
-    for name,offset in (("QA",1.5),("Watcher",-1.5)):
+    for name,offset in zip(("QA","Watcher"),offsets):
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
-                  named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
+                  named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",20)) + named(3,"playerGameType",struct.pack(">i",1)))
         (root / (name + ".dat")).write_bytes(gzip.compress(bytes([10,0,0])+fields+bytes(1)))
+
+
+def end_trial(port, player, trial, center):
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        for peer in (player, observer):
+            peer.wait(lambda: peer.position is not None)
+        if trial == "enter":
+            x, y, z = center
+            for peer in (player, observer):
+                peer.wait(lambda: peer.block(center) == (119, 0), seconds=20)
+            for peer in (player, observer):
+                start, _, feet, start_z = peer.corrections[-1]
+                print("Approaching original portal", (start,feet,start_z), flush=True)
+                peer.move(x+.5, y+.1, z+.5)
+                peer.wait(lambda: any(r[0][0] == 1 for r in peer.respawns), seconds=20)
+                peer.wait(lambda: peer.corrections[-1][0] == 100 and peer.corrections[-1][3] == 0)
+                peer.wait(lambda: peer.block((100, 48, 0)) == (49, 0), seconds=20)
+                print("End arrival", peer.respawns[-1], peer.corrections[-1], flush=True)
+                if peer is player:
+                    observer.pump(.2)
+                    assert not observer.respawns and observer.block(center) == (119, 0)
+            return
+        if trial == "credits":
+            # The input save supplies the exit portal, just as it supplies the stronghold for entry.
+            x, y, z = center
+            for peer in (player, observer):
+                peer.wait(lambda: peer.block(center) == (119, 0), seconds=20)
+            player.move(x + .5, y + .2, z + .5)
+            player.wait(lambda: (4, 0) in player.reasons)
+            assert not player.respawns
+            observer.wait(lambda: player.entity in observer.destroyed)
+            player.send(bytes([9]) + struct.pack(">ibbH", 1, 1, 1, 256) + string("default"))
+            player.wait(lambda: any(r[0][0] == 0 for r in player.respawns))
+            assert not observer.respawns and (4, 0) not in observer.reasons
+            print("Exit credits, observer saw departure, then Overworld", player.respawns[-1], flush=True)
+            return
+        if trial == "mine-bed":
+            for peer in (player, observer):
+                peer.wait(lambda: peer.block((100, 48, 0)) == (49, 0), seconds=20)
+            player.select(257)
+            player.select(355, slot=37)
+            player.send(bytes([3]) + string("/gamemode QA 0"))
+            player.wait(lambda: player.mode == 0)
+            wall = (100, 50, -3)
+            player.wait(lambda: player.block(wall) is not None)
+            assert player.block(wall) == (121, 0), player.block(wall)
+            player.dig(wall)
+            time.sleep(.95)
+            player.send(bytes([14]) + struct.pack(">BiBiB", 2, *wall, 3))
+            for peer in (player,observer):
+                peer.expect({wall: (0,0)})
+                peer.wait(lambda: any(d[0] == (121,1,0) for d in peer.drops.values()))
+            player.send(bytes([16]) + struct.pack(">h", 1))
+            player.use((99, 48, -1), 1, 355)
+            for peer in (player, observer):
+                peer.wait(lambda: peer.block((99,49,-1)) and peer.block((99,49,-1))[0] == 26)
+            player.use((99,49,-1), 1, -1)
+            for peer in (player, observer):
+                peer.wait(lambda: bool(peer.explosions))
+                assert peer.explosions[-1][1] == 5.
+            print("Both players saw mined end stone, its drop and the bed explosion",
+                  player.explosions[-1][:2], flush=True)
+            return
+        if trial == "void":
+            player.send(bytes([3]) + string("/gamemode QA 0"))
+            player.wait(lambda: player.mode == 0)
+        x, _, y, z = player.corrections[-1]
+        for h in range(int(y), -70, -2):
+            player.move(x, h, z)
+            time.sleep(.06)
+        values = []
+        started = time.monotonic()
+        while player.health is None or player.health[0] > 0:
+            old = player.health
+            player.packet()
+            if old != player.health:
+                values.append((round(time.monotonic()-started, 2), player.health[0]))
+            assert time.monotonic() - started < 15, values
+        assert [hp for _, hp in values if hp < 20] == [16,12,8,4,0], values
+        player.send(bytes([9]) + struct.pack(">ibbH", 1, 1, int(trial=="creative-void"), 256) + string("default"))
+        player.wait(lambda: any(r[0][0] == 0 for r in player.respawns))
+        print("End void damage", values, "and Overworld respawn", player.respawns[-1], flush=True)
+    finally:
+        observer.close()
 
 
 def frame_trial(port,player):
@@ -1691,6 +1781,8 @@ def main():
     mode.add_argument("--terrain-import", type=Path, metavar="WORLD",
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
+    mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits"), default="enter")
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
@@ -1721,15 +1813,23 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes, world / "world")
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end, world / "world")
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
+        if options.end:
+            x, y, z = options.cage
+            if options.end_trial == "enter":
+                stage_visitors(world / "world", (x-4,y+1,z), offsets=(1.5,0.5))
+            elif options.end_trial == "credits":
+                stage_visitors(world / "world", (x+1,y,z+1), 1)
+            else:
+                stage_visitors(world / "world", (100,49,0) if options.end_trial == "mine-bed" else (162,2,0), 1)
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes)).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold)).lower()}\nspawn-npcs=false\n")
@@ -1746,7 +1846,9 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.eyes:
+                    if options.end:
+                        end_trial(port,player,options.end_trial,tuple(options.cage))
+                    elif options.eyes:
                         eye_trial(port, player)
                     elif options.frames:
                         frame_trial(port, player)

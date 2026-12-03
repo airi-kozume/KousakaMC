@@ -37,7 +37,7 @@ impl World {
         }
         Ok(None)
     }
-    pub(super) fn finish_pending(&self) -> Result<()> {
+    pub(crate) fn finish_pending(&self) -> Result<()> {
         let pending = self.pending();
         if !pending.try_exists()? {
             return Ok(());

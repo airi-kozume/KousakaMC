@@ -89,6 +89,14 @@ impl Peer {
         Self::join_world(addr, name, "flat").await
     }
     pub(super) async fn join_world(addr: SocketAddr, name: &str, level_type: &str) -> Result<Self> {
+        Self::join_dimension(addr, name, level_type, 0).await
+    }
+    pub(super) async fn join_dimension(
+        addr: SocketAddr,
+        name: &str,
+        level_type: &str,
+        dimension: i32,
+    ) -> Result<Self> {
         let mut s = TcpStream::connect(addr).await?;
         let mut handshake = vec![2];
         utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
@@ -104,7 +112,8 @@ impl Peer {
         assert_eq!(text(&mut s).await?, "");
         assert_eq!(text(&mut s).await?, level_type);
         let mode = s.read_i32().await?;
-        skip(&mut s, 7).await?;
+        assert_eq!(s.read_i32().await?, dimension);
+        skip(&mut s, 3).await?;
         assert_eq!(s.read_u8().await?, 6);
         skip(&mut s, 12).await?;
         assert_eq!(s.read_u8().await?, 0xca);
@@ -1038,5 +1047,46 @@ impl Peer {
             self.removed.push(self.socket.read_i32().await?);
         }
         Ok(())
+    }
+}
+
+impl Peer {
+    pub(super) async fn arrive(&mut self, dimension: i32, kind: &str) -> Result<()> {
+        self.packet(9).await?;
+        assert_eq!(self.socket.read_i32().await?, dimension);
+        assert_eq!(self.socket.read_u8().await?, 1);
+        assert_eq!(i32::from(self.socket.read_u8().await?), self.mode);
+        assert_eq!(self.socket.read_u16().await?, 256);
+        assert_eq!(text(&mut self.socket).await?, kind);
+        self.chunks.clear();
+        self.changes.clear();
+        self.signs.clear();
+        self.cages.clear();
+        self.movement.clear();
+        self.objects.clear();
+        self.pigs.clear();
+        self.drops.clear();
+        self.fields.clear();
+        self.removed.clear();
+        self.packet(6).await?;
+        skip(&mut self.socket, 12).await?;
+        self.packet(0xca).await?;
+        skip(&mut self.socket, 4).await?;
+        self.packet(0x0d).await?;
+        let x = self.socket.read_f64().await?;
+        let stance = self.socket.read_f64().await?;
+        let feet = self.socket.read_f64().await?;
+        let z = self.socket.read_f64().await?;
+        skip(&mut self.socket, 9).await?;
+        assert_eq!(stance, feet + f64::from(1.62_f32));
+        assert!(
+            self.loaded((
+                (x.floor() as i32).div_euclid(16),
+                (z.floor() as i32).div_euclid(16)
+            )),
+            "terrain before camera"
+        );
+        self.step([x, feet, z], true).await?;
+        self.fence().await
     }
 }
