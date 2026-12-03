@@ -1310,6 +1310,76 @@ def livestock_loot(port, player):
         observer.close()
 
 
+def sunlight_experience(port, player, delay):
+    observer = ReferencePlayer(port, "Watcher")
+    try:
+        for p in (player, observer):
+            p.wait(lambda: any(m[0] == 54 for m in p.mobs.values()))
+        target = next(i for i,m in player.mobs.items() if m[0] == 54)
+        player.select(276)
+        player.send(bytes([3]) + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+        player.send(bytes([7]) + struct.pack(">iiB", player.entity, target, 1))
+        observer.wait(lambda: observer.status.get(target) == 2)
+        player.pump(delay+.05)
+        player.send(bytes([3]) + string("/time set 6000"))
+        for p in (observer,player):
+            p.wait(lambda: target in p.destroyed, seconds=16)
+            p.pump(.5)
+            total = sum(value for _,value in p.orbs.values())
+            assert total == (5 if delay == 0 else 0), (delay, total)
+        print("Both peers observed sunlight death after a sword hit. Delay",delay,"seconds, XP",total,flush=True)
+    finally:
+        observer.close()
+
+
+def mob_experience(port, player):
+    observer = ReferencePlayer(port, "Counter")
+    try:
+        player.wait(lambda: player.position is not None)
+        observer.wait(lambda: observer.position is not None)
+        x, z = player.position
+        player.send(bytes([3]) + string("/tp Counter QA"))
+        observer.wait(lambda: len(observer.corrections) >= 2)
+        observer.move(x-4.5, 4, z+.5)
+        player.send(bytes([3]) + string("/time set 16000"))
+        for species in (93, 90, 91, 92, 96, 54, 51, 52, 59, 60, 57, 61):
+            player.move(x+2.5, 4, z+.5)
+            before = set(player.mobs)
+            player.select(383, damage=species)
+            player.use((x, 3, z), 1, 383, damage=species)
+            player.wait(lambda: any(i not in before and m[0] == species for i,m in player.mobs.items()))
+            target = next(i for i,m in player.mobs.items() if i not in before and m[0] == species)
+            observer.wait(lambda: target in observer.mobs)
+            previous = [set(p.orbs) for p in (player, observer)]
+            player.select(276)
+            player.send(bytes([3]) + string("/gamemode QA 0"))
+            player.wait(lambda: player.mode == 0)
+            for hit in range(8):
+                pos = player.mobs[target][1]
+                px,py,pz = (n/32 for n in pos)
+                player.move(px+1.9, py, pz)
+                player.send(bytes([7]) + struct.pack(">iiB", player.entity, target, 1))
+                player.pump(.65)
+                if player.status.get(target) == 3:
+                    break
+            assert player.status.get(target) == 3, (species, target, player.status)
+            for peer, known in zip((player,observer),previous):
+                peer.wait(lambda: any(i not in known for i in peer.orbs))
+            player.pump(.6)
+            observer.pump(.2)
+            rewards = [sorted(o[1] for i,o in p.orbs.items() if i not in old)
+                       for p,old in zip((player,observer),previous)]
+            assert rewards[0] == rewards[1], (species, rewards)
+            total = sum(rewards[0])
+            assert (1 <= total <= 3 if species in (90,91,92,93,96) else total == (10 if species == 61 else 5)), (species, rewards)
+            print("Player kill",species,"awarded",rewards[0],"to both observers",flush=True)
+            player.send(bytes([3]) + string("/gamemode QA 1"))
+            player.wait(lambda: player.mode == 1)
+    finally:
+        observer.close()
+
+
 def pumpkin_golems(port,keeper):
     observer=ReferencePlayer(port,"Watcher")
     try:
@@ -1897,6 +1967,9 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
+    mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
+    args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
+    mode.add_argument("--mob-experience", action="store_true")
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
@@ -1907,10 +1980,12 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience:
-            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience, world / "world")
+        if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience:
+            shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience, world / "world")
         if options.dungeon or options.ravine or options.stronghold or options.eyes:
             stage_visitors(world / "world", options.cage)
+        if options.sunlight_experience:
+            stage_visitors(world / "world", (10,4,10), offsets=(-1.5,12.5))
         if options.experience:
             stage_visitors(world / "world", tuple(options.cage), offsets=(.5,14.5))
         if options.end:
@@ -1930,7 +2005,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end)).lower()}\n"
             f"level-seed=12529\ndifficulty=1\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={12 if options.terrain_import else 6 if options.population or options.spawn_light else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold)).lower()}\nspawn-npcs=false\n")
+            f"spawn-monsters={str(bool(options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience)).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
@@ -1980,6 +2055,10 @@ def main():
                         terrain_sample(port, player)
                     elif options.pumpkin_golems:
                         pumpkin_golems(port,player)
+                    elif options.sunlight_experience:
+                        sunlight_experience(port,player,options.credit_delay)
+                    elif options.mob_experience:
+                        mob_experience(port,player)
                     elif options.livestock_loot:
                         livestock_loot(port, player)
                     elif options.walk_cadence:

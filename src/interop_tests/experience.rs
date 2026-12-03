@@ -81,3 +81,160 @@ async fn survival_players_collect_native_orbs_level_up_and_recover_the_death_dro
     })
     .await?
 }
+
+#[tokio::test]
+async fn hunters_share_mob_experience_after_restarting_during_a_kill() -> Result<()> {
+    timeout(Duration::from_secs(28), async {
+        let dir = tempfile::tempdir()?;
+        let mob = super::encounters::native_mob;
+        super::encounters::seed_entities(
+            dir.path(),
+            vec![
+                mob("Chicken", [8.5, 4., 8.5], &[("Age", Value::Int(-23000))]),
+                mob("Chicken", [9.5, 4., 8.5], &[]),
+                mob("Spider", [10.5, 4., 8.5], &[("Health", Value::Short(7))]),
+                mob("Skeleton", [5.5, 4., 8.5], &[("Health", Value::Short(1))]),
+            ],
+        )?;
+        {
+            let w = World::open(dir.path())?;
+            environment::supplies(&w, "hunter", [7.5, 4., 8.5], &[(276, 1, 0)])?;
+            environment::supplies(&w, "witness", [20.5, 4., 8.5], &[])?;
+        }
+        let game = Running::configured(dir.path(), &["Hunter"], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Hunter").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let mut group = Vec::new();
+        for _ in 0..4 {
+            let m = a.mob().await?;
+            assert_eq!(m.kind, b.mob().await?.kind);
+            group.push(m);
+        }
+        let baby = group
+            .iter()
+            .find(|m| m.kind == 93 && m.meta[&12] < 0)
+            .unwrap()
+            .id;
+        let skeleton = group.iter().find(|m| m.kind == 51).unwrap().id;
+        let spider = group.iter().find(|m| m.kind == 52).unwrap().id;
+        a.attack(baby).await?;
+        b.status(baby, 3).await?;
+        eprintln!("baby death observed");
+        a.chat("/time set 6000").await?;
+        b.wait_destroyed(baby).await?;
+        b.wait_destroyed(skeleton).await?;
+        eprintln!("daylight death observed");
+        a.fence().await?;
+        let pos = a.movement[&spider].map(|v| f64::from(v) / 32.);
+        a.travel([pos[0] + 1.5, pos[1], pos[2]], true).await?;
+        a.attack(spider).await?;
+        b.status(spider, 3).await?;
+        eprintln!("hunter kill observed");
+        b.fence().await?;
+        assert!(
+            b.orbs.is_empty(),
+            "juvenile and unassisted daylight death paid XP"
+        );
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &["Hunter"], Some(Mode::Survival)).await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let mut a = Peer::join(game.addr, "Hunter").await?;
+        while b.orbs.values().map(|(_, v)| v).sum::<i16>() < 5 {
+            b.packet(0x1a).await?;
+            b.read_orb().await?;
+        }
+        eprintln!("Spider XP wave {:?}", b.orbs);
+        let mut wave: Vec<_> = b.orbs.values().map(|(_, v)| *v).collect();
+        wave.sort();
+        assert_eq!(wave, [1, 1, 3]);
+        let live = loop {
+            let m = a.mob().await?;
+            if m.kind == 93 {
+                break m;
+            }
+        };
+        let pos = live.pos.map(|v| f64::from(v) / 32.);
+        a.travel([pos[0] - 1., pos[1], pos[2]], true).await?;
+        eprintln!("Adult chicken at {pos:?}");
+        a.attack(live.id).await?;
+        b.status(live.id, 3).await?;
+        b.wait_destroyed(live.id).await?;
+        eprintln!("Observed adult death");
+        b.fence().await?;
+        while b.orbs.values().map(|(_, v)| v).sum::<i16>() == 5 {
+            b.packet(0x1a).await?;
+            b.read_orb().await?;
+        }
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        b.fence().await?;
+        let earned = b.orbs.values().map(|(_, v)| v).sum::<i16>();
+        assert!((6..=8).contains(&earned));
+        while a.experience.is_none_or(|(_, _, total)| total < earned) {
+            a.packet(0x2b).await?;
+            a.read_xp().await?;
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        let collected = w.player("hunter")?.unwrap().1.life.xp.total
+            + w.player("witness")?.unwrap().1.life.xp.total;
+        assert_eq!(collected, i32::from(earned));
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn sunlight_kills_only_reward_a_recent_player_hit() -> Result<()> {
+    for recent in [false, true] {
+        timeout(Duration::from_secs(23), async {
+            let dir = tempfile::tempdir()?;
+            super::encounters::seed_entities(
+                dir.path(),
+                vec![super::encounters::native_mob(
+                    "Zombie",
+                    [10.5, 4., 10.5],
+                    &[
+                        ("Health", Value::Short(8)),
+                        ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                        ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                        ("Air", Value::Short(300)),
+                        ("OnGround", Value::Byte(1)),
+                    ],
+                )],
+            )?;
+            {
+                let mut w = World::open(dir.path())?;
+                w.save_time(16000)?;
+                environment::supplies(&w, "duelist", [9.5, 4., 10.5], &[(276, 1, 0)])?;
+                environment::supplies(&w, "ranger", [22.5, 4., 10.5], &[])?;
+            }
+            if !recent && let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_WOUNDED_ZOMBIE") {
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+            let game = Running::configured(dir.path(), &["Duelist"], Some(Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Duelist").await?;
+            let mut b = Peer::join(game.addr, "Ranger").await?;
+            let id = a.mob().await?.id;
+            assert_eq!(b.mob().await?.id, id);
+            a.attack(id).await?;
+            b.status(id, 2).await?;
+            a.step([5.5, 4., 10.5], true).await?;
+            if !recent {
+                tokio::time::sleep(Duration::from_millis(5500)).await;
+            }
+            a.chat("/time set 6000").await?;
+            b.status(id, 3).await?;
+            b.wait_destroyed(id).await?;
+            // Loose orbs are sent on the entity view clock.
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            b.fence().await?;
+            assert_eq!(
+                b.orbs.values().map(|(_, v)| v).sum::<i16>(),
+                if recent { 5 } else { 0 }
+            );
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}

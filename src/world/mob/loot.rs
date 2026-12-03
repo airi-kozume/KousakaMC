@@ -2,6 +2,19 @@
 use super::{Item, Mob};
 use anyhow::Result;
 
+pub(super) fn experience(mob: &Mob) -> Result<i16> {
+    if mob.age < 0 {
+        return Ok(0);
+    }
+    Ok(match mob.kind {
+        90..=96 | 98 => 1 + (crate::world::random::seed()? % 3) as i16,
+        50..=52 | 54 | 56..=60 => 5,
+        55 | 62 => i16::from(mob.variant),
+        61 => 10,
+        _ => 0,
+    })
+}
+
 pub(super) fn loot(mob: &Mob, player_kill: bool) -> Result<Vec<Item>> {
     let mut rolls = [0u32; 2];
     for roll in &mut rolls {

@@ -497,7 +497,15 @@ impl World {
         if attacker.is_some() && tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
             return Ok(None);
         }
-        let hp = tag.get("Health").and_then(Value::as_i64).unwrap_or(10) - i64::from(damage);
+        if attacker.is_some() && mob.kind != 63 {
+            tag.insert("KousakaPlayerHitTicks".into(), Value::Short(100));
+        }
+        let credited = tag
+            .get("KousakaPlayerHitTicks")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            > 0;
+        let hp = i64::from(mob.health) - i64::from(damage);
         let mut drops = Vec::new();
         let mut packet = vec![0x26];
         packet.extend(id.to_be_bytes());
@@ -526,7 +534,13 @@ impl World {
             tag.remove("KousakaRecoil");
             let mut pos = mob.pos;
             pos[1] += 0.25;
-            for item in loot::loot(mob, attacker.is_some())? {
+            if credited {
+                let xp = loot::experience(mob)?;
+                if xp > 0 {
+                    tag.insert("KousakaDeathExperience".into(), Value::Short(xp));
+                }
+            }
+            for item in loot::loot(mob, credited || attacker.is_some())? {
                 let i = chunk.level.append_drop(pos, &item, 10, [0.; 3])?;
                 drops.push((i, pos, item));
             }
@@ -586,13 +600,24 @@ impl World {
                 if mob.kind == 63 && self.dimension == super::Dimension::End {
                     self.dragon_death(index, &mob, t, age, ticks, &mut out)?;
                 } else if age >= 20 {
-                    self.columns
-                        .get_mut(&key)
-                        .unwrap()
-                        .level
-                        .entities()?
-                        .remove(index);
-                    self.entity_removed(key, index);
+                    let xp = number("KousakaDeathExperience").clamp(0, i64::from(i16::MAX)) as i32;
+                    if xp > 0 {
+                        let mut effects = super::interaction::Effects::default();
+                        effects.remove_entity = Some((key, index));
+                        effects.orbs = super::ground::experience::split(xp)
+                            .into_iter()
+                            .map(|v| (mob.pos, v))
+                            .collect();
+                        self.commit_blocks(&[], effects)?;
+                    } else {
+                        self.columns
+                            .get_mut(&key)
+                            .unwrap()
+                            .level
+                            .entities()?
+                            .remove(index);
+                        self.entity_removed(key, index);
+                    }
                     if mob_list(&self.columns[&key].level).next().is_none() {
                         self.mob_columns.remove(&key);
                     }
@@ -609,6 +634,7 @@ impl World {
             let hurt = number("HurtTime");
             let anger = number("Anger");
             let old_burn = number("KousakaFireTicks");
+            let credit = number("KousakaPlayerHitTicks");
             // Motion ticks have already advanced both combat timers during this AI interval.
             let timer_ticks = dt - number("KousakaMotionTicks").clamp(0, dt);
             let tracked_motion = t.remove("KousakaMotionTicks").is_some();
@@ -633,6 +659,17 @@ impl World {
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
             let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
+            if credit > 0 {
+                if credit <= dt {
+                    t.remove("KousakaPlayerHitTicks");
+                } else {
+                    t.insert(
+                        "KousakaPlayerHitTicks".into(),
+                        Value::Short((credit - dt) as i16),
+                    );
+                }
+                changed = true;
+            }
             if mob.kind == 63 && mob.health < 200 && self.nearest_crystal(mob.pos).is_some() {
                 let heals = clock.div_euclid(10) - (clock - dt).div_euclid(10);
                 if heals > 0 {
