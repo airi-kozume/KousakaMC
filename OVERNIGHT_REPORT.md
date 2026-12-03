@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, TNT
+
+Revision `b9ebb42` went live at 10:23 Eastern. Players can craft TNT, recover an unprimed block, light it with flint and steel or redstone and trigger a chain across chunk borders. Submerged TNT preserved the floor in both servers. A genuine 1.2.5 client clicked the quarry lever and saw three charges clear the site to bedrock. Two network players on Kousaka resumed a fuse from an original server save. The original also reopened Kousaka's fuse and primed the neighboring blocks. A Flame arrow lodged in TNT on both servers. [Timed trials, saved entities and genuine-client screenshots](COMPATIBILITY.md#primed-tnt)
+
+All 172 tests passed in Linux debug, Linux release and native Windows release. Eight seeded multiplayer scenarios passed. All three deployed worlds matched their stopped backups. Windows reached the Ely.by-enabled services through loopback and its LAN-facing address. Generated Survival is **127.0.0.1:25567** or **192.168.68.68:25567**. For a client check, use the flat QA world on port **25566** and compare a dry charge with one submerged in water. [Suite and deployment](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-primed/certified) · [Stopped backups](/home/peridot/kousaka-backups/pre-primed-mAGWGVny)
+
 ## December 3, redstone circuits
 
 Revision `b2ca1d5` went live at 10:10 Eastern. Players can now craft torch inverters and repeaters, set all four delays, run dust up and down solid steps and operate lamps across chunk boundaries. An eighth rapid switch-off burned out a torch in both servers. A brief pulse into a fourth-delay repeater produced a full-length output pulse. Two original clients opened the Kousaka-built save and operated its circuit. A genuine graphical client also clicked the lever and saw the dust, repeater and lamp go dark and light again. [Measurements, network trials and screenshots](COMPATIBILITY.md#redstone-torches-repeaters-and-wire-steps)
