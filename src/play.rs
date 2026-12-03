@@ -272,6 +272,8 @@ impl Game {
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
+        let flames = world.crystal_fire();
+        publish("End crystal", world.revision, flames);
         let fires = world.fire_ticks(ticks);
         publish("Fire", world.revision, fires);
         let fluids = world.fluid_ticks(ticks);
@@ -1050,7 +1052,21 @@ async fn play_loop(
             }
             Action::Attack(target) => {
                 let held = inventory.slots[selected].as_ref().map_or(0, |i| i.id);
-                let hit = if target >= (1 << 30) {
+                let hit = if target < 0 {
+                    let state = game.clone();
+                    let pos = pose.pos;
+                    tokio::task::spawn_blocking(move || {
+                        let mut w = state.world.lock().unwrap();
+                        if let Some(events) =
+                            w.strike_crystal(target, pos, &state.living_players())?
+                        {
+                            state.mob_events(&mut w, events);
+                        }
+                        Ok::<(), anyhow::Error>(())
+                    })
+                    .await??;
+                    false
+                } else if target >= (1 << 30) {
                     mob::attack(game, *pose, name, target, held).await?
                 } else {
                     game.attack(id, target, held)

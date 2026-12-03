@@ -682,7 +682,7 @@ impl World {
                     (old_fuse - dt).max(0)
                 };
                 if fuse >= 30 {
-                    self.explode(mob.pos, 3., Some(&mob), players, &mut out)?;
+                    self.explode(mob.pos, 3., Some((key, index, mob.id)), players, &mut out)?;
                     continue;
                 }
                 if fuse != old_fuse || mob.swelling != swelling {

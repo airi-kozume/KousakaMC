@@ -28,7 +28,7 @@ fn column(pos: [f64; 3]) -> Coord {
 fn vector(v: [f64; 3]) -> Value {
     Value::List(v.map(Value::Double).to_vec())
 }
-fn read_vector(tag: &Tags, field: &str) -> Option<[f64; 3]> {
+pub(super) fn read_vector(tag: &Tags, field: &str) -> Option<[f64; 3]> {
     let Value::List(values) = tag.get(field)? else {
         return None;
     };

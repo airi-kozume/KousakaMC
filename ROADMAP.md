@@ -13,7 +13,7 @@
 
 ## Current priorities
 
-Players can now travel through an activated stronghold portal, explore the central End island together and rejoin there after restart. End stone, Endermen, exploding beds, void death and the credits sequence at an existing exit portal have multiplayer checks. The next End milestones are obsidian pillars with destructible crystals, the generated dragon encounter and its exit fountain. The Nether is still open. [End travel evidence](COMPATIBILITY.md#the-end)
+Players can now travel through an activated stronghold portal, explore the central End island together and rejoin there after restart. End stone, Endermen, exploding beds, void death and the credits sequence at an existing exit portal have multiplayer checks. New End columns now generate obsidian pillars and destructible crystals. The next End milestones are the generated dragon encounter, crystal healing, player archery and the exit fountain. The Nether is still open. [End travel evidence](COMPATIBILITY.md#the-end)
 
 Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Thrown eyes now guide players toward eligible strongholds, including after a save during flight. Remaining stronghold work includes additional room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
 

@@ -355,3 +355,154 @@ async fn exit_portal_shows_credits_again_after_disconnect_and_keeps_inventory_on
     })
     .await?
 }
+
+#[tokio::test]
+async fn climb_a_generated_obsidian_spire_relight_its_fire_and_shatter_the_crystal() -> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        let p = BlockPos {
+            x: -23,
+            y: 86,
+            z: -25,
+        }; // Generated spire in seed 0.
+        let center = [-22.5, 86., -24.5];
+        let fixed = center.map(|n| (n * 32.) as i32);
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            for (name, x) in [("climber", -21.5), ("watcher", -9.5)] {
+                let mut inv = crate::inventory::PlayerState::empty();
+                inv.dimension = crate::world::Dimension::End;
+                w.save_player(
+                    name,
+                    &crate::play::Pose {
+                        pos: [x, 66., -24.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Climber", "default", 1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Watcher", "default", 1).await?;
+        for v in [&mut a, &mut b] {
+            let c = v.object_at(51, fixed).await?;
+            assert_eq!((c.owner, c.motion), (0, None));
+            assert_eq!(v.at(p.x, p.y - 1, p.z).id, 7);
+            assert_eq!(v.at(p.x + 2, p.y - 2, p.z).id, 49);
+            assert_eq!(v.at(p.x + 3, p.y - 2, p.z).id, 0);
+            assert_eq!(v.at(p.x, p.y, p.z).id, 51);
+        }
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_EXPORT_END_SPIRE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Climber", "default", 1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Watcher", "default", 1).await?;
+        let id = a.object_at(51, fixed).await?.id;
+        assert_eq!(b.object_at(51, fixed).await?.id, id);
+        for peer in [&mut a, &mut b] {
+            let x = peer.pos[0];
+            for y in [77., 87.] {
+                peer.travel([x, y, -24.5], true).await?;
+            }
+        }
+        b.attack(id).await?;
+        b.fence().await?;
+        assert!(!b.removed.contains(&id));
+        a.dig(p.x, p.y - 1, p.z).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([p.x, i32::from(p.y), p.z], 0, 0).await?;
+            peer.expect_change([p.x, i32::from(p.y), p.z], 51, 0)
+                .await?;
+        }
+        a.select(20, 0).await?;
+        a.use_face(p.x + 1, p.y - 2, p.z, 1).await?;
+        for v in [&mut a, &mut b] {
+            v.expect_change([p.x + 1, i32::from(p.y) - 1, p.z], 20, 0)
+                .await?;
+        }
+        a.use_face(p.x + 1, p.y - 1, p.z, 1).await?;
+        for v in [&mut a, &mut b] {
+            v.expect_change([p.x + 1, i32::from(p.y), p.z], 20, 0)
+                .await?;
+        }
+        a.attack(id).await?;
+        let blast = a.blast().await?;
+        assert_eq!((blast.center, blast.radius), (center, 6.));
+        assert_eq!(b.blast().await?, blast);
+        for v in [&mut a, &mut b] {
+            v.wait_destroyed(id).await?;
+            assert_eq!(v.at(p.x, p.y, p.z).id, 0);
+            assert_eq!(v.at(p.x + 1, p.y, p.z).id, 0);
+            assert_eq!(v.at(p.x + 1, p.y - 1, p.z).id, 20);
+            assert_eq!(v.at(p.x, p.y - 1, p.z).id, 7);
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut late = Peer::join_dimension(game.addr, "Watcher", "default", 1).await?;
+        late.object(51, 0).await?; // Other nearby crystals still render after restart.
+        late.fence().await?;
+        assert!(late.objects.iter().all(|o| o.pos != fixed));
+        assert_eq!(late.at(p.x, p.y, p.z).id, 0);
+        assert_eq!(late.at(p.x + 1, p.y, p.z).id, 0);
+        assert_eq!(late.at(p.x + 1, p.y - 1, p.z).id, 20);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_survival_climber_dies_in_a_crystal_blast_while_the_distant_witness_returns() -> Result<()>
+{
+    timeout(Duration::from_secs(35), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let root = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for (name, x) in [("climber", -21.5), ("witness", -7.5)] {
+                let mut inv = crate::inventory::PlayerState::empty();
+                inv.dimension = crate::world::Dimension::End;
+                root.save_player(
+                    name,
+                    &crate::play::Pose {
+                        pos: [x, 86., -24.5],
+                        look: [0.; 2],
+                    },
+                    &inv,
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join_dimension(game.addr, "Climber", "default", 1).await?;
+        let mut b = Peer::join_dimension(game.addr, "Witness", "default", 1).await?;
+        let fixed = [-720, 2752, -784];
+        let c = a.object_at(51, fixed).await?;
+        assert_eq!(b.object_at(51, fixed).await?.id, c.id);
+        // A freshly connected player has three seconds of spawn protection.
+        tokio::time::sleep(Duration::from_millis(3200)).await;
+        a.attack(c.id).await?;
+        let blast = a.blast().await?;
+        if a.vitals.is_none_or(|v| v.0 > 0) {
+            assert_eq!(a.health().await?.0, 0);
+        }
+        assert_eq!(b.blast().await?, blast);
+        b.status(a.entity, 3).await?;
+        b.wait_destroyed(c.id).await?;
+        b.step([-16.5, 86., -24.5], true).await?;
+        b.fence().await?;
+        assert_eq!(b.at(-23, 85, -25).id, 7);
+        assert_eq!(b.vitals.unwrap().0, 20);
+        let mut respawn = vec![9, 0, 0, 0, 1, 1, 0, 1, 0];
+        utf(&mut respawn, "default");
+        a.socket.write_all(&respawn).await?;
+        a.arrive(0, "flat").await?;
+        game.stop().await?;
+        let root = World::open(dir.path())?;
+        let (_, b) = root.player("witness")?.unwrap();
+        assert_eq!(b.dimension, crate::world::Dimension::End);
+        assert_eq!(b.life.health, 20);
+        Ok(())
+    })
+    .await?
+}

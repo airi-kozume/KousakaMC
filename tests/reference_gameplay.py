@@ -1568,6 +1568,36 @@ def end_trial(port, player, trial, center):
                     observer.pump(.2)
                     assert not observer.respawns and observer.block(center) == (119, 0)
             return
+        if trial in ("crystal","crystal-survival"):
+            x, y, z = center
+            fixed = (32*x+16, 32*y, 32*z+16)
+            for peer in (player, observer):
+                peer.wait(lambda: any(o[:3] == (51,0,fixed) for o in peer.objects.values()))
+                peer.wait(lambda: peer.block((x,y-1,z)) == (7,0))
+            entity = next(e for e,o in player.objects.items() if o[:3] == (51,0,fixed))
+            # Punch the fire above the bedrock cap, then observe its return before striking the entity.
+            player.send(bytes([14]) + struct.pack(">BiBiB",0,x,y-1,z,1))
+            for peer in (player,observer):
+                peer.wait(lambda: peer.block(center) == (51,0))
+            if trial == "crystal-survival":
+                player.send(bytes([3]) + string("/gamemode QA 0"))
+                player.wait(lambda: player.mode == 0)
+                player.move(x+1.5,y+1.,z+.5)
+                player.pump(4.)
+            player.send(bytes([7]) + struct.pack(">iiB",player.entity,entity,1))
+            for peer in (player,observer):
+                peer.wait(lambda: entity in peer.destroyed and bool(peer.explosions))
+                assert peer.explosions[-1][:2] == ((x+.5,float(y),z+.5),6.)
+                peer.wait(lambda: peer.block(center) == (0,0))
+                assert peer.block((x,y-1,z)) == (7,0)
+            if trial == "crystal-survival":
+                player.wait(lambda: player.health and player.health[0] <= 0)
+                print("Unarmored climber's health after the blast", player.health[0], flush=True)
+                player.send(bytes([9]) + struct.pack(">ibbH",1,1,0,256) + string("default"))
+                player.wait(lambda: any(r[0][0] == 0 for r in player.respawns))
+                assert not observer.respawns
+            print("Both players saw object 51, its radius-six blast and the surviving cap", center, flush=True)
+            return
         if trial == "credits":
             # The input save supplies the exit portal, just as it supplies the stronghold for entry.
             x, y, z = center
@@ -1782,7 +1812,7 @@ def main():
                       help="read landmarks from a disposable copy of an explored Kousaka seed 12613 world")
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
-    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits"), default="enter")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival"), default="enter")
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
@@ -1821,6 +1851,8 @@ def main():
             x, y, z = options.cage
             if options.end_trial == "enter":
                 stage_visitors(world / "world", (x-4,y+1,z), offsets=(1.5,0.5))
+            elif options.end_trial in ("crystal","crystal-survival"):
+                stage_visitors(world / "world", (x,y,z), 1)
             elif options.end_trial == "credits":
                 stage_visitors(world / "world", (x+1,y,z+1), 1)
             else:

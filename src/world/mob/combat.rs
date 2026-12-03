@@ -284,7 +284,7 @@ impl World {
         &mut self,
         center: [f64; 3],
         radius: f32,
-        creeper: Option<&Mob>,
+        source: Option<(Coord, usize, i32)>,
         players: &[MobPlayer],
         out: &mut MobEvents,
     ) -> Result<()> {
@@ -349,18 +349,17 @@ impl World {
         }
         let victims: Vec<_> = self
             .loaded_mobs()
-            .filter(|m| creeper.is_none_or(|c| c.id != m.id) && m.health > 0)
+            .filter(|m| source.is_none_or(|(_, _, id)| id != m.id) && m.health > 0)
             .filter_map(|m| {
                 let impact = self.blast_impact(center, m.pos, radius);
                 (impact > 0.).then(|| (m.id, amount(impact)))
             })
             .collect();
-        let remove = creeper
-            .and_then(|c| self.locate_mob(c.id))
-            .map(|(k, i, _)| (k, i));
+        let remove = source.map(|(key, index, _)| (key, index));
         let changes = self.blast_blocks(&records, remove)?;
-        if let Some(m) = creeper {
-            self.reacting_mobs.remove(&m.id);
+        if let Some((_, _, id)) = source {
+            self.reacting_mobs.remove(&id);
+            self.crystals.remove(&id);
         }
         if let Some((key, _)) = remove
             && mob_list(&self.columns[&key].level).next().is_none()

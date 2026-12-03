@@ -96,3 +96,5 @@ Item 381 uses a face-255 air action. Original-server observers received object s
 ## End travel and credits
 
 Login 01 carries the saved dimension as an i32. Entering the End switches worlds on the existing connection with 09, dimension 1, difficulty 1, the current mode, height 256 and level type `default`. Kousaka loads the destination terrain and sends the position before accepting further gameplay there. A player using the End exit receives 46 with reason 4 and value 0. The client requests respawn using 09 when the credits are dismissed. The server then sends 09 for dimension 0. A void death also accepts 09, after health reaches zero. [Reference and multiplayer checks](COMPATIBILITY.md#the-end)
+
+A crystal uses object spawn 17 with type 51, its fixed-point position and object data zero. The original server sent the explosion at the crystal’s precise coordinates with strength 6 and destroyed the entity with 1D. [Pillar and crystal evidence](COMPATIBILITY.md#end-pillars-and-crystals)

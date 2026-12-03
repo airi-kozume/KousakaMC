@@ -1,7 +1,7 @@
 use super::{Event, Game, Pose, View, life::melee_damage};
 use crate::world::Mob;
 use anyhow::Result;
-use std::collections::{HashMap, hash_map::Entry};
+use std::collections::{HashMap, HashSet, hash_map::Entry};
 
 struct SeenMob {
     position: [i32; 3],
@@ -62,12 +62,15 @@ impl SeenMob {
 #[derive(Default)]
 pub(super) struct MobView {
     seen: HashMap<i32, SeenMob>,
+    crystals: HashSet<i32>,
 }
 impl MobView {
     pub async fn update(&mut self, game: &Game, view: &View, viewer: i32) -> Result<Vec<u8>> {
         if self.seen.is_empty()
+            && self.crystals.is_empty()
             && let Ok(mut world) = game.world.try_lock()
             && !world.has_mobs(view)
+            && world.visible_crystals(view).next().is_none()
         {
             world.take_mob_births(viewer);
             return Ok(vec![]);
@@ -85,13 +88,28 @@ impl MobView {
                 (id, [x, y + super::EYE_HEIGHT, z])
             })
             .collect();
-        let (mobs, births) = tokio::task::spawn_blocking(move || {
+        let (mobs, births, crystals) = tokio::task::spawn_blocking(move || {
             let mut world = world.lock().unwrap();
-            (world.mobs(&view, eyes), world.take_mob_births(viewer))
+            (
+                world.mobs(&view, eyes),
+                world.take_mob_births(viewer),
+                world.visible_crystals(&view).collect::<Vec<_>>(),
+            )
         })
         .await?;
         let mut next = HashMap::new();
         let mut out = Vec::new();
+        let present = crystals.iter().map(|c| c.id).collect();
+        for id in self.crystals.difference(&present) {
+            out.push(0x1d);
+            out.extend(id.to_be_bytes());
+        }
+        for c in crystals {
+            if !self.crystals.contains(&c.id) {
+                out.extend(c.packet());
+            }
+        }
+        self.crystals = present;
         for mob in mobs {
             if let Entry::Vacant(entry) = self.seen.entry(mob.id)
                 && let Some(birth) = births.get(&mob.id)

@@ -40,9 +40,50 @@ impl Terrain {
                 }
             }
         }
+        self.end_spire(key, &mut col);
         for section in &mut col.sections {
             section.sky_light.fill(0);
         }
         col
+    }
+
+    fn end_spire(self, key: Coord, col: &mut Column) {
+        // Keep the whole footprint in one generated column. Existing saved columns
+        // can then border new terrain without acquiring a partial tower.
+        let h = self.hash(key.0, key.1, 0x53504952);
+        if !h.is_multiple_of(7) {
+            return;
+        }
+        let x = key.0 * 16 + 5 + ((h >> 9) % 6) as i32;
+        let z = key.1 * 16 + 5 + ((h >> 17) % 6) as i32;
+        let distance = f64::from(x).hypot(f64::from(z));
+        if !(17.0..=100.0).contains(&distance) || (x - 100).abs() < 8 && z.abs() < 8 {
+            return;
+        }
+        let radius = 2 + ((h >> 24) % 3) as i32;
+        let y = 71 + ((h >> 36) % 34) as u8;
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                if dx * dx + dz * dz > radius * radius + 1 {
+                    continue;
+                }
+                let mut p = BlockPos {
+                    x: x + dx,
+                    y: y - 2,
+                    z: z + dz,
+                };
+                while p.y > 1 && col.read(p).0 == 0 {
+                    col.set(p, 49, 0);
+                    p.y -= 1;
+                }
+            }
+        }
+        let center = BlockPos { x, y, z };
+        col.set(BlockPos { y: y - 1, ..center }, 7, 0);
+        col.set(center, 51, 0);
+        // Every generated column starts with a native Entities list.
+        if let Some(Value::List(list)) = col.extra.get_mut("Entities") {
+            list.push(crate::world::crystal::native(center));
+        }
     }
 }

@@ -842,6 +842,19 @@ impl Peer {
             self.read_object().await?;
         }
     }
+    pub(super) async fn object_at(&mut self, kind: u8, pos: [i32; 3]) -> Result<WireObject> {
+        loop {
+            if let Some(o) = self
+                .objects
+                .iter()
+                .find(|o| o.kind == kind && o.pos == pos && !self.removed.contains(&o.id))
+            {
+                return Ok(o.clone());
+            }
+            self.packet(0x17).await?;
+            self.read_object().await?;
+        }
+    }
     async fn read_blast(&mut self) -> Result<()> {
         let mut center = [0.; 3];
         for n in &mut center {
