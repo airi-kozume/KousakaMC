@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 3, experience from hunting
+
+Revision `ddf0fac` went live at 06:33 Eastern. Adult livestock, hostiles and slimes now release experience after player-credited kills. Two Survival players recovered a spider’s reward after restarting during its death animation. The original server reproduced twelve species’ payouts in one run, including five points from a zombie and ten from a blaze. On both servers sunlight finishing a recently struck zombie paid five points. After six seconds at night, the same final sunlight hit paid zero. The multiplayer replay also uncovered an incorrect fallback when an imported creature omitted its health tag. [Hunting and reference evidence](COMPATIBILITY.md#experience-from-mob-kills)
+
+All 108 tests passed on Linux debug, Linux release and native Windows release, plus eight seeded multiplayer scenarios. The three complete save directories matched their stopped backups. The Windows loopback and host LAN addresses reached the live servers, and Ely.by rejected an unjoined session. Generated Survival runs on **127.0.0.1:25567** or **192.168.68.68:25567**. The house remains on **25565**. In a genuine client, compare the experience from an adult chicken with a zombie and watch for the orbs as each death animation finishes. [Verification logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-mobxp/certified) · [Stopped backup](/home/peridot/kousaka-backups/pre-mobxp-FFp7PTgy)
+
 ## December 3, experience and dragon rewards
 
 Revision `c88d642` went live at 06:22 Eastern. Players can share the dragon’s 20,000 experience points. Two network players restarted the server after its first reward wave and accounted for the full payout. Two Survival players also tested collection, death, recovery by another player and a respawn at zero. The original server gave 950 points for the 50-orb fixture. A genuine 1.2.5 client collected the same fixture on Kousaka, reached level 21 and retained all 950 points in its save. Other experience sources and spending levels remain open at this revision. [Experience evidence](COMPATIBILITY.md#experience-orbs-levels-and-the-dragon-reward)
