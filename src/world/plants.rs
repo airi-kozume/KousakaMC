@@ -142,9 +142,12 @@ impl World {
             {
                 continue;
             }
+            // Keep a recorded seed independent of the hash map's iteration order.
+            let column_bits = (u64::from(cx as u32) << 32) | u64::from(cz as u32);
+            let mut draws = Draw(seed ^ super::random::mix(column_bits));
             for section in chunk.level.sections.iter().filter(|s| s.plants > 0) {
                 for _ in 0..elapsed.min(200) * 3 {
-                    let i = rng.next(4096) as usize;
+                    let i = draws.next(4096) as usize;
                     if matches!(section.blocks[i], 6 | 18 | 59 | 60) {
                         positions.insert(BlockPos {
                             x: cx * 16 + (i % 16) as i32,

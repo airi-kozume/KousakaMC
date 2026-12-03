@@ -141,14 +141,25 @@ async fn harvest_sow_grow_and_shear_across_a_chunk_edge() -> Result<()> {
                 .replay_plant_ticks(12529 + seed)?;
         }
         for peer in [&mut a, &mut b] {
-            peer.expect_change([16, 4, 9], 0, 0).await?;
-            peer.expect_change([12, 4, 8], 59, 1).await?;
-            peer.expect_change([13, 3, 9], 60, 7).await?;
+            // Live ticks can hydrate the tilled soil, remove leaves or grow wheat before reconnect.
+            // A snapshot that already contains the result needs no subsequent change packet.
+            if peer.at(16, 4, 9).id != 0 {
+                peer.expect_change([16, 4, 9], 0, 0).await?;
+            }
+            if peer.at(12, 4, 8).meta == 0 {
+                peer.expect_change([12, 4, 8], 59, 1).await?;
+            }
+            if peer.at(13, 3, 9).meta != 7 {
+                peer.expect_change([13, 3, 9], 60, 7).await?;
+            }
         }
         game.stop().await?;
         let mut w = World::open(dir.path())?;
         w.load((1, 0))?;
         assert_eq!(w.block(p(16, 4, 9)).0, 0);
+        w.load((0, 0))?;
+        assert!(matches!(w.block(p(12, 4, 8)), (59, 1..=7)));
+        assert_eq!(w.block(p(13, 3, 9)), (60, 7));
         assert_eq!(w.block(p(16, 4, 11)), (18, 0));
         assert_eq!(w.block(p(17, 4, 8)), (18, 4));
         let (_, inv) = w.player("farmer")?.unwrap();
