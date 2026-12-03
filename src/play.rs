@@ -1190,6 +1190,9 @@ async fn play_loop(
                 send(out, &flags).await?;
             }
         }
+        if !awaiting_respawn_position && let Action::Move(_, _, grounded) = &incoming {
+            survival.grounded = *grounded;
+        }
         match incoming {
             // The client echoes the new feet in a position/look packet. Movement
             // already on the wire belongs to the old avatar until that echo.
@@ -1590,10 +1593,22 @@ async fn play_loop(
                     let Some(block) = game.material(p, *pose, Some(face)).await? else {
                         continue;
                     };
-                    if !game.creative
-                        && let Some(ticks) =
-                            crate::world::break_ticks(block.0, inventory.slots[selected].as_ref())
-                    {
+                    let ticks = if game.creative {
+                        None
+                    } else {
+                        let wet = game.contact(*pose).await?.submerged;
+                        let affinity = inventory.slots[5]
+                            .as_ref()
+                            .is_some_and(|i| i.enchantment(6) > 0);
+                        let penalty = if wet && !affinity { 5 } else { 1 }
+                            * if survival.grounded { 1 } else { 5 };
+                        crate::world::mining_ticks(
+                            block.0,
+                            inventory.slots[selected].as_ref(),
+                            penalty,
+                        )
+                    };
+                    if let Some(ticks) = ticks {
                         if ticks > 1 {
                             mining = Some(Mining {
                                 pos: p,

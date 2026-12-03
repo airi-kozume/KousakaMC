@@ -65,6 +65,7 @@ class ReferencePlayer:
         self.potion_events = []
         self.potion_colors = {}
         self.flag_events = []
+        self.air_samples = {}
         self.packet_trace = None
         self.mobs = {}
         self.births = {}
@@ -255,6 +256,8 @@ class ReferencePlayer:
             if 0 in fields:
                 self.flags[eid] = fields[0][0]
                 self.flag_events.append((eid, fields[0][0]))
+            if 1 in fields:
+                self.air_samples[eid] = fields[1][0]
             if 8 in fields:
                 self.potion_colors[eid] = fields[8][0]
             if eid in self.mobs:
@@ -2015,7 +2018,9 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
-    args.add_argument("--armor-trial",choices=("melee","arrow","fall","lava","outfit","recipes"))
+    args.add_argument("--armor-trial",choices=("melee","arrow","fall","lava","blast","dive","seabed","outfit","recipes"))
+    args.add_argument("--dive-tool",type=int,default=278)
+    args.add_argument("--dive-floating",action="store_true")
     args.add_argument("--armor-height",type=int,default=14)
     args.add_argument("--armor-health",type=int,default=20)
     args.add_argument("--armor-wear",type=int,default=0)
@@ -2188,7 +2193,7 @@ def main():
                         import reference_melee
                         if options.armor_trial:
                             import reference_armor
-                            reference_armor.trial(port,player,string,options.melee_rounds,options.armor_trial,options.armor_height)
+                            reference_armor.trial(port,player,string,options.melee_rounds,options.armor_trial,options.armor_height,options.dive_tool,options.dive_floating)
                         elif options.melee_mob:
                             reference_melee.hunt(port,player,string,options.melee_mob,options.melee_rounds,options.melee_once)
                         else: reference_melee.duel(port,player,string,options.melee_rounds,options.melee_weapon[1])

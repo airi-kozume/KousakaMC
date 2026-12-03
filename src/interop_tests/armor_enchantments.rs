@@ -1,0 +1,358 @@
+//! Heavily armored and lightly armored clients face the same hazards.
+use super::{enchanted_tools::tool, *};
+use crate::{
+    config::Mode,
+    inventory::{Item, PlayerState},
+    play::Pose,
+    world::World,
+};
+
+fn stage(w: &World, name: &str, pos: [f64; 3], kit: Vec<(usize, Item)>) -> Result<()> {
+    let mut state = PlayerState::empty();
+    state.life.food = 16;
+    for (slot, item) in kit {
+        state.slots[slot] = Some(item);
+    }
+    w.save_player(
+        &name.to_ascii_lowercase(),
+        &Pose { pos, look: [0.; 2] },
+        &state,
+    )
+}
+
+#[tokio::test]
+async fn four_climbers_compare_protection_on_the_same_drop_and_rejoin_with_unworn_boots()
+-> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        let group = [
+            ("Climber", vec![], 12, 12),
+            ("Scout", vec![(0, 4)], 6, 9),
+            ("Guide", vec![(2, 4)], 2, 6),
+            ("Archer", vec![(4, 4)], 12, 12),
+        ];
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let ledge = (6..=9)
+                .flat_map(|x| (4..20).map(move |y| (environment::p(x, y, 8), 4, 0)))
+                .collect::<Vec<_>>();
+            w.fixture_blocks(&ledge)?;
+            for (i, (name, ench, _, _)) in group.iter().enumerate() {
+                stage(
+                    &w,
+                    name,
+                    [6.5 + i as f64, 20., 8.5],
+                    vec![(8, tool(313, ench)?)],
+                )?;
+            }
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut climbers = Vec::new();
+        for (name, _, _, _) in &group {
+            climbers.push(Peer::join(game.addr, name).await?);
+        }
+        let mut watcher = Peer::join(game.addr, "Watcher").await?;
+        tokio::time::sleep(Duration::from_millis(3110)).await;
+        for b in &mut climbers {
+            b.step([b.pos[0], 20., 9.5], false).await?;
+        }
+        for y in (4..20).rev() {
+            for b in &mut climbers {
+                b.step([b.pos[0], f64::from(y), 9.5], y == 4).await?;
+            }
+            tokio::time::sleep(Duration::from_millis(52)).await;
+        }
+        let mut end = vec![];
+        for (b, (name, _, lo, hi)) in climbers.iter_mut().zip(&group) {
+            let hp = b.health().await?.0;
+            assert!(
+                (*lo..=*hi).contains(&(20 - hp)),
+                "{name} received {} fall damage",
+                20 - hp
+            );
+            watcher.status(b.entity, 2).await?;
+            let (_, bag, _) = b.click(0, 9, 1, None, false).await?;
+            assert_eq!(bag[8], Some((313, 1, 0)));
+            end.push(hp);
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for ((name, _, _, _), hp) in group.iter().zip(end) {
+            assert_eq!(Peer::join(game.addr, name).await?.vitals.unwrap().0, hp);
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_bowyer_compares_projectile_protection_with_plain_and_fireproof_chestplates() -> Result<()>
+{
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        let targets = [
+            ("Guard", vec![]),
+            ("Ranger", vec![(4, 4)]),
+            ("Smith", vec![(1, 4)]),
+        ];
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            stage(
+                &w,
+                "Bowyer",
+                [5.5, 4., 5.5],
+                vec![(36, tool(261, &[(48, 4)])?), (37, Item::new(262, 3, 0))],
+            )?;
+            for (i, (n, ench)) in targets.iter().enumerate() {
+                stage(
+                    &w,
+                    n,
+                    [5.5 + 3. * i as f64, 4., 9.5],
+                    vec![(6, tool(311, ench)?)],
+                )?;
+            }
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Bowyer").await?;
+        let mut peers = Vec::new();
+        for (n, _) in &targets {
+            peers.push(Peer::join(game.addr, n).await?);
+        }
+        tokio::time::sleep(Duration::from_millis(3110)).await;
+        let mut losses = vec![];
+        for b in &mut peers {
+            a.travel([b.pos[0], 4., 5.5], false).await?;
+            archery::draw(&mut a, 0., 805).await?;
+            let shot = a.object(60, a.entity).await?;
+            assert_eq!(b.object(60, a.entity).await?, shot);
+            let hp = b.health().await?.0;
+            a.status(b.entity, 2).await?;
+            let (_, bag, _) = b.click(0, 9, 1, None, false).await?;
+            assert!(bag[6].unwrap().2 > 0);
+            losses.push(20 - hp);
+        }
+        assert!((3..=6).contains(&losses[1]), "{losses:?}");
+        assert!(losses[0] > losses[1] && losses[2] > losses[1], "{losses:?}");
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_divers_mine_the_same_stone_on_the_seabed_and_while_treading_water() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = vec![];
+            for x in 3..=13 {
+                for z in 4..=10 {
+                    for y in 4..=6 {
+                        blocks.push((
+                            environment::p(x, y, z),
+                            if x == 3 || x == 13 || z == 4 || z == 10 {
+                                20
+                            } else {
+                                9
+                            },
+                            0,
+                        ));
+                    }
+                }
+            }
+            for x in [6, 10] {
+                for z in [7, 8] {
+                    blocks.push((environment::p(x, 3, z), 1, 0));
+                }
+            }
+            w.fixture_blocks(&blocks)?;
+            stage(&w, "Diver", [6.5, 4., 6.5], vec![(36, tool(278, &[])?)])?;
+            stage(
+                &w,
+                "Miner",
+                [10.5, 4., 6.5],
+                vec![(36, tool(278, &[])?), (5, tool(310, &[(5, 3), (6, 1)])?)],
+            )?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_DIVE_WORLD") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Miner").await?;
+        let mut c = Peer::join(game.addr, "Surveyor").await?;
+        for (z, y, floating) in [(7, 4., false), (8, 4.5, true)] {
+            for p in [&mut a, &mut b] {
+                p.step([p.pos[0], y, 6.5], !floating).await?;
+                p.fence().await?;
+            }
+            let start = tokio::time::Instant::now();
+            for (p, x) in [(&mut a, 6), (&mut b, 10)] {
+                p.dig(x, 3, z).await?;
+                p.dig_status(x, 3, z, 2).await?;
+            }
+            c.expect_change([10, 3, z], 0, 0).await?;
+            let fast = start.elapsed();
+            c.expect_change([6, 3, z], 0, 0).await?;
+            let slow = start.elapsed();
+            if floating {
+                assert!(
+                    (Duration::from_millis(1200)..Duration::from_secs(3)).contains(&fast),
+                    "{fast:?}"
+                );
+                assert!(
+                    (Duration::from_secs(6)..Duration::from_secs(10)).contains(&slow),
+                    "{slow:?}"
+                );
+            } else {
+                assert!(fast < Duration::from_millis(900), "{fast:?}");
+                assert!(
+                    (Duration::from_millis(1100)..Duration::from_secs(3)).contains(&slow),
+                    "{slow:?}"
+                );
+            }
+            for p in [&mut a, &mut b] {
+                p.expect_change([6, 3, z], 0, 0).await?;
+                p.expect_change([10, 3, z], 0, 0).await?;
+            }
+        }
+        c.fence().await?;
+        let plain = c.fields[&a.entity][&1];
+        let extended = c.fields[&b.entity][&1];
+        assert!(extended > plain + 60, "air {plain} / {extended}");
+        a.step([6.5, 6., 6.5], false).await?;
+        b.step([10.5, 6., 6.5], false).await?;
+        c.field(a.entity, 1, 300).await?;
+        c.field(b.entity, 1, 300).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Miner").await?;
+        let (_, bag, _) = b.click(0, 9, 1, None, false).await?;
+        assert_eq!((bag[5], bag[36]), (Some((310, 1, 0)), Some((278, 1, 2))));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn the_same_creeper_blast_hits_three_armored_players_and_only_blast_protection_helps()
+-> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let group = [
+            ("Keeper", vec![]),
+            ("Miner", vec![(3, 4)]),
+            ("Archer", vec![(4, 4)]),
+        ];
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for (name, effects) in &group {
+                let mut kit = vec![
+                    (5, tool(310, &[])?),
+                    (6, tool(311, effects)?),
+                    (7, tool(312, &[])?),
+                    (8, tool(313, &[])?),
+                ];
+                if *name == "Keeper" {
+                    kit.push((36, Item::new(383, 1, 50)));
+                }
+                stage(&w, name, [9.5, 4., 8.5], kit)?;
+            }
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut clients = vec![];
+        for (name, _) in &group {
+            clients.push(Peer::join(game.addr, name).await?);
+        }
+        tokio::time::sleep(Duration::from_millis(3110)).await;
+        clients[0].use_face(10, 3, 8, 1).await?;
+        let mut blast = None;
+        let mut losses = vec![];
+        for b in &mut clients {
+            let m = b.mob().await?;
+            assert_eq!(m.kind, 50);
+            let seen = b.blast().await?;
+            if let Some(first) = &blast {
+                assert_eq!(first, &seen);
+            } else {
+                blast = Some(seen);
+            }
+            b.status(b.entity, 2).await?;
+            b.fence().await?;
+            losses.push(20 - b.vitals.unwrap().0);
+        }
+        assert_eq!(losses[0], losses[2], "{losses:?}");
+        assert!(losses[1] < losses[0], "{losses:?}");
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        for (name, _) in &group {
+            assert!(
+                w.player(&name.to_ascii_lowercase())?.unwrap().1.slots[6]
+                    .as_ref()
+                    .unwrap()
+                    .damage
+                    > 0
+            );
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn fire_protection_reduces_a_swords_afterburn_while_both_players_keep_burning() -> Result<()>
+{
+    timeout(Duration::from_secs(23), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            stage(
+                &w,
+                "Fencer",
+                [8.5, 4., 6.5],
+                vec![(36, tool(268, &[(20, 2)])?)],
+            )?;
+            stage(
+                &w,
+                "Guard",
+                [7.5, 4., 8.5],
+                vec![(6, tool(311, &[(4, 4)])?)],
+            )?;
+            stage(
+                &w,
+                "Smith",
+                [9.5, 4., 8.5],
+                vec![(6, tool(311, &[(1, 4)])?)],
+            )?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Fencer").await?;
+        let mut b = Peer::join(game.addr, "Guard").await?;
+        let mut c = Peer::join(game.addr, "Smith").await?;
+        tokio::time::sleep(Duration::from_millis(3110)).await;
+        for p in [&mut b, &mut c] {
+            a.attack(p.entity).await?;
+            assert_eq!(p.health().await?.0, 18);
+            a.field(p.entity, 0, 1).await?;
+        }
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        for p in [&mut b, &mut c] {
+            p.fence().await?;
+            assert_eq!(p.fields[&p.entity][&0] & 1, 1);
+        }
+        for p in [&mut b, &mut c] {
+            a.field(p.entity, 0, 0).await?;
+            p.fence().await?;
+            let (_, bag, _) = p.click(0, 9, 1, None, false).await?;
+            assert_eq!(bag[6], Some((311, 1, 1)));
+        }
+        assert!(
+            c.vitals.unwrap().0 > b.vitals.unwrap().0,
+            "ordinary {:?} warded {:?}",
+            b.vitals,
+            c.vitals
+        );
+        game.stop().await
+    })
+    .await?
+}

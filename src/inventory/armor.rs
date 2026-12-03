@@ -65,7 +65,35 @@ pub(crate) fn absorb(slots: &mut [Option<Item>], incoming: i16, remainder: &mut 
             *slot = None;
         }
     }
-    let scaled = i32::from(incoming) * i32::from(25 - total) + i32::from(*remainder);
+    reduce(incoming, total, remainder)
+}
+
+pub(crate) fn reduce(amount: i16, points: i16, remainder: &mut i16) -> i16 {
+    let scaled = i32::from(amount) * i32::from(25 - points) + i32::from(*remainder);
     *remainder = (scaled % 25) as i16;
     (scaled / 25) as i16
+}
+
+pub(crate) fn ward(slots: &[Option<Item>], special: Option<i16>) -> anyhow::Result<i16> {
+    let points = |level: i16| {
+        if level == 0 {
+            0
+        } else {
+            (6 + level.min(4).pow(2)) / 2
+        }
+    };
+    let mut total = 0;
+    for item in slots.iter().flatten() {
+        let [general, matched] = item.enchantment_levels([0, special.unwrap_or(-1)]);
+        total += points(general);
+        if special.is_some() {
+            total += points(matched) * if special == Some(2) { 2 } else { 1 };
+        }
+    }
+    if total == 0 {
+        return Ok(0);
+    }
+    total = total.min(25);
+    let roll = getrandom::u32().map_err(|_| anyhow::anyhow!("armor randomness unavailable"))?;
+    Ok(((total + 1) / 2 + (roll % (1 + total / 2) as u32) as i16).min(20))
 }

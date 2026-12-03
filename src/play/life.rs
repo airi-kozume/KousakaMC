@@ -107,7 +107,7 @@ pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
 #[derive(Default)]
 pub(super) struct Contact {
     pub wet: bool,
-    submerged: bool,
+    pub(super) submerged: bool,
     lava: bool,
     flame: bool,
 }
@@ -223,6 +223,7 @@ pub(super) struct Survival {
     pub meal: Option<(Instant, usize, super::Item)>,
     pub bow: Option<(Instant, usize)>,
     pub fall: f64,
+    pub grounded: bool,
 }
 impl Default for Survival {
     fn default() -> Self {
@@ -233,6 +234,7 @@ impl Default for Survival {
             meal: None,
             bow: None,
             fall: 0.,
+            grounded: true,
         }
     }
 }
@@ -292,7 +294,17 @@ impl Survival {
             }
             let old = state.life.air;
             let remaining = if contact.submerged {
-                i64::from(old) - ticks as i64
+                let respiration = state.slots[5]
+                    .as_ref()
+                    .map_or(0, |i| i.enchantment(5).min(3));
+                let mut elapsed = ticks.min(u16::MAX.into()) as i64;
+                if respiration > 0 {
+                    let mut draws = crate::world::random::Draw(crate::world::random::seed()?);
+                    elapsed = (0..elapsed)
+                        .filter(|_| draws.next(i32::from(respiration) + 1) == 0)
+                        .count() as i64;
+                }
+                i64::from(old) - elapsed
             } else {
                 300
             };
@@ -455,6 +467,23 @@ impl Survival {
             )
         } else {
             hit.amount
+        };
+        let amount = if amount > 0 && hit.cause != Cause::Void {
+            let special = match hit.cause {
+                Cause::FireContact | Cause::Burning => Some(1),
+                Cause::Fall => Some(2),
+                Cause::Blast => Some(3),
+                Cause::Projectile => Some(4),
+                _ => None,
+            };
+            let ward = crate::inventory::armor::ward(&next.slots[5..9], special)?;
+            if ward > 0 {
+                crate::inventory::armor::reduce(amount, ward, &mut self.armor_remainder)
+            } else {
+                amount
+            }
+        } else {
+            amount
         };
         let mut wear_packets = Vec::new();
         for slot in 5..9 {

@@ -3,6 +3,9 @@ use crate::inventory::Item;
 
 // None denotes an unimplemented or indestructible block.
 pub fn break_ticks(id: u16, held: Option<&Item>) -> Option<u32> {
+    mining_ticks(id, held, 1)
+}
+pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let tool = held.map_or(0, |i| i.id);
     let hardness: f64 = match id {
         2 => 0.6,
@@ -57,7 +60,7 @@ pub fn break_ticks(id: u16, held: Option<&Item>) -> Option<u32> {
     } else {
         0.
     };
-    Some((hardness * 30. / (speed + bonus)).ceil() as u32)
+    Some((hardness * 30. * f64::from(penalty) / (speed + bonus)).ceil() as u32)
 }
 fn can_harvest(id: u16, tool: i16) -> bool {
     let tier = match tool {
