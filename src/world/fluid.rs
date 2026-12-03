@@ -25,7 +25,8 @@ fn delay(base: u8) -> i32 {
 fn replaceable(id: u16) -> bool {
     matches!(
         id,
-        0 | 6 | 31 | 32 | 37..=40 | 50 | 51 | 55 | 59 | 75 | 76 | 78 | 104 | 105 | 115
+        0 | 6 | 27 | 28 | 31 | 32 | 37
+            ..=40 | 50 | 51 | 55 | 59 | 66 | 75 | 76 | 78 | 104 | 105 | 115
     )
 }
 fn sides(p: BlockPos) -> impl Iterator<Item = BlockPos> {

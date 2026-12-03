@@ -75,6 +75,8 @@ class ReferencePlayer:
         self.mobs = {}
         self.births = {}
         self.objects = {}
+        self.mounts = []
+        self.vehicle_metadata = {}
         self.destroyed = {}
         self.object_times = {}
         self.explosions = []
@@ -264,9 +266,13 @@ class ReferencePlayer:
             self.potion_events.append(self.unpack(">iBBh"))
         elif packet == 42:
             self.potion_events.append(self.unpack(">iB"))
+        elif packet == 39:
+            self.mounts.append(self.unpack(">ii"))
         elif packet == 40:
             eid, = self.unpack(">i")
             fields = self.metadata()
+            if eid in self.objects and self.objects[eid][0] in (10,11,12):
+                self.vehicle_metadata.setdefault(eid, {}).update(fields)
             if 0 in fields:
                 self.flags[eid] = fields[0][0]
                 self.flag_events.append((eid, fields[0][0]))
@@ -2043,6 +2049,9 @@ def main():
     args.add_argument("--export-dispenser",type=Path)
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
+    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart"))
+    args.add_argument("--rail-world",type=Path)
+    args.add_argument("--export-rails",type=Path)
     mode.add_argument("--piston",choices=("facing","push","sticky","limit12","limit13","obsidian","chest","wire","recipes","pulse","quasi","save","save-retract","break-head","break-base","break-survival","load","reopen","person","person-load","person-top","person-lift","person-retract","person-wall","item","pig"))
     args.add_argument("--piston-offset", type=float,default=0.5)
     args.add_argument("--piston-world",type=Path)
@@ -2135,6 +2144,11 @@ def main():
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5))
+        if options.rails:
+            if options.rail_world:
+                shutil.copytree(options.rail_world, world / "world")
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", tuple(options.cage), offsets=(.5,2.5))
         if options.piston:
             if options.piston_world: shutil.copytree(options.piston_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2225,6 +2239,9 @@ def main():
                     if options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
+                    elif options.rails:
+                        from reference_rails import run
+                        run(port, player, options.rails, tuple(options.cage))
                     elif options.piston:
                         import reference_piston
                         reference_piston.run(port,player,options.piston,tuple(options.cage),options.piston_load,options.piston_load_meta,options.piston_offset)
@@ -2379,6 +2396,8 @@ def main():
                         proc.wait()
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
+            if options.export_rails:
+                shutil.copytree(world / "world",options.export_rails)
             if options.export_piston:
                 shutil.copytree(world/"world",options.export_piston)
             if options.export_primed:

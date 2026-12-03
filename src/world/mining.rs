@@ -23,6 +23,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         18 | 26 => 0.2,
         79 => 0.5,
         30 => 4.,
+        27 | 28 | 66 => 0.7,
         117 => 0.5,
         54 | 58 => 2.5,
         29 | 33 | 34 | 69 | 77 | 70 | 72 => 0.5,
@@ -36,7 +37,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let axe = matches!(tool, 271 | 275 | 258 | 279 | 286);
     let shovel = matches!(tool, 269 | 273 | 256 | 277 | 284);
     let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|79|98|108|109|112..=114|116|117|121);
-    let effective = rock && pick
+    let effective = (rock || matches!(id, 27 | 28 | 66)) && pick
         || axe && matches!(id, 5 | 17 | 47 | 53 | 54 | 58 | 64 | 85 | 107)
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 82 | 88 | 110);
     let speed = if id == 18 && tool == 359 {
@@ -198,6 +199,7 @@ fn harvest_with(
         63 | 68 => (323, 0),
         55 => (331, 0),
         23 | 50 | 54 | 58 | 61 | 69 | 70 | 72 | 77 => (id, 0),
+        27 | 28 | 66 => (id, 0),
         75 | 76 => (76, 0),
         93 | 94 => (356, 0),
         6 => (6, meta & 3),

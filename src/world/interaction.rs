@@ -216,12 +216,17 @@ impl World {
                                 [((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                             changes.push(Change::new(target, 54, meta));
                         }
-                    } else if matches!(id, 55 | 70 | 72) {
+                    } else if matches!(id, 27 | 28 | 55 | 66 | 70 | 72) {
                         if clicked != 0
                             && self.block(target).0 == 0
-                            && target
-                                .adjacent(0)
-                                .is_some_and(|q| supports_door(self.block(q).0))
+                            && target.adjacent(0).is_some_and(|q| {
+                                let below = self.block(q).0;
+                                if super::rail::track(id.into()) {
+                                    super::rail::support(below)
+                                } else {
+                                    supports_door(below)
+                                }
+                            })
                         {
                             changes.push(Change::new(target, id, 0));
                         }
@@ -351,8 +356,10 @@ impl World {
                         .drops
                         .push((c.pos, Item::new(6, 1, (meta & 3).into())));
                 }
-                if matches!(id, 55 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 115)
-                    && let Some(item) = super::mining::harvest(id, meta, 0)?
+                if matches!(
+                    id,
+                    27 | 28 | 55 | 66 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 115
+                ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
                     effects.drops.push((c.pos, item));
                 }
@@ -504,6 +511,8 @@ impl World {
                 if face == 1 && matches!(id, 6 | 59 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
+                    || super::rail::track(id)
+                        && (face == 1 || super::rail::uphill(id, meta) == Some(face ^ 1))
                 {
                     changes.push(Change::new(q, 0, 0));
                 } else if face == 1 && id == 26 {
@@ -551,6 +560,7 @@ impl World {
             self.update_attachments(changes);
             self.update_wires(changes)?;
         }
+        self.update_rails(changes, effects)?;
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);

@@ -17,6 +17,15 @@ pub(super) async fn face(p: &mut Peer, yaw: f32) -> Result<()> {
 }
 
 pub(super) async fn craft(p: &mut Peer, ingredients: &[(i16, &[i16])], result: i16) -> Result<()> {
+    craft_stack(p, ingredients, result, 1).await
+}
+
+pub(super) async fn craft_stack(
+    p: &mut Peer,
+    ingredients: &[(i16, &[i16])],
+    result: i16,
+    count: i8,
+) -> Result<()> {
     for (i, &(id, cells)) in ingredients.iter().enumerate() {
         p.set_stack(36 + i as i16, id, cells.len() as i8, 0).await?;
     }
@@ -40,7 +49,11 @@ pub(super) async fn craft(p: &mut Peer, ingredients: &[(i16, &[i16])], result: i
             assert!(p.click(w, cell, seq, None, true).await?.0);
         }
     }
-    assert!(p.click(w, 0, seq + 1, Some((result, 1, 0)), false).await?.0);
+    assert!(
+        p.click(w, 0, seq + 1, Some((result, count, 0)), false)
+            .await?
+            .0
+    );
     assert!(p.click(w, 37, seq + 2, None, false).await?.0);
     p.socket.write_all(&[101, w]).await?;
     p.hotbar = result;

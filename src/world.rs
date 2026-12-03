@@ -26,6 +26,7 @@ pub(crate) use mob::{Mob, MobEvents, MobPlayer};
 mod piston;
 mod plants;
 mod portal;
+mod rail;
 pub(crate) mod random;
 mod sign;
 mod storage;

@@ -115,6 +115,7 @@ mod orchard;
 mod peer;
 mod pistons;
 mod potions;
+mod rails;
 mod reactions;
 mod redstone;
 mod splash;
