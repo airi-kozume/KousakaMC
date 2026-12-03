@@ -1,4 +1,4 @@
-//! Planar redstone wire. Each wire loses one level per horizontal hop.
+//! Directional redstone sources, solid-block conduction and wire attenuation across steps.
 use super::{
     BlockPos, World,
     interaction::{Change, mount_face, supports_door, switch_active},
@@ -7,48 +7,110 @@ use anyhow::Result;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 type Read<'a> = dyn Fn(BlockPos) -> (u16, u8) + 'a;
-fn switch_on_support(read: &Read<'_>, p: BlockPos) -> bool {
-    (0..6).any(|face| {
-        p.adjacent(face).is_some_and(|q| {
-            let (id, m) = read(q);
-            switch_active(id, m)
-                && (if matches!(id, 70 | 72) {
-                    Some(1)
-                } else {
-                    mount_face(m)
-                }) == Some(face)
-        })
-    })
+fn repeater_front(meta: u8) -> u8 {
+    [2, 5, 3, 4][usize::from(meta & 3)]
 }
-fn direct_power(read: &Read<'_>, p: BlockPos) -> bool {
-    (0..6).filter_map(|f| p.adjacent(f)).any(|q| {
-        let (id, m) = read(q);
-        switch_active(id, m) || supports_door(id) && switch_on_support(read, q)
-    })
+
+pub(super) fn component(id: u16) -> bool {
+    matches!(id, 55 | 69 | 70 | 72 | 75..=77 | 93 | 94)
 }
+
+// A wire can rise over a solid side if the space above the lower wire is
+// open. Looking back down that same step must find the identical connection.
+fn sloped_wire(read: &Read<'_>, wire: BlockPos, face: u8) -> Option<BlockPos> {
+    let side = wire.adjacent(face)?;
+    let at = if supports_door(read(side).0) {
+        if wire
+            .adjacent(1)
+            .is_none_or(|head| supports_door(read(head).0))
+        {
+            return None;
+        }
+        side.adjacent(1)?
+    } else {
+        side.adjacent(0)?
+    };
+    (read(at).0 == 55).then_some(at)
+}
+
+fn neighboring_wire(read: &Read<'_>, wire: BlockPos, face: u8) -> Option<BlockPos> {
+    let side = wire.adjacent(face)?;
+    if read(side).0 == 55 {
+        Some(side)
+    } else {
+        sloped_wire(read, wire, face)
+    }
+}
+
 fn wire_output(read: &Read<'_>, wire: BlockPos, face: u8) -> bool {
     if face <= 1 {
         return face == 1;
     }
     let connected = |f| {
-        wire.adjacent(f)
-            .is_some_and(|n| matches!(read(n).0, 55 | 69 | 70 | 72 | 77))
+        wire.adjacent(f).is_some_and(|n| {
+            let (id, m) = read(n);
+            if matches!(id, 93 | 94) {
+                repeater_front(m) & !1 == f & !1
+            } else {
+                component(id) || sloped_wire(read, wire, f).is_some()
+            }
+        })
     };
     let ns = connected(2) || connected(3);
     let ew = connected(4) || connected(5);
     if face <= 3 { !ew } else { !ns }
 }
+
+// face points from the receiver to the source. Strong power also goes through
+// a solid block. Dust can power a mechanism through a block, but cannot use
+// that block to feed its own wire network.
+fn output(read: &Read<'_>, source: BlockPos, face: u8, strong: bool, dust: bool) -> bool {
+    let (id, m) = read(source);
+    match id {
+        55 => dust && m != 0 && wire_output(read, source, face),
+        76 if strong => face == 0,
+        76 => mount_face(m) != Some(face),
+        94 => repeater_front(m) == face ^ 1,
+        69 | 70 | 72 | 77 => {
+            switch_active(id, m)
+                && (!strong
+                    || if matches!(id, 70 | 72) {
+                        face == 1
+                    } else {
+                        mount_face(m) == Some(face)
+                    })
+        }
+        _ => false,
+    }
+}
+
+fn solid_power(read: &Read<'_>, p: BlockPos, dust: bool) -> bool {
+    (0..6).any(|face| {
+        p.adjacent(face)
+            .is_some_and(|n| output(read, n, face, true, dust))
+    })
+}
+
+fn side_power(read: &Read<'_>, p: BlockPos, face: u8, dust: bool) -> bool {
+    p.adjacent(face).is_some_and(|n| {
+        output(read, n, face, false, dust) || supports_door(read(n).0) && solid_power(read, n, dust)
+    })
+}
+
 pub(super) fn receives_signal(read: &Read<'_>, p: BlockPos) -> bool {
-    direct_power(read, p)
-        || (0..6).any(|face| {
-            p.adjacent(face).is_some_and(|n| {
-                let (id, meta) = read(n);
-                (id == 55 && meta > 0 && wire_output(read, n, face))
-                    || (supports_door(id)
-                        && n.adjacent(1)
-                            .is_some_and(|q| matches!(read(q), (55, 1..=15))))
-            })
-        })
+    (0..6).any(|face| side_power(read, p, face, true))
+}
+
+pub(super) fn device_input(read: &Read<'_>, p: BlockPos, id: u16, meta: u8) -> bool {
+    if matches!(id, 75 | 76) {
+        mount_face(meta).is_some_and(|f| side_power(read, p, f ^ 1, true))
+    } else {
+        let rear = repeater_front(meta) ^ 1;
+        // Dust immediately behind a repeater supplies it even at a junction.
+        side_power(read, p, rear, true)
+            || p.adjacent(rear)
+                .is_some_and(|n| matches!(read(n), (55, 1..=15)))
+    }
 }
 impl World {
     pub(super) fn update_wires(&mut self, changes: &mut Vec<Change>) -> Result<()> {
@@ -56,8 +118,8 @@ impl World {
         let mut columns = HashSet::new();
         for c in changes.iter() {
             let old = self.block(c.pos).0;
-            let relevant = matches!(old, 55 | 69 | 70 | 72 | 77)
-                || matches!(c.id, 55 | 69 | 70 | 72 | 77)
+            let relevant = component(old)
+                || component(c.id.into())
                 || (0..6)
                     .filter_map(|f| c.pos.adjacent(f))
                     .any(|p| self.block(p).0 == 55);
@@ -98,13 +160,12 @@ impl World {
                     .map_or_else(|| original(q), |power| (55, power))
             };
             let old = read(p).1;
-            let power = if direct_power(&read, p) {
+            let power = if (0..6).any(|face| side_power(&read, p, face, false)) {
                 15
             } else {
                 (2..6)
-                    .filter_map(|f| p.adjacent(f))
-                    .map(read)
-                    .filter_map(|(id, m)| (id == 55).then_some(m.saturating_sub(1)))
+                    .filter_map(|f| neighboring_wire(&read, p, f))
+                    .map(|q| read(q).1.saturating_sub(1))
                     .max()
                     .unwrap_or(0)
             };
@@ -112,8 +173,8 @@ impl World {
                 continue;
             }
             levels.insert(p, power);
-            for q in (2..6).filter_map(|f| p.adjacent(f)) {
-                if original(q).0 == 55 && queued.insert(q) {
+            for q in (2..6).filter_map(|f| neighboring_wire(&original, p, f)) {
+                if queued.insert(q) {
                     work.push_back(q);
                 }
             }

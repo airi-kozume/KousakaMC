@@ -40,6 +40,7 @@ pub struct SurvivalEdit<'a> {
 pub(super) struct Effects<'a> {
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
+    signal_timers: Vec<(BlockPos, u8, i32)>,
     pub(super) remove_entity: Option<(Coord, usize)>,
     pub(super) replace_entity: Option<(Coord, usize, Tags)>,
     pub(super) orbs: Vec<([f64; 3], i16)>,
@@ -153,6 +154,9 @@ impl World {
                     changes.push(Change::new(p, 77, meta | 8));
                 }
             }
+            Some(_) if matches!(clicked, 93 | 94) => {
+                changes.push(Change::new(p, clicked as u8, (meta + 4) & 15));
+            }
             Some(_) if clicked == 69 => {
                 changes.push(Change::new(p, 69, meta ^ 8));
             }
@@ -252,6 +256,15 @@ impl World {
                                 Change::new(head, 26, facing | 8),
                             ]);
                         }
+                    } else if matches!(id, 93 | 94) {
+                        if target
+                            .adjacent(0)
+                            .is_some_and(|q| supports_door(self.block(q).0))
+                            && self.block(target).0 == 0
+                        {
+                            let facing = ((yaw.rem_euclid(360.) / 90. + 2.5).floor() as u8) % 4;
+                            changes.push(Change::new(target, 93, facing));
+                        }
                     } else if matches!(id, 50 | 69 | 75 | 76 | 77) {
                         if side != 0
                             && (id != 77 || side != 1)
@@ -316,7 +329,7 @@ impl World {
                         .drops
                         .push((c.pos, Item::new(6, 1, (meta & 3).into())));
                 }
-                if id == 115
+                if matches!(id, 55 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 115)
                     && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
                     effects.drops.push((c.pos, item));
@@ -446,7 +459,7 @@ impl World {
                 let (id, meta) = self.planned(changes, q);
                 if face == 1 && matches!(id, 6 | 59 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
-                    || matches!(id, 55 | 70 | 72) && face == 1
+                    || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                 {
                     changes.push(Change::new(q, 0, 0));
                 } else if face == 1 && id == 26 {
@@ -466,8 +479,13 @@ impl World {
         let mut candidates = Vec::new();
         for c in changes.iter() {
             let (old, meta) = self.block(c.pos);
-            if matches!(c.id, 55 | 69 | 70 | 72 | 77) || matches!(old, 55 | 69 | 70 | 72 | 77) {
-                candidates.extend((0..6).filter_map(|f| c.pos.adjacent(f)));
+            if super::wire::component(c.id.into()) || super::wire::component(old) {
+                for side in (0..6).filter_map(|f| c.pos.adjacent(f)) {
+                    candidates.push(side);
+                    if matches!(old, 75 | 76 | 93 | 94) || matches!(c.id, 75 | 76 | 93 | 94) {
+                        candidates.extend((0..6).filter_map(|f| side.adjacent(f)));
+                    }
+                }
                 if let Some(mount) = if matches!(old, 55 | 70 | 72) || matches!(c.id, 55 | 70 | 72)
                 {
                     Some(1)
@@ -481,22 +499,34 @@ impl World {
                 candidates.push(c.pos);
             }
         }
-        let mut lamps = BTreeSet::new();
+        let mut devices = BTreeSet::new();
         for c in changes.iter() {
-            if matches!(c.id, 123 | 124) {
-                lamps.insert(c.pos);
+            if matches!(c.id, 75 | 76 | 93 | 94 | 123 | 124) {
+                devices.insert(c.pos);
             }
             for side in (0..6).filter_map(|f| c.pos.adjacent(f)) {
                 for p in std::iter::once(side).chain((0..6).filter_map(|f| side.adjacent(f))) {
-                    if matches!(self.block(p).0, 123 | 124) {
-                        lamps.insert(p);
+                    if matches!(self.block(p).0, 75 | 76 | 93 | 94 | 123 | 124) {
+                        devices.insert(p);
                     }
                 }
             }
         }
-        for p in lamps {
+        for p in devices {
             let read = |q| self.planned(changes, q);
-            let id = read(p).0;
+            let (id, meta) = read(p);
+            if matches!(id, 75 | 76 | 93 | 94) {
+                let input = super::wire::device_input(&read, p, id, meta);
+                if matches!(id, 76 | 93) == input {
+                    let delay = if id < 93 {
+                        2
+                    } else {
+                        2 * (i32::from(meta >> 2) + 1)
+                    };
+                    effects.signal_timers.push((p, id as u8, delay));
+                }
+                continue;
+            }
             let powered = super::wire::receives_signal(&read, p);
             if id == 123 && powered {
                 changes.push(Change::new(p, 124, 0));
@@ -672,7 +702,7 @@ impl World {
                 next.level
                     .set_switch_tick(pos, switch_active(u16::from(id), meta).then_some((id, 20)));
             }
-            if old_id == 124 && id != 124 {
+            if matches!(old_id, 75 | 76 | 93 | 94 | 124) && u16::from(id) != old_id {
                 next.level.set_switch_tick(pos, None);
             }
             if id == 52 && old_id != 52 {
@@ -708,12 +738,23 @@ impl World {
         for (p, schedule) in effects.lamp_timers {
             let key = p.column();
             let col = staged.get(&key).unwrap_or(&self.columns[&key]);
-            if col.level.has_lamp_tick(p) != schedule {
+            if col.level.has_switch_tick(p, 124) != schedule {
                 staged
                     .entry(key)
                     .or_insert_with(|| self.columns[&key].clone())
                     .level
                     .set_switch_tick(p, schedule.then_some((124, 4)));
+            }
+        }
+        for (p, id, delay) in effects.signal_timers {
+            let key = p.column();
+            let col = staged.get(&key).unwrap_or(&self.columns[&key]);
+            if !col.level.has_switch_tick(p, id) {
+                staged
+                    .entry(key)
+                    .or_insert_with(|| self.columns[&key].clone())
+                    .level
+                    .set_switch_tick(p, Some((id, delay)));
             }
         }
         for (pos, item) in effects.drops.into_iter().flat_map(|(p, mut item)| {

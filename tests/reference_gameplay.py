@@ -41,6 +41,8 @@ class ReferencePlayer:
         self.columns = {}
         self.high_ids = {}
         self.changes = {}
+        self.watched_blocks = set()
+        self.block_events = []
         self.actions = []
         self.window = None
         self.slots = {}
@@ -287,10 +289,10 @@ class ReferencePlayer:
             assert size == 4 * count
             for packed, material in struct.iter_unpack(">HH", self.read(size)):
                 p = (16 * x + (packed >> 12), packed & 255, 16 * z + ((packed >> 8) & 15))
-                self.changes[p] = (material >> 4, material & 15)
+                self.record_block(p, (material >> 4, material & 15))
         elif packet == 53:
             x, y, z, block, meta = self.unpack(">iBiBB")
-            self.changes[x, y, z] = (block, meta)
+            self.record_block((x,y,z), (block,meta))
         elif packet == 70:
             reason, value = self.unpack(">BB")
             self.reasons.append((reason, value))
@@ -395,6 +397,11 @@ class ReferencePlayer:
             self.columns[x, z] = (result_mask, merged)
         self.changes = {p: v for p, v in self.changes.items()
                         if (p[0] // 16, p[2] // 16) != (x, z) or not (whole or mask & (1 << (p[1] // 16)))}
+
+    def record_block(self, p, value):
+        if p in self.watched_blocks and self.block(p) != value:
+            self.block_events.append((time.monotonic(), p, value))
+        self.changes[p] = value
 
     def block(self, p):
         if p in self.changes:
@@ -2018,6 +2025,8 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
+    mode.add_argument("--redstone", choices=("torch","wall","burnout","repeater","pulse","stairs","import","recipes"))
+    args.add_argument("--redstone-import",type=Path)
     args.add_argument("--armor-trial",choices=("melee","arrow","fall","lava","blast","dive","seabed","outfit","recipes"))
     args.add_argument("--dive-tool",type=int,default=278)
     args.add_argument("--dive-floating",action="store_true")
@@ -2091,6 +2100,12 @@ def main():
         world = Path(root)
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.redstone:
+            if options.redstone=="import":
+                if not options.redstone_import: args.error("use --redstone-import with the lit circuit save")
+                shutil.copytree(options.redstone_import,world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(15,4,7) if options.redstone=="import" else (1032,4,1032),offsets=(.5,2.5))
         if options.enchant:
             if options.enchant_import: shutil.copytree(options.enchant_import,world/"world")
             (world/"world").mkdir(exist_ok=True)
@@ -2164,7 +2179,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.nether:
+                    if options.redstone:
+                        import reference_redstone
+                        reference_redstone.run(port, player, options.redstone)
+                    elif options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
                     elif options.milk_cow:

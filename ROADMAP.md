@@ -72,7 +72,7 @@ Two-player reference and three-client regression runs cover basic unarmored play
 
 The first persistent creature is the pig. Egg placement, same-level movement toward wheat, streamed visibility, melee, raw pork and cross-chunk persistence have reference and multiplayer coverage. All period eggs now have spawning coverage. Pathfinding and environmental interactions remain open.
 
-Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Vertical routing, repeaters, pistons and historical update-order quirks remain open.
+Planar redstone dust attenuates by one per horizontal step. A two-player circuit crosses a chunk seam, remains powered after a restart and opens or closes an iron door as players repair or cut the wire. Wire steps, torch inverters and adjustable repeaters now have original-server and network coverage. A genuine client operated a cross-chunk repeater and lamp. Continue with TNT, pistons and competing same-tick circuit updates. [Circuit evidence](COMPATIBILITY.md#redstone-torches-repeaters-and-wire-steps)
 
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
 
