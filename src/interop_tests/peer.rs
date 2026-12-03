@@ -232,6 +232,14 @@ impl Peer {
         peer.step(peer.pos, false).await?;
         if (y - 5.62).abs() < 0.00001 && peer.at(x.floor() as i32, 4, z.floor() as i32).id == 0 {
             peer.step([x, 4., z], true).await?;
+        } else if (1.0..=256.0).contains(&y) && y.fract().abs() < 0.00001 {
+            // After echoing the entry correction, a client standing on a full floor
+            // reports contact on its next movement tick. Suspended players stay airborne.
+            let floor = peer.at(x.floor() as i32, (y - 1.) as u8, z.floor() as i32);
+            if matches!(floor.id, 1..=5 | 7 | 12..=17 | 20 | 24 | 35 | 45 | 48 | 49 | 87 | 88 | 89 | 98 | 112 | 121)
+            {
+                peer.socket.write_all(&[0x0a, 1]).await?;
+            }
         }
         Ok(peer)
     }
