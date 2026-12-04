@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 4, fresh Survival world
+
+Generated Survival on port 25567 now runs build `6e080e7`, including shovel harvesting and light-driven thawing. The release passed 259 tests each on Linux debug, Linux release and native Windows release, plus eight seeded multiplayer runs. The service stopped with zero players. Its former world, player records, configuration and executable are in the verified backup. [Backup](/home/peridot/kousaka-backups/survival-before-fresh-20261204-015215-xg5jlzpm) · [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-thaw/certified)
+
+The installed profile now lets the server choose its seed. The new level opened in Survival with an empty player directory and a different seed from the previous world. Windows reached both **127.0.0.1:25567** and the current Ethernet relay at **192.168.68.50:25567**. Ely.by rejected an unjoined session on both paths. The LAN probe ran on the Windows host.
+
 ## December 3, snowy terrain and frozen ponds
 
 Build `8f7256c` went live at 15:13 Eastern. The generated Survival Overworld now includes snowy hills and ice plains. Walk west of spawn to **X -272, Z -16** for a frozen cove. Two hikers reached it on a copy of the deployed world and found their location and the ice intact after restarting. A genuine 1.2.5 client showed the snowbank and a cobblestone marker on a separately generated coast. The original server reopened that coast and both players removed the marker. Original wet and clear trials also established how snow collects and pond edges freeze during play. [Original comparisons and genuine-client coverage](COMPATIBILITY.md#snowfall-and-pond-ice)
