@@ -24,12 +24,14 @@ pub(super) struct MovingObject {
     pub kind: u8,
     pub pos: [f64; 3],
     pub motion: [f64; 3],
+    pub yaw: u8,
 }
+pub(super) type ObjectViewers = HashMap<i32, ([i32; 3], u8)>;
 impl MovingObject {
     pub fn track(
         &self,
         world: &World,
-        viewers: &mut HashMap<i32, [i32; 3]>,
+        viewers: &mut ObjectViewers,
         out: &mut MobEvents,
         minimum: Option<i32>,
         end: bool,
@@ -65,29 +67,45 @@ impl MovingObject {
                     }
                     pkt.extend(0i32.to_be_bytes());
                     pkt.extend_from_slice(initial_metadata);
-                    v.insert(pos);
+                    // Protocol 29's object spawn has no rotation field.
+                    if self.yaw != 0 {
+                        pkt.push(0x20);
+                        pkt.extend(self.id.to_be_bytes());
+                        pkt.extend([self.yaw, 0]);
+                    }
+                    v.insert((pos, self.yaw));
                 }
                 Entry::Occupied(mut v) => {
                     let Some(minimum) = minimum else {
                         continue;
                     };
-                    let delta: [i32; 3] = std::array::from_fn(|i| pos[i] - v.get()[i]);
-                    if delta.iter().all(|n| n.abs() < minimum) {
-                        continue;
-                    }
-                    if delta.iter().all(|n| i8::try_from(*n).is_ok()) {
-                        pkt.push(0x1f);
-                        pkt.extend(self.id.to_be_bytes());
-                        pkt.extend(delta.map(|v| v as i8 as u8));
-                    } else {
-                        pkt.push(0x22);
-                        pkt.extend(self.id.to_be_bytes());
+                    let (last_pos, last_yaw) = v.get_mut();
+                    let delta: [i32; 3] = std::array::from_fn(|i| pos[i] - last_pos[i]);
+                    let moved = delta.iter().any(|n| n.abs() >= minimum);
+                    let turned = self.yaw != *last_yaw;
+                    let packet = match (moved, turned) {
+                        (false, false) => continue,
+                        (false, true) => 0x20,
+                        (true, _) if delta.iter().any(|&n| i8::try_from(n).is_err()) => 0x22,
+                        (true, true) => 0x21,
+                        (true, false) => 0x1f,
+                    };
+                    pkt.push(packet);
+                    pkt.extend(self.id.to_be_bytes());
+                    if packet == 0x22 {
                         for n in pos {
                             pkt.extend(n.to_be_bytes());
                         }
-                        pkt.extend([0, 0]);
+                    } else if moved {
+                        pkt.extend(delta.map(|v| v as i8 as u8));
                     }
-                    v.insert(pos);
+                    if moved {
+                        *last_pos = pos;
+                    }
+                    if turned || packet == 0x22 {
+                        pkt.extend([self.yaw, 0]);
+                        *last_yaw = self.yaw;
+                    }
                 }
             }
             pkt.extend(crate::protocol::velocity(self.id, self.motion));

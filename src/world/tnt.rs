@@ -14,7 +14,7 @@ pub(super) struct Primed {
     fuse: i16,
     grounded: bool,
     update_age: u32,
-    viewers: HashMap<i32, [i32; 3]>,
+    viewers: object::ObjectViewers,
 }
 
 impl Primed {
@@ -58,6 +58,7 @@ impl Primed {
         MovingObject {
             id: self.id,
             kind: 50,
+            yaw: 0,
             pos: self.pos,
             motion: self.motion,
         }

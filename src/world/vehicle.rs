@@ -54,7 +54,7 @@ pub(super) struct Vehicle {
     rocking: i32,
     direction: i32,
     ticks: u32,
-    viewers: HashMap<i32, [i32; 3]>,
+    viewers: object::ObjectViewers,
 }
 impl Vehicle {
     fn new(id: i32, pos: [f64; 3], body: VehicleBody) -> Self {
@@ -124,19 +124,15 @@ impl Vehicle {
     }
     fn sync(&mut self, world: &World, out: &mut MobEvents, end: bool) {
         let flag = self.burn_flag();
-        let look = if let VehicleBody::Boat(hull) = self.body {
-            let mut packet = vec![0x20];
-            packet.extend(self.id.to_be_bytes());
-            packet.extend([hull.angle(), 0]);
-            packet
-        } else {
-            Vec::new()
-        };
         MovingObject {
             id: self.id,
             kind: self.body.kind(),
             pos: self.pos,
             motion: self.motion,
+            yaw: match self.body {
+                VehicleBody::Boat(hull) => hull.angle(),
+                _ => 0,
+            },
         }
         .track(
             world,
@@ -144,16 +140,8 @@ impl Vehicle {
             out,
             (self.ticks >= 3).then_some(1),
             end,
-            if self.body.burning() { &flag } else { &look },
+            if self.body.burning() { &flag } else { &[] },
         );
-        if let VehicleBody::Boat(ref mut hull) = self.body
-            && !end
-            && hull.angle() != hull.sent_angle
-            && self.ticks >= 3
-        {
-            out.packets.push((column(self.pos), look));
-            hull.sent_angle = hull.angle();
-        }
         if !end && self.lit != self.body.burning() {
             out.packets.push((column(self.pos), flag.to_vec()));
             self.lit = self.body.burning();

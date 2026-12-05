@@ -9,7 +9,6 @@ const HALF: [f64; 3] = [0.75, 0.3, 0.75];
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct Hull {
     pub yaw: f32,
-    pub sent_angle: u8,
     pub broken: bool,
     input: [f64; 2],
 }
@@ -135,7 +134,7 @@ impl Vehicle {
         }
         let dx = self.pos[0] - old[0];
         let dz = self.pos[2] - old[2];
-        if dx.hypot(dz) > 0.001 {
+        if dx * dx + dz * dz > 0.001 {
             let target = (-dz).atan2(-dx).to_degrees() as f32;
             let turn = (target - hull.yaw + 180.).rem_euclid(360.) - 180.;
             hull.yaw = (hull.yaw + turn.clamp(-20., 20.) + 180.).rem_euclid(360.) - 180.;

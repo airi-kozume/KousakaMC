@@ -70,6 +70,72 @@ async fn paddle(peer: &mut Peer, dx: f64, dz: f64) -> Result<()> {
 }
 
 #[tokio::test]
+async fn rider_and_observer_receive_the_boats_turn_with_its_movement() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        harbor(dir.path())?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut rider = Peer::join(game.addr, "Sailor").await?;
+        let mut observer = Peer::join(game.addr, "Mate").await?;
+        aim_bucket(&mut rider, 28., 333).await?;
+        let boat = observer.object(1, 0).await?;
+        rider.use_entity(boat.id).await?;
+        rider.mounted(boat.id).await?;
+
+        // A gentle drift changes position without turning the hull.
+        paddle(&mut rider, 0.1, 0.).await?;
+        for peer in [&mut rider, &mut observer] {
+            peer.mob_position(boat.id, |v| v[0] >= boat.pos[0] + 4)
+                .await?;
+            assert_eq!(
+                peer.looks.get(&boat.id).copied().unwrap_or_default(),
+                [0, 0]
+            );
+        }
+
+        // A push east swings the hull through a half turn. A second push bends the course south.
+        for (dx, dz, axis, distance) in [(1., 0., 0, 48), (0., 1., 2, 32)] {
+            paddle(&mut rider, dx, dz).await?;
+            let mut observed = Vec::new();
+            for peer in [&mut rider, &mut observer] {
+                let mut turns = Vec::new();
+                loop {
+                    let (packet, id, pos) = peer.next_movement().await?;
+                    if id != boat.id {
+                        continue;
+                    }
+                    if packet == 0x21 {
+                        let [yaw, pitch] = peer.looks[&id];
+                        assert_eq!(pitch, 0);
+                        turns.push(yaw);
+                    }
+                    if pos[axis] >= boat.pos[axis] + distance {
+                        break;
+                    }
+                }
+                if axis == 0 {
+                    assert!(turns.iter().any(|&yaw| yaw > 128), "{turns:?}");
+                    assert_eq!(turns.last(), Some(&128));
+                } else {
+                    assert!(
+                        turns.last().is_some_and(|yaw| (150..180).contains(yaw)),
+                        "{turns:?}"
+                    );
+                }
+                observed.push(turns);
+            }
+            assert_eq!(observed[0], observed[1]);
+        }
+        let mut late = Peer::join(game.addr, "Dockhand").await?;
+        late.object(1, 0).await?;
+        late.fence().await?;
+        assert_eq!(late.looks[&boat.id], observer.looks[&boat.id]);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
 async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers() -> Result<()> {
     timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir()?;
