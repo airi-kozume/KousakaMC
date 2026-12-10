@@ -104,8 +104,8 @@ impl Vehicle {
         });
         let input = std::mem::take(&mut hull.input);
         if self.rider.is_some() {
-            self.motion[0] += input[0] * 0.1;
-            self.motion[2] += input[1] * 0.1;
+            self.motion[0] += input[0] * 0.2;
+            self.motion[2] += input[1] * 0.2;
         }
         let speed = self.motion[0].hypot(self.motion[2]);
         if speed > 0.4 {

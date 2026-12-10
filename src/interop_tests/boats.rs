@@ -94,7 +94,7 @@ async fn rider_and_observer_receive_the_boats_turn_with_its_movement() -> Result
         }
 
         // A push east swings the hull through a half turn. A second push bends the course south.
-        for (dx, dz, axis, distance) in [(1., 0., 0, 48), (0., 1., 2, 32)] {
+        for (dx, dz, axis, distance) in [(1., 0., 0, 80), (0., 1., 2, 32)] {
             paddle(&mut rider, dx, dz).await?;
             let mut observed = Vec::new();
             for peer in [&mut rider, &mut observer] {
@@ -150,18 +150,27 @@ async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers(
         a.use_entity(boat.id).await?;
         a.mounted(boat.id).await?;
         b.field(a.entity, 0, 4).await?;
-        for _ in 0..24 {
-            paddle(&mut a, 0.15, 0.).await?;
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        // Use the small horizontal deltas of a seated player's movement packet.
+        // A stock client holding forward sent about 0.01568 per tick on the pond.
+        let mut cadence = tokio::time::interval(Duration::from_millis(50));
+        cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        for _ in 0..40 {
+            cadence.tick().await;
+            paddle(&mut a, 0.01568, 0.).await?;
         }
-        b.mob_position(boat.id, |v| v[0] > 17 * 32).await?;
+        b.fence().await?;
+        let travel = f64::from(b.movement[&boat.id][0] - boat.pos[0]) / 32.;
+        assert!(
+            (1.65..=3.3).contains(&travel),
+            "two-second boat travel {travel}"
+        );
         b.mob_position(a.entity, |v| v[0] > 17 * 32).await?;
         let mut late = Peer::join(game.addr, "Dockhand").await?;
         late.field(a.entity, 0, 4).await?;
         assert_eq!(late.object(1, 0).await?.id, boat.id);
-        for tick in 0..80 {
-            paddle(&mut a, 0.4, 0.).await?;
-            tokio::time::sleep(Duration::from_millis(50)).await;
+        for tick in 0..180 {
+            cadence.tick().await;
+            paddle(&mut a, 0.01568, 0.).await?;
             if tick % 4 == 3 {
                 a.fence().await?;
                 if a.removed.contains(&boat.id) {
@@ -314,6 +323,77 @@ async fn original_boat_placement_accepts_snow_a_side_post_and_the_face_of_a_two_
             let boat = b.object_at(1, pos).await?;
             assert_eq!(a.object_at(1, pos).await?.id, boat.id);
         }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_stone_wall_breaks_fast_boats_and_stops_slow_boats() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(12), async {
+        let temp = tempfile::tempdir()?;
+        let dir = temp.path();
+        let speeds = [0.10, 0.19, 0.199, 0.20, 0.201, 0.21, 0.40];
+        {
+            let mut w = World::open(dir)?;
+            let mut blocks = Vec::new();
+            for z in 0..16 {
+                for x in 6..12 {
+                    blocks.push((p(x, 3, z), 9, 0));
+                }
+                for y in 3..=5 {
+                    blocks.push((p(12, y, z), 1, 0));
+                }
+            }
+            w.fixture_blocks(&blocks)?;
+            for (name, z) in [("sailor", 6.), ("mate", 10.)] {
+                supplies(&w, name, [4., 4., z], &[])?;
+            }
+        }
+        let boats = speeds
+            .into_iter()
+            .enumerate()
+            .map(|(i, speed)| {
+                encounters::native_mob(
+                    "Boat",
+                    [11.24, 4.15, 1.5 + 2. * i as f64],
+                    &[
+                        (
+                            "Motion",
+                            Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                        ),
+                        ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ],
+                )
+            })
+            .collect();
+        encounters::seed_entities(dir, boats)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_IMPACTS") {
+            export_region_fixture(dir, Path::new(&dest))?;
+        }
+        let game = Running::start(dir).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        for peer in [&mut a, &mut b] {
+            for item in [5, 5, 5, 280, 280].repeat(3) {
+                peer.spawned_item((item, 1, 0)).await?;
+            }
+        }
+        let mut late = Peer::join(game.addr, "Dockhand").await?;
+        while late.objects.iter().filter(|o| o.kind == 1).count() < 4 {
+            late.packet(0x17).await?;
+            late.read_object().await?;
+        }
+        late.fence().await?;
+        let mut afloat: Vec<_> = late
+            .objects
+            .iter()
+            .filter(|o| o.kind == 1)
+            .map(|o| o.pos[2] / 32)
+            .collect();
+        afloat.sort();
+        assert_eq!(afloat, [1, 3, 5, 7]);
         game.stop().await
     })
     .await?

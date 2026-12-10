@@ -1,11 +1,15 @@
 """Launch, board, steer and recover boats on an isolated original 1.2.5 server."""
 
+from collections import Counter
+import json
 import struct
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from reference_gameplay import string
 
 
-def run(port, driver, trial, origin):
+def run(port, driver, trial, origin, thrust=.02):
     if trial == "recipe":
         from reference_enchanting import recipes
 
@@ -39,6 +43,19 @@ def run(port, driver, trial, origin):
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
         witness.move(x - 1.5, y, z + 2.5)
+        if trial == "impact-speeds":
+            for peer in (driver, witness):
+                peer.pump(1.)
+            for peer in (driver, witness):
+                lanes = sorted(v[2][2] // 32 for i, v in peer.objects.items()
+                               if v[0] == 1 and i not in peer.destroyed)
+                items = Counter()
+                for (item, count, _), _, _ in peer.drops.values():
+                    items[item] += count
+                assert lanes == [1, 3, 5, 7], lanes
+                assert items == {5: 9, 280: 6}, items
+                print("surviving lanes", lanes, "salvage", dict(items), flush=True)
+            return
         if trial not in ("resume", "float"):
             driver.select(333)
             if trial in ("survival", "break"):
@@ -97,7 +114,46 @@ def run(port, driver, trial, origin):
         if trial == "float":
             witness.pump(8.0)
             print("idle boat samples", witness.movement_samples, flush=True)
-        if trial in ("ride", "crash"):
+        if trial == "speed":
+            board()
+            driver.wait(lambda: (driver.entity, boat) in driver.mounts)
+            driver.vehicle_input = (0., 0.)
+            witness.pump(.3)
+            inputs = []
+            send = driver.send
+            def record(packet):
+                if packet[0] == 11 and struct.unpack_from(">d", packet, 1)[0] == thrust:
+                    inputs.append(time.monotonic())
+                send(packet)
+            driver.send = record
+            witness.movement_samples.clear()
+            launch = witness.entity_positions[boat][0] / 32
+            driver.vehicle_input = (thrust, 0.)
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                def read_rider():
+                    while driver.vehicle_input:
+                        driver.pump(.1)
+                reader = pool.submit(read_rider)
+                try:
+                    end = time.monotonic() + 16
+                    while boat not in witness.destroyed and time.monotonic() < end:
+                        witness.pump(.1)
+                finally:
+                    driver.vehicle_input = False
+                reader.result()
+            witness.pump(.25)
+            assert inputs and witness.movement_samples
+            t0 = inputs[0]
+            samples = [(round(t-t0, 3), pos[0]/32-launch)
+                       for t, _, pos in witness.movement_samples if t >= t0]
+            wreck = boat in witness.destroyed
+            if wreck:
+                witness.wait(salvage)
+            print("course", json.dumps(dict(thrust=thrust, launch=launch,
+                  inputs=len(inputs), samples=samples, wreck=wreck,
+                  wall_seconds=round(witness.destroyed[boat]-t0, 3) if wreck else None)),
+                  flush=True)
+        elif trial in ("ride", "crash"):
             board()
             driver.wait(lambda: (driver.entity, boat) in driver.mounts)
             driver.pump(0.3)

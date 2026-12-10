@@ -2102,7 +2102,8 @@ def main():
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume"))
-    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss"))
+    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds"))
+    args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
     args.add_argument("--boat-world",type=Path)
     args.add_argument("--export-boats",type=Path)
     args.add_argument("--rail-world",type=Path)
@@ -2177,6 +2178,10 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.boats in ("speed", "impact-speeds") and not options.boat_world:
+        args.error("the measured boat course requires its exported --boat-world fixture")
+    if options.boats == "speed" and not 0 < options.boat_input <= 1:
+        args.error("--boat-input must be a positive displacement of at most one block")
     if not 0 <= options.pig_samples <= 1000:
         args.error("--pig-samples must be between 0 and 1000")
     if options.export_enchant and (not options.enchant or options.export_enchant.exists()):
@@ -2384,7 +2389,7 @@ def main():
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
                     elif options.boats:
                         from reference_boats import run
-                        run(port, player, options.boats, tuple(options.cage))
+                        run(port, player, options.boats, tuple(options.cage), options.boat_input)
                     elif options.rails:
                         from reference_rails import run
                         run(port, player, options.rails, tuple(options.cage))
