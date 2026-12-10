@@ -81,11 +81,11 @@ On a private Windows LAN where the shell cannot install a persistent port-proxy 
 py tools/wsl_lan_relay.py 192.168.1.40/24
 ```
 
-The installed Survival world uses a server-generated random seed. The fixed-seed landmarks above apply to the example profile. From Windows, connect to **127.0.0.1:25567**. The current private LAN address is **192.168.68.50:25567**. The WSL user service is `kousaka-overworld.service`. To restore the LAN relay after a Windows restart, start WSL and run the following from the repository in PowerShell. Keep the relay running and adjust the address and prefix if the Ethernet network changes.
+The installed Survival world uses a server-generated random seed. The fixed-seed landmarks above apply to the example profile. From Windows, connect to **127.0.0.1:25567**. The current private LAN address is **192.168.68.65:25567**. The WSL user service is `kousaka-overworld.service`. To restore the LAN relay after a Windows restart, start WSL and run the following from the repository in PowerShell. Keep the relay running and adjust the address and prefix if the Ethernet network changes.
 
 ```powershell
 wsl.exe -d Ubuntu -- systemctl --user start kousaka-overworld.service
-py tools/wsl_lan_relay.py 192.168.68.50/22 --listen-port 25567 --server-port 25567
+py tools/wsl_lan_relay.py 192.168.68.65/22 --listen-port 25567 --server-port 25567
 ```
 
 ## Local console and operators

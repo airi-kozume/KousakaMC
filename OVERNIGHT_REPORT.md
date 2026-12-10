@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 10, boat steering and local moderation
+
+Generated Survival is running build `d903dc1`. Boat movement and heading now travel together, and operators can manage local bans, operator status and whitelist membership during play. The original-server trials covered boat turns and admission changes, including a banned player reconnecting with different capitalization. The boat regression checked the rider, a shore observer and a late arrival. For a genuine-client check, board a boat, steer through a right-angle turn and watch the hull from third person. [Boat comparison](COMPATIBILITY.md#boats) · [Moderation trials](tests/reference_admin.py)
+
+The release passed 263 Linux tests in debug and release and eight seeded multiplayer construction scenarios. One Windows lava test observed a point of natural healing during its final swim. Test revision `844a938` gives the swimmer 17 food, and the focused test passes on Linux and Windows. All three services stopped empty. Each saved world matched its backup, including the Creative house and the randomly seeded Survival world. Windows reached Ely.by verification on **127.0.0.1:25567** and **192.168.68.65:25567**. The LAN probe ran on the Windows host. [Stopped backups](/home/peridot/kousaka-backups/local-admin-20261210-055637-0wa5ihh_) · [Release evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-local-admin)
+
 ## December 4, fresh Survival world
 
 Generated Survival on port 25567 now runs build `6e080e7`, including shovel harvesting and light-driven thawing. The release passed 259 tests each on Linux debug, Linux release and native Windows release, plus eight seeded multiplayer runs. The service stopped with zero players. Its former world, player records, configuration and executable are in the verified backup. [Backup](/home/peridot/kousaka-backups/survival-before-fresh-20261204-015215-xg5jlzpm) · [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-thaw/certified)
