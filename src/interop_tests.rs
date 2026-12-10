@@ -132,6 +132,7 @@ mod reactions;
 mod record_hunt;
 mod records;
 mod redstone;
+mod shearing;
 mod splash;
 mod storm_damage;
 mod strikes;

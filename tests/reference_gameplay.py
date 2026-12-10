@@ -79,6 +79,7 @@ class ReferencePlayer:
         self.air_samples = {}
         self.packet_trace = None
         self.mobs = {}
+        self.mob_spawns = {}
         self.births = {}
         self.objects = {}
         self.mounts = []
@@ -256,6 +257,7 @@ class ReferencePlayer:
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
+            self.mob_spawns[eid] = (kind, (x, y, z), (yaw, pitch, head))
             self.births[eid] = (kind,(x//32,y//32,z//32))
             self.mob_fields[kind] = dict(self.last_types)
         elif packet in (31, 33, 34):
@@ -2053,7 +2055,7 @@ def main():
     mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
-    mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young"))
+    mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young", "young-dairy", "cooldown", "resume"))
     args.add_argument("--shearing-world", type=Path)
     args.add_argument("--export-shearing", type=Path)
     args.add_argument("--breed-creative", action="store_true")
@@ -2193,8 +2195,8 @@ def main():
     options = args.parse_args()
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
         args.error("--export-shearing requires a shearing trial and a new destination")
-    if options.shear_mooshroom == "young" and not options.shearing_world:
-        args.error("young mooshroom shearing requires an exported --shearing-world family")
+    if options.shear_mooshroom in ("young", "young-dairy", "cooldown", "resume") and not options.shearing_world:
+        args.error("young/cooldown/resume shearing requires an exported --shearing-world family")
     if options.shearing_world and not options.shear_mooshroom:
         args.error("--shearing-world requires a shearing trial")
     if options.breed_sheep and not all(0 <= c < 16 for c in options.breed_sheep):
@@ -2229,6 +2231,8 @@ def main():
         world = Path(root)
         if options.shearing_world:
             shutil.copytree(options.shearing_world, world / "world")
+            if options.shear_mooshroom == "resume":
+                stage_visitors(world / "world", (12,4,6), offsets=(.5,1.5))
         if options.breed_import:
             shutil.copytree(options.breed_import, world / "world")
             stage_visitors(world / "world", (16, 4, 6), offsets=(.5, 1.5))

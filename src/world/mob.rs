@@ -9,6 +9,7 @@ mod lightning;
 mod loot;
 mod potion;
 mod reaction;
+mod shearing;
 pub(super) mod spawner;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
@@ -494,9 +495,13 @@ impl World {
         if animal.kind == 91 {
             return self.change_fleece((key, index, animal), pose, name, inv, slot);
         }
+        if animal.kind == 96 && held.id == 359 {
+            return self.shear_mooshroom(key, index, &animal);
+        }
         let mut next = inv.clone();
         match (animal.kind, held.id) {
             (92 | 96, 325) => next.slots[slot] = Some(Item::new(335, 1, 0)),
+            (96, 281) if animal.age < 0 => return Ok(false),
             (96, 281) if held.count == 1 => next.slots[slot] = Some(Item::new(282, 1, 0)),
             (96, 281) => {
                 if next.collect(&Item::new(282, 1, 0)) == 0 {
