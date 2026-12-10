@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 10, mooshrooms become cows
+
+Build `884f752` implements adult mooshroom shearing: a new ordinary cow retains the animal's health and heading, five individual red mushrooms appear, and the shears remain unworn. Calves reject shearing. The original also accepts a bucket of milk from a calf but refuses mushroom stew; Kousaka now makes the same distinction. Two network scenarios cover Survival and Creative, competing interactions, independent observers, late arrival, item collection and clean restarts. The original server reopened Kousaka's cow, calf and five mushrooms and supplied milk. Exact visual acceptance with a genuine client remains open. [Shearing evidence](COMPATIBILITY.md#mooshroom-shearing)
+
+Linux and native Windows release suites each passed 281 tests, with the optional original-family fixture excluded. Eight seeded multiplayer construction scenarios and Clippy passed. Linux qualification exposed a creeper test reading cached health before receiving the victim's death update. Test commit `a91c17e` waits for that packet while retaining the death-observer and saved-crater checks; the corrected case passed on both platforms and the complete Linux suite passed again. The seven boat scenarios also passed again. [Qualification and reference logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-shearing)
+
+All three services stopped empty, and their world copies matched fresh backups before installation. Their running binaries match the qualified release. Windows reached Survival at **127.0.0.1:25567** and **192.168.68.65:25567**; Ely.by rejected an unjoined session on both routes. The LAN-address check originated on Windows, without a second physical device. Existing worlds and the house are preserved. [Backups](/home/peridot/kousaka-backups/shearing-20261210-074447-81j2tuav) · [Running binaries](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-shearing/running-binaries.log)
+
+For a genuine-client check, shear an adult mooshroom, collect five mushrooms, milk the resulting cow and reconnect. Young-animal following, pet breeding and more complex mating navigation remain unfinished; original-server following observations are underway.
+
 ## December 10, persistent livestock families
 
 Build `48eff01` adds wheat breeding for pigs, sheep, cows, chickens and mooshrooms. Survival spends wheat; Creative keeps it. Ready parents approach each other, produce one young animal and enter a five-minute cooldown. Sheep offspring inherit a parent's fleece color. Feeding state, both parents and offspring use native Anvil records, with atomic inventory/feeding and family commits. Readiness expires after 30 seconds or cancels on damage. Eight network ranch scenarios cover both observers, late arrival, costs, interruption and restarts before mating and after birth. The original server resumed Kousaka's fed pair and completed family; Kousaka also reopened the reference server's family. [Breeding evidence](COMPATIBILITY.md#livestock-breeding)
