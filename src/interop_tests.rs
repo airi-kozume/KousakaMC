@@ -125,6 +125,7 @@ mod morning;
 mod nether;
 mod orchard;
 mod peer;
+mod pets;
 mod pistons;
 mod potions;
 mod rails;

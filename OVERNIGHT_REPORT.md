@@ -10,7 +10,7 @@ All three Ely.by services stopped empty. Their saved worlds matched new backups 
 
 For genuine-client acceptance, breed a pair of livestock, put the wheat away, and watch the youngster follow a wandering adult; reconnect and watch the family again. This release includes the earlier mooshroom shearing and calf dairy fixes. A new graphical-client check of following remains open.
 
-The next pet milestone has original-server evidence committed in `43091be` and `1c7b72b`: bone taming, owner-only sitting, angry-wolf rejection, raw-pork healing and feeding readiness at full health. These pet interactions are **not implemented yet**. The native owner, sitting, health, inventory and InLove records corroborate the packet observations. Taming probability and completed pet breeding remain unverified. [Pet observations](COMPATIBILITY.md#wolf-ownership-reference-observations)
+The next pet milestone has original-server evidence committed in `43091be` and `1c7b72b`: bone taming, owner-only sitting, angry-wolf rejection, raw-pork healing and feeding readiness at full health. These pet interactions are **not implemented yet**. The native owner, sitting, health, inventory and InLove records corroborate the packet observations. Taming probability and completed pet breeding remain unverified. [Pet observations](COMPATIBILITY.md#wolf-taming-sitting-and-healing)
 
 ## December 10, mooshrooms become cows
 

@@ -2057,9 +2057,13 @@ def main():
     mode.add_argument("--breed-import", type=Path)
     mode.add_argument("--young-follow", type=Path)
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
+    mode.add_argument("--wolf-import", type=Path)
     args.add_argument("--export-pets", type=Path)
     args.add_argument("--wolf-healing", action="store_true")
     args.add_argument("--wolf-angry", action="store_true")
+    args.add_argument("--wolf-food", type=int, choices=(297,319,320,349,350,363,364,365,366,367))
+    args.add_argument("--wolf-samples", type=int, default=0)
+    args.add_argument("--wolf-feeder", choices=("owner", "watcher"), default="owner")
     args.add_argument("--follow-lead", action="store_true", help="lead a calf away from the adult in an imported pen")
     mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young", "young-dairy", "cooldown", "resume"))
     args.add_argument("--shearing-world", type=Path)
@@ -2199,12 +2203,18 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
-    if options.export_pets and (options.export_pets.exists() or not options.tame_wolf):
+    if options.export_pets and (options.export_pets.exists() or not (options.tame_wolf or options.wolf_import)):
         args.error("--export-pets requires --tame-wolf and a new destination")
     if options.wolf_healing and not options.tame_wolf:
         args.error("--wolf-healing requires --tame-wolf")
     if options.wolf_angry and (options.tame_wolf != "survival" or options.wolf_healing):
         args.error("--wolf-angry requires --tame-wolf survival and excludes healing")
+    if options.wolf_food and (options.tame_wolf != "survival" or options.wolf_healing or options.wolf_angry):
+        args.error("--wolf-food requires a separate Survival taming trial")
+    if options.wolf_samples and (options.tame_wolf != "creative" or not 1 <= options.wolf_samples <= 256):
+        args.error("--wolf-samples requires Creative taming and a count from 1 to 256")
+    if options.wolf_feeder != "owner" and not options.wolf_food:
+        args.error("--wolf-feeder requires --wolf-food")
     if options.follow_lead and not options.young_follow:
         args.error("--follow-lead requires --young-follow and its exported penned fixture")
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
@@ -2243,6 +2253,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.wolf_import:
+            shutil.copytree(options.wolf_import, world / "world")
+            stage_visitors(world / "world", (13,4,8), offsets=(-.5,1.5), names=("Keeper","Watcher"))
         if options.young_follow:
             shutil.copytree(options.young_follow, world / "world")
             stage_visitors(world / "world", (11,4,6), offsets=(.5,1.5))
@@ -2429,7 +2442,7 @@ def main():
                     if proc.poll() is not None:
                         raise RuntimeError((world / "console.log").read_text(errors="replace"))
                     time.sleep(.1)
-                player = ReferencePlayer(port)
+                player = ReferencePlayer(port, "Keeper" if options.wolf_import else "QA")
                 try:
                     if options.local_admin:
                         from reference_admin import trial
@@ -2476,8 +2489,14 @@ def main():
                         from reference_following import observe
                         observe(port, player, options.follow_lead)
                     elif options.tame_wolf:
-                        from reference_pets import wolf
-                        wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry)
+                        from reference_pets import wolf, sample
+                        if options.wolf_samples:
+                            sample(port, player, options.wolf_samples)
+                        else:
+                            wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry, options.wolf_food, options.wolf_feeder)
+                    elif options.wolf_import:
+                        from reference_pets import resume
+                        resume(port, player)
                     elif options.shear_mooshroom:
                         from reference_shearing import mooshroom
                         mooshroom(port, player, string, options.shear_mooshroom)

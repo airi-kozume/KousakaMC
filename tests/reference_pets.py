@@ -5,7 +5,58 @@ import json
 import struct
 
 
-def wolf(port, actor, string, creative, healing=False, angry=False):
+def resume(port, actor):
+    with closing(type(actor)(port,"Watcher")) as watcher:
+        for peer in (actor,watcher):
+            peer.wait(lambda:peer.position is not None)
+            peer.wait(lambda:any(m[0]==95 and m[2].get(17)=="Keeper" for m in peer.mobs.values()))
+        eid=next(e for e,m in actor.mobs.items() if m[0]==95 and m[2].get(17)=="Keeper")
+        print("Imported wolf spawn",actor.mobs[eid],watcher.mobs[eid],flush=True)
+        for peer in (actor,watcher):
+            peer.wait(lambda:peer.mobs[eid][2][16][0]==5 and peer.mobs[eid][2][18][0]==20)
+        assert all(p.mobs[eid][2][16][0]==5 and p.mobs[eid][2][18][0]==20 for p in (actor,watcher))
+        watcher.send(bytes([7])+struct.pack(">iiB",watcher.entity,eid,0))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda p:p.pump(.3),[actor,watcher]))
+        assert all(p.mobs[eid][2][16][0]==5 for p in (actor,watcher))
+        for flags in (4,5):
+            actor.send(bytes([7])+struct.pack(">iiB",actor.entity,eid,0))
+            for peer in (actor,watcher):peer.wait(lambda:peer.mobs[eid][2][16][0]==flags)
+        print("Both original players reopened the Kousaka wolf and only its owner could toggle sitting",flush=True)
+
+
+def sample(port, actor, count):
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        for peer in (actor,watcher):
+            peer.wait(lambda:peer.position is not None)
+        x,z=actor.position
+        trials=[]
+        for index in range(count):
+            row,col=divmod(index,10)
+            col=9-col if row%2 else col
+            px,pz=x+col*3,z+row*3
+            actor.move(px+.5,4.,pz+.5)
+            old=set(actor.mobs)
+            actor.select(383,damage=95)
+            actor.use((px+2,3,pz),1,383,damage=95)
+            actor.wait(lambda:any(e not in old and m[0] == 95 for e,m in actor.mobs.items()))
+            eid=next(e for e,m in actor.mobs.items() if e not in old and m[0] == 95)
+            watcher.wait(lambda:eid in watcher.mobs)
+            actor.select(352,count=64)
+            for attempt in range(1,65):
+                for peer in (actor,watcher):peer.status.pop(eid,None)
+                actor.send(bytes([7])+struct.pack(">iiB",actor.entity,eid,0))
+                for peer in (actor,watcher):peer.wait(lambda:eid in peer.status)
+                assert actor.status[eid] == watcher.status[eid]
+                if actor.status[eid] == 7:break
+                assert actor.status[eid] == 6
+            else:raise AssertionError("64 failed bones in one trial")
+            trials.append(attempt)
+            print("Sample",index+1,attempt,flush=True)
+        print("TAMING",json.dumps(dict(attempts=trials,total=sum(trials),successes=count,rate=count/sum(trials))),flush=True)
+
+
+def wolf(port, actor, string, creative, healing=False, angry=False, food=None, feeder="owner"):
     with closing(type(actor)(port, "Watcher")) as watcher:
         for peer in (actor, watcher):
             peer.wait(lambda: peer.position is not None)
@@ -82,14 +133,15 @@ def wolf(port, actor, string, creative, healing=False, angry=False):
             before=actor.mobs[eid][2][16][0]
             print("Owner toggle",before,watcher.mobs[eid][2][16][0],flush=True)
             assert watcher.mobs[eid][2][16][0] == before
-        if healing:
+        if healing or food is not None:
             if not creative:
                 actor.send(bytes([3])+string("/gamemode QA 1"))
                 actor.wait(lambda:actor.mode == 1)
             actor.select(267)
-            actor.select(319,slot=37,count=3)
+            meal_item=319 if food is None else food
+            actor.select(meal_item,slot=37,count=3)
             actor.send(bytes([16])+struct.pack(">h",0))
-            actor.wait(lambda:actor.slots.get((0,37)) == (319,3,0))
+            actor.wait(lambda:actor.slots.get((0,37)) == (meal_item,3,0))
             if not creative:
                 actor.send(bytes([3])+string("/gamemode QA 0"))
                 actor.wait(lambda:actor.mode == 0)
@@ -98,6 +150,36 @@ def wolf(port, actor, string, creative, healing=False, angry=False):
                 peer.wait(lambda:peer.mobs[eid][2][18][0] < 20)
             print("Wounded by owner",actor.mobs[eid],watcher.mobs[eid],flush=True)
             assert all(p.mobs[eid][2][18][0] == 14 and not p.mobs[eid][2][16][0] & 1 for p in (actor,watcher))
+            if food is not None:
+                actor.pump(.7)
+                px,py,pz=actor.mobs[eid][1]
+                actor.move(px/32-1.5,4.,pz/32)
+                actor.send(bytes([7])+struct.pack(">iiB",actor.entity,eid,1))
+                for peer in (actor,watcher):
+                    peer.wait(lambda:peer.mobs[eid][2][18][0] < 14)
+                assert all(p.mobs[eid][2][18][0] == 8 for p in (actor,watcher))
+                actor.send(bytes([16])+struct.pack(">h",1))
+                giver=actor
+                slot=37
+                if feeder == "watcher":
+                    watcher.select(meal_item,count=3)
+                    watcher.wait(lambda:watcher.slots.get((0,36)) == (meal_item,3,0))
+                    actor.send(bytes([3])+string("/gamemode Watcher 0"))
+                    watcher.wait(lambda:watcher.mode == 0)
+                    px,py,pz=watcher.mobs[eid][1]
+                    watcher.move(px/32,4.,pz/32+1.5)
+                    giver=watcher
+                    slot=36
+                use(giver)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(lambda p:p.pump(.5),[actor,watcher]))
+                print("FOOD",json.dumps(dict(item=food,feeder=feeder,health=[p.mobs[eid][2][18][0] for p in (actor,watcher)],
+                                           flags=[p.mobs[eid][2][16][0] for p in (actor,watcher)],
+                                           stack=giver.slots.get((0,slot)))),flush=True)
+                gain={319:3,320:8,363:3,364:8,365:2,366:6,367:4}.get(food,0)
+                assert all(p.mobs[eid][2][18][0] == 8+gain and p.mobs[eid][2][17] == "QA" for p in (actor,watcher))
+                assert giver.slots.get((0,slot)) == (food,2 if gain else 3,0)
+                return
             actor.send(bytes([16])+struct.pack(">h",1))
             for meal in range(2):
                 old=actor.mobs[eid][2][18][0]

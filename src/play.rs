@@ -607,6 +607,10 @@ impl Game {
         self.world.lock().unwrap().equipment_loot_rng = crate::world::random::Draw(seed);
     }
     #[cfg(test)]
+    pub(crate) fn seed_pets(&self, seed: u64) {
+        self.world.lock().unwrap().pet_rng = crate::world::random::Draw(seed);
+    }
+    #[cfg(test)]
     pub(crate) fn replay_plant_ticks(&self, seed: u64) -> Result<()> {
         for game in self.dimensions() {
             let mut w = game.world.lock().unwrap();
@@ -1500,19 +1504,23 @@ async fn play_loop(
                 }
             }
             Action::UseEntity(target) if window.is_none() => {
-                if inventory.slots[selected]
-                    .as_ref()
-                    .is_some_and(|s| matches!(s.id, 281 | 296 | 325 | 351 | 359))
-                {
+                if target >= 1 << 30 {
                     let world = game.world.clone();
+                    let state = game.clone();
+                    let owner = name.to_owned();
                     let key = name.to_ascii_lowercase();
                     let mut inv = inventory.clone();
                     let pos = *pose;
                     let changed = tokio::task::spawn_blocking(move || {
-                        let changed = world
-                            .lock()
-                            .unwrap()
-                            .use_on_livestock(target, pos, &key, &mut inv, selected)?;
+                        let mut w = world.lock().unwrap();
+                        let changed = if let Some(events) =
+                            w.use_on_wolf(target, pos, &owner, &mut inv, selected)?
+                        {
+                            state.mob_events(&mut w, events);
+                            true
+                        } else {
+                            w.use_on_livestock(target, pos, &key, &mut inv, selected)?
+                        };
                         Ok::<_, anyhow::Error>(changed.then_some(inv))
                     })
                     .await??;

@@ -1,0 +1,437 @@
+//! Independent keepers tame, sit, hurt and heal a wolf over the actual protocol.
+use super::*;
+use crate::{config::Mode, world::World};
+use environment::{held, p, supplies};
+use fastnbt::Value;
+use std::collections::HashMap;
+
+fn fixture(dir: &Path, owner: &str, health: i16, angry: bool, item: i16) -> Result<()> {
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            "Wolf",
+            [15.5, 4., 8.5],
+            &[
+                ("Owner", Value::String(owner.into())),
+                ("Health", Value::Short(health)),
+                ("Sitting", Value::Byte(i8::from(!owner.is_empty()))),
+                ("Angry", Value::Byte(i8::from(angry))),
+                ("Age", Value::Int(0)),
+                ("InLove", Value::Int(0)),
+                ("OnGround", Value::Byte(1)),
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+            ],
+        )],
+    )?;
+    let mut w = World::open(dir)?;
+    w.fixture_blocks(
+        &(9..=22)
+            .flat_map(|x| (4..=14).map(move |z| (p(x, 3, z), 1, 0)))
+            .collect::<Vec<_>>(),
+    )?;
+    supplies(
+        &w,
+        "keeper",
+        [12.5, 4., 8.5],
+        &[(item, 4, 0), (267, 1, 0), (319, 3, 0)],
+    )?;
+    supplies(&w, "neighbor", [15.5, 4., 11.5], &[(item, 4, 0)])?;
+    supplies(&w, "visitor", [17.5, 4., 6.5], &[])?;
+    Ok(())
+}
+
+fn native(dir: &Path) -> Result<HashMap<String, Value>> {
+    let mut wolves = Vec::new();
+    for file in std::fs::read_dir(dir.join("region"))? {
+        let path = file?.path();
+        if path.extension().is_none_or(|ext| ext != "mca") {
+            continue;
+        }
+        let mut region = fastanvil::Region::from_stream(std::fs::File::open(path)?)?;
+        for (cx, cz) in (0..32).flat_map(|x| (0..32).map(move |z| (x, z))) {
+            let Some(bytes) = region.read_chunk(cx, cz)? else {
+                continue;
+            };
+            let Value::Compound(root) = fastnbt::from_bytes::<Value>(&bytes)? else {
+                unreachable!()
+            };
+            let Value::Compound(level) = &root["Level"] else {
+                unreachable!()
+            };
+            if let Some(Value::List(entities)) = level.get("Entities") {
+                for entity in entities {
+                    if let Value::Compound(t) = entity
+                        && t.get("id") == Some(&Value::String("Wolf".into()))
+                    {
+                        wolves.push(t.clone());
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(wolves.len(), 1);
+    Ok(wolves.pop().unwrap())
+}
+
+#[tokio::test]
+#[ignore = "requires an original tamed-wolf save in KOUSAKA_ORIGINAL_WOLF"]
+async fn players_reopen_an_original_owned_wolf_and_preserve_its_owner() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let source = std::env::var_os("KOUSAKA_ORIGINAL_WOLF").expect("original wolf fixture");
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path().join("world");
+        export_region_fixture(Path::new(&source), &dir)?;
+        let wolf = native(&dir)?;
+        assert_eq!(wolf["Owner"], Value::String("QA".into()));
+        let Value::List(pos) = &wolf["Pos"] else {
+            unreachable!()
+        };
+        let [x, y, z] = std::array::from_fn(|i| pos[i].as_f64().unwrap());
+        {
+            let w = World::open(&dir)?;
+            supplies(&w, "qa", [x - 1.5, y, z], &[])?;
+            supplies(&w, "watcher", [x, y, z + 1.5], &[])?;
+        }
+        let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "QA").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let wolf = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, wolf);
+        b.use_entity(wolf).await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            seen(peer, wolf, 5, 20, "QA").await?;
+        }
+        for flags in [4, 5] {
+            a.use_entity(wolf).await?;
+            inventory(&mut a).await?;
+            for peer in [&mut a, &mut b] {
+                seen(peer, wolf, flags, 20, "QA").await?;
+            }
+        }
+        game.stop().await?;
+        let saved = native(&dir)?;
+        assert_eq!(saved["Owner"], Value::String("QA".into()));
+        assert_eq!(saved["Sitting"].as_i64(), Some(1));
+        let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
+        for name in ["QA", "Watcher"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            let wolf = peer.mob().await?.id;
+            seen(&mut peer, wolf, 5, 20, "QA").await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+fn roll(game: &Running, success: bool) {
+    let seed = (0..100)
+        .find(|n| (crate::world::random::Draw(*n).next(3) == 0) == success)
+        .unwrap();
+    game.state.upgrade().unwrap().seed_pets(seed);
+}
+
+async fn inventory(peer: &mut Peer) -> Result<Vec<Stack>> {
+    peer.packet(0x68).await?;
+    peer.contents(0).await
+}
+
+async fn seen(peer: &mut Peer, wolf: i32, flags: i32, hp: i32, owner: &str) -> Result<()> {
+    peer.field(wolf, 16, flags).await?;
+    peer.field(wolf, 18, hp).await?;
+    peer.field(wolf, 17, owner.len() as i32).await?;
+    assert_eq!(peer.text_fields[&(wolf, 17)], owner);
+    Ok(())
+}
+
+async fn tame(mode: Mode) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    fixture(dir, "", 8, false, 352)?;
+    let game = Running::configured(dir, &[], Some(mode)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Neighbor").await?;
+    let wolf = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, wolf);
+    for (success, status, cost) in [(false, 6, 1), (true, 7, 2)] {
+        roll(&game, success);
+        a.use_entity(wolf).await?;
+        assert_eq!(
+            inventory(&mut a).await?[36],
+            Some((
+                352,
+                if matches!(mode, Mode::Creative) {
+                    4
+                } else {
+                    4 - cost
+                },
+                0
+            ))
+        );
+        for peer in [&mut a, &mut b] {
+            peer.status(wolf, status).await?;
+        }
+    }
+    for peer in [&mut a, &mut b] {
+        seen(peer, wolf, 5, 20, "Keeper").await?;
+    }
+    b.use_entity(wolf).await?;
+    for peer in [&mut a, &mut b] {
+        peer.fence().await?;
+        seen(peer, wolf, 5, 20, "Keeper").await?;
+        assert!(
+            !peer
+                .statuses
+                .iter()
+                .any(|(id, s)| *id == wolf && matches!(s, 6 | 7))
+        );
+    }
+    held(&mut a, 3, -1, 0).await?;
+    for flags in [4, 5] {
+        a.use_entity(wolf).await?;
+        inventory(&mut a).await?;
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, flags, 20, "Keeper").await?;
+        }
+    }
+    let mut c = Peer::join(game.addr, "Visitor").await?;
+    assert_eq!(c.mob().await?.id, wolf);
+    seen(&mut c, wolf, 5, 20, "Keeper").await?;
+    game.stop().await?;
+    let saved = native(dir)?;
+    assert_eq!(saved["Owner"], Value::String("Keeper".into()));
+    assert_eq!(saved["Sitting"].as_i64(), Some(1));
+    if matches!(mode, Mode::Survival)
+        && let Some(dest) = std::env::var_os("KOUSAKA_PETS_EXPORT")
+    {
+        export_region_fixture(dir, Path::new(&dest))?;
+    }
+    let game = Running::configured(dir, &[], Some(mode)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Neighbor").await?;
+    assert_eq!(
+        a.initial_inventory[36],
+        Some((352, if matches!(mode, Mode::Creative) { 4 } else { 2 }, 0))
+    );
+    assert_eq!(b.initial_inventory[36], Some((352, 4, 0)));
+    let wolf = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, wolf);
+    for peer in [&mut a, &mut b] {
+        seen(peer, wolf, 5, 20, "Keeper").await?;
+    }
+    held(&mut a, 1, 267, 0).await?;
+    a.attack(wolf).await?;
+    for peer in [&mut a, &mut b] {
+        peer.status(wolf, 2).await?;
+        seen(peer, wolf, 4, 14, "Keeper").await?;
+    }
+    held(&mut a, 2, 319, 0).await?;
+    for (remaining, hp) in [(2, 17), (1, 20), (0, 20)] {
+        a.fence().await?;
+        let pos = a.movement[&wolf].map(|n| f64::from(n) / 32.);
+        a.travel([pos[0] - 1.5, 4., pos[2]], false).await?;
+        a.use_entity(wolf).await?;
+        let items = inventory(&mut a).await?;
+        let count = if matches!(mode, Mode::Creative) {
+            3
+        } else {
+            remaining
+        };
+        assert_eq!(items[38], (count > 0).then_some((319, count, 0)));
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, 4, hp, "Keeper").await?;
+        }
+    }
+    game.stop().await?;
+    let saved = native(dir)?;
+    assert_eq!(saved["Health"].as_i64(), Some(20));
+    assert_eq!(saved["Sitting"].as_i64(), Some(0));
+    assert!(saved["InLove"].as_i64().unwrap() > 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn survival_keepers_tame_sit_restart_and_heal_the_owned_wolf() -> Result<()> {
+    timeout(Duration::from_secs(30), tame(Mode::Survival)).await?
+}
+#[tokio::test]
+async fn creative_keepers_keep_bones_and_meat_when_tending_the_owned_wolf() -> Result<()> {
+    timeout(Duration::from_secs(30), tame(Mode::Creative)).await?
+}
+
+#[tokio::test]
+async fn two_keepers_race_to_tame_one_wolf_and_keep_one_owner_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        fixture(tmp.path(), "", 8, false, 352)?;
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        roll(&game, true);
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        let wolf = a.mob().await?.id;
+        b.mob().await?;
+        let (one, two) = tokio::join!(a.use_entity(wolf), b.use_entity(wolf));
+        one?;
+        two?;
+        for peer in [&mut a, &mut b] {
+            peer.status(wolf, 7).await?;
+            peer.fence().await?;
+            peer.field_matches(wolf, 17, |length| length > 0).await?;
+        }
+        let owner = a.text_fields[&(wolf, 17)].clone();
+        assert!(owner == "Keeper" || owner == "Neighbor");
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, 5, 20, &owner).await?;
+            assert!(
+                !peer
+                    .statuses
+                    .iter()
+                    .any(|(id, s)| *id == wolf && matches!(s, 6 | 7))
+            );
+        }
+        game.stop().await?;
+        assert_eq!(native(tmp.path())?["Owner"], Value::String(owner.clone()));
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        for name in ["Keeper", "Neighbor"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            let wolf = peer.mob().await?.id;
+            seen(&mut peer, wolf, 5, 20, &owner).await?;
+            assert_eq!(
+                peer.initial_inventory[36],
+                Some((352, if name == owner { 3 } else { 4 }, 0))
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn an_angry_wolf_rejects_bones_without_items_or_taming_statuses() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        fixture(tmp.path(), "", 8, true, 352)?;
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        roll(&game, true);
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        let wolf = a.mob().await?.id;
+        b.mob().await?;
+        for _ in 0..3 {
+            a.use_entity(wolf).await?;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            seen(peer, wolf, 2, 0, "").await?;
+            assert!(
+                !peer
+                    .statuses
+                    .iter()
+                    .any(|(id, s)| *id == wolf && matches!(s, 6 | 7))
+            );
+        }
+        game.stop().await?;
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        assert_eq!(a.initial_inventory[36], Some((352, 4, 0)));
+        let wolf = a.mob().await?.id;
+        seen(&mut a, wolf, 2, 0, "").await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn keepers_test_the_seven_meats_and_three_non_meat_controls_then_restart() -> Result<()> {
+    timeout(Duration::from_secs(40), async {
+        for (item, gain) in [
+            (319, 3),
+            (320, 8),
+            (363, 3),
+            (364, 8),
+            (365, 2),
+            (366, 6),
+            (367, 4),
+            (297, 0),
+            (349, 0),
+            (350, 0),
+        ] {
+            let tmp = tempfile::tempdir()?;
+            fixture(tmp.path(), "Keeper", 8, false, item)?;
+            let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Keeper").await?;
+            let mut b = Peer::join(game.addr, "Neighbor").await?;
+            let wolf = a.mob().await?.id;
+            b.mob().await?;
+            a.use_entity(wolf).await?;
+            assert_eq!(
+                inventory(&mut a).await?[36],
+                Some((item, if gain > 0 { 3 } else { 4 }, 0))
+            );
+            for peer in [&mut a, &mut b] {
+                seen(peer, wolf, if gain > 0 { 5 } else { 4 }, 8 + gain, "Keeper").await?;
+            }
+            game.stop().await?;
+            assert_eq!(
+                native(tmp.path())?["Health"].as_i64(),
+                Some(i64::from(8 + gain))
+            );
+            let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Keeper").await?;
+            let mut b = Peer::join(game.addr, "Visitor").await?;
+            let wolf = a.mob().await?.id;
+            b.mob().await?;
+            for peer in [&mut a, &mut b] {
+                seen(peer, wolf, if gain > 0 { 5 } else { 4 }, 8 + gain, "Keeper").await?;
+            }
+            assert_eq!(
+                a.initial_inventory[36],
+                Some((item, if gain > 0 { 3 } else { 4 }, 0))
+            );
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_neighbor_can_heal_but_cannot_command_or_take_the_owned_wolf() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        fixture(tmp.path(), "Keeper", 8, false, 319)?;
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        let wolf = a.mob().await?.id;
+        b.mob().await?;
+        b.use_entity(wolf).await?;
+        assert_eq!(inventory(&mut b).await?[36], Some((319, 3, 0)));
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, 5, 11, "Keeper").await?;
+        }
+        held(&mut b, 1, -1, 0).await?;
+        b.use_entity(wolf).await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            seen(peer, wolf, 5, 11, "Keeper").await?;
+        }
+        held(&mut a, 3, -1, 0).await?;
+        a.use_entity(wolf).await?;
+        assert_eq!(inventory(&mut a).await?[36], Some((319, 4, 0)));
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, 4, 11, "Keeper").await?;
+        }
+        game.stop().await?;
+        let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+        for (name, count) in [("Keeper", 4), ("Neighbor", 3)] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            let wolf = peer.mob().await?.id;
+            seen(&mut peer, wolf, 4, 11, "Keeper").await?;
+            assert_eq!(peer.initial_inventory[36], Some((319, count, 0)));
+        }
+        game.stop().await
+    })
+    .await?
+}

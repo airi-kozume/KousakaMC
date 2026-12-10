@@ -69,6 +69,10 @@ impl<P> Server<P> {
     pub(crate) fn seed_equipment_loot(&self, seed: u64) {
         self.game.seed_equipment_loot(seed);
     }
+    #[cfg(test)]
+    pub(crate) fn seed_pets(&self, seed: u64) {
+        self.game.seed_pets(seed);
+    }
 
     #[cfg(test)]
     pub(crate) fn replay_winter(&self, ticks: i32, seed: u64) -> Result<()> {

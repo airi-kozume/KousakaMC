@@ -66,13 +66,14 @@ pub(super) struct Peer {
     pub(super) cages: HashMap<[i32; 3], i32>,
     pub(super) effects: Vec<(i32, [i32; 3], i32)>,
     pub(super) fields: HashMap<i32, HashMap<u8, i32>>,
+    pub(super) text_fields: HashMap<(i32, u8), String>,
     pub(super) removed: Vec<i32>,
     drops: Vec<DropSpawn>,
     beds: Vec<(i32, [i32; 3])>,
     pub(super) animations: Vec<(i32, u8)>,
     changes: Vec<([i32; 3], u8, u8)>,
     collections: Vec<(i32, i32)>,
-    statuses: Vec<(i32, u8)>,
+    pub(super) statuses: Vec<(i32, u8)>,
     name: String,
     pub(super) entity: i32,
     pub(super) socket: TcpStream,
@@ -220,6 +221,7 @@ impl Peer {
             cages,
             effects: vec![],
             fields: HashMap::new(),
+            text_fields: HashMap::new(),
             removed: vec![],
             drops: vec![],
             beds: vec![],
@@ -995,7 +997,7 @@ pub(super) struct PeerMob {
     pub meta: HashMap<u8, i32>,
 }
 impl Peer {
-    async fn read_fields(&mut self) -> Result<HashMap<u8, i32>> {
+    async fn read_fields(&mut self, id: i32) -> Result<HashMap<u8, i32>> {
         let mut meta = HashMap::new();
         loop {
             let header = self.socket.read_u8().await?;
@@ -1008,7 +1010,9 @@ impl Peer {
                 2 => self.socket.read_i32().await?,
                 4 => {
                     let value = text(&mut self.socket).await?;
-                    value.len() as i32
+                    let length = value.len() as i32;
+                    self.text_fields.insert((id, header & 31), value);
+                    length
                 }
                 t => anyhow::bail!("unexpected mob metadata type {t}"),
             };
@@ -1018,7 +1022,7 @@ impl Peer {
     }
     async fn update_fields(&mut self) -> Result<()> {
         let id = self.socket.read_i32().await?;
-        let fields = self.read_fields().await?;
+        let fields = self.read_fields(id).await?;
         self.fields.entry(id).or_default().extend(fields);
         Ok(())
     }
@@ -1172,7 +1176,7 @@ impl Peer {
         self.read_look(id).await?;
         let head = self.socket.read_u8().await?;
         self.heads.insert(id, head);
-        let meta = self.read_fields().await?;
+        let meta = self.read_fields(id).await?;
         self.fields.insert(id, meta.clone());
         self.movement.insert(id, pos);
         Ok(PeerMob {

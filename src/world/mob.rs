@@ -8,6 +8,7 @@ mod fleece;
 mod following;
 mod lightning;
 mod loot;
+mod pets;
 mod potion;
 mod reaction;
 mod shearing;
@@ -243,7 +244,7 @@ impl Mob {
         out.push(127);
         out
     }
-    pub fn state(&self) -> (bool, bool, u8, i32, i32) {
+    pub fn state(&self) -> (bool, bool, u8, i32, i32, i32) {
         (
             self.fire,
             self.swelling,
@@ -258,6 +259,11 @@ impl Mob {
                 self.age
             },
             crate::play::Effect::color(&self.effects),
+            if self.kind == 95 && !self.owner.is_empty() {
+                self.health
+            } else {
+                0
+            },
         )
     }
     pub fn metadata(&self) -> Vec<u8> {
@@ -280,7 +286,17 @@ impl Mob {
             p.extend([16, self.variant]);
         }
         if self.kind == 95 {
-            p.extend([16, self.flags]);
+            p.extend([16, self.flags, 145]);
+            crate::protocol::put_string(&mut p, &self.owner);
+            p.push(82);
+            p.extend(
+                (if self.owner.is_empty() {
+                    0
+                } else {
+                    self.health
+                })
+                .to_be_bytes(),
+            );
         }
         p.push(127);
         p
@@ -602,7 +618,7 @@ impl World {
         if attacker.is_some() && tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
             return Ok(None);
         }
-        if matches!(mob.kind, 90..=93 | 96) {
+        if matches!(mob.kind, 90..=93 | 95 | 96) {
             tag.insert("InLove".into(), Value::Int(0));
             self.mating_since.remove(&mob.id);
         }
@@ -641,12 +657,17 @@ impl World {
         packet.extend(id.to_be_bytes());
         let status = if hp > 0 {
             packet.push(2);
+            if mob.kind == 95 {
+                tag.insert("Sitting".into(), Value::Byte(0));
+            }
             if let Some((pose, name)) = attacker
                 && mob.kind != 63
             {
                 let impulse = reaction::hit(tag, mob, pose, weapon.push);
                 packet.extend(crate::protocol::velocity(id, impulse));
-                if matches!(mob.kind, 52 | 57 | 58 | 59 | 95) {
+                if matches!(mob.kind, 52 | 57 | 58 | 59)
+                    || mob.kind == 95 && !mob.owner.eq_ignore_ascii_case(name)
+                {
                     tag.insert("KousakaOpponent".into(), Value::String(name.to_owned()));
                     tag.insert("Anger".into(), Value::Short(600));
                     if mob.kind == 95 {
@@ -822,7 +843,7 @@ impl World {
                 t.insert("Age".into(), Value::Int(mob.age));
                 changed = true;
             }
-            if mob.love > 0 && matches!(mob.kind, 90..=93 | 96) {
+            if mob.love > 0 && matches!(mob.kind, 90..=93 | 95 | 96) {
                 mob.love = if mob.age == 0 {
                     (i64::from(mob.love) - dt).max(0) as i32
                 } else {
