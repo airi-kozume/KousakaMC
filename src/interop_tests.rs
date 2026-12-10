@@ -113,6 +113,7 @@ mod enchanting;
 mod encounters;
 mod experience;
 mod fleece;
+mod following;
 mod freight;
 mod items;
 mod lightning;

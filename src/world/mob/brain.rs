@@ -134,7 +134,7 @@ impl World {
     }
 
     pub(super) fn decide(
-        &self,
+        &mut self,
         m: &Mob,
         players: &[MobPlayer],
         mobs: &[Mob],
@@ -266,12 +266,24 @@ impl World {
                 reach = 4.;
             }
             90..=93 | 96 => {
-                target = m
-                    .mate(mobs)
-                    .map(|mate| (mate.id, mate.pos))
-                    .or_else(|| nearest(10., &|p| p.held == 296).map(|p| (p.id, p.pos)));
+                target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
+                    nearest(10., &|_| true)
+                        .filter(|p| p.held == 296)
+                        .map(|p| (p.id, p.pos))
+                });
                 stop = 1.75;
                 speed = 0.06;
+                if target.is_some() {
+                    self.young_paths.remove(&m.id);
+                } else if let Some(adult) = self.follow_adult(m, mobs, clock) {
+                    target = Some(adult);
+                    stop = 1.;
+                    speed = if matches!(m.kind, 90 | 93) {
+                        0.17
+                    } else {
+                        0.135
+                    };
+                }
             }
             94 => {
                 speed = 0.07;

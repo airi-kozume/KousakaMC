@@ -5,6 +5,7 @@ mod combat;
 pub(super) mod dragon;
 mod ecology;
 mod fleece;
+mod following;
 mod lightning;
 mod loot;
 mod potion;
@@ -20,6 +21,7 @@ use anyhow::{Context, Result};
 pub(crate) use combat::MobEvents;
 pub(super) use combat::Projectile;
 use fastnbt::Value;
+pub(super) use following::YoungPath;
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) struct MobPlayer {
@@ -721,6 +723,10 @@ impl World {
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
+        self.young_paths.retain(|id, _| {
+            mobs.iter()
+                .any(|m| m.id == *id && m.age < 0 && m.health > 0)
+        });
         let mut strikes = Vec::new();
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);

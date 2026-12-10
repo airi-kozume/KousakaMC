@@ -2055,6 +2055,8 @@ def main():
     mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
+    mode.add_argument("--young-follow", type=Path)
+    args.add_argument("--follow-lead", action="store_true", help="lead a calf away from the adult in an imported pen")
     mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young", "young-dairy", "cooldown", "resume"))
     args.add_argument("--shearing-world", type=Path)
     args.add_argument("--export-shearing", type=Path)
@@ -2193,6 +2195,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.follow_lead and not options.young_follow:
+        args.error("--follow-lead requires --young-follow and its exported penned fixture")
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
         args.error("--export-shearing requires a shearing trial and a new destination")
     if options.shear_mooshroom in ("young", "young-dairy", "cooldown", "resume") and not options.shearing_world:
@@ -2229,6 +2233,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.young_follow:
+            shutil.copytree(options.young_follow, world / "world")
+            stage_visitors(world / "world", (11,4,6), offsets=(.5,1.5))
         if options.shearing_world:
             shutil.copytree(options.shearing_world, world / "world")
             if options.shear_mooshroom == "resume":
@@ -2455,6 +2462,9 @@ def main():
                     elif options.breed_import:
                         from reference_breeding import resume
                         resume(port, player, string)
+                    elif options.young_follow:
+                        from reference_following import observe
+                        observe(port, player, options.follow_lead)
                     elif options.shear_mooshroom:
                         from reference_shearing import mooshroom
                         mooshroom(port, player, string, options.shear_mooshroom)
