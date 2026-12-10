@@ -2056,6 +2056,8 @@ def main():
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
     mode.add_argument("--young-follow", type=Path)
+    mode.add_argument("--tame-wolf", choices=("survival", "creative"))
+    args.add_argument("--export-pets", type=Path)
     args.add_argument("--follow-lead", action="store_true", help="lead a calf away from the adult in an imported pen")
     mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young", "young-dairy", "cooldown", "resume"))
     args.add_argument("--shearing-world", type=Path)
@@ -2195,6 +2197,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.export_pets and (options.export_pets.exists() or not options.tame_wolf):
+        args.error("--export-pets requires --tame-wolf and a new destination")
     if options.follow_lead and not options.young_follow:
         args.error("--follow-lead requires --young-follow and its exported penned fixture")
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
@@ -2465,6 +2469,9 @@ def main():
                     elif options.young_follow:
                         from reference_following import observe
                         observe(port, player, options.follow_lead)
+                    elif options.tame_wolf:
+                        from reference_pets import wolf
+                        wolf(port, player, string, options.tame_wolf == "creative")
                     elif options.shear_mooshroom:
                         from reference_shearing import mooshroom
                         mooshroom(port, player, string, options.shear_mooshroom)
@@ -2637,6 +2644,8 @@ def main():
                 shutil.copytree(world / "world", options.export_breeding)
             if options.export_shearing:
                 shutil.copytree(world / "world", options.export_shearing)
+            if options.export_pets:
+                shutil.copytree(world / "world", options.export_pets)
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
             if options.export_boats:
