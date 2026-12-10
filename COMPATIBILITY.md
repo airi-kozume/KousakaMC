@@ -124,7 +124,7 @@ Reproduce a sheep trial with `python3 tests/reference_gameplay.py /path/to/serve
 
 ### Mooshroom shearing reference — implementation pending
 
-In separate original-server Survival and Creative trials, a player wounded a mooshroom once and used shears. Both observers saw the old entity disappear and a new ordinary cow appear, along with five individual red mushroom items. A late visitor saw only the cow. Unlike the sheep trial, the shears retained Damage 0 in both the inventory packets and stopped player records. The replacement cow retained Health 9 in the native save. Kousaka does not yet implement this transformation; young mooshrooms and genuine-client effects remain to be checked. [Reference probe](tests/reference_shearing.py) · [Packet observations and saved fields](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-breeding/mooshroom-native.json)
+In separate original-server Survival and Creative trials, a player wounded a mooshroom once and used shears. Both observers saw the old entity disappear and a new ordinary cow appear, along with five individual red mushroom items. A late visitor saw only the cow. Unlike the sheep trial, the shears retained Damage 0 in both the inventory packets and stopped player records. The replacement cow retained Health 9 in the native save. A separate original-server trial used shears on a naturally bred calf: both observers still saw the calf, no cow or mushrooms appeared, and the shears remained unworn. Kousaka does not yet implement this transformation; genuine-client effects remain to be checked. [Reference probe](tests/reference_shearing.py) · [Packet observations and saved fields](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-breeding/mooshroom-native.json)
 
 ## Reproduce the checks
 

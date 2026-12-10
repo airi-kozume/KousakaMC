@@ -2053,7 +2053,8 @@ def main():
     mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
-    mode.add_argument("--shear-mooshroom", choices=("survival", "creative"))
+    mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young"))
+    args.add_argument("--shearing-world", type=Path)
     args.add_argument("--export-shearing", type=Path)
     args.add_argument("--breed-creative", action="store_true")
     args.add_argument("--breed-feed-only", action="store_true")
@@ -2192,6 +2193,10 @@ def main():
     options = args.parse_args()
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
         args.error("--export-shearing requires a shearing trial and a new destination")
+    if options.shear_mooshroom == "young" and not options.shearing_world:
+        args.error("young mooshroom shearing requires an exported --shearing-world family")
+    if options.shearing_world and not options.shear_mooshroom:
+        args.error("--shearing-world requires a shearing trial")
     if options.breed_sheep and not all(0 <= c < 16 for c in options.breed_sheep):
         args.error("sheep colors must be between 0 and 15")
     if options.export_breeding and (options.export_breeding.exists() or
@@ -2222,6 +2227,8 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.shearing_world:
+            shutil.copytree(options.shearing_world, world / "world")
         if options.breed_import:
             shutil.copytree(options.breed_import, world / "world")
             stage_visitors(world / "world", (16, 4, 6), offsets=(.5, 1.5))
