@@ -2058,6 +2058,8 @@ def main():
     mode.add_argument("--young-follow", type=Path)
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
     args.add_argument("--export-pets", type=Path)
+    args.add_argument("--wolf-healing", action="store_true")
+    args.add_argument("--wolf-angry", action="store_true")
     args.add_argument("--follow-lead", action="store_true", help="lead a calf away from the adult in an imported pen")
     mode.add_argument("--shear-mooshroom", choices=("survival", "creative", "young", "young-dairy", "cooldown", "resume"))
     args.add_argument("--shearing-world", type=Path)
@@ -2199,6 +2201,10 @@ def main():
     options = args.parse_args()
     if options.export_pets and (options.export_pets.exists() or not options.tame_wolf):
         args.error("--export-pets requires --tame-wolf and a new destination")
+    if options.wolf_healing and not options.tame_wolf:
+        args.error("--wolf-healing requires --tame-wolf")
+    if options.wolf_angry and (options.tame_wolf != "survival" or options.wolf_healing):
+        args.error("--wolf-angry requires --tame-wolf survival and excludes healing")
     if options.follow_lead and not options.young_follow:
         args.error("--follow-lead requires --young-follow and its exported penned fixture")
     if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
@@ -2471,7 +2477,7 @@ def main():
                         observe(port, player, options.follow_lead)
                     elif options.tame_wolf:
                         from reference_pets import wolf
-                        wolf(port, player, string, options.tame_wolf == "creative")
+                        wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry)
                     elif options.shear_mooshroom:
                         from reference_shearing import mooshroom
                         mooshroom(port, player, string, options.shear_mooshroom)
