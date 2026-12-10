@@ -3,6 +3,7 @@ mod brain;
 mod combat;
 pub(super) mod dragon;
 mod ecology;
+mod fleece;
 mod lightning;
 mod loot;
 mod potion;
@@ -240,7 +241,7 @@ impl Mob {
         (
             self.fire,
             self.swelling,
-            if self.kind == 50 {
+            if matches!(self.kind, 50 | 91) {
                 self.variant
             } else {
                 self.flags
@@ -260,6 +261,9 @@ impl Mob {
         }
         if self.kind == 50 {
             p.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]);
+        }
+        if self.kind == 91 {
+            p.extend([16, self.variant]);
         }
         if self.kind == 95 {
             p.extend([16, self.flags]);
@@ -453,8 +457,8 @@ impl World {
                 .map(|(index, _, mob)| (*key, index, mob))
         })
     }
-    pub(crate) fn milk_livestock(
-        &self,
+    pub(crate) fn use_on_livestock(
+        &mut self,
         target: i32,
         pose: Pose,
         name: &str,
@@ -463,15 +467,18 @@ impl World {
     ) -> Result<bool> {
         let Some(held) = inv.slots[slot]
             .as_ref()
-            .filter(|s| matches!(s.id, 281 | 325))
+            .filter(|s| matches!(s.id, 281 | 325 | 351 | 359))
         else {
             return Ok(false);
         };
-        let Some((_, _, animal)) = self.locate_mob(target) else {
+        let Some((key, index, animal)) = self.locate_mob(target) else {
             return Ok(false);
         };
         if animal.health <= 0 || combat::distance(animal.pos, pose.pos) >= 6. {
             return Ok(false);
+        }
+        if animal.kind == 91 {
+            return self.change_fleece((key, index, animal), pose, name, inv, slot);
         }
         let mut next = inv.clone();
         match (animal.kind, held.id) {

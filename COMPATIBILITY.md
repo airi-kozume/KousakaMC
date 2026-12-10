@@ -92,6 +92,12 @@ In one original-server jump the spider’s feet rose from Y=4 to fixed-point hei
 
 A genuine 1.2.5 client watched a regular spider attack a second player from a fixed side view on the previous build, the updated build and the original server. The earlier recording shows a shallow rise and a second bob near landing. The updated recording shows a continuous rise and descent close to the original’s visible arc. The graphical KousakaMC runs used disposable Survival worlds and a local session provider. Cave-spider flight has wire coverage. Jump frequency, wall climbing and uneven ground remain open. [Side-by-side playback](/home/peridot/.local/state/kousaka-mc/qa/2026-12-02-spider-flight/jump-comparison.webp)
 
+## Sheep dye and shears
+
+On the original 1.2.5 server, using dye on an unshorn sheep changed the color seen by both players and spent one dye. Applying the same color twice spent only the first dye. Shearing an adult released individual pieces of matching wool and wore the shears by one point in both Survival and Creative. Reusing shears or dye on the shorn adult produced no further change. [Original Survival and Creative trials](tests/reference_fleece.py)
+
+Two Kousaka players tried to shear the same sheep at once. Both saw one shorn adult and the same one to three pieces of wool. One pair of shears took wear. The players also dyed a lamb, collected the wool and reopened the pen after a restart. The original server opened a copy of that save. Two observers recognized the shorn red adult and green lamb, and the lamb accepted a new dye but yielded no wool to shears. The wire trials cover ordinary shears and dye. Grazing, regrowth, breeding and a visual check with a genuine client remain open. [Multiplayer pen regression](src/interop_tests/fleece.rs) · [Reference save replay](tests/reference_fleece.py)
+
 ## Reproduce the checks
 
 Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.

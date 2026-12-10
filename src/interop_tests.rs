@@ -111,6 +111,7 @@ mod enchanted_tools;
 mod enchanting;
 mod encounters;
 mod experience;
+mod fleece;
 mod freight;
 mod items;
 mod lightning;

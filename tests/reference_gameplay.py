@@ -2048,6 +2048,9 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--brewing", action="store_true")
+    mode.add_argument("--fleece", choices=("survival","creative"))
+    mode.add_argument("--fleece-import", type=Path, metavar="WORLD",
+                      help="open a Kousaka shorn adult and dyed lamb on a disposable copy")
     mode.add_argument("--milk-cow", type=int, choices=(92,96))
     mode.add_argument("--potion-course", choices=("milk", "poison", "regen", "poison-strong", "regen-strong", "weakness", "strength", "cancel", "lava"))
     mode.add_argument("--drink", type=int)
@@ -2195,6 +2198,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.fleece_import:
+            shutil.copytree(options.fleece_import, world / "world")
+            stage_visitors(world / "world", (10,4,8), offsets=(.5,1.5))
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
         if options.winter_shore:
@@ -2394,6 +2400,12 @@ def main():
                     elif options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
+                    elif options.fleece:
+                        from reference_fleece import run
+                        run(port, player, string, options.fleece)
+                    elif options.fleece_import:
+                        from reference_fleece import resume
+                        resume(port, player)
                     elif options.milk_cow:
                         import reference_potions
                         reference_potions.milk_cow(port, player, string, options.milk_cow)

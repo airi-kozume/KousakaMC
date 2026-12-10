@@ -59,7 +59,7 @@ impl World {
         let mut effects = Effects::default();
         if !self.creative {
             if matches!(id, 290..=294) {
-                super::mining::wear_hoe(&mut inv.slots[slot]);
+                super::mining::wear_farming_tool(&mut inv.slots[slot]);
             } else if let Some(stack) = &mut inv.slots[slot] {
                 stack.count -= 1;
                 if stack.count == 0 {

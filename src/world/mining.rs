@@ -230,7 +230,7 @@ fn harvest_with(
     Ok(Some(Item::new(item as i16, 1, damage.into())))
 }
 
-pub(super) fn wear_hoe(slot: &mut Option<Item>) -> bool {
+pub(super) fn wear_farming_tool(slot: &mut Option<Item>) -> bool {
     wear(slot, 2, 1)
 }
 pub(super) fn wear_tool(slot: &mut Option<Item>, block: u16) -> bool {
