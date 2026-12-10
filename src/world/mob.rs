@@ -1,5 +1,6 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
 mod brain;
+mod breeding;
 mod combat;
 pub(super) mod dragon;
 mod ecology;
@@ -70,6 +71,7 @@ pub struct Mob {
     head_yaw: f32,
     pub tracked_motion: Option<[f64; 3]>,
     age: i32,
+    love: i32,
     saddle: bool,
     fire: bool,
     swelling: bool,
@@ -137,6 +139,7 @@ impl Mob {
                 .then(|| reaction::motion(tag)),
             pitch: rotation(1),
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
+            love: num("InLove").clamp(0, 600) as i32,
             fire: num("Fire") > 0,
             swelling: num("KousakaSwelling") != 0,
             aggro: num("Anger") > 0 || num("Angry") != 0,
@@ -475,7 +478,7 @@ impl World {
     ) -> Result<bool> {
         let Some(held) = inv.slots[slot]
             .as_ref()
-            .filter(|s| matches!(s.id, 281 | 325 | 351 | 359))
+            .filter(|s| matches!(s.id, 281 | 296 | 325 | 351 | 359))
         else {
             return Ok(false);
         };
@@ -484,6 +487,9 @@ impl World {
         };
         if animal.health <= 0 || combat::distance(animal.pos, pose.pos) >= 6. {
             return Ok(false);
+        }
+        if held.id == 296 {
+            return self.feed_animal((key, index, animal), pose, name, inv, slot);
         }
         if animal.kind == 91 {
             return self.change_fleece((key, index, animal), pose, name, inv, slot);
@@ -588,6 +594,10 @@ impl World {
         };
         if attacker.is_some() && tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
             return Ok(None);
+        }
+        if matches!(mob.kind, 90..=93 | 96) {
+            tag.insert("InLove".into(), Value::Int(0));
+            self.mating_since.remove(&mob.id);
         }
         if attacker.is_some() && mob.kind != 63 {
             tag.insert("KousakaPlayerHitTicks".into(), Value::Short(100));
@@ -799,6 +809,15 @@ impl World {
                 let age = i64::from(mob.age);
                 mob.age = (age - age.signum() * dt.min(age.abs())) as i32;
                 t.insert("Age".into(), Value::Int(mob.age));
+                changed = true;
+            }
+            if mob.love > 0 && matches!(mob.kind, 90..=93 | 96) {
+                mob.love = if mob.age == 0 {
+                    (i64::from(mob.love) - dt).max(0) as i32
+                } else {
+                    0
+                };
+                t.insert("InLove".into(), Value::Int(mob.love));
                 changed = true;
             }
             if !mob.effects.is_empty() {
@@ -1018,6 +1037,7 @@ impl World {
                 out.packets.push(packet);
             }
         }
+        self.breed_livestock(players, clock)?;
         Ok(out)
     }
     pub(crate) fn push_mobs(&mut self, contacts: &[super::piston::PistonContact]) -> Result<()> {

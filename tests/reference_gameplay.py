@@ -2052,8 +2052,10 @@ def main():
     mode.add_argument("--fleece", choices=("survival","creative"))
     mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
+    mode.add_argument("--breed-import", type=Path)
     args.add_argument("--breed-creative", action="store_true")
     args.add_argument("--breed-feed-only", action="store_true")
+    args.add_argument("--breed-interrupt", choices=("hurt", "expire"))
     args.add_argument("--export-breeding", type=Path)
     args.add_argument("--maturation-grazing", action="store_true")
     mode.add_argument("--maturation-world", type=Path)
@@ -2189,7 +2191,7 @@ def main():
     if options.breed_sheep and not all(0 <= c < 16 for c in options.breed_sheep):
         args.error("sheep colors must be between 0 and 15")
     if options.export_breeding and (options.export_breeding.exists() or
-                                   not (options.breed_sheep or options.breed_herd)):
+                                   not (options.breed_sheep or options.breed_herd or options.breed_import)):
         args.error("--export-breeding requires a breeding trial and a new destination")
     if options.boats in ("speed", "impact-speeds") and not options.boat_world:
         args.error("the measured boat course requires its exported --boat-world fixture")
@@ -2216,6 +2218,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.breed_import:
+            shutil.copytree(options.breed_import, world / "world")
+            stage_visitors(world / "world", (16, 4, 6), offsets=(.5, 1.5))
         if options.maturation_world:
             shutil.copytree(options.maturation_world, world / "world")
             stage_visitors(world / "world", (10,4,8), offsets=(.5,1.5))
@@ -2431,7 +2436,10 @@ def main():
                         from reference_breeding import observe
                         observe(port, player, string, options.breed_sheep or (0, 0),
                                 options.breed_creative, options.breed_herd or 91,
-                                options.breed_feed_only)
+                                options.breed_feed_only, options.breed_interrupt)
+                    elif options.breed_import:
+                        from reference_breeding import resume
+                        resume(port, player, string)
                     elif options.maturation_world:
                         from reference_maturation import observe
                         observe(port, player, options.maturation_grazing)

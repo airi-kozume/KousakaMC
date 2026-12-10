@@ -266,7 +266,10 @@ impl World {
                 reach = 4.;
             }
             90..=93 | 96 => {
-                target = nearest(10., &|p| p.held == 296).map(|p| (p.id, p.pos));
+                target = m
+                    .mate(mobs)
+                    .map(|mate| (mate.id, mate.pos))
+                    .or_else(|| nearest(10., &|p| p.held == 296).map(|p| (p.id, p.pos)));
                 stop = 1.75;
                 speed = 0.06;
             }

@@ -99,6 +99,7 @@ mod archery;
 mod armor;
 mod armor_enchantments;
 mod boats;
+mod breeding;
 mod brewing;
 mod cold_harvest;
 mod courtyard;

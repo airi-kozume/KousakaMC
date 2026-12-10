@@ -1502,7 +1502,7 @@ async fn play_loop(
             Action::UseEntity(target) if window.is_none() => {
                 if inventory.slots[selected]
                     .as_ref()
-                    .is_some_and(|s| matches!(s.id, 281 | 325 | 351 | 359))
+                    .is_some_and(|s| matches!(s.id, 281 | 296 | 325 | 351 | 359))
                 {
                     let world = game.world.clone();
                     let key = name.to_ascii_lowercase();

@@ -5,7 +5,37 @@ import struct
 import time
 
 
-def observe(port, actor, string, colors, creative=False, kind=91, feed_only=False):
+def resume(port, actor, string):
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        for peer in (actor, watcher):
+            peer.wait(lambda: len([m for m in peer.mobs.values() if m[0] == 91]) >= 2)
+            peer.pump(.2)
+        sheep = {eid: m for eid, m in actor.mobs.items() if m[0] == 91}
+        if len(sheep) == 2:
+            target = next(eid for eid, m in sheep.items() if m[2][16][0] == 14)
+            actor.select(296, count=5)
+            actor.send(bytes([3]) + string("/gamemode QA 0"))
+            actor.wait(lambda: actor.mode == 0)
+            x, y, z = actor.mobs[target][1]
+            actor.move(x/32, y/32, z/32-1.5)
+            actor.send(bytes([7]) + struct.pack(">iiB", actor.entity, target, 0))
+            actor.send(bytes([16]) + struct.pack(">h", 1))
+        def grown_family(peer):
+            return [m for m in peer.mobs.values() if m[0] == 91 and m[2][12][0] < 0]
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda p: p.wait(lambda: grown_family(p), seconds=15), [actor, watcher]))
+        for peer in (actor, watcher):
+            peer.pump(.2)
+            family = [m for m in peer.mobs.values() if m[0] == 91]
+            assert len(family) == 3 and len(grown_family(peer)) == 1
+            assert all(m[2][12][0] != 0 for m in family)
+            assert grown_family(peer)[0][2][16][0] in (11, 14)
+        if len(sheep) == 2:
+            assert actor.slots[0, 36] == (296, 4, 0)
+        print("Both original observers resumed the native family; initial sheep", len(sheep), flush=True)
+
+
+def observe(port, actor, string, colors, creative=False, kind=91, feed_only=False, interrupt=None):
     assert all(0 <= c < 16 for c in colors)
     with closing(type(actor)(port, "Watcher")) as watcher:
         for peer in (actor, watcher):
@@ -41,14 +71,23 @@ def observe(port, actor, string, colors, creative=False, kind=91, feed_only=Fals
             actor.send(bytes([3]) + string("/gamemode QA 0"))
             actor.wait(lambda: actor.mode == 0)
         began = time.monotonic()
-        for eid in [parents[0]] * 2 if feed_only else parents:
+        for eid in [parents[0]] * 2 if feed_only or interrupt else parents:
             interact(eid)
             actor.pump(.15)
         actor.send(bytes([16]) + struct.pack(">h", 1))
-        if feed_only:
+        if feed_only or interrupt:
             expected = 5 if creative else 3
             actor.wait(lambda: actor.slots.get((0, 36)) == (296, expected, 0))
             print("Fed the same adult twice; wheat remaining", actor.slots[0, 36], flush=True)
+            if interrupt == "hurt":
+                actor.send(bytes([7]) + struct.pack(">iiB", actor.entity, parents[0], 1))
+                for peer in (actor, watcher):
+                    peer.wait(lambda: peer.status.get(parents[0]) == 2)
+                print("Both observers saw the fed adult take a hit", flush=True)
+            elif interrupt == "expire":
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(lambda peer: peer.pump(31), [actor, watcher]))
+                print("Both observers waited 31 seconds without feeding its neighbor", flush=True)
             return
 
         def offspring(peer):
