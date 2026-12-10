@@ -1,5 +1,11 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 10, lambs grow up
+
+Build `3dfb0dc` advances native animal ages toward adulthood or the end of their breeding cooldown. Sheep grazing also adds 1,200 ticks of growth, capped at adulthood. Two original-server observers measured both age directions and the grazing bonus. Two network scenarios cover a lamb maturing after restart and a grazing lamb reaching adulthood while its neighbor on stone remains young. Both players can shear the newly grown sheep. Breeding and inherited colors remain unfinished; genuine-client visual acceptance of maturation remains open. [Growth evidence](COMPATIBILITY.md#growing-lambs)
+
+All 271 tests passed on Linux release and native Windows release, Clippy passed, and eight seeded multiplayer construction scenarios passed. All three Ely.by services stopped empty, their world backups matched byte for byte, and the qualified binary is now running on each. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.65:25567**; both routes rejected an unjoined Ely.by session. The LAN-address check originated on Windows, without a second physical LAN client. The existing worlds and house are preserved. [Stopped backups](/home/peridot/kousaka-backups/maturation-20261210-064208-1ap978du) · [Release and reference logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-maturation)
+
 ## December 10, grazing and a second fleece
 
 Build `5debdea` lets sheep eat grass blocks or tall grass and regrow their existing fleece color. The eaten block and regrown fleece are saved together. Two Survival players sheared a cyan sheep, watched its grazing animation and block effects, restarted, and harvested a second fleece. A separate trial removed the pasture during chewing and confirmed that the sheep stayed shorn after restart. The original-server players observed both food types and the interrupted meal. [Grazing compatibility](COMPATIBILITY.md#grazing-and-fleece-regrowth) · [Original interruption](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-fleece/original-food-removed.log)
