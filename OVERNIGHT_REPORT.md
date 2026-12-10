@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 10, how fast a boat reaches the bank
+
+Build `eb3abdd` restores historical acceleration under ordinary player steering. A timed 24.75-block pond crossing with the forward input measured on a genuine client took 7.95 seconds on the original and 7.93 on Kousaka. The previous live build reached the wall more slowly and stopped intact. A genuine 1.2.5 client also boarded and crashed on each server. An independent shore observer recorded three planks and two sticks at X 40.25 in both trials. A seven-boat wall test confirmed that a 0.200-block-per-tick approach survives and a 0.201 approach breaks. For a live check, give the boat room to accelerate on open water and then steer straight into a solid bank. [Boat measurements](COMPATIBILITY.md#boats) · [Gameplay traces and graphical trial](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed)
+
+This release also includes sheep dye and shears from `99f1ff6`. Two players raced to shear one sheep, collected its colored wool and returned to the same pen after restart. The original server reopened Kousaka’s shorn adult and dyed lamb. Grazing and fleece regrowth are still under development. [Sheep evidence](COMPATIBILITY.md#sheep-dye-and-shears)
+
+All 266 tests passed on Linux debug, Linux release and native Windows release. Eight seeded multiplayer house and courtyard scenarios passed. All three Ely.by services were empty when stopped, and each save matched its backup before deployment. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.65:25567**. An unjoined session received the expected Ely.by rejection on both routes. The LAN check originated on the Windows host. [Stopped world backups](/home/peridot/kousaka-backups/boat-speed-20261210-062239-0my75w_s) · [Course comparison](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed/course-summary.json)
+
 ## December 10, boat steering and local moderation
 
 Generated Survival is running build `d903dc1`. Boat movement and heading now travel together, and operators can manage local bans, operator status and whitelist membership during play. The original-server trials covered boat turns and admission changes, including a banned player reconnecting with different capitalization. The boat regression checked the rider, a shore observer and a late arrival. For a genuine-client check, board a boat, steer through a right-angle turn and watch the hull from third person. [Boat comparison](COMPATIBILITY.md#boats) · [Moderation trials](tests/reference_admin.py)
