@@ -110,6 +110,14 @@ On the original server two observers tracked a lamb’s negative Age increasing 
 
 Two multiplayer scenarios cover restarting while a lamb is young, observing adulthood on both clients, and harvesting wool only after maturity. In a second pen, the grazing lamb matures while a lamb on stone stays young. Both ages survive restart. Age handling also applies to the existing native ageable animal and villager records, although reference and focused gameplay coverage here is for sheep. Births, inherited colors and a genuine-client visual check of maturation remain open. [Network growth scenarios](src/interop_tests/fleece.rs)
 
+### Breeding reference observations — implementation pending
+
+Two original-server players fed pairs of pigs, sheep, cows, chickens and mooshrooms with wheat. In these nearby-pair trials, offspring appeared about 3.2 seconds after the first feeding. Both observers and a late visitor saw the same young animal and parents on cooldown. Newborn metadata began at Age −24,000; parents switched to approximately 6,000 and counted down. The saved sheep records retained these ages and InLove 0. No experience orbs or entity-status events were observed during these trials. This does not establish the full historical particle behavior. [Reusable reference probe](tests/reference_breeding.py) · [Recorded trials and exported worlds](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-maturation)
+
+Survival consumed one wheat per parent; Creative consumed none. Feeding the young or cooldown parents consumed no additional wheat. Feeding one ready adult twice consumed two wheat, and its stopped native record contained InLove 597 while the unfed neighbor had InLove 0. Separate white/red sheep pairs produced a white lamb and a red lamb. Blue/red pairs produced blue lambs. These samples support parental color inheritance; exact selection probabilities remain unmeasured. No mixed color appeared in this sample.
+
+Reproduce a sheep trial with `python3 tests/reference_gameplay.py /path/to/server.jar --breed-sheep 0 14`; use `--breed-herd 90`, `92`, `93` or `96` for the other livestock. `--breed-creative`, `--breed-feed-only` and `--export-breeding /new/disposable/world` select the additional checks. All trials use private temporary worlds. Kousaka breeding, mating navigation, interrupted courtship, native InLove resumption and genuine-client acceptance remain unfinished.
+
 ## Reproduce the checks
 
 Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.

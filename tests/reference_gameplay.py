@@ -2050,6 +2050,11 @@ def main():
     mode.add_argument("--brewing", action="store_true")
     mode.add_argument("--graze", choices=("ground","tall","interrupt"))
     mode.add_argument("--fleece", choices=("survival","creative"))
+    mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
+    mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
+    args.add_argument("--breed-creative", action="store_true")
+    args.add_argument("--breed-feed-only", action="store_true")
+    args.add_argument("--export-breeding", type=Path)
     args.add_argument("--maturation-grazing", action="store_true")
     mode.add_argument("--maturation-world", type=Path)
     mode.add_argument("--fleece-import", type=Path, metavar="WORLD",
@@ -2181,6 +2186,11 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.breed_sheep and not all(0 <= c < 16 for c in options.breed_sheep):
+        args.error("sheep colors must be between 0 and 15")
+    if options.export_breeding and (options.export_breeding.exists() or
+                                   not (options.breed_sheep or options.breed_herd)):
+        args.error("--export-breeding requires a breeding trial and a new destination")
     if options.boats in ("speed", "impact-speeds") and not options.boat_world:
         args.error("the measured boat course requires its exported --boat-world fixture")
     if options.boats == "speed" and not 0 < options.boat_input <= 1:
@@ -2417,6 +2427,11 @@ def main():
                     elif options.fleece:
                         from reference_fleece import run
                         run(port, player, string, options.fleece)
+                    elif options.breed_sheep or options.breed_herd:
+                        from reference_breeding import observe
+                        observe(port, player, string, options.breed_sheep or (0, 0),
+                                options.breed_creative, options.breed_herd or 91,
+                                options.breed_feed_only)
                     elif options.maturation_world:
                         from reference_maturation import observe
                         observe(port, player, options.maturation_grazing)
@@ -2582,6 +2597,8 @@ def main():
                         proc.wait()
             if options.export_weather:
                 shutil.copytree(world / "world", options.export_weather)
+            if options.export_breeding:
+                shutil.copytree(world / "world", options.export_breeding)
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
             if options.export_boats:
