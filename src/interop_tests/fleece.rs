@@ -290,7 +290,10 @@ async fn a_lamb_grows_up_after_restart_and_both_shepherds_can_harvest_its_fleece
         encounters::seed_entities(dir.path(), vec![sheep([12.5, 4., 8.5], -100, 13)])?;
         {
             let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
-            world.fixture_blocks(&[(environment::p(12, 3, 8), 1, 0)])?;
+            let floor = (5..=20)
+                .flat_map(|x| (1..=16).map(move |z| (environment::p(x, 3, z), 1, 0)))
+                .collect::<Vec<_>>();
+            world.fixture_blocks(&floor)?;
             for (name, z) in [("dyer", 6.), ("weaver", 11.)] {
                 supplies(&world, name, [10.5, 4., z], &[(359, 1, 0)])?;
             }
@@ -315,6 +318,9 @@ async fn a_lamb_grows_up_after_restart_and_both_shepherds_can_harvest_its_fleece
         for peer in [&mut a, &mut b] {
             peer.field(grown.id, 12, 0).await?;
         }
+        let pos = a.movement[&grown.id].map(|n| f64::from(n) / 32.);
+        eprintln!("Shepherd at {:?} follows grown sheep at {pos:?}", a.pos);
+        a.travel([pos[0] - 1.5, pos[1], pos[2]], false).await?;
         a.use_entity(grown.id).await?;
         for peer in [&mut a, &mut b] {
             peer.field(grown.id, 16, 29).await?;
