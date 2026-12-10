@@ -536,7 +536,17 @@ async fn survival_lava_burns_after_exit_and_water_extinguishes_after_a_restart()
         {
             let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
             w.fixture_blocks(&[(p(10, 3, 8), 11, 0), (p(6, 3, 8), 9, 0)])?;
-            supplies(&w, "diver", [8.5, 4., 8.5], &[])?;
+            let mut diver = PlayerState::empty();
+            // Keep natural healing from masking a burn tick during the restart and swim.
+            diver.life.food = 17;
+            w.save_player(
+                "diver",
+                &Pose {
+                    pos: [8.5, 4., 8.5],
+                    look: [0.; 2],
+                },
+                &diver,
+            )?;
         }
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Diver").await?;
