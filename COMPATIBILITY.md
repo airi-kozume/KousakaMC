@@ -559,6 +559,8 @@ A stock 1.2.5 client holding forward on the original pond sent mounted horizonta
 
 In a second trial, seven boats coasted into a two-block-high stone wall. On both servers the boats starting at 0.10, 0.19, 0.199 and 0.200 blocks per tick survived. Those at 0.201, 0.21 and 0.40 broke and yielded a total of nine planks and six sticks. Two network players independently observed the salvage. The ridden pond regression also checks ejection, a late arrival and the absence of the wreck after restart. [Multiplayer impact regressions](src/interop_tests/boats.rs)
 
+The ridden regression keeps steering until the wall impact. It records displacement after 40 input packets without treating wall-clock timing under concurrent tests as a physics threshold. The former half-strength acceleration cannot reach breaking speed with this input, so the required wreck still detects that regression. The dedicated original-server course above supplies the timing comparison.
+
 The unmodified graphical client boarded an east-facing boat on separate copies of the pond and held forward. A shore observer saw the hull break at the bank and recorded three planks and two sticks on each server. The corrected Kousaka graphical trial ran on a disposable world with its own session provider. [Kousaka sailing](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed/gui/fixed-sailing.png) · [Original client trial](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed/gui/aligned-client.log) · [Corrected client trial](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed/gui/genuine-fixed.log)
 
 ## Original-server sprint and falling strike measurements
