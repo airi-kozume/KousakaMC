@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 10, grazing and a second fleece
+
+Build `5debdea` lets sheep eat grass blocks or tall grass and regrow their existing fleece color. The eaten block and regrown fleece are saved together. Two Survival players sheared a cyan sheep, watched its grazing animation and block effects, restarted, and harvested a second fleece. A separate trial removed the pasture during chewing and confirmed that the sheep stayed shorn after restart. The original-server players observed both food types and the interrupted meal. [Grazing compatibility](COMPATIBILITY.md#grazing-and-fleece-regrowth) · [Original interruption](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-fleece/original-food-removed.log)
+
+Lamb maturation, the growth benefit from eating, breeding and inherited fleece colors remain unfinished. The grazing selection rates still need a statistical reference comparison. A genuine-client visual check of sheep grazing remains open. To check it, shear a sheep on a grassy pasture and watch for the head-lowering animation, a patch of dirt and regrown wool of the same color.
+
+The complete Linux release and native Windows release suites each passed 269 tests. Eight seeded multiplayer construction scenarios passed. The three services stopped empty and their saves matched the backups before deployment. Windows reached Ely.by verification on **127.0.0.1:25567** and **192.168.68.65:25567**. The LAN check ran on the Windows host. [World backups](/home/peridot/kousaka-backups/sheep-pasture-20261210-063159-x_sd863s) · [Release checks](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-fleece)
+
 ## December 10, how fast a boat reaches the bank
 
 Build `eb3abdd` restores historical acceleration under ordinary player steering. A timed 24.75-block pond crossing with the forward input measured on a genuine client took 7.95 seconds on the original and 7.93 on Kousaka. The previous live build reached the wall more slowly and stopped intact. A genuine 1.2.5 client also boarded and crashed on each server. An independent shore observer recorded three planks and two sticks at X 40.25 in both trials. A seven-boat wall test confirmed that a 0.200-block-per-tick approach survives and a 0.201 approach breaks. For a live check, give the boat room to accelerate on open water and then steer straight into a solid bank. [Boat measurements](COMPATIBILITY.md#boats) · [Gameplay traces and graphical trial](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-boat-speed)
