@@ -2053,6 +2053,8 @@ def main():
     mode.add_argument("--breed-sheep", nargs=2, type=int, metavar=("COLOR", "COLOR"))
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
+    mode.add_argument("--shear-mooshroom", choices=("survival", "creative"))
+    args.add_argument("--export-shearing", type=Path)
     args.add_argument("--breed-creative", action="store_true")
     args.add_argument("--breed-feed-only", action="store_true")
     args.add_argument("--breed-interrupt", choices=("hurt", "expire"))
@@ -2188,6 +2190,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.export_shearing and (options.export_shearing.exists() or not options.shear_mooshroom):
+        args.error("--export-shearing requires a shearing trial and a new destination")
     if options.breed_sheep and not all(0 <= c < 16 for c in options.breed_sheep):
         args.error("sheep colors must be between 0 and 15")
     if options.export_breeding and (options.export_breeding.exists() or
@@ -2440,6 +2444,9 @@ def main():
                     elif options.breed_import:
                         from reference_breeding import resume
                         resume(port, player, string)
+                    elif options.shear_mooshroom:
+                        from reference_shearing import mooshroom
+                        mooshroom(port, player, string, options.shear_mooshroom)
                     elif options.maturation_world:
                         from reference_maturation import observe
                         observe(port, player, options.maturation_grazing)
@@ -2607,6 +2614,8 @@ def main():
                 shutil.copytree(world / "world", options.export_weather)
             if options.export_breeding:
                 shutil.copytree(world / "world", options.export_breeding)
+            if options.export_shearing:
+                shutil.copytree(world / "world", options.export_shearing)
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
             if options.export_boats:

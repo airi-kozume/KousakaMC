@@ -122,6 +122,10 @@ Eight network scenarios cover all five livestock species, Creative consumption, 
 
 Reproduce a sheep trial with `python3 tests/reference_gameplay.py /path/to/server.jar --breed-sheep 0 14`; use `--breed-herd 90`, `92`, `93` or `96` for the other livestock. `--breed-creative`, `--breed-feed-only`, `--breed-interrupt hurt` or `expire`, and `--export-breeding /new/disposable/world` select additional checks. `--breed-import /path/to/copied/ranch` resumes the exported Kousaka fixture. All trials use private temporary worlds.
 
+### Mooshroom shearing reference — implementation pending
+
+In separate original-server Survival and Creative trials, a player wounded a mooshroom once and used shears. Both observers saw the old entity disappear and a new ordinary cow appear, along with five individual red mushroom items. A late visitor saw only the cow. Unlike the sheep trial, the shears retained Damage 0 in both the inventory packets and stopped player records. The replacement cow retained Health 9 in the native save. Kousaka does not yet implement this transformation; young mooshrooms and genuine-client effects remain to be checked. [Reference probe](tests/reference_shearing.py) · [Packet observations and saved fields](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-breeding/mooshroom-native.json)
+
 ## Reproduce the checks
 
 Run `cargo test --locked` on the target platform. The socket peers use temporary worlds and a test-only verifier. The production configuration always uses Ely.by. For the live check, launch the server per the README, refresh the multiplayer menu, connect with the Ely.by-configured client, select a block in Creative, build, disconnect, restart and rejoin. Use two independently signed-in clients for visual player synchronization checks.
