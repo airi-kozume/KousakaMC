@@ -229,6 +229,9 @@ async fn a_thrown_diamond_holds_a_wooden_plate_and_pigs_operate_stone() -> Resul
             peer.expect_change(p, 70, 1).await?;
             peer.expect_change(door, 71, 5).await?;
         }
+        // A closer empty-handed keeper would prevent the farmer's wheat lure.
+        a.travel([x as f64 - 5.5, 4., z as f64 + 6.5], false)
+            .await?;
         b.select(296, 0).await?;
         b.travel([x as f64 + 3.5, 4., z as f64 - 5.5], false)
             .await?;

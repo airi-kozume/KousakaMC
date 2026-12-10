@@ -951,6 +951,8 @@ async fn three_viewers_track_a_pig_across_a_chunk_edge_and_resume_at_its_saved_p
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Breeder").await?;
         let mut b = Peer::join(game.addr, "Spotter").await?;
+        // Leave the wheat holder as the nearest player throughout the crossing.
+        b.travel([14.5, 4., 20.5], false).await?;
         a.travel([14.5, 4., 8.5], false).await?;
         a.select(383, 90).await?;
         a.use_face(15, 3, 8, 1).await?;
@@ -966,6 +968,7 @@ async fn three_viewers_track_a_pig_across_a_chunk_edge_and_resume_at_its_saved_p
         let later = c.mob().await?;
         assert_eq!(later.id, pig.id);
         assert!(later.pos[0] < pig.pos[0] - 32);
+        c.travel([14.5, 4., 22.5], false).await?;
         a.travel([19.5, 4., 8.5], false).await?;
         tokio::try_join!(
             walk_samples(&mut a, pig.id, 0, 1),

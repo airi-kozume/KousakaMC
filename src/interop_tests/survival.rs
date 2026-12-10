@@ -190,6 +190,8 @@ async fn pig_follows_wheat_over_a_chunk_boundary_then_survives_one_sword_hit() -
             std::collections::HashMap::from([(0, 0), (1, 300), (8, 0), (12, 0), (16, 0)])
         );
         assert_eq!((observed.id, observed.pos), (pig.id, pig.pos));
+        // The nearest player must hold wheat; observe from beyond the farmer.
+        a.travel([14.5, 4., 13.5], false).await?;
         b.select(296, 0).await?;
         for peer in [&mut a, &mut b] {
             // Stop at wheat across the seam so both restart snapshots have a stationary baseline.
