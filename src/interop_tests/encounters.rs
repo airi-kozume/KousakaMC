@@ -142,6 +142,11 @@ async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> 
             p.expect_change([x, 3, z], 0, 0).await?;
             p.fence().await?;
         }
+        // Terrain broadcast and a chat fence can precede the victim's queued damage.
+        // Wait for the health update itself, then check the independent death observer.
+        while a.vitals.is_none_or(|v| v.0 != 0) {
+            a.health().await?;
+        }
         assert_eq!(a.vitals.unwrap().0, 0);
         b.status(a.entity, 3).await?;
         game.stop().await?;
