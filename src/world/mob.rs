@@ -694,6 +694,8 @@ impl World {
         if players.is_empty() {
             return Ok(out);
         }
+        self.grazing_since
+            .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
         let mut strikes = Vec::new();
@@ -835,6 +837,19 @@ impl World {
                 clock,
                 if reacting { 0 } else { ticks },
             );
+            if mob.kind == 91 {
+                if reacting
+                    || decision.watch.is_some()
+                    || t.contains_key("KousakaPanic")
+                    || in_water
+                    || flame
+                {
+                    self.grazing_since.remove(&mob.id);
+                } else if self.graze(&mob, &mut t, index, (clock, ticks), &mut out)? {
+                    decision.pos = mob.pos;
+                    decision.yaw = mob.yaw;
+                }
+            }
             if !t.contains_key("KousakaPanic")
                 && let Some((id, _)) = decision.watch
             {

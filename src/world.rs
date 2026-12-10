@@ -314,6 +314,8 @@ impl BlockPos {
 pub struct World {
     pub(crate) weather: weather::Weather,
     pub(crate) equipment_loot_rng: random::Draw,
+    pub(crate) pasture_rng: random::Draw,
+    grazing_since: HashMap<i32, i64>,
     columns: HashMap<Coord, Chunk>,
     ground: HashMap<Coord, Vec<GroundItem>>,
     next_drop_id: i32,
@@ -504,6 +506,8 @@ impl World {
         let mut world = Self {
             weather: weather::Weather::load(data)?,
             equipment_loot_rng: random::Draw(random::seed()?),
+            pasture_rng: random::Draw(random::seed()?),
+            grazing_since: HashMap::new(),
             columns: HashMap::new(),
             ground: HashMap::new(),
             next_drop_id: -2,

@@ -61,6 +61,11 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn seed_pasture(&self, seed: u64) {
+        self.game.seed_pasture(seed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_equipment_loot(&self, seed: u64) {
         self.game.seed_equipment_loot(seed);
     }

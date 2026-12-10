@@ -2048,6 +2048,7 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--brewing", action="store_true")
+    mode.add_argument("--graze", choices=("ground","tall","interrupt"))
     mode.add_argument("--fleece", choices=("survival","creative"))
     mode.add_argument("--fleece-import", type=Path, metavar="WORLD",
                       help="open a Kousaka shorn adult and dyed lamb on a disposable copy")
@@ -2405,6 +2406,9 @@ def main():
                     elif options.nether:
                         import reference_nether
                         reference_nether.portal(port,player,string,options.nether,options.cage)
+                    elif options.graze:
+                        from reference_grazing import observe
+                        observe(port, player, string, options.graze)
                     elif options.fleece:
                         from reference_fleece import run
                         run(port, player, string, options.fleece)

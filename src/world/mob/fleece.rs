@@ -1,6 +1,9 @@
 //! Fleece color and shearing are stored with the sheep and the acting player's inventory.
-use super::{Coord, Item, Mob, PlayerState, Pose, Value, World};
-use crate::world::{mining, random};
+use super::{BlockPos, Coord, Item, Mob, MobEvents, PlayerState, Pose, Tags, Value, World};
+use crate::world::{
+    interaction::{Change, Effects},
+    mining, random,
+};
 use anyhow::Result;
 
 impl World {
@@ -56,6 +59,70 @@ impl World {
             self.register_drop(key, i, pos, wool, 10, motion);
         }
         *inventory = next;
+        Ok(true)
+    }
+}
+
+impl World {
+    fn pasture(&self, sheep: &Mob) -> Option<Change> {
+        let [x, y, z] = sheep.pos;
+        if !(0.0..256.0).contains(&y) {
+            return None;
+        }
+        let feet = BlockPos {
+            x: x.floor() as i32,
+            y: y.floor() as u8,
+            z: z.floor() as i32,
+        };
+        if self.block(feet) == (31, 1) {
+            return Some(Change::new(feet, 0, 0));
+        }
+        let floor = feet.adjacent(0)?;
+        (self.block(floor).0 == 2).then_some(Change::new(floor, 3, 0))
+    }
+
+    pub(super) fn graze(
+        &mut self,
+        sheep: &Mob,
+        tag: &mut Tags,
+        index: usize,
+        (clock, ticks): (i64, u32),
+        out: &mut MobEvents,
+    ) -> Result<bool> {
+        if let Some(&start) = self.grazing_since.get(&sheep.id) {
+            let elapsed = clock - start;
+            if elapsed >= 36
+                && elapsed - i64::from(ticks) < 36
+                && let Some(bite) = self.pasture(sheep)
+            {
+                tag.insert("Sheared".into(), Value::Byte(0));
+                let key = bite.pos.column();
+                let effect = crate::protocol::world_effect(
+                    bite.pos,
+                    2001,
+                    if bite.id == 0 { 31 + (1 << 12) } else { 2 },
+                );
+                let mut effects = Effects::default();
+                effects.replace_entity = Some((key, index, tag.clone()));
+                let updates = self.commit_blocks(&[bite], effects)?;
+                out.packets.push((key, effect));
+                out.packets.extend(updates.changes);
+                out.records.extend(updates.records);
+            }
+            return Ok(elapsed < 40);
+        }
+        if ticks == 0 || self.pasture(sheep).is_none() {
+            return Ok(false);
+        }
+        let chance = if sheep.age < 0 { 50 } else { 1000 };
+        if !(0..ticks).any(|_| self.pasture_rng.next(chance) == 0) {
+            return Ok(false);
+        }
+        self.grazing_since.insert(sheep.id, clock);
+        let mut status = vec![0x26];
+        status.extend(sheep.id.to_be_bytes());
+        status.push(10);
+        out.packets.push((super::combat::column(sheep.pos), status));
         Ok(true)
     }
 }

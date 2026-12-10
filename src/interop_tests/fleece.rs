@@ -155,3 +155,130 @@ async fn two_survival_shepherds_share_one_fleece_and_reopen_the_pen() -> Result<
 async fn creative_shepherds_also_spend_dye_and_wear_one_pair_of_shears() -> Result<()> {
     timeout(Duration::from_secs(15), fleece(Mode::Creative)).await?
 }
+
+async fn pasture(tall: bool, interrupt: bool) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    let (x, z) = (12, 8);
+    let base = [x, 3, z];
+    let tuft = [x, 4, z];
+    encounters::seed_entities(dir, vec![sheep([12.5, 4., 8.5], 0, 9)])?;
+    {
+        let mut world = World::open(dir)?;
+        let mut pen = vec![(environment::p(x, 3, z), 2, 0)];
+        if tall {
+            pen.push((environment::p(x, 4, z), 31, 1));
+        }
+        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+            for y in 3..=5 {
+                pen.push((environment::p(x + dx, y, z + dz), 1, 0));
+            }
+        }
+        world.fixture_blocks(&pen)?;
+        supplies(&world, "dyer", [10.5, 4., 8.5], &[(359, 1, 0)])?;
+        supplies(&world, "weaver", [14.5, 4., 8.5], &[])?;
+    }
+    let mode = if interrupt {
+        Mode::Creative
+    } else {
+        Mode::Survival
+    };
+    let g = Running::configured(dir, &[], Some(mode)).await?;
+    // These seeds postpone grazing until both players shear, then select the next eligible tick.
+    g.state.upgrade().unwrap().seed_pasture(0);
+    let mut a = Peer::join(g.addr, "Dyer").await?;
+    let mut b = Peer::join(g.addr, "Weaver").await?;
+    let id = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, id);
+    held(&mut a, 0, 359, 0).await?;
+    a.use_entity(id).await?;
+    for peer in [&mut a, &mut b] {
+        peer.field(id, 16, 25).await?;
+    }
+    g.state.upgrade().unwrap().seed_pasture(29);
+    for peer in [&mut a, &mut b] {
+        peer.status(id, 10).await?;
+    }
+    if interrupt {
+        a.dig(x, 3, z).await?;
+        b.expect_change(base, 0, 0).await?;
+        tokio::time::sleep(Duration::from_millis(2400)).await;
+    } else {
+        for peer in [&mut a, &mut b] {
+            if tall {
+                peer.expect_change(tuft, 0, 0).await?;
+            } else {
+                peer.expect_change(base, 3, 0).await?;
+            }
+            peer.world_effect(
+                2001,
+                if tall { 4127 } else { 2 },
+                Some(if tall { tuft } else { base }),
+            )
+            .await?;
+            peer.field(id, 16, 9).await?;
+        }
+    }
+    g.stop().await?;
+    let mode = if interrupt {
+        Mode::Creative
+    } else {
+        Mode::Survival
+    };
+    let g = Running::configured(dir, &[], Some(mode)).await?;
+    g.state.upgrade().unwrap().seed_pasture(0);
+    let mut a = Peer::join(g.addr, "Dyer").await?;
+    let mut b = Peer::join(g.addr, "Weaver").await?;
+    let mut flock = Vec::new();
+    for p in [&mut a, &mut b] {
+        let mob = p.mob().await?;
+        assert_eq!(mob.meta[&16], if interrupt { 25 } else { 9 });
+        flock.push(mob.id);
+        assert_eq!(
+            p.at(x, 3, z).id,
+            if interrupt {
+                0
+            } else if tall {
+                2
+            } else {
+                3
+            }
+        );
+        assert_eq!(p.at(x, 4, z).id, 0);
+    }
+    assert_eq!(flock[0], flock[1]);
+    if !interrupt {
+        let old = b.observed_drops(35).await?.len();
+        a.use_entity(flock[0]).await?;
+        for peer in [&mut a, &mut b] {
+            peer.field(flock[0], 16, 25).await?;
+            peer.spawned_item((35, 1, 9)).await?;
+        }
+        assert!(b.observed_drops(35).await?.len() >= old);
+    }
+    g.stop().await?;
+    let world = World::open(dir)?;
+    assert_eq!(
+        world.player("dyer")?.unwrap().1.slots[36]
+            .as_ref()
+            .unwrap()
+            .damage,
+        if interrupt { 1 } else { 2 }
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_shepherds_watch_a_sheep_eat_grass_and_regrow_its_cyan_fleece() -> Result<()> {
+    timeout(Duration::from_secs(15), pasture(false, false)).await?
+}
+
+#[tokio::test]
+async fn two_shepherds_watch_tall_grass_disappear_above_an_untouched_grass_block() -> Result<()> {
+    timeout(Duration::from_secs(15), pasture(true, false)).await?
+}
+
+#[tokio::test]
+async fn removing_pasture_mid_chew_leaves_the_sheep_shorn_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(15), pasture(false, true)).await?
+}
