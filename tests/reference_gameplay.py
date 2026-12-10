@@ -2050,6 +2050,8 @@ def main():
     mode.add_argument("--brewing", action="store_true")
     mode.add_argument("--graze", choices=("ground","tall","interrupt"))
     mode.add_argument("--fleece", choices=("survival","creative"))
+    args.add_argument("--maturation-grazing", action="store_true")
+    mode.add_argument("--maturation-world", type=Path)
     mode.add_argument("--fleece-import", type=Path, metavar="WORLD",
                       help="open a Kousaka shorn adult and dyed lamb on a disposable copy")
     mode.add_argument("--milk-cow", type=int, choices=(92,96))
@@ -2204,6 +2206,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
+        if options.maturation_world:
+            shutil.copytree(options.maturation_world, world / "world")
+            stage_visitors(world / "world", (10,4,8), offsets=(.5,1.5))
         if options.fleece_import:
             shutil.copytree(options.fleece_import, world / "world")
             stage_visitors(world / "world", (10,4,8), offsets=(.5,1.5))
@@ -2412,6 +2417,9 @@ def main():
                     elif options.fleece:
                         from reference_fleece import run
                         run(port, player, string, options.fleece)
+                    elif options.maturation_world:
+                        from reference_maturation import observe
+                        observe(port, player, options.maturation_grazing)
                     elif options.fleece_import:
                         from reference_fleece import resume
                         resume(port, player)

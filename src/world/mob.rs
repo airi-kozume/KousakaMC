@@ -246,7 +246,11 @@ impl Mob {
             } else {
                 self.flags
             },
-            if self.kind == 63 { self.health } else { 0 },
+            if self.kind == 63 {
+                self.health
+            } else {
+                self.age
+            },
             crate::play::Effect::color(&self.effects),
         )
     }
@@ -255,6 +259,10 @@ impl Mob {
         p.extend(self.id.to_be_bytes());
         p.extend([0, u8::from(self.fire), 72]);
         p.extend(crate::play::Effect::color(&self.effects).to_be_bytes());
+        if matches!(self.kind, 90..=93 | 95 | 96 | 98 | 120) {
+            p.push(76);
+            p.extend(self.age.to_be_bytes());
+        }
         if self.kind == 63 {
             p.push(80);
             p.extend(self.health.to_be_bytes());
@@ -706,7 +714,7 @@ impl World {
             }) {
                 continue;
             }
-            let Some((index, mut t, mob)) = self
+            let Some((index, mut t, mut mob)) = self
                 .columns
                 .get(&key)
                 .and_then(|c| mob_list(&c.level).find(|(_, _, m)| m.id == snapshot.id))
@@ -787,6 +795,12 @@ impl World {
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
             let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
+            if mob.age != 0 && matches!(mob.kind, 90..=93 | 95 | 96 | 98 | 120) {
+                let age = i64::from(mob.age);
+                mob.age = (age - age.signum() * dt.min(age.abs())) as i32;
+                t.insert("Age".into(), Value::Int(mob.age));
+                changed = true;
+            }
             if !mob.effects.is_empty() {
                 let amount = mob.tick_effects(&mut t, ticks);
                 if amount > 0 {

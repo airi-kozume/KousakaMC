@@ -96,6 +96,9 @@ impl World {
                 && let Some(bite) = self.pasture(sheep)
             {
                 tag.insert("Sheared".into(), Value::Byte(0));
+                if sheep.age < 0 {
+                    tag.insert("Age".into(), Value::Int((sheep.age + 1200).min(0)));
+                }
                 let key = bite.pos.column();
                 let effect = crate::protocol::world_effect(
                     bite.pos,

@@ -282,3 +282,109 @@ async fn two_shepherds_watch_tall_grass_disappear_above_an_untouched_grass_block
 async fn removing_pasture_mid_chew_leaves_the_sheep_shorn_after_restart() -> Result<()> {
     timeout(Duration::from_secs(15), pasture(false, true)).await?
 }
+
+#[tokio::test]
+async fn a_lamb_grows_up_after_restart_and_both_shepherds_can_harvest_its_fleece() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        encounters::seed_entities(dir.path(), vec![sheep([12.5, 4., 8.5], -100, 13)])?;
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.fixture_blocks(&[(environment::p(12, 3, 8), 1, 0)])?;
+            for (name, z) in [("dyer", 6.), ("weaver", 11.)] {
+                supplies(&world, name, [10.5, 4., z], &[(359, 1, 0)])?;
+            }
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Dyer").await?;
+        let mut b = Peer::join(game.addr, "Weaver").await?;
+        let lamb = a.mob().await?;
+        assert!(lamb.meta[&12] < 0);
+        assert_eq!(b.mob().await?.id, lamb.id);
+        a.use_entity(lamb.id).await?;
+        a.fence().await?;
+        assert!(a.observed_drops(35).await?.is_empty());
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Dyer").await?;
+        let mut b = Peer::join(game.addr, "Weaver").await?;
+        let grown = a.mob().await?;
+        assert!(grown.meta[&12] < 0 && grown.meta[&12] > lamb.meta[&12]);
+        assert_eq!(b.mob().await?.id, grown.id);
+        for peer in [&mut a, &mut b] {
+            peer.field(grown.id, 12, 0).await?;
+        }
+        a.use_entity(grown.id).await?;
+        for peer in [&mut a, &mut b] {
+            peer.field(grown.id, 16, 29).await?;
+            peer.spawned_item((35, 1, 13)).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn grazing_matures_one_lamb_while_its_penned_neighbor_stays_young() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        encounters::seed_entities(
+            dir.path(),
+            vec![
+                sheep([10.5, 4., 8.5], -800, 9),
+                sheep([14.5, 4., 8.5], -800, 13),
+            ],
+        )?;
+        {
+            let mut w = World::open(dir.path())?;
+            let mut blocks = vec![
+                (environment::p(10, 3, 8), 2, 0),
+                (environment::p(14, 3, 8), 1, 0),
+            ];
+            for x in [10, 14] {
+                for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
+                    for y in 4..=5 {
+                        blocks.push((environment::p(x + dx, y, 8 + dz), 1, 0));
+                    }
+                }
+            }
+            w.fixture_blocks(&blocks)?;
+            for name in ["dyer", "weaver"] {
+                supplies(&w, name, [12.5, 4., 6.5], &[(359, 1, 0)])?;
+            }
+        }
+        let g = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        g.state.upgrade().unwrap().seed_pasture(0);
+        let mut a = Peer::join(g.addr, "Dyer").await?;
+        let mut b = Peer::join(g.addr, "Weaver").await?;
+        let first = flock(&mut a).await?;
+        flock(&mut b).await?;
+        let cyan = first.iter().find(|m| m.meta[&16] == 9).unwrap().id;
+        g.state.upgrade().unwrap().seed_pasture(29);
+        for peer in [&mut a, &mut b] {
+            peer.status(cyan, 10).await?;
+            peer.expect_change([10, 3, 8], 3, 0).await?;
+            peer.field(cyan, 12, 0).await?;
+        }
+        g.stop().await?;
+        let g = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(g.addr, "Dyer").await?;
+        let mut b = Peer::join(g.addr, "Weaver").await?;
+        let mut adult = 0;
+        for peer in [&mut a, &mut b] {
+            let flock = flock(peer).await?;
+            let cyan = flock.iter().find(|m| m.meta[&16] == 9).unwrap();
+            assert_eq!(cyan.meta[&12], 0);
+            assert!(flock.iter().find(|m| m.meta[&16] == 13).unwrap().meta[&12] < -600);
+            adult = cyan.id;
+        }
+        a.use_entity(adult).await?;
+        for peer in [&mut a, &mut b] {
+            peer.field(adult, 16, 25).await?;
+            peer.spawned_item((35, 1, 9)).await?;
+        }
+        g.stop().await
+    })
+    .await?
+}
