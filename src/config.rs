@@ -28,6 +28,10 @@ pub enum Generator {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
+    #[serde(skip)]
+    pub source: PathBuf,
+    #[serde(skip)]
+    pub using_defaults: bool,
     pub bind: SocketAddr,
     pub motd: String,
     #[serde(default = "default_distance")]
@@ -44,6 +48,7 @@ pub struct Config {
     pub game_mode: Option<Mode>,
     #[serde(default)]
     pub whitelist: Vec<String>,
+    pub whitelist_enabled: Option<bool>,
     #[serde(default)]
     pub operators: Vec<String>,
     #[serde(default)]
@@ -69,7 +74,14 @@ impl Config {
             None if default.try_exists()? => std::fs::read_to_string(default)?,
             None => include_str!("../server.example.toml").to_owned(),
         };
-        let config: Self = toml::from_str(&settings)?;
+        let mut config: Self = toml::from_str(&settings)?;
+        let source = path.as_deref().unwrap_or(default);
+        config.using_defaults = path.is_none() && !source.try_exists()?;
+        config.source = if config.using_defaults {
+            std::env::current_dir()?.join(source)
+        } else {
+            source.canonicalize()?
+        };
         ensure!(
             config.max_players > 0 && config.max_players <= 127,
             "max_players must be 1..127"

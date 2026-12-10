@@ -27,6 +27,7 @@ Retain applicable license texts and attribution when distributing compiled softw
 | getrandom | 0.3.4 | MIT or Apache-2.0 | OS challenge entropy |
 | serde | 1.0.229 | MIT or Apache-2.0 | Serialization |
 | toml | 0.9.12+spec-1.1.0 | MIT or Apache-2.0 | Configuration |
+| toml_edit | 0.25.21+spec-1.1.0 | MIT or Apache-2.0 | Edit moderation fields in the existing server configuration |
 | fastnbt | 2.6.3 | MIT or Apache-2.0 | NBT and typed arrays |
 | fastanvil | 0.32.0 | MIT or Apache-2.0 | Region storage |
 | flate2 | 1.1.11 | MIT or Apache-2.0 | gzip and zlib |

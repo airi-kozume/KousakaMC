@@ -28,7 +28,7 @@ The server creates a flat world on first run. Block edits are saved in `world/re
 
 For test supplies, use `/give <player> <item ID> [count] [damage]`. For example, `/give Alex 383 2 92` tosses two cow eggs in front of Alex. Walk to the dropped items to collect them. Configure verified names in `give_players` for this command or in `operators` for the full local command set.
 
-Configure the MOTD, player limit, whitelist, local player bans and IP bans in server.toml, then restart to apply changes. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
+Configure the MOTD and player limit in server.toml. The console and verified operators can edit local moderation records while players are online. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
 
 ## Separate Survival world
 
@@ -90,7 +90,11 @@ py tools/wsl_lan_relay.py 192.168.68.50/22 --listen-port 25567 --server-port 255
 
 ## Local console and operators
 
-Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `toggledownfall`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list` and `/help`. Add verified names to `operators` in server.toml and restart to grant the other commands in chat. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.
+Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `toggledownfall`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list` and `/help`. Use `op <player>` and `deop <player>` to change operator privileges during play. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.
+
+The console and operators can issue `ban <player>`, `pardon <player>`, `ban-ip <address>` and `pardon-ip <address>`. A name ban disconnects the player and an IP ban applies at the next login. Behind a TCP relay, IP bans apply to the peer address seen by the server. Commands save their records to the same TOML file used at startup.
+
+Use `whitelist add <player>`, `whitelist remove <player>` and `whitelist list` to manage names. Membership changes affect the next login. Following 1.2.5, `whitelist on` and `whitelist off` select enforcement for the next server start. Operators may join a white-listed server. Use `whitelist reload` to apply hand-edited membership. Older TOML files infer enforcement from a nonempty list until an explicit `whitelist_enabled` setting is saved.
 
 Run the extended multiplayer construction and smelting scenario with a recorded seed on Linux or WSL. Test servers bind ephemeral loopback ports and create fresh disposable worlds.
 

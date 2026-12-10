@@ -11,6 +11,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 getrandom = "0.3"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
+toml_edit = "0.25"
 flate2 = "1"
 fastnbt = "2"
 fastanvil = { version = "0.32", default-features = false }

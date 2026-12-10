@@ -97,6 +97,18 @@ pub(super) struct Peer {
     pub(super) corrections: usize,
 }
 impl Peer {
+    pub(super) async fn identify(s: &mut TcpStream, addr: SocketAddr, name: &str) -> Result<()> {
+        let mut handshake = vec![2];
+        utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
+        s.write_all(&handshake).await?;
+        assert_eq!(s.read_u8().await?, 2);
+        assert!(i64::from_str_radix(&text(s).await?, 16).is_ok());
+        let mut login = vec![1, 0, 0, 0, 29];
+        utf(&mut login, name);
+        login.extend([0; 13]);
+        s.write_all(&login).await?;
+        Ok(())
+    }
     pub(super) async fn join(addr: SocketAddr, name: &str) -> Result<Self> {
         Self::join_world(addr, name, "flat").await
     }
@@ -110,15 +122,7 @@ impl Peer {
         dimension: i32,
     ) -> Result<Self> {
         let mut s = TcpStream::connect(addr).await?;
-        let mut handshake = vec![2];
-        utf(&mut handshake, &format!("{name};localhost:{}", addr.port()));
-        s.write_all(&handshake).await?;
-        assert_eq!(s.read_u8().await?, 2);
-        assert!(i64::from_str_radix(&text(&mut s).await?, 16).is_ok());
-        let mut login = vec![1, 0, 0, 0, 29];
-        utf(&mut login, name);
-        login.extend([0; 13]);
-        s.write_all(&login).await?;
+        Self::identify(&mut s, addr, name).await?;
         assert_eq!(s.read_u8().await?, 1);
         let entity = s.read_i32().await?;
         assert_eq!(text(&mut s).await?, "");

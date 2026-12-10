@@ -94,6 +94,7 @@ impl Running {
     }
 }
 
+mod admin;
 mod archery;
 mod armor;
 mod armor_enchantments;

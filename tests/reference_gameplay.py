@@ -32,8 +32,9 @@ def tagged_item(item):
 
 
 class ReferencePlayer:
-    def __init__(self, port, name="QA"):
-        self.socket = socket.create_connection(("127.0.0.1", port), timeout=5)
+    def __init__(self, port, name="QA", source_address=None):
+        self.socket = socket.create_connection(("127.0.0.1", port), timeout=5, source_address=source_address)
+        self.disconnect_reason = None
         self.input = self.socket.makefile("rb")
         self.send_lock = threading.Lock()
         self.done = threading.Event()
@@ -168,7 +169,9 @@ class ReferencePlayer:
                  30: 4,
                  50: 9, 200: 5, 202: 4}
         if packet==255:
-            raise ConnectionError(self.text())
+            self.disconnect_reason = self.text()
+            self.done.set()
+            raise ConnectionError(self.disconnect_reason)
         if packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
@@ -2149,6 +2152,8 @@ def main():
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
+    mode.add_argument("--local-admin", choices=("open", "listed"), nargs="?", const="open",
+                      help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
                       help="survey two explorers' copy of fresh terrain near these coordinates")
@@ -2346,6 +2351,10 @@ def main():
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
+        if options.local_admin == "listed":
+            with (world / "server.properties").open("a") as settings:
+                settings.write("white-list=true\n")
+            (world / "white-list.txt").write_text("witness\n")
         with (world / "console.log").open("w") as log:
             proc = subprocess.Popen(["java", "-Xmx384M", "-jar", str(jar), "nogui"],
                                     cwd=world, stdin=subprocess.PIPE, stdout=log, stderr=log)
@@ -2358,7 +2367,10 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port)
                 try:
-                    if options.weather:
+                    if options.local_admin:
+                        from reference_admin import trial
+                        trial(port, player, string, world, options.local_admin)
+                    elif options.weather:
                         import reference_weather
                         reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy)
                     elif options.dispenser:

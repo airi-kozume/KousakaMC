@@ -5,7 +5,6 @@ use crate::{
 };
 use anyhow::{Result, ensure};
 use std::{
-    collections::HashSet,
     net::IpAddr,
     sync::{
         Arc, Mutex,
@@ -27,7 +26,6 @@ pub struct Server<P> {
     game: Arc<crate::play::Game>,
     realms: Arc<Realms>,
     provider: P,
-    names: Mutex<HashSet<String>>,
     next_id: AtomicI32,
 }
 impl<P> Server<P> {
@@ -58,7 +56,6 @@ impl<P> Server<P> {
             realms,
             cfg,
             provider,
-            names: Mutex::default(),
             next_id: AtomicI32::new(1),
         })
     }
@@ -119,34 +116,24 @@ impl<P> Server<P> {
     }
 
     fn admit(&self, name: &str, ip: IpAddr) -> Result<Admission<'_>, &'static str> {
-        let matches = |list: &[String]| list.iter().any(|n| n.eq_ignore_ascii_case(name));
-        if self.cfg.banned_ips.contains(&ip) || matches(&self.cfg.banned_players) {
-            return Err("Banned");
-        }
-        if !self.cfg.whitelist.is_empty() && !matches(&self.cfg.whitelist) {
-            return Err("Not whitelisted");
-        }
-        let key = name.to_ascii_lowercase();
-        let mut names = self.names.lock().unwrap();
-        if names.len() >= usize::from(self.cfg.max_players) {
-            return Err("Server full");
-        }
-        if !names.insert(key.clone()) {
-            return Err("Already connected");
-        }
+        self.game
+            .access
+            .lock()
+            .unwrap()
+            .admit(name, ip, self.cfg.max_players)?;
         Ok(Admission {
-            names: &self.names,
-            key,
+            access: &self.game.access,
+            key: name.to_ascii_lowercase(),
         })
     }
 }
 struct Admission<'a> {
-    names: &'a Mutex<HashSet<String>>,
+    access: &'a Mutex<crate::access::Access>,
     key: String,
 }
 impl Drop for Admission<'_> {
     fn drop(&mut self) {
-        self.names.lock().unwrap().remove(&self.key);
+        self.access.lock().unwrap().leave(&self.key);
     }
 }
 
@@ -230,7 +217,7 @@ async fn connection<P: Provider>(
     let negotiation = async {
         match input.read_u8().await? {
             0xfe => {
-                let online = state.names.lock().unwrap().len();
+                let online = state.game.access.lock().unwrap().count();
                 let reply = format!("{}§{}§{}", state.cfg.motd, online, state.cfg.max_players);
                 send(&mut output, &message(0xff, &reply)).await?;
                 return Ok(None);
@@ -240,12 +227,7 @@ async fn connection<P: Provider>(
         }
         let handshake = string(&mut input, 255).await?;
         let name = handshake.split(';').next().unwrap_or("");
-        ensure!(
-            !name.is_empty()
-                && name.len() <= 16
-                && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_'),
-            "Invalid player name"
-        );
+        ensure!(crate::access::player_name(name), "Invalid player name");
         let challenge = auth::challenge()?;
         send(&mut output, &message(2, &challenge)).await?;
         ensure!(input.read_u8().await? == 1, "Expected login");

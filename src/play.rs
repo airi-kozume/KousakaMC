@@ -164,7 +164,7 @@ pub struct Game {
     distance: i32,
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
-    operators: Vec<String>,
+    pub(crate) access: Arc<Mutex<crate::access::Access>>,
     give_players: Vec<String>,
     pub creative: bool,
     pub level_type: &'static str,
@@ -193,7 +193,10 @@ impl Game {
                 )
                 .into(),
             ticks: 0.into(),
-            operators: cfg.operators.clone(),
+            access: parent.map_or_else(
+                || Arc::new(Mutex::new(crate::access::Access::new(cfg))),
+                |g| g.access.clone(),
+            ),
             give_players: cfg.give_players.clone(),
             stop: parent
                 .map(|g| g.stop.clone())
@@ -937,6 +940,7 @@ pub async fn run(
     });
     let selected = arrival.as_ref().map_or(36, |t| t.selected);
     let username = name.to_owned();
+    let kick = game.access.lock().unwrap().kick_signal(name);
     let (hits, mut damage) = tokio::sync::mpsc::channel(16);
     let (splashes, mut doses) = tokio::sync::mpsc::channel(32);
     let (init, mut events, mut pose, mut inventory, mut view) =
@@ -1110,7 +1114,7 @@ pub async fn run(
                 splashes,
                 shifted: tokio::sync::watch::channel(()).0,
                 riding: None,
-                kick: tokio::sync::watch::channel(None).0,
+                kick,
                 seen,
                 equipment: Equipment::from_inventory(&inventory, selected),
             };

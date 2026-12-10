@@ -11,11 +11,12 @@ world = "world"
 spawn_animals = true
 spawn_monsters = true
 # Names are compared without ASCII case after Ely.by verifies the session.
-# An empty whitelist admits all verified names except those banned here.
+# With no explicit switch, a nonempty list enables the whitelist at startup.
+# whitelist_enabled = false
 whitelist = []
 banned_players = []
 banned_ips = []
-# Local operator names may issue time, say, kick and stop commands.
+# The console can also grant or revoke operator privileges during play.
 operators = []
 # Additional verified names allowed to issue /give on this server.
 give_players = []

@@ -16,11 +16,13 @@ impl Game {
         }
         let (command, args) = line.split_once(' ').unwrap_or((line, ""));
         let args = args.trim();
-        let privileged = sender.is_none_or(|s| {
-            self.operators
-                .iter()
-                .any(|name| s.eq_ignore_ascii_case(name))
-        });
+        let privileged = {
+            let mut access = self.access.lock().unwrap();
+            if let Some(reply) = access.command(sender, command, args) {
+                return reply;
+            }
+            access.operator(sender)
+        };
         let can_give = privileged
             || sender.is_some_and(|s| {
                 self.give_players
@@ -46,7 +48,10 @@ impl Game {
                 return lines;
             }
             "help" if privileged => {
-                "Commands: /list, /give, /say, /time, /toggledownfall, /kick, /stop".into()
+                return vec![
+                    "Commands: /list, /give, /say, /time, /toggledownfall, /kick, /stop".into(),
+                    "/op, /deop, /ban, /pardon, /ban-ip, /pardon-ip, /whitelist".into(),
+                ];
             }
             "help" if can_give => "Commands: /list, /help, /give".into(),
             "give" if can_give => self.give(args),
