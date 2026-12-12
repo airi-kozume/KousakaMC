@@ -2310,7 +2310,7 @@ def main():
     args.add_argument("--golem-target", type=int, choices=(50,51,52,54,55,56,57,58,59,60,61,62,92), default=54)
     args.add_argument("--wet-species", type=int, choices=(58, 61, 92, 97), default=61)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "snow-resume", "snow-flight", "xp-rewards", "xp-resume", "xp-flight", "xp-survival", "xp-creative", "egg-flight", "egg-brood", "egg-creative", "egg-survival", "egg-player", "snow-player", "snow-creative", "snow-survival", "golem-blazes", "pigman-punch","pigman-rally","pigman-import","pigman-idle","pigman-lethal","pigman-snowball","siege-hp4", "siege-hp5", "siege-both", "siege-both-far", "siege-open", "siege-wood", "siege-iron", "siege-wood-player", "siege-iron-player", "siege-shut-player", "golem-duel", "golem-climate", "golem-trail", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "snow-resume", "snow-flight", "xp-rewards", "xp-resume", "xp-flight", "xp-survival", "xp-creative", "egg-flight", "egg-brood", "egg-creative", "egg-survival", "egg-player", "snow-player", "snow-creative", "snow-survival", "golem-blazes", "pigman-punch","pigman-rally","pigman-import","pigman-idle","pigman-lethal","pigman-snowball","siege-melee", "siege-fist", "siege-hp4", "siege-hp5", "siege-both", "siege-both-far", "siege-open", "siege-wood", "siege-iron", "siege-wood-player", "siege-iron-player", "siege-shut-player", "golem-duel", "golem-climate", "golem-trail", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2651,6 +2651,10 @@ def main():
                 import reference_pigmen
                 reference_pigmen.stage(world / "world", options.weather)
                 stage_visitors(world / "world", (1031,4,1031), offsets=(-1.5, -2.5))
+            elif options.weather in ("siege-melee", "siege-fist"):
+                import reference_lethal
+                reference_lethal.stage(world / "world", options.melee_mob)
+                stage_visitors(world / "world", (1031,4,1034), offsets=(.5,.5))
             elif options.weather.startswith("siege-"):
                 import reference_siege
                 reference_siege.stage(world / "world", options.weather[6:])

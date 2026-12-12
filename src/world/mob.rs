@@ -36,6 +36,7 @@ use std::collections::{BTreeMap, HashMap};
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {
     Player(Pose, &'a str),
+    PlayerMelee(Pose, &'a str),
     Entity(i32, Pose),
     IronGolem(i32, Pose),
 }
@@ -618,25 +619,14 @@ impl World {
         if damage == 0 {
             return Ok(None);
         }
-        let mut result = self.damage_mob(
+        let result = self.damage_mob(
             key,
             index,
             &mob,
             damage,
-            Some(MobAttacker::Player(pose, name)),
+            Some(MobAttacker::PlayerMelee(pose, name)),
             strike.impact_against(mob.kind),
         )?;
-        // Both witnesses saw Hurt before Death on a lethal wolf punch.
-        if mob.kind == 95
-            && i32::from(damage) >= mob.health
-            && let Some((_, packet)) = &mut result
-        {
-            let mut hurt = vec![0x26];
-            hurt.extend(id.to_be_bytes());
-            hurt.push(2);
-            hurt.append(packet);
-            *packet = hurt;
-        }
         // Only a direct hit calls the owner's wolves. Arrow damage also
         // carries a player name for loot credit, but does not start a hunt.
         if result.is_some()
@@ -672,7 +662,7 @@ impl World {
             self.mating_since.remove(&mob.id);
         }
         let player = match attacker {
-            Some(MobAttacker::Player(_, name)) => Some(name),
+            Some(MobAttacker::Player(_, name) | MobAttacker::PlayerMelee(_, name)) => Some(name),
             _ => None,
         };
         if player.is_some() && mob.kind != 63 {
@@ -727,7 +717,9 @@ impl World {
                 && mob.kind != 63
             {
                 let pose = match source {
-                    MobAttacker::Player(pose, _) | MobAttacker::IronGolem(_, pose) => pose,
+                    MobAttacker::Player(pose, _)
+                    | MobAttacker::PlayerMelee(pose, _)
+                    | MobAttacker::IronGolem(_, pose) => pose,
                     MobAttacker::Entity(id, fallback) => {
                         self.locate_mob(id).map_or(fallback, |(_, _, source)| Pose {
                             pos: source.pos,
@@ -752,7 +744,9 @@ impl World {
             tag.insert("HurtTime".into(), Value::Short(10));
             2
         } else {
-            if lifted {
+            // Lethal direct hits show hurt before death. Decide only after
+            // armor, which can let an apparently lethal blow be survived.
+            if lifted || matches!(attacker, Some(MobAttacker::PlayerMelee(..))) {
                 packet.extend([2, 0x26]);
                 packet.extend(id.to_be_bytes());
             }

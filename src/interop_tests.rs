@@ -135,6 +135,7 @@ mod item_hazards;
 mod items;
 mod lava;
 mod leaves;
+mod lethal;
 mod lightning;
 mod locomotives;
 mod loot;

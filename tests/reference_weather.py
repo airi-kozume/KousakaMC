@@ -108,6 +108,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             import reference_pigmen
             reference_pigmen.trial(actor, watcher, scenario, string)
             return
+        if scenario in ("siege-melee", "siege-fist"):
+            import reference_lethal
+            reference_lethal.trial(actor, watcher, scenario == "siege-melee")
+            return
         if scenario.startswith("siege-"):
             import reference_siege
             reference_siege.trial(actor, watcher, string, scenario[6:])
