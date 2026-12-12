@@ -1,0 +1,130 @@
+//! Matched native drops with different health above five landing surfaces.
+use super::*;
+use crate::{inventory::Item, world::World};
+use environment::{p, supplies};
+use fastnbt::Value;
+
+fn field(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = Vec::new();
+    let mut drops = Vec::new();
+    for (x, block) in [(2, 0), (5, 81), (8, 51), (11, 11), (14, 9)] {
+        let health = if block == 11 {
+            [1, 2, 4, 5]
+        } else {
+            [1, 5, 10, 60]
+        };
+        for (z, hp) in [3, 6, 9, 12].into_iter().zip(health) {
+            if block == 81 {
+                terrain.push((p(x, 3, z), 12, 0));
+            }
+            if block == 51 {
+                terrain.push((p(x, 3, z), 87, 0));
+            }
+            if matches!(block, 9 | 11) {
+                for side in 2..6 {
+                    terrain.push((p(x, 4, z).adjacent(side).unwrap(), 1, 0));
+                }
+            }
+            terrain.push((p(x, 4, z), block, 0));
+            drops.push(encounters::native_mob(
+                "Item",
+                [f64::from(x) + 0.5, 60., f64::from(z) + 0.5],
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(264, 1, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(hp)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+    supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, drops)?;
+    if let Some(dest) = std::env::var_os("KOUSAKA_QA_BURNS") {
+        export_region_fixture(dir, Path::new(&dest))?;
+    }
+    Ok(())
+}
+#[tokio::test]
+async fn observers_compare_drops_over_cactus_fire_and_lava() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        field(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let drops = a.observed_drops(264).await?;
+        assert_eq!(drops.len(), 20);
+        let markers = |items: &[(i32, i8, [i32; 3])]| {
+            items
+                .iter()
+                .map(|(id, n, [x, _, z])| (*id, *n, *x, *z))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(markers(&drops), markers(&b.observed_drops(264).await?));
+        // First contact through destruction of the most durable cactus
+        // sample takes 59 ticks on Java. A spurious bounce adds over 2 s.
+        let marker = |z| {
+            drops
+                .iter()
+                .find(|(_, _, [x, _, pz])| x / 32 == 5 && pz / 32 == z)
+                .unwrap()
+                .0
+        };
+        a.wait_destroyed(marker(3)).await?;
+        timeout(Duration::from_millis(4700), a.wait_destroyed(marker(12))).await??;
+        for peer in [&mut a, &mut b] {
+            for &(id, _, [x, _, _]) in &drops {
+                if matches!(x / 32, 5 | 8 | 11) {
+                    peer.wait_destroyed(id).await?;
+                }
+            }
+            peer.fence().await?;
+            for &(id, _, [x, _, _]) in &drops {
+                assert_eq!(peer.removed.contains(&id), matches!(x / 32, 5 | 8 | 11));
+            }
+        }
+        let mut late = Peer::join(game.addr, "Later").await?;
+        controls(&mut late).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Builder", "Watcher"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            controls(&mut peer).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+async fn controls(peer: &mut Peer) -> Result<()> {
+    let mut sites: Vec<_> = peer
+        .observed_drops(264)
+        .await?
+        .iter()
+        .map(|(_, _, [x, _, z])| (*x / 32, *z / 32))
+        .collect();
+    sites.sort_unstable();
+    assert_eq!(
+        sites,
+        [
+            (2, 3),
+            (2, 6),
+            (2, 9),
+            (2, 12),
+            (14, 3),
+            (14, 6),
+            (14, 9),
+            (14, 12)
+        ]
+    );
+    Ok(())
+}

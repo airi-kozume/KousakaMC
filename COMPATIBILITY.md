@@ -19,6 +19,8 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Brewing stand and enchanting table | Stand base, post and tabletop collision | [Paired landing grids](tests/hinge-collision-evidence.md) check item height, movement and saved feet. |
 | Torches | Placement and detachment | [Java and Rust probes](tests/TORCHES.md) cover material controls and fallback order. |
 | Blaze attacks | Close melee and charged volley share a cooldown | [Reference sequences](tests/fireball-evidence.md) cover interrupted attacks and armor. Rust checks charge persistence. |
+| Item hazards | Native item health and contact with cactus, fire or lava | [Original paired removal times and Rust restart checks](tests/item-hazards.md) cover grass and water controls. Lava propulsion remains open. |
+| Mob movement near doors | A trapped mob can reduce an existing overlap | [Java and Rust pressure plate trials](tests/DOOR_OVERLAP.md) include a closed-door control. |
 | Fences | Material-aware posts and gate connections | [Java grid and movement checks](tests/FENCES.md) cover both materials. |
 | Pumpkins | Placed fruit and jack o’lanterns face the player | [Java and Rust](tests/STEMS.md) agree on four directions and drops. Rust checks cross-column light after restart. |
 | Panes and bars | Neighbor-dependent collision, drops and mining speed | [Original grids and paired Survival checks](tests/PANES.md) include independent hinge and stair rechecks. |

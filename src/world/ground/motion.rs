@@ -112,10 +112,27 @@ impl World {
         Ok(allowed)
     }
 
+    // Loose stacks occupy a quarter-block box centered on their position.
+    // Count a cactus cell even when its inset collision surface stopped us.
+    fn item_contact(&self, pos: [f64; 3], id: u16) -> bool {
+        self.item_cells(pos).any(|v| v == id)
+    }
+    fn item_cells(&self, pos: [f64; 3]) -> impl Iterator<Item = u16> + '_ {
+        let lo = pos.map(|x| (x - HALF + 0.001).floor() as i32);
+        let hi = pos.map(|x| (x + HALF - 0.001).ceil() as i32);
+        (lo[0]..hi[0]).flat_map(move |x| {
+            (lo[2]..hi[2]).flat_map(move |z| {
+                (lo[1].max(0)..hi[1].min(256))
+                    .map(move |y| self.block(BlockPos { x, y: y as u8, z }).0)
+            })
+        })
+    }
+
     pub fn move_drops(&mut self, ticks: u32, players: &[crate::world::MobPlayer]) -> Result<()> {
         if self.ground.is_empty() || ticks == 0 {
             return Ok(());
         }
+        let mut destroyed = false;
         let active: Vec<_> = self
             .ground
             .iter()
@@ -155,6 +172,11 @@ impl World {
                         }
                     }
                 } else {
+                    // A stack entering lava takes contact damage on entry,
+                    // then a larger hit if still immersed on the next tick.
+                    if self.item_cells(next.pos).any(|v| matches!(v, 10 | 11)) {
+                        next.health -= 4;
+                    }
                     // The original first accelerates a dropped stack when its
                     // lower face enters the water block, even on the channel bed.
                     let [x, y, z] = next.pos;
@@ -177,11 +199,30 @@ impl World {
                         next.grounded = traveled != v && v < 0.;
                     }
                     if traveled != v {
-                        next.motion[axis] = if axis == 1 && next.grounded && v < -0.1 {
-                            -v * 0.5
-                        } else {
-                            0.
-                        };
+                        next.motion[axis] =
+                            if next.is_orb() && axis == 1 && next.grounded && v < -0.1 {
+                                -v * 0.5
+                            } else {
+                                0.
+                            };
+                    }
+                }
+                if !next.is_orb() {
+                    if self.item_contact(next.pos, 81) {
+                        next.health -= 1;
+                    }
+                    next.health -= self
+                        .item_cells(next.pos)
+                        .map(|id| match id {
+                            51 => 2,
+                            10 | 11 => 1,
+                            _ => 0,
+                        })
+                        .max()
+                        .unwrap_or(0);
+                    if next.health <= 0 {
+                        destroyed = true;
+                        break;
                     }
                 }
                 for (axis, v) in next.motion.iter_mut().enumerate() {
@@ -202,10 +243,16 @@ impl World {
             if original.pos == next.pos
                 && original.motion == next.motion
                 && original.grounded == next.grounded
+                && original.health == next.health
             {
                 continue;
             }
             self.store_ground_motion(key, &original, next)?;
+        }
+        if destroyed {
+            // Reuse the native expiry path before any player can collect a
+            // destroyed stack, without advancing pickup delays a second time.
+            self.age_drops(0)?;
         }
         Ok(())
     }
@@ -261,6 +308,9 @@ impl World {
             "Motion".into(),
             Value::List(next.motion.map(Value::Double).to_vec()),
         );
+        if next.health != original.health {
+            tag.insert("Health".into(), Value::Short(next.health.max(0)));
+        }
         tag.insert("OnGround".into(), Value::Byte(i8::from(next.grounded)));
         if key == dest {
             self.columns.get_mut(&key).unwrap().level.entities()?[original.index] = native;

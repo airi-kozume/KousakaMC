@@ -21,6 +21,8 @@
 | Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Two players harvest a new plains patch and craft seeds. Distribution remains approximate. |
 | Torches | Mounting priority and support loss | [Original and network checks](tests/TORCHES.md) cover ordinary and redstone torches. |
 | Blaze attacks | Shared melee and ranged timing, charge indicators and volley | [Java comparisons](tests/fireball-evidence.md) cover interruption during charge, after firing and restart. Check visual timing. |
+| Dropped items | Cactus, fire and lava consume loose stacks | [Original and Rust item courses](tests/item-hazards.md) cover native health, matched destruction and control drops. Lava bounce remains open. |
+| Door overlap | Walking mobs can step out of a door closing on them | [Pig plate case](tests/DOOR_OVERLAP.md) reproduced on both platforms. Focused replays passed on Windows and Linux. |
 | Fences | Wood and nether brick connections, gates and landing heights | [Java probes and Rust players](tests/FENCES.md) cover posts, corners and standing after restart. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
 | Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Spread is off on the live servers. |
@@ -127,7 +129,7 @@ The extended gameplay runner now includes a shared Survival food stand. A joiner
 
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
 
-Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, burning, stack merging and death-drop spread.
+Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, lava propulsion, stack merging and death-drop spread.
 
 Wooden plates detect Item entities. Both pressure plate materials detect pigs and players. The sensor uses the entity bounding box, and persists the release check and the adjacent door.
 

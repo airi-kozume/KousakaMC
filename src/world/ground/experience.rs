@@ -93,6 +93,7 @@ impl World {
                 payload: Payload::Experience(value),
                 motion,
                 age: 0,
+                health: 5,
                 delay: 0,
                 grounded: false,
             });

@@ -25,6 +25,7 @@ pub struct GroundItem {
     index: usize,
     delay: i16,
     age: i16,
+    health: i16,
 }
 impl GroundItem {
     pub fn count(&self) -> i8 {
@@ -141,6 +142,11 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         grounded: t.get("OnGround").and_then(Value::as_i64) == Some(1),
         payload,
         delay,
+        health: t
+            .get("Health")
+            .and_then(Value::as_i64)
+            .unwrap_or(5)
+            .clamp(0, i16::MAX as i64) as i16,
         age: t
             .get("Age")
             .and_then(Value::as_i64)
@@ -233,6 +239,7 @@ impl World {
             payload: Payload::Stack(item),
             delay,
             age: 0,
+            health: 5,
             motion,
             grounded: false,
         };
@@ -368,7 +375,7 @@ impl World {
             for item in items.iter_mut() {
                 item.delay = item.delay.saturating_sub(ticks).max(0);
                 item.age = item.age.saturating_add(ticks);
-                if item.age >= 6000 {
+                if item.age >= 6000 || (!item.is_orb() && item.health <= 0) {
                     expired.push(item.index);
                 } else if let Value::Compound(tag) = &mut entities[item.index] {
                     tag.insert("Age".into(), Value::Short(item.age));
