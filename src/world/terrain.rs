@@ -12,6 +12,7 @@ pub(super) use features::Features;
 pub(super) use stronghold::frame;
 mod ravine;
 mod repair;
+mod ridges;
 mod structures;
 mod winter;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
@@ -157,6 +158,14 @@ impl Terrain {
                     h = village.grade(x, z, h);
                 }
                 let village_floor = villages.iter().any(|v| v.distance(x, z) <= 21);
+                let biome = if matches!(biome, 2..=4)
+                    && features.ridges_at(key, x, z)
+                    && !villages.iter().any(|v| v.distance(x, z) <= 32)
+                {
+                    self.ridge_biome(x, z, h, biome)
+                } else {
+                    biome
+                };
                 let idx = ((z - oz) * 16 + x - ox) as usize;
                 c.biomes[idx] = if self.wetland(x, z, h, biome)
                     && !villages.iter().any(|v| v.distance(x, z) <= 32)
@@ -174,7 +183,12 @@ impl Terrain {
                 let sand = if mushroom {
                     h < SEA && self.noise(x, z, 11, 0x53414e44) > 0.
                 } else {
-                    biome == 2 || h <= SEA + 1
+                    matches!(biome, 2 | 17) || h <= SEA + 1
+                };
+                let (soil, sandstone) = if biome == 17 {
+                    self.dune_layers(x, z, grain)
+                } else {
+                    (4, 2)
                 };
                 // Three winding, vertically undulating galleries. The upper gallery
                 // can break through hillsides; retain a bed beneath surface water.
@@ -215,9 +229,9 @@ impl Terrain {
                         } else {
                             2
                         }
-                    } else if y >= h - 3 {
+                    } else if y > h - soil {
                         if sand { 12 } else { 3 }
-                    } else if sand && y >= h - 5 {
+                    } else if sand && y > h - soil - sandstone {
                         24
                     } else {
                         1
@@ -499,7 +513,7 @@ impl Terrain {
         // Sample the actual sand and water after caves and trees are present.
         for i in 0..256 {
             let y = c.height_map[i] - 1;
-            let desert = c.biomes[i] == 2;
+            let desert = matches!(c.biomes[i], 2 | 17);
             if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 5 | 12 | 13 | 19) {
                 continue;
             }

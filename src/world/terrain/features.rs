@@ -25,7 +25,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaCanopies")]
     pub(super) canopies: i8,
     #[serde(skip)]
-    pub(super) prior_canopies: [u16; 4],
+    pub(super) prior_canopies: [u16; 5],
     #[serde(skip)]
     pub(super) legacy_neighbors: u16,
     #[serde(default, rename = "KousakaFortresses")]
@@ -35,8 +35,8 @@ pub(in crate::world) struct Features {
 impl Features {
     pub(super) const CURRENT: Self = Self {
         winter: 1,
-        canopies: 4,
-        prior_canopies: [0; 4],
+        canopies: 5,
+        prior_canopies: [0; 5],
         legacy_neighbors: 0,
         ravines: 1,
         residents: 3,
@@ -47,7 +47,7 @@ impl Features {
     pub(super) const LEGACY: Self = Self {
         winter: 0,
         canopies: 0,
-        prior_canopies: [0; 4],
+        prior_canopies: [0; 5],
         legacy_neighbors: 0,
         ravines: 0,
         residents: 0,
@@ -83,6 +83,10 @@ impl Features {
     pub(super) fn island_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.canopies >= 4
             && Self::clear_of_legacy(key, x, z, self.prior_canopies[3], super::island::REACH)
+    }
+    pub(super) fn ridges_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.canopies >= 5
+            && Self::clear_of_legacy(key, x, z, self.prior_canopies[4], super::CROWN_REACH)
     }
     fn clear_of_legacy(key: Coord, x: i32, z: i32, mask: u16, pad: i32) -> bool {
         if mask == 0 {

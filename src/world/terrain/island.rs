@@ -263,7 +263,10 @@ fn whole_island_or_open_water_on_both_sides_of_upgrade_boundary() -> anyhow::Res
             for _ in 0..2 {
                 let mut w = World::open(dir.path())?;
                 assert_eq!(w.terrain_features(first)?.canopies, version);
-                assert_eq!(w.terrain_features(second)?.canopies, 4);
+                assert_eq!(
+                    w.terrain_features(second)?.canopies,
+                    Features::CURRENT.canopies
+                );
                 w.load(second)?;
                 let c = &w.columns[&second];
                 assert!(

@@ -2430,6 +2430,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--ridges", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island-pasture", choices=("14", "15", "14-mycelium", "14-night", "1"))
     args.add_argument("--no-herds", action="store_true", help="disable animals during the --island survey")
@@ -2480,6 +2481,8 @@ def main():
     options = args.parse_args()
     if options.no_herds and not options.island:
         args.error("--no-herds requires --island")
+    if options.ridges:
+        options.forest = options.ridges[1:]
     if options.island:
         options.forest = options.island[1:]
     if options.slime_pads is not None:
@@ -2935,7 +2938,7 @@ def main():
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed={1 if options.smithy or options.library else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"level-seed={1 if options.smithy or options.library else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.library or options.library_import or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.library or options.library_import or options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
@@ -3370,6 +3373,10 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.ridges:
+                        from reference_ridges import survey
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            survey(player, watcher)
                     elif options.island_pasture:
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             reference_islands.observe(player, watcher)

@@ -1989,6 +1989,7 @@ async fn observe_pack(center: [f64; 3], biome: u8) -> Result<()> {
 async fn forest_and_taiga_packs_arrive_together_and_stay_wild_on_restart() -> Result<()> {
     timeout(Duration::from_secs(80), async {
         observe_pack([638.5, 77., 997.5], 4).await?;
+        observe_pack([512.5, 89., -230.5], 18).await?;
         observe_pack([329.5, 85., -397.5], 19).await
     })
     .await?
@@ -2538,6 +2539,72 @@ async fn visitors_share_a_library_chapel_and_butcher_pen_across_restart() -> Res
             }
         }
         Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn ridge_explorers_dig_at_desert_hills_and_extreme_hills_edges_across_chunks() -> Result<()> {
+    timeout(Duration::from_secs(80), async {
+        for (x, y, z, low, high) in [(352, 81, -130, 2, 17), (192, 88, -145, 3, 20)] {
+            let dir = tempfile::tempdir()?;
+            {
+                let w = World::open_generated(
+                    dir.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(SEED),
+                )?;
+                let h = if high == 17 { 81. } else { 89. };
+                for (name, offset) in [("scout", 1.5), ("miner", 0.5)] {
+                    environment::supplies(
+                        &w,
+                        name,
+                        [x as f64 - offset, h, z as f64 + 0.5],
+                        &[(277, 1, 0), (278, 1, 0)],
+                    )?;
+                }
+            }
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Scout").await?;
+            let mut b = join(&game, "Miner").await?;
+            let layers: &[(u16, u16)] = if high == 17 {
+                &[(12, 12), (12, 12), (24, 24)]
+            } else {
+                &[(2, 3)]
+            };
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert_eq!(p.biome(x - 1, z), low);
+                assert_eq!(p.biome(x, z), high);
+                for (i, (block, _)) in layers.iter().enumerate() {
+                    assert_eq!(p.at(x, (y - i as i32) as u8, z).id, *block);
+                }
+            }
+            environment::held(&mut b, 0, 277, 0).await?;
+            for (i, &(block, item)) in layers.iter().enumerate() {
+                if block == 24 {
+                    environment::held(&mut b, 1, 278, 0).await?;
+                }
+                let pos = [x, y - i as i32, z];
+                enchanted_tools::mine(&mut b, pos).await?;
+                for p in [&mut a, &mut b] {
+                    p.expect_change(pos, 0, 0).await?;
+                }
+                let drop = (item as i16, 1, 0);
+                assert_eq!(a.spawned_item(drop).await?, b.spawned_item(drop).await?);
+            }
+            game.stop().await?;
+            let game = start(dir.path()).await?;
+            let mut back = join(&game, "Scout").await?;
+            back.fence().await?;
+            assert_eq!(back.biome(x, z), high);
+            for i in 0..layers.len() {
+                assert_eq!(back.at(x, (y - i as i32) as u8, z).id, 0);
+            }
+            game.stop().await?;
+        }
+        Ok(())
     })
     .await?
 }
