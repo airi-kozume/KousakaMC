@@ -870,6 +870,16 @@ impl World {
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
+        if ticks > 0
+            && self.dimension == super::Dimension::Overworld
+            && mobs
+                .iter()
+                .filter(|m| m.kind == 120 && m.health > 0)
+                .nth(15)
+                .is_some()
+        {
+            self.village_guardian(&mobs, players, ticks, super::random::seed()?)?;
+        }
         // Like other AI targets, retaliation belongs only to these live entity IDs.
         self.iron_opponents.retain(|id, name| {
             mobs.iter().any(|m| {

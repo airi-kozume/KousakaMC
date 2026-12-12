@@ -312,6 +312,13 @@ impl Game {
             .collect()
     }
     #[cfg(test)]
+    pub(crate) fn replay_guardians(&self, seed: u64) -> Result<bool> {
+        let players = self.living_players();
+        let mut world = self.world.lock().unwrap();
+        let mobs = world.loaded_mobs().collect::<Vec<_>>();
+        world.village_guardian(&mobs, &players, 1, seed)
+    }
+    #[cfg(test)]
     pub(crate) fn replay_aquatic(&self, seed: u64) -> Result<()> {
         let players = self.living_players();
         self.world.lock().unwrap().spawn_squid(&players, seed)

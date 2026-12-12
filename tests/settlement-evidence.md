@@ -97,3 +97,43 @@ copy before mining. Passing this to the Java harness with
 `--library-import` reproduced the seven residents, fixtures, workbench
 and three book drops. These are synthetic protocol checks. Neither a
 genuine client nor exact building layouts were tested.
+
+## Natural village defenders
+
+Use `python3 tests/reference_gameplay.py "$JAR" --guardian-watch 600`
+with `--guardian-sample controls`, `disabled` or `threshold`. Each trial
+creates nine occupied clusters of wooden or iron doors on pre-generated
+flat ground, 76 blocks apart. Both observers count occupants at arrival
+and record new type 99 entities with metadata 16 equal to zero. Birth
+times vary. A run with no birth is inconclusive.
+
+With both general animal and monster spawning disabled, the original
+produced wild iron golems at (1228, 4, 1231) after about 120 seconds
+and (1227, 4, 1152) after 225 seconds, each near 24 sheltered doors and
+20 villagers. The threshold trial recorded a shared birth at
+(1154, 4, 1220) after 46 seconds with 21 sheltered doors and 16 villagers.
+No birth was observed at the 10 or 12 resident plots in the disabled
+sample. Closer spacing of 66 blocks in exploratory trials produced
+births between plots, as far as 29 blocks away from the nearest plot
+center. Those plots were excluded from threshold observations.
+
+Rust estimates one defender per 16 villagers at a minimum of 21 homes.
+The census uses both halves of a wooden door, counts shaded positions
+within five blocks on each side along its axis, and requires unequal
+totals. Open doors retain that axis. Unloaded sky samples are excluded.
+Only a bounded loaded neighborhood near live villagers is examined.
+No village records are inserted into a save. Already present golems
+count toward the local limit. The opportunity rate of roughly once per
+7000 ticks, 10 spawn attempts, spawn volume, density, census distances
+and limits are estimates. Close village merging, large settlements,
+vertical stacks, unloading edges and overlapping roofs need further
+reference comparisons.
+
+In `village_guardians`, two synthetic Rust clients started among 16 adults.
+One built the final shelter and both observed its block change and the
+same wild defender. The server retained exactly one after a repeated
+seeded opportunity and restart. Controls cover a missing roof, iron door,
+balanced shade, cover beyond five blocks and 15 adults. These tests
+supply the random seed for an opportunity while retaining actual
+census and spawn checks. They do not measure natural spawn frequency
+or client rendering.

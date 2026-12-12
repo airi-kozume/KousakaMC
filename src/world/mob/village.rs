@@ -1,4 +1,6 @@
 //! Follow a villager's current route through a wooden door and shut it behind them.
+mod census;
+mod guardian;
 use super::{BlockPos, Mob, MobEvents, World, combat::cell};
 use crate::{
     protocol::world_effect,
