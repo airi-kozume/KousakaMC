@@ -18,6 +18,7 @@ def run(port, player):
         block = witness.block((2, 4, 2))[0]
         expected = {
             107: [180] * 4 + [132] * 4 + [132, 180] * 4 + [180] * 4,
+            118: [142] * 8 + [164, 142] * 4 + [142] * 4,
             96: [138] * 4 + [132] * 4 + [164, 132] * 4 + [138] * 4,
         }
         assert [heights[i] for i in range(20)] == expected[block]
@@ -39,6 +40,18 @@ def run(port, player):
 
         top = 5.5 if block == 107 else 4.1875
         step((2.5, 4.0, 1.5), False)
+        if block == 118:
+            step((2.5, 5.0, 2.5), False)
+            assert witness.entity_positions[player.entity] == (80, 160, 80)
+            step((2.5, 4.3125, 2.5), False)
+            assert witness.entity_positions[player.entity] == (80, 138, 80)
+            step((2.5, 4.2501, 2.5), False)
+            step((2.5, 4.2499, 2.5), True)
+            step((2.3626, 4.3125, 2.5), False)
+            step((2.3624, 4.3125, 2.5), True)
+            step((2.125, 4.3125, 2.5), True)
+            step((2.125, 5.0, 2.5), False)
+            return
         if block == 107:
             step((2.5, 4.0, 2.1374), False)
             step((2.5, 4.0, 2.1376), True)

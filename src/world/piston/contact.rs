@@ -38,6 +38,37 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
     Some((low, high))
 }
 
+// A stationary cauldron has a low floor and four separate walls. The
+// inner opening is unchanged across the four water levels.
+fn static_boxes(
+    p: BlockPos,
+    id: u16,
+    meta: u8,
+    mut intersects: impl FnMut([f64; 3], [f64; 3]) -> bool,
+) -> bool {
+    let Some((low, high)) = bounds(p, id, meta) else {
+        return false;
+    };
+    if id != 118 {
+        return intersects(low, high);
+    }
+    let mut base = high;
+    base[1] = low[1] + 5. / 16.;
+    if intersects(low, base) {
+        return true;
+    }
+    for axis in [0, 2] {
+        let mut near = high;
+        near[axis] = low[axis] + 1. / 8.;
+        let mut far = low;
+        far[axis] = high[axis] - 1. / 8.;
+        if intersects(low, near) || intersects(far, high) {
+            return true;
+        }
+    }
+    false
+}
+
 impl Moving {
     fn direction(self) -> (usize, f64) {
         (
@@ -69,7 +100,7 @@ impl World {
         mut intersects: impl FnMut([f64; 3], [f64; 3]) -> bool,
     ) -> bool {
         let (id, meta) = self.block(p);
-        if id != 36 && bounds(p, id, meta).is_some_and(|(lo, hi)| intersects(lo, hi)) {
+        if id != 36 && static_boxes(p, id, meta, &mut intersects) {
             return true;
         }
         // The upper half block of a closed gate extends into the cell above.
@@ -109,19 +140,21 @@ impl World {
                         z: cz,
                     };
                     let (id, meta) = self.block(p);
-                    if !matches!(id, 96 | 107) {
+                    if !matches!(id, 96 | 107 | 118) {
                         continue;
                     }
-                    if let Some((lo, hi)) = bounds(p, id, meta)
-                        && x + radius > lo[0]
-                        && x - radius < hi[0]
-                        && y + 1.8 - inset > lo[1]
-                        && y + inset < hi[1]
-                        && z + radius > lo[2]
-                        && z - radius < hi[2]
-                    {
-                        top = Some(top.map_or(hi[1], |prev| prev.max(hi[1])));
-                    }
+                    static_boxes(p, id, meta, |lo, hi| {
+                        if x + radius > lo[0]
+                            && x - radius < hi[0]
+                            && y + 1.8 - inset > lo[1]
+                            && y + inset < hi[1]
+                            && z + radius > lo[2]
+                            && z - radius < hi[2]
+                        {
+                            top = Some(top.map_or(hi[1], |prev| prev.max(hi[1])));
+                        }
+                        false
+                    });
                 }
             }
         }

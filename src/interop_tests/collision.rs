@@ -10,7 +10,7 @@ fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
         samples.push((m, 0.5, 0.5));
     }
     for m in 0..4 {
-        for dist in if kind == 107 {
+        for dist in if kind != 96 {
             [0.2499, 0.2501]
         } else {
             [0.3124, 0.3126]
@@ -30,6 +30,11 @@ fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
     }
     for m in 8..12 {
         samples.push((m, 0.5, 0.5));
+    }
+    if kind == 118 {
+        for sample in &mut samples {
+            sample.0 &= 3;
+        }
     }
     samples
 }
@@ -162,4 +167,58 @@ async fn closed_hinges_correct_overlap_and_open_hinges_admit_a_player_through_th
         timeout(Duration::from_secs(15), walk(kind, top)).await??;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn cauldron_bottom_and_four_lips_catch_drops_at_every_fill_level() -> Result<()> {
+    let heights = [
+        142, 142, 142, 142, 142, 142, 142, 142, 164, 142, 164, 142, 164, 142, 164, 142, 142, 142,
+        142, 142,
+    ];
+    timeout(Duration::from_secs(14), check_ledge(118, &heights)).await?
+}
+
+#[tokio::test]
+async fn walk_into_a_cauldron_and_restart_with_feet_on_its_floor() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open(dir.path())?;
+            w.fixture_blocks(&[(p(2, 4, 2), 118, 0), (p(5, 4, 2), 118, 3)])?;
+            supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+            supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let start = a.corrections;
+        a.step([2.5, 5., 2.5], true).await?;
+        b.mob_position(a.entity, |p| p == [80, 160, 80]).await?;
+        a.step([2.5, 4.3125, 2.5], true).await?;
+        b.mob_position(a.entity, |p| p == [80, 138, 80]).await?;
+        for (x, y, expected) in [
+            (2.5, 4.2501, 0),
+            (2.5, 4.2499, 1),
+            (2.3626, 4.3125, 1),
+            (2.3624, 4.3125, 2),
+            (2.125, 4.3125, 3),
+            (2.125, 5., 3),
+            (2.5, 4.3125, 3),
+        ] {
+            a.step([x, y, 2.5], true).await?;
+            a.fence().await?;
+            assert_eq!(a.corrections, start + expected);
+        }
+        b.step([5.125, 5., 2.5], true).await?;
+        a.mob_position(b.entity, |p| p[1] == 160 && p[2] == 80)
+            .await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Builder").await?;
+        let b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(a.entry_y, 4.3125);
+        assert_eq!(b.entry_y, 5.);
+        game.stop().await
+    })
+    .await?
 }
