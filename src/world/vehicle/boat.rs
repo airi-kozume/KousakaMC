@@ -130,7 +130,8 @@ impl Vehicle {
         // Pond trials with the surface at Y=4 show five changes of lift at
         // 3.945, 4.065, 4.185, 4.305 and 4.425. A fully immersed hull has
         // a gentler upward impulse and loses half its downward momentum.
-        let wet = world.water_surface(old)?.map_or(0, |top| {
+        let surface = world.water_surface(old)?;
+        let wet = surface.map_or(0, |top| {
             (0..5)
                 .filter(|&i| old[1] < top + 0.425 - 0.12 * f64::from(i))
                 .count()
@@ -142,6 +143,14 @@ impl Vehicle {
             self.motion[1] += 0.007;
         } else {
             self.motion[1] += 0.016 * wet as f64 - 0.04;
+        }
+        // The first horizontal impulse appeared at Y=3.8989 but not
+        // Y=3.8991 above a channel occupying block layer three.
+        if surface.is_some() {
+            let [x, y, z] = old;
+            let [east, south] = world.channel_current([x, y + 0.101, z], HALF[0]);
+            self.motion[0] += east;
+            self.motion[2] += south;
         }
         let input = std::mem::take(&mut hull.input);
         if self.rider.is_some() {

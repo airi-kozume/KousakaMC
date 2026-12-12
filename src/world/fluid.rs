@@ -34,6 +34,42 @@ fn sides(p: BlockPos) -> impl Iterator<Item = BlockPos> {
 }
 
 impl World {
+    // Horizontal water levels in straight and diagonal channels give the
+    // same 0.014 impulse. Opposing gradients cancel across the footprint.
+    pub(super) fn channel_current(&self, [cx, height, cz]: [f64; 3], half: f64) -> [f64; 2] {
+        let Ok(y) = u8::try_from(height.floor() as i32) else {
+            return [0.; 2];
+        };
+        let mut sum = [0.; 2];
+        for x in (cx - half).floor() as i32..=(cx + half).floor() as i32 {
+            for z in (cz - half).floor() as i32..=(cz + half).floor() as i32 {
+                let p = BlockPos { x, y, z };
+                let (8 | 9, level @ 0..=7) = self.block(p) else {
+                    continue;
+                };
+                let mut slope = [0.; 2];
+                for q in sides(p) {
+                    if let (8 | 9, other @ 0..=7) = self.block(q) {
+                        let delta = f64::from(other) - f64::from(level);
+                        slope[0] += delta * f64::from(q.x - x);
+                        slope[1] += delta * f64::from(q.z - z);
+                    }
+                }
+                let length = slope[0].hypot(slope[1]);
+                if length > 0. {
+                    sum[0] += slope[0] / length;
+                    sum[1] += slope[1] / length;
+                }
+            }
+        }
+        let length = sum[0].hypot(sum[1]);
+        if length < 1e-9 {
+            [0.; 2]
+        } else {
+            sum.map(|v| v * 0.014 / length)
+        }
+    }
+
     pub(super) fn item_ray(&mut self, pose: &Pose, scoop: bool) -> Result<Option<(BlockPos, u8)>> {
         let [yaw, pitch] = pose.look.map(|v| f64::from(v).to_radians());
         let dir = [

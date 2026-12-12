@@ -42,6 +42,58 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
     try:
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
+        if trial == "currents":
+            witness.move(2.5, 4., 12.5)
+            driver.wait(lambda: driver.block((4, 3, 14)) is not None)
+            swimmer = driver.block((4, 3, 14))[0] in (8, 9)
+            if swimmer:
+                driver.move(4.5, 3., 14.5)
+            elif driver.block((14, 3, 4))[0] in (8, 9):
+                driver.move(4.5,4.,8.5)
+                driver.move(4.5,4.,4.5)
+                driver.wait(lambda: any(o[0]==1 and o[2][0]==80 for o in driver.objects.values()))
+                boat = next(i for i,o in driver.objects.items() if o[0]==1 and o[2][0]==80)
+                board()
+                driver.wait(lambda: (driver.entity,boat) in driver.mounts)
+                driver.vehicle_input = (0., 0.)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(2.5), (driver, witness)))
+            if swimmer:
+                assert witness.entity_positions[driver.entity] == (144, 96, 464)
+            for peer in driver, witness:
+                ids = [i for i, o in peer.objects.items() if o[0] == 1]
+                velocities = peer.boat_velocities
+                print("current", velocities, peer.destroyed, peer.drops, flush=True)
+                if len(ids) == 1:
+                    samples = [vx for vx, _, vz in velocities[ids[0]] if vx == vz > 0]
+                    assert len(samples) >= 2 and any(500 <= v <= 850 for v in samples)
+                    assert ids[0] not in peer.destroyed and not peer.drops
+                    continue
+                assert len(ids) == 3
+                axis = 0 if swimmer else 2
+                if swimmer and max(peer.objects[i][2][0] for i in ids) > 190:
+                    for i in ids:
+                        lane = peer.objects[i][2][2]
+                        speeds = [v[0] for v in velocities[i]]
+                        assert i not in peer.destroyed
+                        if lane in (80,208):
+                            assert speeds[0] * (1 if lane == 80 else -1) in (110,220,329,436,543)
+                        else:
+                            assert lane == 336 and not any(speeds)
+                    assert not peer.drops
+                    continue
+                for i in ids:
+                    lane = peer.objects[i][2][2-axis]
+                    speeds = [v[axis] for v in velocities[i]]
+                    assert (i in peer.destroyed) == (lane != 336)
+                    if lane == 80:
+                        assert min(speeds) >= 0 and max(speeds) >= 1600
+                    elif lane == 208:
+                        assert min(speeds) <= -1600 and max(speeds) <= 0
+                    else:
+                        assert lane == 336 and not any(speeds)
+                assert sorted(row[0] for row in peer.drops.values()) == [(5,1,0)]*6 + [(280,1,0)]*4
+            return
         witness.move(x - 1.5, y, z + 2.5)
         if trial in ("pads", "launch", "pond-launch", "pad-ride"):
             if trial != "pads":

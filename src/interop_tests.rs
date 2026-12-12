@@ -107,6 +107,7 @@ mod brewing;
 mod cauldron;
 mod cold_harvest;
 mod courtyard;
+mod currents;
 mod desert_crops;
 mod dimensions;
 mod dispensers;
