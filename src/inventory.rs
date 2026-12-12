@@ -57,6 +57,18 @@ pub async fn read_item(r: &mut (impl AsyncRead + Unpin)) -> Result<Option<Item>>
 }
 
 impl Item {
+    pub(crate) fn tool_wear_limit(&self) -> Option<i16> {
+        Some(match self.id {
+            268..=271 | 290 => 59,
+            272..=275 | 291 => 131,
+            256..=258 | 267 | 292 => 250,
+            276..=279 | 293 => 1561,
+            283..=286 | 294 => 32,
+            359 => 238,
+            _ => return None,
+        })
+    }
+
     pub fn block(&self) -> Option<(u8, u8)> {
         if self.count <= 0 {
             return None;

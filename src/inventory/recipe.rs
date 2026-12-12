@@ -33,6 +33,21 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         return Some(Item::new(377, 2, 0));
     }
     if let [(_, a), (_, b)] = used.as_slice() {
+        if a.id == b.id
+            && a.count == 1
+            && b.count == 1
+            && let Some(limit) = repair_limit(a)
+        {
+            // Two diamond picks at damage 1000 produced damage 283. The
+            // original grants a tenth of maximum durability, rounded down.
+            let restored = limit + limit / 10;
+            let damage = a
+                .damage
+                .saturating_add(b.damage)
+                .saturating_sub(restored)
+                .max(0);
+            return Some(Item::new(a.id, 1, damage));
+        }
         let pair = (a.id.min(b.id), a.id.max(b.id));
         match pair {
             (368, 377) => return Some(Item::new(381, 1, 0)),
@@ -222,4 +237,13 @@ fn dye(used: &[(usize, &Item)]) -> Option<Item> {
         _ => return None,
     };
     Some(Item::new(351, used.len() as i8, result))
+}
+
+fn repair_limit(item: &Item) -> Option<i16> {
+    match item.id {
+        259 | 346 => Some(64),
+        261 => Some(384),
+        298..=317 => super::armor::properties(item.id).map(|(_, limit)| limit),
+        _ => item.tool_wear_limit(),
+    }
 }

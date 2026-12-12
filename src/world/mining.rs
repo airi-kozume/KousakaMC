@@ -297,14 +297,8 @@ fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
     let Some(item) = slot else {
         return false;
     };
-    let max = match item.id {
-        268..=271 | 290 => 59,
-        272..=275 | 291 => 131,
-        256..=258 | 267 | 292 => 250,
-        276..=279 | 293 => 1561,
-        283..=286 | 294 => 32,
-        359 => 238,
-        _ => return false,
+    let Some(max) = item.tool_wear_limit() else {
+        return false;
     };
     let cost = if matches!(item.id, 267 | 268 | 272 | 276 | 283) {
         sword

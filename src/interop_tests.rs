@@ -147,6 +147,7 @@ mod reactions;
 mod record_hunt;
 mod records;
 mod redstone;
+mod repairs;
 mod shearing;
 mod soil;
 mod splash;
