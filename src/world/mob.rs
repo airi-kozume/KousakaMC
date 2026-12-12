@@ -13,6 +13,7 @@ mod pets;
 mod potion;
 mod reaction;
 mod shearing;
+mod snow;
 pub(super) mod spawner;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
@@ -806,9 +807,10 @@ impl World {
         });
         enum Strike {
             Damage(i16),
-            Wet,
+            Exposure,
         }
         let mut strikes = Vec::new();
+        let mut snowmen = Vec::new();
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);
             if !players.iter().any(|p| {
@@ -1162,24 +1164,31 @@ impl World {
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
             }
+            if mob.kind == 97 {
+                snowmen.push(mob.pos);
+            }
             // Even an enderman with no valid escape takes the initial hit.
-            if wet && matches!(mob.kind, 58 | 61 | 97) && hurt <= timer_ticks {
-                strikes.push((mob.id, Strike::Wet));
+            if hurt <= timer_ticks
+                && ((wet && matches!(mob.kind, 58 | 61 | 97))
+                    || (mob.kind == 97 && self.hot_for_snowman(feet)))
+            {
+                strikes.push((mob.id, Strike::Exposure));
             }
             if burning_damage > 0 && vulnerable_to_fire {
                 strikes.push((mob.id, Strike::Damage(burning_damage.min(20) as i16)));
             }
         }
+        self.snow_trails(snowmen, &mut out)?;
         for (id, strike) in strikes {
             let amount = match strike {
-                Strike::Wet => 1,
+                Strike::Exposure => 1,
                 Strike::Damage(n) => n,
             };
             if let Some((k, i, m)) = self.locate_mob(id)
                 && let Some(packet) = self.damage_mob(k, i, &m, amount, None, Default::default())?
             {
-                // Both peers see hurt, then death, on the last wet tick.
-                if matches!(strike, Strike::Wet) && m.health == 1 {
+                // Both peers see hurt, then death, on lethal exposure.
+                if matches!(strike, Strike::Exposure) && m.health == 1 {
                     let mut hurt = vec![0x26];
                     hurt.extend(id.to_be_bytes());
                     hurt.push(2);

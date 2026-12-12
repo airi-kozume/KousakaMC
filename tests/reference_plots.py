@@ -3,7 +3,7 @@
 import struct
 
 
-def write_fields(world, plots, entities=None):
+def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256):
     import zlib
 
     def tag(kind, key, value):
@@ -33,7 +33,7 @@ def write_fields(world, plots, entities=None):
             + tag(3, "zPos", struct.pack(">i", cz))
             + tag(1, "TerrainPopulated", bytes([1]))
             + tag(4, "LastUpdate", bytes(8))
-            + array("Biomes", bytes([1]) * 256)
+            + array("Biomes", biomes)
             + tag(11, "HeightMap", struct.pack(">i", 256) + struct.pack(">256i", *heights))
             + tag(9, "Sections", struct.pack(">Bi", 10, 1) + section)
             + tag(9, "TileEntities", struct.pack(">Bi", 10, 0))

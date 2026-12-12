@@ -2272,7 +2272,7 @@ def main():
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--wet-species", type=int, choices=(58, 61, 92, 97), default=61)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "golem-climate", "golem-trail", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2554,6 +2554,14 @@ def main():
                 stage_visitors(world / "world", (34,4,8), offsets=(.5,2.5),equipment=[(1,277,0,0),(2,278,0,0),(3,278,33,1),(4,277,33,1)])
             elif options.weather in ("exposure", "slab", "dry-control"):
                 stage_visitors(world / "world", (options.weather_site,4,8), offsets=(.5,2.5), equipment=[(0,267,20,2)])
+            elif options.weather == "golem-trail":
+                import reference_snowman
+                reference_snowman.stage_offsets(world / "world")
+                stage_visitors(world / "world", (1032,6,1032))
+            elif options.weather == "golem-climate":
+                import reference_snowman
+                reference_snowman.stage(world / "world")
+                stage_visitors(world / "world", (1026,4,1026), offsets=(.5, -1.5))
             elif options.weather in ("ordinary-fuse", "charged-fuse"):
                 from reference_lightning import stage_herd
                 if not options.weather_world:

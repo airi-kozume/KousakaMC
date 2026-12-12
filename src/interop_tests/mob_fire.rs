@@ -243,3 +243,73 @@ async fn a_glass_roof_keeps_mobs_dry_until_the_keeper_floods_the_pen() -> Result
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn two_builders_harvest_forest_snow_beside_a_hot_desert_pen() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let mut w = crate::world::World::open(tmp.path())?;
+            w.fixture_biome((0, 0), 4)?;
+            w.fixture_biome((1, 0), 2)?;
+            let mut walls = Vec::new();
+            for x in [14, 17] {
+                for (dx, dz) in [(0, 1), (0, -1), (-1, 0), (1, 0)] {
+                    for y in [4, 5] {
+                        walls.push((environment::p(x + dx, y, 8 + dz), 20, 0));
+                    }
+                }
+                walls.push((environment::p(x, 7, 8), 20, 0));
+            }
+            w.fixture_blocks(&walls)?;
+            environment::supplies(&w, "keeper", [15.5, 4., 6.5], &[])?;
+            environment::supplies(&w, "witness", [16.5, 4., 6.5], &[])?;
+        }
+        let g = Running::start(tmp.path()).await?;
+        let mut a = Peer::join(g.addr, "Keeper").await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        for x in [14, 17] {
+            a.select(80, 0).await?;
+            for y in [3, 4] {
+                a.use_face(x, y, 8, 1).await?;
+                a.expect_change([x, i32::from(y) + 1, 8], 80, 0).await?;
+            }
+            b.select(86, 0).await?;
+            b.use_face(x, 5, 8, 1).await?;
+            let m = a.mob().await?;
+            assert_eq!((m.kind, m.id), (97, b.mob().await?.id));
+            if x == 14 {
+                for p in [&mut a, &mut b] {
+                    p.expect_change([14, 4, 8], 78, 0).await?;
+                }
+                a.dig(14, 4, 8).await?;
+                for p in [&mut a, &mut b] {
+                    p.expect_change([14, 4, 8], 78, 0).await?;
+                    assert!(!p.statuses.contains(&(m.id, 2)));
+                }
+            } else {
+                for p in [&mut a, &mut b] {
+                    for _ in 0..4 {
+                        p.status(m.id, 2).await?;
+                    }
+                    p.status(m.id, 3).await?;
+                    assert!(!p.queued_change([17, 4, 8], 78));
+                }
+            }
+        }
+        g.stop().await?;
+        assert_eq!(splash::saved_creatures(tmp.path(), (0, 0))?["SnowMan"].0, 4);
+        let g = Running::start(tmp.path()).await?;
+        for name in ["Witness", "Visitor"] {
+            let mut p = Peer::join(g.addr, name).await?;
+            assert_eq!(p.mob().await?.kind, 97);
+            for (x, biome, block) in [(14, 4, 78), (17, 2, 0)] {
+                assert_eq!(p.biome(x, 8), biome);
+                let tile = p.at(x, 4, 8);
+                assert_eq!((tile.id, tile.meta, tile.sky), (block, 0, 15));
+            }
+        }
+        g.stop().await
+    })
+    .await?
+}

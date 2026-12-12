@@ -96,6 +96,14 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario == "golem-trail":
+            import reference_snowman
+            reference_snowman.offset_trial(actor, watcher)
+            return
+        if scenario == "golem-climate":
+            import reference_snowman
+            reference_snowman.trial(actor, watcher)
+            return
         if scenario in ("wet-rain", "wet-water"):
             from reference_mob_fire import wet
             wet(actor, watcher, wet_species, scenario == "wet-water")

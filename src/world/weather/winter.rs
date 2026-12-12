@@ -1,7 +1,7 @@
 //! Cold Overworld surfaces accumulate snow in precipitation and freeze from the bank inward.
 use crate::world::{
     BlockPos, Coord, MobPlayer, Updates, World,
-    interaction::{Change, Effects, supports_door},
+    interaction::{Change, Effects, snow_support},
     random::{Draw, mix},
 };
 use anyhow::Result;
@@ -159,7 +159,7 @@ impl World {
                 }
             }
         } else if self.weather.raining()
-            && (id == 18 || supports_door(id))
+            && snow_support(id)
             && let Some(above) = p.adjacent(1)
             && col.read(above).0 == 0
             && col.block_light(above) < 10
