@@ -1,4 +1,4 @@
-//! Hand-thrown snowballs and eggs across two sockets, including an in-flight restart.
+//! Hand-thrown snowballs, eggs and XP bottles across two sockets, including an in-flight restart.
 use super::*;
 use crate::{config::Mode, world::World};
 
@@ -12,7 +12,12 @@ async fn throw(a: &mut Peer, b: &mut Peer, pitch: f32, remaining: i8) -> Result<
     a.packet(0x68).await?;
     let contents = a.contents(0).await?;
     let item = a.hotbar;
-    let kind = if item == 344 { 62 } else { 61 };
+    let kind = match item {
+        332 => 61,
+        344 => 62,
+        384 => 75,
+        _ => unreachable!(),
+    };
     assert_eq!(
         contents[36],
         (remaining > 0).then_some((item, remaining, 0))
@@ -23,9 +28,15 @@ async fn throw(a: &mut Peer, b: &mut Peer, pitch: f32, remaining: i8) -> Result<
     assert!(shot.motion.is_none());
     let velocity = b.velocity(shot.id).await?;
     assert_eq!(velocity, a.velocity(shot.id).await?);
-    let expected = [0., -pitch.to_radians().sin(), pitch.to_radians().cos()];
-    for (v, d) in velocity.into_iter().zip(expected) {
-        assert!((f32::from(v) - 12000. * d).abs() < 240.);
+    let (speed, lift) = if kind == 75 {
+        (5600., 20.)
+    } else {
+        (12000., 0.)
+    };
+    let y = -(pitch - lift).to_radians().sin();
+    let z = pitch.to_radians().cos();
+    for (v, d) in velocity.into_iter().zip([0., y, z]) {
+        assert!((f32::from(v) - speed * d / y.hypot(z)).abs() < speed * 0.02);
     }
     a.objects.retain(|o| o.id != shot.id);
     b.objects.retain(|o| o.id != shot.id);
@@ -187,6 +198,115 @@ async fn two_keepers_hatch_single_and_quadruple_chicks_and_restart_during_the_la
                 5
             );
         }
+        g.stop().await
+    })
+    .await?
+}
+
+async fn bottle_award(a: &mut Peer, b: &mut Peer) -> Result<(i16, [i32; 3])> {
+    let center = a.world_effect(2002, 0, None).await?;
+    assert_eq!(center, b.world_effect(2002, 0, None).await?);
+    for p in [&mut *a, &mut *b] {
+        if p.orbs.is_empty() {
+            p.packet(0x1a).await?;
+            p.read_orb().await?;
+        }
+        p.fence().await?;
+    }
+    let mut total = 0;
+    assert_eq!(a.orbs.len(), b.orbs.len());
+    for (&id, &(_, value)) in &a.orbs {
+        assert_eq!(value, b.orbs[&id].1);
+        assert!(matches!(value, 1 | 3 | 7));
+        total += value;
+    }
+    assert!((3..=11).contains(&total));
+    Ok((total, center))
+}
+
+#[tokio::test]
+async fn keepers_match_bottle_awards_and_revisit_the_collectors_level_in_both_modes() -> Result<()>
+{
+    for creative in [true, false] {
+        timeout(Duration::from_secs(18), async {
+            let dir = tempfile::tempdir()?;
+            {
+                let mode = if creative {
+                    Mode::Creative
+                } else {
+                    Mode::Survival
+                };
+                let w = World::open_mode(dir.path(), Some(mode))?;
+                environment::supplies(&w, "pitcher", [9.5, 4., 8.5], &[(384, 1, 0)])?;
+                environment::supplies(&w, "observer", [22.5, 4., 8.5], &[])?;
+            }
+            let g = Running::start(dir.path()).await?;
+            let mut a = Peer::join(g.addr, "Pitcher").await?;
+            let mut b = Peer::join(g.addr, "Observer").await?;
+            environment::held(&mut a, 0, 384, 0).await?;
+            let shot = throw(&mut a, &mut b, 0., i8::from(creative)).await?;
+            let (total, center) = bottle_award(&mut a, &mut b).await?;
+            assert!(
+                (9..=10).contains(&center[0]) && center[1] == 4 && (14..=16).contains(&center[2])
+            );
+            a.wait_destroyed(shot).await?;
+            b.wait_destroyed(shot).await?;
+            for z in [10.5, 12.5, 14.5, 15.5] {
+                a.travel([9.5, 4., z], false).await?;
+                a.fence().await?;
+            }
+            while a.experience.is_none_or(|(_, _, n)| n < total) {
+                a.packet(0x2b).await?;
+                a.read_xp().await?;
+            }
+            assert_eq!(a.experience.unwrap().2, total);
+            for &id in a.orbs.keys() {
+                b.collected(id, a.entity).await?;
+            }
+            g.stop().await?;
+            let g = Running::start(dir.path()).await?;
+            let mut a = Peer::join(g.addr, "Pitcher").await?;
+            if a.experience.is_none() {
+                a.packet(0x2b).await?;
+                a.read_xp().await?;
+            }
+            assert_eq!(a.experience.unwrap().2, total);
+            assert_eq!(a.hotbar, if creative { 384 } else { -1 });
+            g.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_experience_bottle_shatters_once_after_a_midflight_restart() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(&w, "pitcher", [9.5, 4., 8.5], &[(384, 1, 0)])?;
+            environment::supplies(&w, "observer", [22.5, 4., 8.5], &[])?;
+        }
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Pitcher").await?;
+        let mut b = Peer::join(g.addr, "Observer").await?;
+        environment::held(&mut a, 0, 384, 0).await?;
+        throw(&mut a, &mut b, -78., 0).await?;
+        g.stop().await?;
+        let g = Running::start(dir.path()).await?;
+        let mut b = Peer::join(g.addr, "Observer").await?;
+        let mut a = Peer::join(g.addr, "Pitcher").await?;
+        let shot = b.object(75, 0).await?;
+        assert_eq!(a.object(75, 0).await?.id, shot.id);
+        assert_eq!(a.hotbar, -1);
+        bottle_award(&mut a, &mut b).await?;
+        a.wait_destroyed(shot.id).await?;
+        g.stop().await?;
+        let g = Running::start(dir.path()).await?;
+        let mut b = Peer::join(g.addr, "Observer").await?;
+        b.fence().await?;
+        assert!(!b.objects.iter().any(|o| o.kind == 75));
         g.stop().await
     })
     .await?

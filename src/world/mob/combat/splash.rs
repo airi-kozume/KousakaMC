@@ -57,6 +57,7 @@ impl Item {
             368 => Some(65),
             344 => Some(62),
             373 if self.damage & 0x4000 != 0 => Some(73),
+            384 => Some(75),
             _ => None,
         }
     }
@@ -96,10 +97,10 @@ impl World {
             pose.pos[1] + 1.52,
             pose.pos[2] - yaw.sin() * 0.16,
         ];
-        let (speed, lift) = if !potion {
-            (1.5, 0.)
-        } else {
-            (0.5, 20f64.to_radians())
+        let (speed, lift) = match kind {
+            73 => (0.5, 20f64.to_radians()),
+            75 => (0.7, 20f64.to_radians()),
+            _ => (1.5, 0.),
         };
         let aim = [
             -yaw.sin() * pitch.cos(),

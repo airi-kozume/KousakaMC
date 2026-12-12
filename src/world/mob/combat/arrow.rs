@@ -37,7 +37,8 @@ impl Projectile {
         self.arrow.is_some()
             || self.splash.is_some()
             || (self.kind == 61 && self.hand_thrower.is_some())
-            || (self.owner == 0 && matches!(self.kind, 61 | 64 | 75))
+            || self.kind == 75
+            || (self.owner == 0 && matches!(self.kind, 61 | 64))
     }
     fn write_record(&self, tag: &mut Tags) {
         if self.splash.is_some() {

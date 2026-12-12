@@ -87,8 +87,8 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        // Egg, pearl and snowball shooter identities stay server-side.
-        let data = if matches!(self.kind, 61 | 62 | 65) {
+        // Hand-thrown projectiles without object data send velocity separately.
+        let data = if matches!(self.kind, 61 | 62 | 65 | 75) {
             0
         } else {
             self.splash.map_or(self.owner, i32::from)
@@ -461,7 +461,7 @@ impl World {
                         }
                         let [w, h, _] = m.half_size();
                         let pad = if shot.splash.is_some()
-                            || matches!(shot.kind, 61 | 62 | 65) && shot.owner != 0
+                            || matches!(shot.kind, 61 | 62 | 65 | 75) && shot.owner != 0
                         {
                             0.3
                         } else {
@@ -543,7 +543,7 @@ impl World {
                     if shot.kind == 65 && cell(shot.pos).is_some_and(|p| self.contains(p)) {
                         out.pearls.push((shot.owner, tick_origin));
                     }
-                    if (shot.kind == 62 || shot.owner == 0 && matches!(shot.kind, 64 | 75))
+                    if (matches!(shot.kind, 62 | 75) || shot.owner == 0 && shot.kind == 64)
                         && cell(tick_origin).is_some_and(|p| self.contains(p))
                     {
                         removed_at_impact = self.dispenser_impact(

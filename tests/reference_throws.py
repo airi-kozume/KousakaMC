@@ -5,10 +5,11 @@ from collections import Counter
 
 
 def trial(actor, watcher, string, scenario):
-    if scenario == "snow-resume":
+    if scenario in ("snow-resume", "xp-resume"):
+        kind = 61 if scenario == "snow-resume" else 75
         for p in (actor, watcher):
-            p.wait(lambda: any(o[0] == 61 for o in p.objects.values()))
-            eid = next(i for i, o in p.objects.items() if o[0] == 61)
+            p.wait(lambda: any(o[0] == kind for o in p.objects.values()))
+            eid = next(i for i, o in p.objects.items() if o[0] == kind)
             p.wait(lambda: eid in p.destroyed, seconds=10)
             print(
                 "After restart",
@@ -19,6 +20,16 @@ def trial(actor, watcher, string, scenario):
             )
         return
     item, kind = (344, 62) if scenario.startswith("egg-") else (332, 61)
+    if scenario.startswith("xp-"):
+        item, kind = 384, 75
+        if scenario != "xp-flight":
+            return bottles(
+                actor,
+                watcher,
+                string,
+                scenario != "xp-survival",
+                scenario == "xp-rewards",
+            )
     if scenario == "egg-brood":
         actor.select(344, count=16)
         actor.send(bytes([12]) + struct.pack(">ffB", 0.0, 65.0, 1))
@@ -128,3 +139,62 @@ def trial(actor, watcher, string, scenario):
                 if p.births.get(i, (None,))[0] == 92
             )
     assert actor.slots[0, 36] == (item, 16 if creative else 13, 0)
+
+
+def bottles(a, b, string, creative, survey):
+    a.select(384, count=16)
+    if not creative:
+        a.send(bytes([3]) + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+    pitches = [90.0] * 96 if survey else (0.0, 65.0, 90.0, 45.0, 75.0)
+    awards = Counter()
+    for count, pitch in enumerate(pitches, 1):
+        old = set(b.orbs)
+        shots = set(b.objects)
+        a.send(bytes([12]) + struct.pack(">ffB", 0.0, pitch, 1))
+        a.use((-1, 255, -1), 255, 384)
+        b.wait(lambda: any(i not in shots and o[0] == 75 for i, o in b.objects.items()))
+        shot = next(i for i, o in b.objects.items() if o[0] == 75 and i not in shots)
+        b.wait(lambda: shot in b.destroyed)
+        b.pump(0.1 if survey else 0.3)
+        a.pump(0.1 if survey else 0.25)
+        orbs = {i: p for i, p in b.orbs.items() if i not in old}
+        assert a.slots[0, 36] == (384, 16 if creative else 16 - count, 0)
+        assert a.objects[shot] == b.objects[shot] == (75, 0, (298, 176, 272), None)
+        assert a.object_velocities[shot] == b.object_velocities[shot]
+        assert (
+            a.effects[-1] == b.effects[-1]
+            and a.effects[-1][0] == 2002
+            and a.effects[-1][-1] == 0
+        )
+        total = sum(n for _, n in orbs.values())
+        assert 3 <= total <= 11
+        awards[total] += 1
+        assert all(a.orbs[i][1] == n for i, (_, n) in orbs.items())
+        print(
+            "XP",
+            creative,
+            pitch,
+            "stack",
+            a.slots.get((0, 36)),
+            b.objects[shot],
+            b.object_velocities.get(shot),
+            "fx",
+            b.effects[-1:],
+            "orbs",
+            orbs,
+            "value",
+            sum(v for pos, v in orbs.values()),
+            flush=True,
+        )
+    print("Awards", awards, flush=True)
+    b.pump(2)
+    a.pump(0.2)
+    print(
+        "Experience",
+        a.experience[-1:],
+        b.experience[-1:],
+        len(a.orbs),
+        len(b.orbs),
+        flush=True,
+    )

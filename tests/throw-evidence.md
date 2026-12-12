@@ -35,3 +35,11 @@ calculated from the wire velocity, both players rejoining after restart,
 Creative refusal, immediate protected travel, and logout with a second
 pearl airborne. An old throw cannot transport a new connection. Exact
 spread, in-flight save interchange and impacts while mounted remain open.
+
+## Bottles o' Enchanting
+
+`--weather xp-survival` and `xp-creative` throw item 384 at pitches 0, 65, 90, 45 and 75 degrees. Both original peers saw type 75 with data zero, matching separate velocity packets, effect 2002 with data zero and matching orb values. One level launch had velocity (−83, 1793, 5314). A straight-down launch measured (−46, −5551, −49). The samples support the existing potion aim offset and a speed near 0.7 blocks per tick. The Survival stack decreased by one per throw and the Creative stack stayed full.
+
+In `--weather xp-rewards`, 96 downward throws yielded all integer awards from 3 through 11. Both peers saw 211 orbs worth 685 XP, collected by the Creative thrower. Rust shares the dispenser's two independent 0–4 rolls plus three. The samples establish the observed range, without proving exact random weighting.
+
+Use `--weather xp-flight --export-weather NEW_PATH` then `--weather xp-resume --weather-world NEW_PATH`. The original wrote ThrownExpBottle with motion and position. Both peers received its resumed flight through removal. Rust multiplayer checks compare velocity, effect, orb identifiers and value, collection and retained XP after restart in both modes, plus shattering after restart and absence on a subsequent reload.

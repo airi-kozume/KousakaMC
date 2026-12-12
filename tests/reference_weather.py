@@ -96,7 +96,7 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
-        if scenario.startswith(("snow-", "egg-")):
+        if scenario.startswith(("snow-", "egg-", "xp-")):
             import reference_throws
             reference_throws.trial(actor, watcher, string, scenario)
             return
