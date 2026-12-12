@@ -457,6 +457,10 @@ impl World {
                 {
                     target = Some((other.id, other.pos));
                     speed = 0.08;
+                } else if let Some((id, pos, pace)) = self.rose_target(m, mobs, clock) {
+                    target = Some((id, pos));
+                    speed = pace;
+                    stop = 2.;
                 }
             }
             _ => return result,

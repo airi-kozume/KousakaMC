@@ -35,7 +35,7 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
-pub(super) use village::{Passage, resident};
+pub(super) use village::{Passage, Rose, resident};
 
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {
@@ -871,6 +871,7 @@ impl World {
             self.zombie_chases.clear();
             self.villager_pairs.clear();
             self.village_shelter.clear();
+            self.roses.clear();
             return Ok(out);
         }
         self.village_shelter
@@ -891,6 +892,12 @@ impl World {
                 self.village_families(&mobs, players, ticks, clock, super::random::seed()?)?;
             }
         }
+        self.roses.retain(|id, offer| {
+            offer.live(clock, ticks)
+                && mobs
+                    .iter()
+                    .any(|m| m.id == *id && m.kind == 99 && m.health > 0)
+        });
         // Like other AI targets, retaliation belongs only to these live entity IDs.
         self.iron_opponents.retain(|id, name| {
             mobs.iter().any(|m| {
@@ -1147,6 +1154,17 @@ impl World {
                 clock,
                 if reacting { 0 } else { ticks },
             );
+            if mob.kind == 99 {
+                if reacting || decision.watch.is_some() || flame {
+                    self.roses.remove(&mob.id);
+                } else if let Some(recipient) =
+                    self.offer_rose(&mob, &mobs, day, clock, ticks, &mut out)
+                {
+                    decision.pos = mob.pos;
+                    decision.yaw = mob.yaw;
+                    decision.watch = Some(recipient);
+                }
+            }
             if mob.kind == 91 {
                 if reacting
                     || decision.watch.is_some()

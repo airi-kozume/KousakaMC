@@ -167,6 +167,7 @@ mod record_hunt;
 mod records;
 mod redstone;
 mod repairs;
+mod roses;
 mod shearing;
 mod siege;
 mod signs;

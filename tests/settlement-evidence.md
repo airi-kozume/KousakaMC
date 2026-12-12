@@ -269,3 +269,36 @@ knockback, projectile paths and Nether post gaps are unchanged. Two peers
 verify the villager stays inside and a chicken, pig and sheep follow wheat
 through a gate after a player opens it. This does not add Nether fence
 jump attempts, general pathfinding or a full-block jumping animation.
+
+## Iron golem flower displays
+
+The original server probe `--golem-roses day` surrounds 196 individual
+golems with glass, alternating both values of PlayerCreated. Fifty-six
+pens also contain an adult, 56 contain a child and 84 are empty apart
+from the golem. The plot has no doors. `--golem-roses night` starts with
+the same population at time 15700. Only status 11 is counted here.
+
+Over 160 daytime seconds both observers recorded the same sequence of
+139 status events in the first grouped trial. All 22 complete displays
+in adult pens sent status 11 twice, at the beginning and about 20 seconds
+later. The 28 complete displays in child pens had the same pair. Of those,
+24 also sent an intermediate 11 after 5.7–18.8 seconds, with children
+observed approaching to about two blocks. Six more displays took place
+in pens next to the adults across glass. No display was seen in the
+center of the empty area or during the 80-second night control. A repeat
+included two consecutive status 11 packets at a 20-second boundary and
+a further 11 twenty seconds later on the same golem.
+
+Rust uses a 400-tick window. The daylight boundary, six-block search,
+one chance in 8000 per eligible tick, child response delay and choice
+of recipient are estimates. Both types of iron golem participate. A
+combat target takes precedence, and unfinished displays are transient.
+No inventory transfer or metadata byte is inferred from the signal.
+A genuine-client check of flower rendering and animation duration is
+still needed.
+
+The repeat recorded 120 matching daytime status 11 events and another
+night without a display. Rust's two TCP trials start at night, seed the
+next chance with 34799, then an operator sets daylight. Both sockets
+verify the adult's pair, the child's approach, the third status in the
+child case and the final signal about 20 seconds after the first.

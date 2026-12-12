@@ -705,6 +705,11 @@ impl Game {
     }
 
     #[cfg(test)]
+    pub(crate) fn seed_roses(&self, seed: u64) {
+        self.world.lock().unwrap().rose_rng = crate::world::random::Draw(seed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_carry(&self, seed: u64) {
         self.world.lock().unwrap().carry_rng = crate::world::random::Draw(seed);
     }
