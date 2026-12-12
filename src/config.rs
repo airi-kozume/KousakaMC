@@ -40,6 +40,9 @@ pub struct Config {
     pub spawn_animals: bool,
     #[serde(default = "enabled")]
     pub spawn_monsters: bool,
+    // Older worlds may have unprotected wooden builds next to permanent fires.
+    #[serde(default)]
+    pub fire_spread: bool,
     pub max_players: u8,
     pub world: PathBuf,
     #[serde(default)]
@@ -68,13 +71,23 @@ fn default_distance() -> i32 {
     10
 }
 impl Config {
+    // Starting without a settings file may reopen an older ./world. Require
+    // an explicit opt-in before spreading fires, even when an administrative
+    // command later writes the first server.toml.
+    pub(crate) fn implicit_settings() -> Result<String> {
+        let mut settings =
+            include_str!("../server.example.toml").parse::<toml_edit::DocumentMut>()?;
+        settings["fire_spread"] = toml_edit::value(false);
+        Ok(settings.to_string())
+    }
+
     pub fn load(path: Option<PathBuf>) -> Result<Self> {
         let default = Path::new("server.toml");
         let settings = match path.as_deref() {
             Some(path) => std::fs::read_to_string(path)
                 .with_context(|| format!("reading {}", path.display()))?,
             None if default.try_exists()? => std::fs::read_to_string(default)?,
-            None => include_str!("../server.example.toml").to_owned(),
+            None => Self::implicit_settings()?,
         };
         let mut config: Self = toml::from_str(&settings)?;
         let source = path.as_deref().unwrap_or(default);

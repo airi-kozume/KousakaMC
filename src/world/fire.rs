@@ -1,4 +1,4 @@
-//! Overworld ignition, manual extinguishing and scheduled fire aging.
+//! Ignition, extinguishing and bounded fire propagation on native TileTicks.
 use super::{
     BlockPos, Interaction, World,
     interaction::{Change, Effects, Updates},
@@ -6,11 +6,23 @@ use super::{
 use crate::{inventory::PlayerState, play::Pose};
 use anyhow::Result;
 
-fn fuel(id: u16) -> bool {
-    matches!(
-        id,
-        5 | 17 | 18 | 31 | 35 | 37 | 38 | 47 | 53 | 85 | 106 | 107
-    )
+use std::collections::BTreeMap;
+
+// Relative odds estimated from reference trials. A fuel's chance of being
+// consumed differs from its ability to sustain flames in neighboring air.
+fn combustion(id: u16) -> Option<(i32, i32)> {
+    Some(match id {
+        5 | 53 | 85 => (15, 14),
+        17 => (60, 14),
+        18 | 35 | 106 => (5, 8),
+        31 | 46 => (3, 9),
+        47 => (15, 6),
+        _ => return None,
+    })
+}
+
+fn neighbors(p: BlockPos) -> impl Iterator<Item = BlockPos> {
+    (0..6).filter_map(move |face| p.adjacent(face))
 }
 
 impl World {
@@ -33,9 +45,7 @@ impl World {
     fn supported_flame(&self, p: BlockPos) -> bool {
         p.adjacent(0)
             .is_some_and(|q| super::interaction::supports_door(self.block(q).0))
-            || (0..6)
-                .filter_map(|f| p.adjacent(f))
-                .any(|q| fuel(self.block(q).0))
+            || neighbors(p).any(|q| combustion(self.block(q).0).is_some())
     }
     pub(crate) fn ignite(
         &mut self,
@@ -100,27 +110,135 @@ impl World {
             .push((base.column(), base.packet(id as u8, m)));
         Ok(Some(updates))
     }
-    pub(crate) fn fire_ticks(&mut self, elapsed: i32) -> Result<Updates> {
+
+    fn rain_reaches_fire(&self, p: BlockPos) -> bool {
+        self.rained_on(p)
+            || (2..6)
+                .filter_map(|f| p.adjacent(f))
+                .any(|q| self.rained_on(q))
+    }
+
+    /// Plan one generation only. Newly lit cells wait for their own scheduled
+    /// tick. Never load new terrain to find fuel.
+    fn spread_flame(
+        &mut self,
+        p: BlockPos,
+        age: u8,
+        burned: &mut BTreeMap<BlockPos, Option<u8>>,
+        sparks: &mut BTreeMap<BlockPos, u8>,
+    ) {
+        for q in neighbors(p) {
+            let Some((odds, _)) = combustion(self.block(q).0) else {
+                continue;
+            };
+            if burned.contains_key(&q) || self.fire_rng.next(odds) != 0 {
+                continue;
+            }
+            let replacement = (self.fire_rng.next(10 + i32::from(age)) < 5 && !self.rained_on(q))
+                .then(|| (age + self.fire_rng.next(3) as u8 / 2).min(15));
+            burned.insert(q, replacement);
+        }
+        // Air beside fuel can catch without first consuming its supporting
+        // block. Favor cells at the flame's height over higher ones.
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for dy in -1..=4 {
+                    let Some(y) = p.y.checked_add_signed(dy) else {
+                        continue;
+                    };
+                    let Some(x) = p.x.checked_add(dx) else {
+                        continue;
+                    };
+                    let Some(z) = p.z.checked_add(dz) else {
+                        continue;
+                    };
+                    let q = BlockPos { x, y, z };
+                    if !self.contains(q) || self.block(q).0 != 0 || sparks.contains_key(&q) {
+                        continue;
+                    }
+                    let Some(odds) = neighbors(q)
+                        .filter_map(|n| combustion(self.block(n).0).map(|(_, odds)| odds))
+                        .min()
+                    else {
+                        continue;
+                    };
+                    let odds = (odds + i32::from(age)) * i32::from(dy.max(1));
+                    if !self.rain_reaches_fire(q) && self.fire_rng.next(odds) == 0 {
+                        sparks.insert(q, (age + self.fire_rng.next(3) as u8 / 2).min(15));
+                    }
+                }
+            }
+        }
+    }
+
+    pub(crate) fn fire_ticks(&mut self, elapsed: i32, spread: bool) -> Result<Updates> {
         let mut changes = Vec::new();
+        let mut burned = BTreeMap::new();
+        let mut sparks = BTreeMap::new();
+        let mut effects = Effects::default();
         for (p, _) in self.due_ticks(elapsed, |id| id == 51).into_iter().take(256) {
             let (id, age) = self.block(p);
             let eternal = p.adjacent(0).is_some_and(|q| self.block(q).0 == 87);
-            if id != 51 || eternal {
+            let (cx, cz) = p.column();
+            let active = spread
+                && self
+                    .subscriptions
+                    .values()
+                    .any(|&((x, z), r)| (x - cx).abs() <= r && (z - cz).abs() <= r);
+            let fueled = neighbors(p).any(|q| combustion(self.block(q).0).is_some());
+            if id == 51
+                && !eternal
+                && (!self.supported_flame(p)
+                    || self.rain_reaches_fire(p)
+                    || age >= 12 && (!active || !fueled))
+            {
+                changes.push(Change::new(p, 0, 0));
+                continue;
+            }
+            if id == 51 && active {
+                self.spread_flame(p, age, &mut burned, &mut sparks);
+            }
+            if id == 51 && !eternal && age < 15 {
+                changes.push(Change::new(p, 51, age + 1));
+            } else {
                 self.columns.get_mut(&p.column()).unwrap().level.set_tick(
                     p,
-                    (id == 51 && eternal).then_some((51, 35)),
+                    (id == 51).then_some((51, 35)),
                     |i| i == 51,
                 );
                 self.dirty_timers.insert(p.column());
-            } else if !self.supported_flame(p) || self.rained_on(p) || age >= 12 {
-                changes.push(Change::new(p, 0, 0));
-            } else {
-                changes.push(Change::new(p, 51, age + 1));
+            }
+        }
+        // Treat a consumed support as removed even when fire replaces it.
+        // Adjacent torches, beds, plates and wire must lose their support.
+        let first = changes.len();
+        for &q in burned.keys() {
+            changes.push(Change::new(q, 0, 0));
+            if self.block(q).0 == 46 {
+                effects.primed.push((q, 80));
+            }
+        }
+        if !burned.is_empty() {
+            self.update_attachments(&mut changes);
+            for (c, age) in changes[first..].iter_mut().zip(burned.values()) {
+                if let Some(age) = age {
+                    *c = Change::new(c.pos, 51, *age);
+                }
+            }
+        }
+        for (p, age) in sparks {
+            if neighbors(p)
+                .any(|q| !burned.contains_key(&q) && combustion(self.block(q).0).is_some())
+            {
+                changes.push(Change::new(p, 51, age));
             }
         }
         if changes.is_empty() {
             return Ok(Updates::default());
         }
-        self.commit_blocks(&changes, Effects::default())
+        if !burned.is_empty() {
+            self.update_power(&mut changes, &mut effects)?;
+        }
+        self.commit_blocks(&changes, effects)
     }
 }

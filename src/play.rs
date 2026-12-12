@@ -164,6 +164,7 @@ pub struct Game {
     distance: i32,
     pub spawn_animals: bool,
     pub spawn_monsters: bool,
+    fire_spread: bool,
     pub(crate) access: Arc<Mutex<crate::access::Access>>,
     give_players: Vec<String>,
     spawn_protection: u32,
@@ -186,6 +187,7 @@ impl Game {
             distance: cfg.view_distance,
             spawn_animals: cfg.spawn_animals,
             spawn_monsters: cfg.spawn_monsters,
+            fire_spread: cfg.fire_spread,
             containers: broadcast::channel(256).0,
             age: parent
                 .map_or_else(
@@ -409,7 +411,7 @@ impl Game {
         publish("Piston", world.revision, pistons);
         let flames = world.crystal_fire();
         publish("End crystal", world.revision, flames);
-        let fires = world.fire_ticks(ticks);
+        let fires = world.fire_ticks(ticks, self.fire_spread);
         publish("Fire", world.revision, fires);
         let fluids = world.fluid_ticks(ticks);
         publish("Fluid", world.revision, fluids);
@@ -619,6 +621,11 @@ impl Game {
     #[cfg(test)]
     pub(crate) fn piston_tick_budget(&self, ticks: Option<i32>) {
         self.world.lock().unwrap().piston_tick_budget = ticks;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_fire(&self, seed: u64) {
+        self.world.lock().unwrap().fire_rng = crate::world::random::Draw(seed);
     }
 
     #[cfg(test)]

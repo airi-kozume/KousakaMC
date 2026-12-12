@@ -2194,6 +2194,7 @@ def main():
     args.add_argument("--export-brew",type=Path,help="save the stopped original brewing fixture in a new directory")
     mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--orchard", action="store_true")
+    mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height"))
     mode.add_argument("--fire", action="store_true")
     mode.add_argument("--heat", action="store_true")
     mode.add_argument("--water", action="store_true")
@@ -2664,6 +2665,9 @@ def main():
                         fluid_trial(port,player)
                     elif options.orchard:
                         orchard_trial(port, player)
+                    elif options.fire_spread:
+                        from reference_fire import trial
+                        trial(port, player, string, options.fire_spread)
                     elif options.fire:
                         fire_trial(port, player)
                     elif options.heat:

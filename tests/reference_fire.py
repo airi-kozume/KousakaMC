@@ -1,0 +1,165 @@
+"""Observe independent views of a small firebreak on an isolated flat save."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+import time
+
+
+def trial(port, actor, string, mode):
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = actor, watcher
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(b"\x03" + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) >= 2)
+        x, z = actor.position
+        if mode == "height":
+            return height(peers, x, z)
+        if mode in ("materials", "tnt"):
+            return materials(peers, x, z, mode)
+        stage = {}
+        for dz in (-1, 1):
+            for dx in range(-3, 4):
+                # One row of fuel at flame height, stone footings throughout.
+                stage[x + dx, 4, z + 3 * dz] = 1
+                stage[x + dx, 5, z + 3 * dz] = (
+                    (25 if dz == -1 else 1) if mode == "controls" else (35 if dz == -1 else 5)
+                )
+                stage[x + dx, 4, z + 2 * dz] = 87 if dz == -1 else 1
+        for block in dict.fromkeys(stage.values()):
+            actor.select(block)
+            for (bx, by, bz), bid in stage.items():
+                if bid == block:
+                    actor.use((bx, by - 1, bz), 1, block)
+        for peer in peers:
+            peer.expect({p: (bid, 0) for p, bid in stage.items()})
+            peer.watched_blocks.update(stage)
+            peer.watch_fires = True
+        if mode == "rain":
+            actor.send(b"\x03" + string("/toggledownfall"))
+            for peer in peers:
+                peer.wait(lambda: (1, 0) in peer.reasons, seconds=16)
+        actor.select(259)
+        sources = {(x + dx, 5, z + dz) for dx in range(-3, 4, 2) for dz in (-2, 2)}
+        for bx, by, bz in sorted(sources):
+            actor.use((bx, by - 1, bz), 1, 259)
+        for peer in peers:
+            peer.expect({p: (51, 0) for p in sources})
+        start = time.monotonic()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda p: p.pump(40), peers))
+        for peer in peers:
+            extra = [
+                (round(t - start, 2), (a - x, b, c - z), meta)
+                for t, (a, b, c), (bid, meta) in peer.block_events
+                if (a, b, c) not in sources and bid == 51
+            ]
+            print("Secondary fires", peer.entity, extra, flush=True)
+            for dz in (-1, 1):
+                fuel = [peer.block((x + dx, 5, z + 3 * dz)) for dx in range(-3, 4)]
+                fires = [peer.block((x + dx, 5, z + 2 * dz)) for dx in range(-3, 4, 2)]
+                print("Final", peer.entity, dz, fuel, fires, flush=True)
+                if dz == -1:
+                    assert all(bid == 51 for bid, _ in fires)
+                elif mode == "rain":
+                    assert all(bid == 0 for bid, _ in fires)
+                if mode == "controls":
+                    assert all(bid == (25 if dz == -1 else 1) for bid, _ in fuel)
+            if mode == "dry":
+                assert extra
+            if mode == "controls":
+                assert not extra
+
+
+def materials(peers, x, z, mode):
+    actor, watcher = peers
+    choices = (5, 17, 18, 35, 47, 53, 85, 107, 25, 58, 84, 20, 1, 45)
+    stage = {}
+    targets = {}
+    for i, block in enumerate(choices):
+        dz = -1 if i < 7 else 1
+        bx = x - 3 + i % 7
+        if mode == "tnt" and (dz < 0 or bx != x):
+            continue
+        base = (bx, 4, z + 2 * dz)
+        target = (bx, 5, z + 3 * dz)
+        stage[base] = 87
+        stage[bx, 4, z + 3 * dz] = 1
+        targets[target] = 46 if mode == "tnt" else block
+    for p, block in (stage | targets).items():
+        actor.select(block)
+        actor.use((p[0], p[1] - 1, p[2]), 1, block)
+    for peer in peers:
+        peer.wait(
+            lambda: all(
+                peer.block(p) and peer.block(p)[0] == bid for p, bid in (stage | targets).items()
+            )
+        )
+        peer.watched_blocks.update(targets)
+    actor.select(259)
+    for p, bid in stage.items():
+        if bid == 87:
+            actor.use(p, 1, 259)
+    if mode == "tnt":
+        for peer in peers:
+            peer.wait(lambda: any(ob[0] == 50 for ob in peer.objects.values()), seconds=30)
+        now = time.monotonic()
+        watcher.wait(lambda: watcher.explosions, seconds=8)
+        print("TNT ignited, seconds to blast", round(time.monotonic() - now, 2), flush=True)
+        return
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda p: p.pump(65), peers))
+    for peer in peers:
+        print(
+            "Fuel trials", peer.entity, [(bid, peer.block(p)) for p, bid in targets.items()], flush=True
+        )
+
+
+def height(peers, x, z):
+    actor, watcher = peers
+    points = [(x + dx, z + dz, 10 if dz > 0 else 11) for dx in range(-2, 3) for dz in (-2, 2)]
+    actor.select(87)
+    for bx, bz, _ in points:
+        actor.use((bx, 3, bz), 1, 87)
+    actor.select(1)
+    actor.use((x, 3, z + 1), 1, 1)
+    actor.use((x, 4, z + 1), 1, 1)
+    watcher.expect({(x, 5, z + 1): (1, 0)})
+    actor.move(x + 0.5, 6.0, z + 1.5)
+    for dz in (2, -2):
+        actor.move(x + 0.5, 6.0, z + dz / 2 + 0.5)
+        for bx, bz, y in points:
+            if bz != z + dz:
+                continue
+            actor.select(1)
+            for by in range(4, y - 1):
+                actor.use((bx, by, bz), 1, 1)
+            actor.select(35)
+            actor.use((bx, y - 1, bz), 1, 35)
+            watcher.expect({(bx, y, bz): (35, 0)})
+            for by in range(5, y):
+                actor.dig((bx, by, bz))
+            watcher.expect({(bx, by, bz): (0, 0) for by in range(5, y)})
+    actor.move(x + 0.5, 4.0, z + 0.5)
+    actor.select(259)
+    for peer in peers:
+        peer.watch_fires = True
+    for bx, bz, _ in points:
+        actor.use((bx, 4, bz), 1, 259)
+    for peer in peers:
+        peer.expect({(bx, 5, bz): (51, 0) for bx, bz, _ in points})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda p: p.pump(90), peers))
+    for peer in peers:
+        print(
+            "Height",
+            peer.entity,
+            [(y, peer.block((bx, y, bz))) for bx, bz, y in points],
+            "secondary",
+            [
+                (a - x, b, c - z, m)
+                for _, (a, b, c), (bid, m) in peer.block_events
+                if bid == 51 and b > 5
+            ],
+            flush=True,
+        )

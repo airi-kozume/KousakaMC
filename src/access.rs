@@ -94,7 +94,7 @@ impl Access {
     fn settings(&self) -> Result<String> {
         match fs::read_to_string(&self.config) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound && self.using_defaults => {
-                Ok(include_str!("../server.example.toml").to_owned())
+                Config::implicit_settings()
             }
             s => Ok(s?),
         }

@@ -113,6 +113,7 @@ mod enchanted_tools;
 mod enchanting;
 mod encounters;
 mod experience;
+mod fire_spread;
 mod fleece;
 mod following;
 mod freight;

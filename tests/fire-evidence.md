@@ -1,0 +1,28 @@
+# Fire spread and compatibility evidence
+
+## Protecting existing worlds
+
+The updated example configuration opts in with `fire_spread = true`. New flames can consume adjacent fuel, spread through nearby air and prime TNT. Enabling this option on an existing world could destroy wooden buildings next to fireplaces. Back up the world and inspect hearths before enabling spread.
+
+Omitting the setting, starting without a configuration file or choosing `fire_spread = false` disables these three effects. A first operator save retains the disabled setting when the server started without a file. Players can still light or extinguish fire, and fire can still damage entities. Direct flint and steel ignition of TNT continues to work.
+
+## Original 1.2.5 trials
+
+Two independent clients on a private, disposable flat save used the original dedicated server with SHA-1 `d8321edc9470e56b8ad5c67bbd16beba25843336`. Run `python3 tests/reference_gameplay.py /path/to/server.jar --fire-spread dry` and substitute the desired trial name. The table records individual stochastic runs.
+
+| Trial | Observations |
+| --- | --- |
+| dry | Both clients saw fire in former wool and plank cells, in neighboring air and above fuel. After 40 seconds all seven wool and seven plank blocks were gone. Four netherrack fires persisted and all four stone fires went out. |
+| rain | The four stone fires went out and all seven planks survived. All four netherrack fires persisted. The four pieces of wool touching them vanished while three between them survived. |
+| controls | All seven note blocks and seven stone blocks survived 40 seconds. Neither observer saw secondary fire. |
+| materials | After 65 seconds planks, logs, leaves, wool, bookshelves, wooden stairs and fences were gone. A gate, note block, crafting table, jukebox, glass, stone and bricks survived. |
+| height | After 90 seconds, four of five wool blocks five blocks above the flame had burned and all five six blocks above survived. Both peers saw a secondary flame four blocks above the source. |
+| tnt | Both players saw a primed TNT object. The observer recorded a blast 4.02 seconds after priming. |
+
+## Rust verification
+
+The network tests in [fire_spread.rs](../src/interop_tests/fire_spread.rs) use disposable Survival worlds. Test-only draws with seeds 31 and 6 make the first burn and elevated ignition reproducible. Two clients observe fire across a chunk after a restart, compare fire metadata and light, and extinguish both cells with a third player watching. Other trials check elevated ignition, exposed rain, priming followed by a shared blast, and a legacy configuration protecting planks. One separate test verifies the initial operator save. Run `cargo test --locked fire_spread`.
+
+The implementation processes at most 256 due sources per pass. A source spreads only within a subscribed chunk and examines already loaded terrain. Changes share the ordinary lighting, block persistence and TNT update paths. Secondary fires get independent native scheduled ticks.
+
+The weighting of material consumption, spread and inherited ages remains an estimate. Exact random sequences, humidity, rain at roof edges, all combustible materials, attachment drops and lava ignition need further work. Isolated flame aging still uses the earlier fixed schedule. No graphical client or production world was used in these trials.
