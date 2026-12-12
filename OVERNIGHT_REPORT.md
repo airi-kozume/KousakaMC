@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 11, wolf families and ocelot taming are live
+
+The live release includes wolf breeding (`44a9961`), ocelot taming and cat commands (`8ec6043`), and the controlled piston test clock (`3aaceae`, test builds only). A wolf pup starts at 8 health. Both wolves must stand. Raw fish used to tame an approaching ocelot costs one even in Creative. Once tame, the cat keeps its coat, owner and sitting state. Kitten births are under separate qualification. [Wolf family evidence](COMPATIBILITY.md#wolf-breeding) · [Cat evidence](COMPATIBILITY.md#ocelot-taming-and-cat-commands)
+
+Linux and Windows each passed 300 regular tests with three optional original-save fixtures excluded. Eight seeded multiplayer construction scenarios passed. Windows also passed three runs of all ten piston tests. The initial wolf-only release had one short-pulse failure. The first combined Windows run reported a stack overflow during the pigman loot test while another build targeted the same executable path. The exact cause is uncertain. A separately copied executable passed the isolated case and the full suite with the default stack. [Qualification logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-cats)
+
+All three Ely.by servers stopped empty. The stopped worlds matched their backups and all running binaries match the release. Windows reached Survival at **127.0.0.1:25567** and **192.168.68.71:25567** and saw an unjoined session rejected on both routes. The LAN probe ran on the Windows host. [Backups](/home/peridot/kousaka-backups/cats-20261211-232344-ecimuy9o) · [Running binaries](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-cats/running-binaries.log)
+
+For genuine-client acceptance, feed meat to two standing full-health tame wolves. Check the pup after reconnecting. Hold raw fish still for a wild ocelot, feed it as it approaches, toggle the cat's sitting state with an empty hand and reconnect to check its coat. These visual checks remain open.
+
 ## December 11, wolf ownership and healing are live
 
 Release `f3b85c6` adds bone taming, owner-only sitting commands, angry-wolf taming rejection and meat healing. Survival spends accepted bones and food; Creative preserves them. The original-server comparisons cover seven meats, three food controls, healing by another player, owner injury and a 100-wolf taming sample. Wolves tamed on either server reopened on the other with ownership intact. Network testing also exposed and fixed missing owner and health metadata updates. [Pet compatibility](COMPATIBILITY.md#wolf-taming-sitting-and-healing)

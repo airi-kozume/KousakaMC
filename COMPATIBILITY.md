@@ -160,7 +160,7 @@ Four original-server trials tame both parents with player packets and feed raw p
 
 Kousaka reopened the original server's family, preserved the pup's 8 health and owner, rejected a stranger's sitting command and accepted its owner's command. Both players observed the sitting pup after another restart. This optional fixture test passed separately. [Reverse family replay](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-wolf-breeding/reverse-family.log)
 
-Reproduce with `python3 tests/reference_gameplay.py /local/original/server.jar --breed-wolves same-owner` (also `different-owners`, `one-sitting`, `both-sitting`). `--wolf-family-import /copied/family/world` exercises the native-save replay. Run the reverse fixture using `KOUSAKA_ORIGINAL_WOLF_FAMILY=/copied/original/family cargo test --release keepers_reopen_an_original_wolf_family -- --ignored`. Genuine-client visual acceptance remains open, and this breeding milestone is not yet deployed.
+Reproduce with `python3 tests/reference_gameplay.py /local/original/server.jar --breed-wolves same-owner` (also `different-owners`, `one-sitting`, `both-sitting`). `--wolf-family-import /copied/family/world` exercises the native-save replay. Run the reverse fixture using `KOUSAKA_ORIGINAL_WOLF_FAMILY=/copied/original/family cargo test --release keepers_reopen_an_original_wolf_family -- --ignored`. Wolf breeding is deployed. Genuine-client visual acceptance remains open.
 
 ### Ocelot taming and cat commands
 
