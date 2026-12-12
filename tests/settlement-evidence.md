@@ -243,3 +243,29 @@ assailants, alert lifetime and other indirect damage remain unmeasured.
 unroofed control. It uses a walled pen with a feeding slit because the
 four isolated posts of the original comparison allowed diagonal escape
 in a Rust trial. No genuine-client check was made.
+
+## Walking through pens
+
+`tests/reference_gameplay.py <jar> --fence-pens` watches 196 subjects
+in disposable plots, with seven per design for each of villagers, pigs,
+chickens and sheep. Two observers sampled for at least 120 seconds. An
+exit requires both clients to see a displacement beyond the pen's edge.
+A rise above 145/32 blocks at one client counts as a jump sample, which
+can include later movement after escape. Some animals moved during login.
+These are sampled outcomes, not rates.
+
+No exits were observed with four isolated wooden posts, continuous
+wooden or Nether brick fencing, or a closed gate. Every species left by
+an open gate and also over one-block stone walls. Nether brick fencing
+produced conspicuous unsuccessful jumps. Two chickens even escaped the
+isolated Nether posts in the first run. No jumps were sampled in either
+wooden pen or behind the closed gate in that run.
+
+Rust reproduced the villager walking from (7,4,4) to (5,4,7) across the
+diagonal gap between four wooden posts. A pig also stayed beside an open
+gatepost while approaching wheat. Ground routes now avoid wood post and
+closed gate cells and line up at open gates. Physical collision boxes,
+knockback, projectile paths and Nether post gaps are unchanged. Two peers
+verify the villager stays inside and a chicken, pig and sheep follow wheat
+through a gate after a player opens it. This does not add Nether fence
+jump attempts, general pathfinding or a full-block jumping animation.

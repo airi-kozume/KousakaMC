@@ -1,7 +1,7 @@
 //! First-pass species decisions and movement through the loaded world.
 use super::{
     BlockPos, Mob, MobPlayer, World,
-    combat::{column, distance},
+    combat::{cell, column, distance},
 };
 
 pub(super) enum Action {
@@ -139,6 +139,52 @@ impl World {
         }
         None
     }
+    /// A path may not cut diagonally between separate wooden posts, even
+    /// for small mobs whose bodies fit the physical gap. The original
+    /// does let chickens escape through isolated Nether brick posts.
+    fn fence_in_route(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        let (Some(a), Some(b)) = (cell(from), cell(to)) else {
+            return false;
+        };
+        if a.x == b.x && a.z == b.z {
+            return false;
+        }
+        let blocked = |p| matches!(self.block(p), (85, _) | (107, 0..=3));
+        blocked(b)
+            || (a.x != b.x
+                && a.z != b.z
+                && blocked(BlockPos { x: a.x, ..b })
+                && blocked(BlockPos { z: a.z, ..b }))
+    }
+
+    /// Use the full walking speed to line up with an open gate. Sliding
+    /// along a rail at the tiny lateral component of a distant target's
+    /// heading can otherwise trap a wide animal against the gatepost.
+    fn gate_heading(&self, pos: [f64; 3], dx: f64, dz: f64) -> Option<(f64, f64)> {
+        let p = cell(pos)?;
+        let (axis, side) = if dx.abs() > dz.abs() {
+            (0, if dx < 0. { 4 } else { 5 })
+        } else {
+            (2, if dz < 0. { 2 } else { 3 })
+        };
+        let open =
+            |q| matches!(self.block(q), (107, m) if m & 4 != 0 && (m & 1 == 0) == (axis == 2));
+        let speed = dx.hypot(dz);
+        let mut step = [0.; 3];
+        if !open(p) {
+            if !open(p.adjacent(side)?) {
+                return None;
+            }
+            let lateral = 2 - axis;
+            let center = pos[lateral].floor() + 0.5;
+            step[lateral] = (center - pos[lateral]).clamp(-speed, speed);
+        }
+        if step[2 - axis] == 0. {
+            step[axis] = speed.copysign(if axis == 0 { dx } else { dz });
+        }
+        Some((step[0], step[2]))
+    }
+
     fn ground_step(&self, m: &Mob, pos: [f64; 3], dx: f64, dz: f64) -> [f64; 3] {
         // A pumpkin build spawns 0.05 above the base. Allow its first
         // supported step down to the ground after the launch packet.
@@ -149,6 +195,7 @@ impl World {
         {
             pos[1] = pos[1].floor();
         }
+        let (dx, dz) = self.gate_heading(pos, dx, dz).unwrap_or((dx, dz));
         // Try straight ahead and then either side around a corner. Step up one block or descend one.
         for (x, z) in [(dx, dz), (dx, 0.), (0., dz)] {
             if x == 0. && z == 0. {
@@ -156,7 +203,7 @@ impl World {
             }
             for rise in [0., 1., -1.] {
                 let p = [pos[0] + x, pos[1] + rise, pos[2] + z];
-                if self.clear_step(m, pos, p) {
+                if self.clear_step(m, pos, p) && !self.fence_in_route(pos, p) {
                     return p;
                 }
             }
