@@ -144,7 +144,9 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
                 terrain.push((p(x + 1, 4, z), kind, 0));
             }
             if (8..20).contains(&i) {
-                let other = [0, 1, 20, 203 - kind, kind, 44, 43, 85, 53, 18, 79, 89][i - 8];
+                // Keep glowstone far enough from ice that random ticks cannot
+                // flood the adjacent marker during the landing measurement.
+                let other = [0, 1, 89, 203 - kind, kind, 44, 43, 85, 53, 18, 79, 20][i - 8];
                 terrain.push((p(x - 1, 4, z), other, 0));
             }
             if matches!(i, 20 | 23) {
@@ -204,6 +206,11 @@ async fn check_ledge(kind: u8, heights: &[i32]) -> Result<()> {
     let mut b = Peer::join(game.addr, "Watcher").await?;
     for peer in [&mut a, &mut b] {
         let drops = peer.observed_drops(264).await?;
+        if matches!(kind, 101 | 102) {
+            let ice = peer.at(10, 4, 11);
+            assert_eq!(ice.id, 79);
+            assert!(ice.light < 9, "ice light {}", ice.light);
+        }
         assert_eq!(drops.len(), heights.len());
         let mut observed = vec![0; heights.len()];
         for (id, _, _) in drops {

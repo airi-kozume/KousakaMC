@@ -37,3 +37,7 @@ The Rust Survival regression places the same nonzero item variants across X=16. 
 ## Independent comparison of earlier work
 
 Fresh exports on e1cfa6a passed all six Rust collision regressions and all original shape probes for 107, 96, 118, 53, 44 and stairs. Both door grids and paired wood-door walking on e4fceb8 also matched the original server. See [hinge evidence](hinge-collision-evidence.md).
+
+## Keeping the landing course dry
+
+Windows reproduced a transient landing of Y=145 in the leaf cell beside the ice control. The old grid put glowstone three blocks from ice, inside the random thaw range. Exchanging the glowstone and solid glass controls keeps both required connections, moves the light away and preserves the full expected height array. Both peers now check that ice is still present and receives less than nine block light. Fresh Java exports for 101 and 102 passed all 50 heights and the player boundary checks.
