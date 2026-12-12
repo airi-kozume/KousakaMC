@@ -39,3 +39,9 @@ All 29 shared births on mixed pastures were over grass. Open sky worked at night
 The Rust `island_herds` test visits fresh seed 12613 near (985, 68, -9) with animal spawning disabled and enabled. Two players agree on nine adults, shear one and see its replacement and five mushroom drops. The save retains eight mooshrooms and one cow through restart. The `island_and_shore_grass` test replays hostile and passive draws with seed 7 at midnight on a striped pasture. Both clients see four adult mooshrooms on grass across the two biomes.
 
 Fresh herd frequency, group sizes and offsets are estimates. Groups stay in their owning chunk, and later animal passes use the existing KousakaMC population budget and spacing. Generation skips herds when disabled, avoiding the short-lived Java spawn packets. Existing populated chunks receive no new terrain herds.
+
+### Movement during join
+
+An integrated run failed when a test looked for an adult still at (985, 68, -7) after streaming. A replay of `cargo test --locked island_herds -- --nocapture` showed the same entity 1073741824 at fixed-point positions (31534, 2176, -207) and (31524, 2176, -191) on the two initial snapshots. The latter has crossed into Z=-6. Both clients received the same nine distinct IDs.
+
+The pre-tick check validates all nine distinct spawn sites and IDs, the exact original site, biome and mycelium. The two live players compare unique IDs, and the player with shears selects the closest adult using the most recent movement packets. The restart still requires exactly eight mooshrooms and one ordinary cow.

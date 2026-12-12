@@ -282,3 +282,40 @@ fn whole_island_or_open_water_on_both_sides_of_upgrade_boundary() -> anyhow::Res
     }
     Ok(())
 }
+
+#[test]
+fn island_herds_begin_on_unique_mycelium_sites_before_the_first_tick() -> anyhow::Result<()> {
+    use crate::{
+        config::{Generator, Mode},
+        world::World,
+    };
+    let dir = tempfile::tempdir()?;
+    let mut w = World::open_generated(
+        dir.path(),
+        Some(Mode::Survival),
+        Generator::Overworld,
+        Some(12613),
+    )?;
+    for cz in -3..=1 {
+        for cx in 59..=63 {
+            w.load((cx, cz))?;
+        }
+    }
+    let mut sites = std::collections::BTreeSet::new();
+    let mut ids = std::collections::BTreeSet::new();
+    for m in w.loaded_mobs().filter(|m| m.kind == 96) {
+        let [x, y, z] = m.pos.map(|v| v.floor() as i32);
+        let p = BlockPos { x, y: y as u8, z };
+        assert_eq!(w.block(p.adjacent(0).unwrap()).0, 110);
+        assert_eq!(
+            w.columns[&p.column()].level.biomes
+                [(x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize],
+            14
+        );
+        assert!(sites.insert([x, y, z]));
+        assert!(ids.insert(m.id));
+    }
+    assert_eq!(sites.len(), 9);
+    assert!(sites.contains(&[985, 68, -7]));
+    Ok(())
+}

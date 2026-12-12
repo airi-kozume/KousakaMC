@@ -2342,32 +2342,47 @@ async fn island_herds_arrive_with_new_land_and_a_shorn_cow_stays_shorn() -> Resu
                 continue;
             }
             let mut ids = std::collections::BTreeSet::new();
-            let mut target = None;
             for peer in [&mut a, &mut b] {
                 let mut seen = std::collections::BTreeSet::new();
                 while seen.len() < 9 {
                     let m = peer.mob().await?;
-                    let [x, y, z] = m.pos.map(|n| n.div_euclid(32));
                     if m.kind == 94 {
                         continue;
                     }
                     assert_eq!((m.kind, m.meta[&12]), (96, 0));
-                    assert_eq!(peer.biome(x, z), 14);
-                    if ids.is_empty() {
-                        assert_eq!(peer.at(x, y as u8 - 1, z).id, 110);
-                        if [x, y, z] == [985, 68, -7] {
-                            target = Some(m.id);
-                        }
-                    }
-                    seen.insert(m.id);
+                    assert!(
+                        seen.insert(m.id),
+                        "duplicate mooshroom {} at {:?}",
+                        m.id,
+                        m.pos
+                    );
+                    eprintln!("island mooshroom {} first seen at {:?}", m.id, m.pos);
                 }
                 if !ids.is_empty() {
                     assert_eq!(ids, seen);
                 }
                 ids = seen;
             }
-            let target = target.unwrap();
+            // Wander can begin while either client is streaming terrain.
+            // Equipping the shears also drains movement updates through a fence.
             environment::held(&mut a, 0, 359, 0).await?;
+            let mut nearby = Vec::new();
+            for id in ids {
+                let pos = a.mob_position(id, |_| true).await?;
+                let distance = pos
+                    .into_iter()
+                    .zip(a.pos)
+                    .map(|(v, p)| (v as f64 / 32. - p).powi(2))
+                    .sum::<f64>();
+                nearby.push((distance, id, pos));
+            }
+            nearby.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let (distance, target, _) = nearby[0];
+            assert!(
+                distance < 36.,
+                "no adult in reach from {:?}: {nearby:?}",
+                a.pos
+            );
             a.use_entity(target).await?;
             let mut cow = None;
             for p in [&mut a, &mut b] {
