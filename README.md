@@ -124,3 +124,13 @@ python3 tests/gameplay_soak.py --seed 20261202 --rounds 16
 ```
 
 For a single focused case, use `cargo test --locked --release <test-name> -- --nocapture`. The compatibility matrix includes the command for differential tests against an operator-supplied 1.2.5 reference jar.
+
+### Replay original animal saves
+
+With an operator-supplied original 1.2.5 dedicated server jar, run the following command from the project root.
+
+```bash
+python3 tests/original_saves.py /local/path/to/server.jar
+```
+
+The runner creates fresh sheep, wolf, wolf-family and cat-family saves using paired protocol players on the original server. Four normally skipped Rust tests then load private copies. Add `--full` to include the standard release suite. Add `--output /new/directory` to retain the generated saves locally. The default temporary directory is removed on exit. These comparisons use synthetic clients.

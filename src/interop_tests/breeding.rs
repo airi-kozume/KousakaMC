@@ -331,10 +331,21 @@ async fn ranchers_reopen_an_original_server_family_and_cannot_breed_it_twice() -
         let temp = tempfile::tempdir()?;
         let dir = temp.path().join("world");
         export_region_fixture(Path::new(&source), &dir)?;
+        // Fresh original-server exports can spawn far from the seam fixture.
+        let sheep = pets::native_pets(&dir, "Sheep")?;
+        assert_eq!(sheep.len(), 3);
+        let lamb = sheep
+            .iter()
+            .find(|t| t["Age"].as_i64().unwrap() < 0)
+            .unwrap();
+        let Value::List(pos) = &lamb["Pos"] else {
+            unreachable!()
+        };
+        let [x, y, z] = std::array::from_fn(|i| pos[i].as_f64().unwrap());
         {
             let w = World::open(&dir)?;
             for name in ["rancher", "neighbor"] {
-                supplies(&w, name, [16., 4., 6.5], &[(296, 5, 0)])?;
+                supplies(&w, name, [x, y, z - 1.5], &[(296, 5, 0)])?;
             }
         }
         let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
@@ -355,7 +366,7 @@ async fn ranchers_reopen_an_original_server_family_and_cannot_breed_it_twice() -
         }
         a.fence().await?;
         game.stop().await?;
-        assert_eq!(records(&dir)?.len(), 3);
+        assert_eq!(pets::native_pets(&dir, "Sheep")?.len(), 3);
         let game = Running::configured(&dir, &[], Some(Mode::Survival)).await?;
         let mut a = Peer::join(game.addr, "Rancher").await?;
         assert_eq!(a.initial_inventory[36], Some((296, 5, 0)));
