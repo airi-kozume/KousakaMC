@@ -295,7 +295,7 @@ pub(super) fn wild_spruce(
 }
 
 /// Fit three observed foliage tiers to the main crown and each branch.
-fn jungle_canopy(
+pub(super) fn jungle_canopy(
     tree: &mut BTreeMap<BlockPos, (u8, u8)>,
     root: BlockPos,
     height: i32,

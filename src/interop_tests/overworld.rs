@@ -1806,3 +1806,70 @@ async fn snow_returns_to_both_taiga_slopes_and_spruce_tops_stay_white() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn jungle_foragers_shear_ferns_and_recover_oak_leaves_from_a_jungle_wood_shrub() -> Result<()>
+{
+    timeout(Duration::from_secs(70), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "forager", [29.5, 85., 109.5], &[(359, 1, 0)])?;
+            environment::supplies(&w, "logger", [30.5, 85., 109.5], &[(279, 1, 0)])?;
+        }
+        let game = start(tmp.path()).await?;
+        let mut a = join(&game, "Forager").await?;
+        let mut b = join(&game, "Logger").await?;
+        let sites = [[30, 85, 108], [27, 86, 109], [26, 86, 109]];
+        let items = [(31, 1, 2), (18, 1, 0), (17, 1, 3)];
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.biome(30, 108), 21);
+            assert_eq!(peer.biome(26, 109), 22);
+            for ([x, y, z], (id, _, m)) in sites.into_iter().zip(items) {
+                let v = peer.at(x, y as u8, z);
+                assert_eq!((v.id, v.meta & 7), (id as u16, m as u8));
+            }
+            for (x, z, n) in [(27, 111, 15), (28, 111, 14), (27, 112, 14), (28, 112, 14)] {
+                for y in 85..85 + n {
+                    let v = peer.at(x, y, z);
+                    assert_eq!((v.id, v.meta), (17, 3));
+                }
+                assert_eq!(peer.at(x, 85 + n, z).id, 18);
+            }
+            let vine = peer.at(29, 86, 111);
+            assert_eq!((vine.id, vine.meta), (106, 2));
+        }
+        environment::held(&mut a, 0, 359, 0).await?;
+        environment::held(&mut b, 0, 279, 0).await?;
+        for (i, (pos, item)) in sites.into_iter().zip(items).enumerate() {
+            if i < 2 {
+                a.dig(pos[0], pos[1] as u8, pos[2]).await?;
+            } else {
+                enchanted_tools::mine(&mut b, pos).await?;
+            }
+            for peer in [&mut a, &mut b] {
+                peer.expect_change(pos, 0, 0).await?;
+            }
+            let entity = a.spawned_item(item).await?;
+            assert_eq!(b.spawned_item(item).await?, entity);
+        }
+        game.stop().await?;
+        let game = start(tmp.path()).await?;
+        let mut reader = join(&game, "Logger").await?;
+        reader.fence().await?;
+        for [x, y, z] in sites {
+            assert_eq!(reader.at(x, y as u8, z).id, 0);
+        }
+        assert_eq!(reader.at(27, 99, 111).id, 17);
+        assert_eq!(reader.at(28, 98, 112).id, 17);
+        game.stop().await?;
+        Ok(())
+    })
+    .await?
+}

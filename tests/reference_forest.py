@@ -36,6 +36,10 @@ def survey(a, b):
                 assert a.block(p) == b.block(p)
                 wood[p] = a.block(p)[1], data[-256 + i % 256]
                 pos = i + 1
+    if biomes[21] or biomes[22]:
+        from reference_jungle_forest import inspect_jungle
+
+        inspect_jungle(a, b, shared, wood)
     if biomes[5] or biomes[19]:
         inspect_taiga(a, b, shared, wood)
     trees = Counter()

@@ -16,9 +16,18 @@ impl Terrain {
         if height < SEA - 14
             || base == 2
             || !features.winter_at(key, x, z)
-            || climate > -0.34
             || villages.iter().any(|s| s.distance(x, z) <= 32)
         {
+            return base;
+        }
+        if base == 4 && climate > super::jungle::WARM && features.jungle_at(key, x, z) {
+            return if height > 84 || self.noise(x, z, 120, 2) > 0.5 {
+                22
+            } else {
+                21
+            };
+        }
+        if climate > -0.34 {
             return base;
         }
         // Cold forest interiors include ridges that dip to icy shores.

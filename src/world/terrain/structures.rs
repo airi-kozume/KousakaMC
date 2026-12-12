@@ -169,7 +169,7 @@ impl Terrain {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut sites = Vec::new();
         // Reserve 32 blocks around the village plus the full reach of a canopy.
-        let margin = 32 + super::CROWN_REACH;
+        let margin = 32 + super::jungle::REACH;
         for gz in (oz - margin).div_euclid(256)..=(oz + 15 + margin).div_euclid(256) {
             for gx in (ox - margin).div_euclid(256)..=(ox + 15 + margin).div_euclid(256) {
                 let mut r = Draw(self.hash(gx, gz, 67));

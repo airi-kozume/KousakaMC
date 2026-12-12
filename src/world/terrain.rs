@@ -4,6 +4,7 @@ mod dungeon;
 mod end;
 mod features;
 mod fortress;
+mod jungle;
 mod nether;
 mod stronghold;
 pub(super) use features::Features;
@@ -209,6 +210,7 @@ impl Terrain {
         self.veins(&mut c);
         self.clay(&mut c);
         self.vegetation(&mut c, &villages, features);
+        self.jungle(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
         self.dead_bushes(&mut c, &villages);
         self.lily_pads(&mut c);
@@ -375,7 +377,8 @@ impl Terrain {
         // Decorate exposed leaves after every local canopy has been built.
         // Never attach to a guessed leaf in an already explored neighbor.
         for i in 0..256 {
-            if c.biomes[i] != 6 {
+            let jungle = matches!(c.biomes[i], 21 | 22);
+            if c.biomes[i] != 6 && !jungle {
                 continue;
             }
             let x = c.x * 16 + i as i32 % 16;
@@ -384,14 +387,15 @@ impl Terrain {
             let top = c.sections.last().map_or(0, |s| s.y as u8 * 16 + 15);
             for y in (SEA as u8 + 1..=top).rev() {
                 let p = BlockPos { x, y, z };
-                if c.read(p).0 != 18 {
+                let (block, meta) = c.read(p);
+                if !(block == 18 || jungle && block == 17) || jungle && meta & 3 != 3 {
                     continue;
                 }
                 for (face, mask) in super::interaction::VINE_WALLS {
                     let Some(mut cell) = p.adjacent(face) else {
                         continue;
                     };
-                    if !inside(c, cell.x, cell.z) || rng.next(5) != 0 {
+                    if !inside(c, cell.x, cell.z) || rng.next(if jungle { 3 } else { 5 }) != 0 {
                         continue;
                     }
                     let len = 1 + rng.next(5);
@@ -546,6 +550,12 @@ impl Terrain {
         }
     }
 
+    fn gallery_mouth(self, x: i32, z: i32, h: i32) -> bool {
+        let lateral = self.noise(x, z, 62, 29) * 24. + self.noise(x, z, 19, 30) * 4.;
+        let dh = h as f64 - (60. + self.noise(x, z, 42, 31) * 11.);
+        lateral * lateral + dh * dh <= 16.
+    }
+
     fn vegetation(self, c: &mut Column, villages: &[structures::Village], features: Features) {
         let (ox, oz) = (c.x * 16, c.z * 16);
         let reach = if features.canopies == 0 {
@@ -559,13 +569,14 @@ impl Terrain {
                 let (x, z) = (gx * 5 + r.next(5), gz * 5 + r.next(5));
                 let (h, base_biome) = self.surface(x, z);
                 let b = self.land_biome((c.x, c.z), features, (x, z), (h, base_biome), villages);
-                if h <= SEA + 1 || b == 2 || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                if h <= SEA + 1
+                    || matches!(b, 2 | 21 | 22)
+                    || villages.iter().any(|v| v.distance(x, z) <= 32)
+                {
                     continue;
                 }
                 // Evaluate the same gallery mouth at a tree origin even when it lies across a seam.
-                let lateral = self.noise(x, z, 62, 29) * 24. + self.noise(x, z, 19, 30) * 4.;
-                let dh = h as f64 - (60. + self.noise(x, z, 42, 31) * 11.);
-                if lateral * lateral + dh * dh <= 16. {
+                if self.gallery_mouth(x, z, h) {
                     continue;
                 }
                 let tree = r.next(match b {
@@ -657,6 +668,9 @@ fn forest_tree(c: &mut Column, root: BlockPos, wood: u8, height: i32, rng: &mut 
     if wood == 1 {
         super::trees::mark_wood_neighbors(&mut tree);
     }
+    apply_tree(c, tree);
+}
+fn apply_tree(c: &mut Column, tree: std::collections::BTreeMap<BlockPos, (u8, u8)>) {
     for (p, (id, meta)) in tree {
         if inside(c, p.x, p.z) {
             let old = c.read(p).0;
