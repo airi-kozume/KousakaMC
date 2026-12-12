@@ -152,6 +152,7 @@ mod pantry;
 mod pearls;
 mod peer;
 mod pets;
+mod pigmen;
 mod piston_mounts;
 mod pistons;
 mod plates;

@@ -11,6 +11,7 @@ mod hook;
 mod lightning;
 mod loot;
 mod pets;
+mod pigmen;
 mod potion;
 mod reaction;
 mod shearing;
@@ -382,6 +383,10 @@ impl World {
                     && let Some(species) = SPECIES.iter().find(|s| s.1 == name)
                 {
                     t.remove("KousakaMotionTicks");
+                    if species.0 == 57 {
+                        // Native Anger survives a save. The prior target does not.
+                        t.remove("KousakaOpponent");
+                    }
                     let id = self.mob_id(species.0);
                     t.insert("KousakaRuntimeId".into(), Value::Int(id));
                     if t.contains_key("KousakaRecoil") {
@@ -728,7 +733,7 @@ impl World {
                 let impulse = reaction::hit(tag, mob, pose, weapon.push);
                 packet.extend(crate::protocol::velocity(id, impulse));
                 if let Some(name) = player
-                    && (matches!(mob.kind, 52 | 57 | 58 | 59)
+                    && (matches!(mob.kind, 52 | 58 | 59)
                         || mob.kind == 95 && !mob.owner.eq_ignore_ascii_case(name))
                 {
                     tag.insert("KousakaOpponent".into(), Value::String(name.to_owned()));
@@ -782,6 +787,10 @@ impl World {
         packet.extend(weapon.particles(id));
         if status == 3 && matches!(mob.kind, 55 | 62) && mob.variant > 1 {
             self.split_slime(mob, key, chunk)?;
+        } else if mob.kind == 57
+            && let Some(name) = player
+        {
+            self.save_pigman_hit(key, chunk, mob, name)?;
         } else {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
@@ -1043,7 +1052,17 @@ impl World {
                     changed = true;
                 }
             }
-            if anger > 0 {
+            if mob.kind == 57 {
+                if !mob.opponent.is_empty()
+                    && !players
+                        .iter()
+                        .any(|p| p.name.eq_ignore_ascii_case(&mob.opponent))
+                {
+                    mob.opponent.clear();
+                    t.remove("KousakaOpponent");
+                    changed = true;
+                }
+            } else if anger > 0 {
                 t.insert("Anger".into(), Value::Short((anger - dt).max(0) as i16));
                 if anger <= dt {
                     t.remove("Angry");
@@ -1188,7 +1207,7 @@ impl World {
                         Some(Action::Melee(..)) if self.creative => cooldown = 20,
                         Some(Action::Melee(id, amount)) => {
                             let amount = match mob.kind {
-                                52 | 54 | 59 | 61 => self.hostile_damage(amount),
+                                52 | 54 | 57 | 59 | 61 => self.hostile_damage(amount),
                                 _ => amount,
                             };
                             let damage =

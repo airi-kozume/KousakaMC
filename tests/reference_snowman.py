@@ -83,7 +83,7 @@ def trial(actor, watcher):
         print("Snow renewed", peer.entity, snow)
 
 
-def creature(x, z, name=b"SnowMan", hp=4):
+def creature(x, z, name=b"SnowMan", hp=4, y=4.0):
     import struct
 
     def tag(kind, name, data):
@@ -94,7 +94,7 @@ def creature(x, z, name=b"SnowMan", hp=4):
 
     return (
         tag(8, "id", struct.pack(">H", len(name)) + name)
-        + vec("Pos", (x, 4.0, z))
+        + vec("Pos", (x, y, z))
         + vec("Motion", (0.0, 0.0, 0.0))
         + tag(9, "Rotation", struct.pack(">Biff", 5, 2, 0.0, 0.0))
         + tag(2, "Health", struct.pack(">h", hp))

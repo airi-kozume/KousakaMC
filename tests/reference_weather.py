@@ -104,6 +104,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             import reference_snowman
             reference_snowman.blazes(actor, watcher)
             return
+        if scenario.startswith("pigman-"):
+            import reference_pigmen
+            reference_pigmen.trial(actor, watcher, scenario, string)
+            return
         if scenario == "golem-duel":
             import reference_snowman
             target, distance, seconds, survival_observer, defender = golem_trial

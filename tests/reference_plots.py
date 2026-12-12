@@ -1,9 +1,9 @@
-"""Native one-section crop fixtures in region (2, 2) of a fresh reference save."""
+"""Native plot fixtures in region (2, 2) of a fresh reference save."""
 
 import struct
 
 
-def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256):
+def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256, upper=None):
     import zlib
 
     def tag(kind, key, value):
@@ -12,6 +12,16 @@ def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256):
     def array(name, data):
         return tag(7, name, struct.pack(">i", len(data)) + data)
 
+    def section(y, blocks, meta, sky):
+        return (
+            tag(1, "Y", bytes([y]))
+            + array("Blocks", blocks)
+            + array("Data", meta)
+            + array("BlockLight", bytes(2048))
+            + array("SkyLight", sky)
+            + bytes(1)
+        )
+
     region = bytearray(8192)
     for cx, cz, blocks, meta, heights in plots:
         assert cx // 32 == 2 and cz // 32 == 2
@@ -19,14 +29,10 @@ def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256):
         for i in range(256):
             if blocks[1024 + i] == 1:
                 sky[512 + i // 2] &= 15 if i % 2 else 240
-        section = (
-            tag(1, "Y", bytes(1))
-            + array("Blocks", blocks)
-            + array("Data", meta)
-            + array("BlockLight", bytes(2048))
-            + array("SkyLight", sky)
-            + bytes(1)
-        )
+        sections = [section(0, blocks, meta, sky)]
+        if upper and (cx, cz) in upper:
+            y, cells = upper[cx, cz]
+            sections.append(section(y, cells, bytes(2048), bytes(2048)))
         placed = (entities or {}).get((cx, cz), ())
         level = (
             tag(3, "xPos", struct.pack(">i", cx))
@@ -35,7 +41,7 @@ def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256):
             + tag(4, "LastUpdate", bytes(8))
             + array("Biomes", biomes)
             + tag(11, "HeightMap", struct.pack(">i", 256) + struct.pack(">256i", *heights))
-            + tag(9, "Sections", struct.pack(">Bi", 10, 1) + section)
+            + tag(9, "Sections", struct.pack(">Bi", 10, len(sections)) + b"".join(sections))
             + tag(9, "TileEntities", struct.pack(">Bi", 10, 0))
             + tag(9, "Entities", struct.pack(">Bi", 10, len(placed)) + b"".join(placed))
             + bytes(1)
