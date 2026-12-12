@@ -409,6 +409,121 @@ async fn climb_over_a_chunk_edge_then_walk_under_an_inverted_stair_and_resume() 
     .await?
 }
 
+fn ladders(dir: &Path) -> Result<()> {
+    let mut w = World::open_mode(dir, Some(crate::config::Mode::Survival))?;
+    let mut terrain = vec![];
+    let mut markers = vec![];
+    for x in [2, 5, 8] {
+        for y in 4..10 {
+            terrain.push((p(x, y, 4), 1, 0));
+            terrain.push((
+                p(x, y, 3),
+                if x == 8 { 106 } else { 65 },
+                if x == 8 { 1 } else { 2 },
+            ));
+        }
+    }
+    for face in 2..=5 {
+        for (i, d) in [0.2499, 0.2501, 0.3124, 0.3126].into_iter().enumerate() {
+            let x = 2 + (i as i32) * 3;
+            let z = 6 + i32::from(face - 2) * 3;
+            let block = p(x, 4, z);
+            terrain.push((block.adjacent(face ^ 1).unwrap(), 1, 0));
+            terrain.push((block, 65, face));
+            let mut pos = [x as f64 + 0.5, 7., z as f64 + 0.5];
+            pos[if face < 4 { 2 } else { 0 }] += if face & 1 == 0 { 0.5 - d } else { d - 0.5 };
+            markers.push(encounters::native_mob(
+                "Item",
+                pos,
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(264, 1, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+    supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, markers)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+        export_region_fixture(dir, &Path::new(&out).join("65"))?;
+    }
+    Ok(())
+}
+
+async fn climb(peer: &mut Peer, x: f64, up: bool) -> Result<()> {
+    let ticks = if up { 30 } else { 40 };
+    for i in 1..=ticks {
+        let y = if up {
+            4. + f64::from(i) * 0.2
+        } else {
+            10. - f64::from(i) * 0.15
+        };
+        peer.step([x, y, 3.5], !up && i == ticks).await?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    peer.fence().await
+}
+
+#[tokio::test]
+async fn ladder_course_checks_four_offsets_and_two_climbers_against_a_free_fall() -> Result<()> {
+    timeout(Duration::from_secs(28), async {
+        let dir = tempfile::tempdir()?;
+        ladders(dir.path())?;
+        let game =
+            Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        tokio::time::sleep(Duration::from_millis(1700)).await;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let vulnerable = tokio::time::Instant::now() + Duration::from_millis(3100);
+        let mut heights = [0; 16];
+        for (id, _, _) in b.observed_drops(264).await? {
+            let [x, y, z] = b.movement[&id];
+            let i = (x / 32 - 2) / 3 + (z / 32 - 6) / 3 * 4;
+            heights[i as usize] = y;
+        }
+        assert_eq!(heights.as_slice(), [164, 132, 132, 132].repeat(4));
+        let start = a.corrections;
+        for (z, corrections) in [(2.5, 0), (3.5, 0), (3.6374, 0), (3.6376, 1), (3.5, 1)] {
+            a.step([2.5, 4., z], true).await?;
+            a.fence().await?;
+            assert_eq!(a.corrections, start + corrections, "at {z}");
+        }
+        b.step([5.5, 4., 3.5], true).await?;
+        tokio::try_join!(climb(&mut a, 2.5, true), climb(&mut b, 5.5, true))?;
+        a.mob_position(b.entity, |p| p == [176, 320, 112]).await?;
+        b.mob_position(a.entity, |p| p == [80, 320, 112]).await?;
+        // The late observer must leave the three-second spawn protection
+        // window before stepping off the ladder for the free-fall control.
+        tokio::time::sleep_until(vulnerable).await;
+        b.step([6.5, 10., 3.5], false).await?;
+        tokio::try_join!(climb(&mut a, 2.5, false), survival::fall_onto(&mut b, 4.))?;
+        a.mob_position(b.entity, |p| p == [208, 128, 112]).await?;
+        a.status(b.entity, 2).await?;
+        b.mob_position(a.entity, |p| p == [80, 128, 112]).await?;
+        assert_eq!(b.vitals.unwrap().0, 17);
+        assert_eq!(a.vitals.unwrap().0, 20);
+        assert_eq!(a.at(8, 4, 3).id, 106);
+        a.step([8.5, 4., 3.5], true).await?;
+        climb(&mut a, 8.5, true).await?;
+        b.mob_position(a.entity, |p| p == [272, 320, 112]).await?;
+        climb(&mut a, 8.5, false).await?;
+        b.mob_position(a.entity, |p| p == [272, 128, 112]).await?;
+        assert_eq!(a.corrections, start + 1);
+        assert_eq!(a.vitals.unwrap().0, 20);
+        game.stop().await
+    })
+    .await?
+}
+
 fn door_grid(dir: &Path, kind: u8) -> Result<()> {
     let mut w = World::open(dir)?;
     let mut blocks = Vec::new();

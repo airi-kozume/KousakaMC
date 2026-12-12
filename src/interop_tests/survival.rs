@@ -21,7 +21,7 @@ pub(super) fn fixture(dir: &Path, rows: Vec<(&str, PlayerState)>) -> Result<()> 
     Ok(())
 }
 
-async fn fall_onto(peer: &mut Peer, floor: f64) -> Result<()> {
+pub(super) async fn fall_onto(peer: &mut Peer, floor: f64) -> Result<()> {
     let [x, mut y, z] = peer.pos;
     let mut velocity = 0.;
     while y > floor {

@@ -2249,6 +2249,7 @@ def main():
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume"))
+    mode.add_argument("--ladder-world", type=Path)
     mode.add_argument("--shape-world", type=Path)
     mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
@@ -2523,8 +2524,8 @@ def main():
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof)
-        if options.shape_world:
-            shutil.copytree(options.shape_world,world/"world")
+        if options.shape_world or options.ladder_world:
+            shutil.copytree(options.shape_world or options.ladder_world,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
         if options.boats:
             if options.boat_world:
@@ -2693,7 +2694,10 @@ def main():
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
-                    elif options.shape_world:
+                    elif options.ladder_world:
+                        import reference_ladder
+                        reference_ladder.run(port, player, string)
+                    elif options.shape_world or options.ladder_world:
                         import reference_shapes
                         reference_shapes.run(port, player)
                     elif options.boats:

@@ -11,7 +11,12 @@ pub(crate) struct PistonContact {
 }
 
 fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
-    let (bottom, top) = extent(id, meta)?;
+    // Rungs obstruct movement without providing a solid placement surface.
+    let (bottom, top) = if id == 65 && (2..=5).contains(&meta) {
+        (0., 1.)
+    } else {
+        extent(id, meta)?
+    };
     if top <= bottom {
         return None;
     }
@@ -24,6 +29,14 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
             let axis = if meta & 1 == 0 { 2 } else { 0 };
             low[axis] += 3. / 8.;
             high[axis] -= 3. / 8.;
+        }
+        65 => {
+            let axis = if meta < 4 { 2 } else { 0 };
+            if meta & 1 == 0 {
+                low[axis] += 7. / 8.;
+            } else {
+                high[axis] -= 7. / 8.;
+            }
         }
         96 if meta & 4 != 0 => {
             let axis = if meta & 2 == 0 { 2 } else { 0 };
@@ -207,7 +220,7 @@ impl World {
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
         matches!(
             id,
-            43 | 44 | 53 | 64 | 67 | 71 | 96 | 101 | 102 | 107 | 108 | 109 | 114 | 118
+            43 | 44 | 53 | 64 | 65 | 67 | 71 | 96 | 101 | 102 | 107 | 108 | 109 | 114 | 118
         )
     }
 

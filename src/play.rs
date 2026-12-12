@@ -1758,10 +1758,16 @@ async fn play_loop(
                     if !grounded {
                         survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
                     }
-                    if survival.fall > 0.
-                        && (grounded && game.creative || game.contact(candidate).await?.wet)
-                    {
-                        survival.fall = 0.;
+                    if survival.fall > 0. {
+                        let safe = if grounded && game.creative {
+                            true
+                        } else {
+                            let contact = game.contact(candidate).await?;
+                            contact.wet || contact.climbing
+                        };
+                        if safe {
+                            survival.fall = 0.;
+                        }
                     }
                     if !game.creative
                         && grounded
