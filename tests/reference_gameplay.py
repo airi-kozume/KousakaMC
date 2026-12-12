@@ -2416,6 +2416,8 @@ def main():
     mode.add_argument("--local-admin", choices=("open", "listed", "spawn"), nargs="?", const="open",
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
+    mode.add_argument("--cat-grounds", type=Path)
+    args.add_argument("--cat-census", choices=("both", "animals", "monsters"))
     mode.add_argument("--forest", type=int, nargs=2, metavar=("X", "Z"))
     mode.add_argument("--wild-stalks", type=int, nargs=2, metavar=("X","Z"))
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
@@ -2451,6 +2453,10 @@ def main():
     options = args.parse_args()
     if options.slime_pads is not None:
         options.slime_census = True
+    if options.cat_census and not (options.cat_grounds or options.forest):
+        args.error("--cat-census requires --forest or --cat-grounds")
+    if options.cat_grounds and not options.cat_census:
+        options.cat_census = "both"
     if options.lure_gap is not None and (not 4 <= options.lure_gap <= 7.5 or options.lure_pen or options.lure_steps != 1 or options.lure_step is None or not .1 < options.lure_step <= .2):
         args.error("--lure-gap requires 4 to 7.5 blocks with one open-field step over 0.1 and up to 0.2")
     if options.lure_steps != 1 and (options.lure_step is None or not 2 <= options.lure_steps <= 5 or options.lure_step * options.lure_steps > .5):
@@ -2598,6 +2604,9 @@ def main():
         if options.winter_shore:
             shutil.copytree(options.winter_shore, world / "world")
             stage_visitors(world / "world", (-233,63,72), offsets=(.5,-.5))
+        if options.cat_grounds:
+            shutil.copytree(options.cat_grounds, world / "world")
+            stage_visitors(world / "world", (8,65,8), offsets=(.5,1.5))
         if options.winter_terrain or options.wild_stalks or options.forest:
             x,z = options.winter_terrain or options.wild_stalks or options.forest
             stage_visitors(world / "world", (x,100,z), offsets=(.5,1.5))
@@ -2835,8 +2844,8 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters').lower()}\n"
+            f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
@@ -3233,6 +3242,10 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.cat_census:
+                        from reference_wildcats import census
+                        with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
+                            census(player, watcher)
                     elif options.forest:
                         from reference_forest import survey
                         with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:

@@ -197,7 +197,7 @@ impl Game {
             level_type: world.level_type(),
             distance: cfg.view_distance,
             spawn_animals: cfg.spawn_animals,
-            spawn_monsters: cfg.spawn_monsters && cfg.difficulty != 0,
+            spawn_monsters: cfg.spawn_monsters,
             difficulty: cfg.difficulty,
             fire_spread: cfg.fire_spread,
             containers: broadcast::channel(256).0,
@@ -314,7 +314,7 @@ impl Game {
         for game in self.dimensions() {
             let players = game.living_players();
             if !players.is_empty() {
-                game.world.lock().unwrap().spawn_group(
+                game.world.lock().unwrap().frequent_group(
                     &players,
                     game.age.load(std::sync::atomic::Ordering::Relaxed),
                     true,
@@ -487,7 +487,7 @@ impl Game {
                         furnace_ticks,
                         day,
                         self.spawn_animals,
-                        self.spawn_monsters,
+                        self.spawn_monsters && self.difficulty != 0,
                         seed,
                     ) {
                         Ok(packets) if !packets.is_empty() => {

@@ -1079,3 +1079,4 @@ mod overworld;
 
 mod environment;
 mod lilies;
+mod wildcats;

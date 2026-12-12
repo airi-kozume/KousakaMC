@@ -9,6 +9,105 @@ fn random() -> Result<u32> {
     getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))
 }
 impl World {
+    // Ocelots appeared on the frequent monster pass even on Peaceful. With
+    // animals off the Java server immediately destroyed the new entities.
+    pub(crate) fn frequent_group(
+        &mut self,
+        players: &[super::MobPlayer],
+        day: i64,
+        animals: bool,
+        seed: u64,
+    ) -> Result<()> {
+        if animals && self.dimension == crate::world::Dimension::Overworld {
+            self.jungle_family(players, seed)?;
+        }
+        if self.difficulty != 0 {
+            self.spawn_group(players, day, true, seed)?;
+        }
+        Ok(())
+    }
+
+    fn jungle_family(&mut self, players: &[super::MobPlayer], seed: u64) -> Result<()> {
+        // Attempt frequency and the local cap are estimates. Leave room for a
+        // complete litter even when the last adult reaches the cap.
+        let mut rng = crate::world::random::Draw(seed);
+        if rng.next(8) != 0 {
+            return Ok(());
+        }
+        let anchor = players[rng.next(players.len() as i32) as usize].pos;
+        for _ in 0..16 {
+            let x = anchor[0].floor() as i32 + rng.next(113) - 56;
+            let z = anchor[2].floor() as i32 + rng.next(113) - 56;
+            let key = (x.div_euclid(16), z.div_euclid(16));
+            let Some(chunk) = self.columns.get(&key) else {
+                continue;
+            };
+            let col = &chunk.level;
+            let i = (x.rem_euclid(16) + z.rem_euclid(16) * 16) as usize;
+            if !matches!(col.biomes[i], 21 | 22)
+                || !self
+                    .subscriptions
+                    .values()
+                    .any(|&((cx, cz), r)| (key.0 - cx).abs() <= r && (key.1 - cz).abs() <= r)
+            {
+                continue;
+            }
+            // Search beneath the canopy. Every confirmed stand in our
+            // mixed-floor Java census had grass underneath, including at Y63.
+            let Some(y) = (63..=col.height_map[i].min(254)).rev().find(|&h| {
+                let block = |dy| {
+                    col.read(BlockPos {
+                        x,
+                        y: (h + dy) as u8,
+                        z,
+                    })
+                    .0
+                };
+                block(-1) == 2 && block(0) == 0 && block(1) == 0
+            }) else {
+                continue;
+            };
+            let pos = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+            let dist2 = |a: [f64; 3]| pos.iter().zip(a).map(|(v, w)| (v - w).powi(2)).sum::<f64>();
+            if dist2(self.spawn.map(f64::from)) < 24. * 24.
+                || players.iter().any(|p| dist2(p.pos) < 24. * 24.)
+            {
+                continue;
+            }
+            let mut adults = 0;
+            for mob in self.loaded_mobs() {
+                let d = dist2(mob.pos);
+                if d < 1. {
+                    return Ok(());
+                }
+                if mob.kind == 98 && mob.owner.is_empty() && mob.age >= 0 && d < 64. * 64. {
+                    adults += 1;
+                    if adults >= 4 {
+                        return Ok(());
+                    }
+                }
+            }
+            let species = SPECIES.iter().find(|s| s.0 == 98).unwrap();
+            let mut next = chunk.clone();
+            let mut births = Vec::new();
+            let litter = if rng.next(7) == 0 { 3 } else { 1 };
+            for n in 0..litter {
+                let mut entity = tag(pos, self.mob_id(98), species);
+                if n > 0 {
+                    entity.insert("Age".into(), Value::Int(-24_000));
+                }
+                births.push(Mob::from_tag(&entity).context("wild ocelot")?);
+                next.level.entities()?.push(Value::Compound(entity));
+            }
+            self.save_batch([&next])?;
+            self.columns.insert(key, next);
+            for mob in births {
+                self.record_birth(key, mob);
+            }
+            break;
+        }
+        Ok(())
+    }
     pub(in crate::world) fn pumpkin_golem(
         &mut self,
         head: BlockPos,

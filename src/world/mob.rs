@@ -1426,7 +1426,7 @@ impl World {
         }
         if monsters && clock >= self.next_hostile {
             self.next_hostile = clock + 20;
-            self.spawn_group(players, day, true, super::random::seed()?)?;
+            self.frequent_group(players, day, animals, super::random::seed()?)?;
         }
         Ok(())
     }

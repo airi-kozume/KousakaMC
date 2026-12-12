@@ -1873,3 +1873,50 @@ async fn jungle_foragers_shear_ferns_and_recover_oak_leaves_from_a_jungle_wood_s
     })
     .await?
 }
+
+#[tokio::test]
+async fn explorers_share_natural_ocelot_births_on_generated_jungle_grass() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for name in ["forager", "logger"] {
+                environment::supplies(&w, name, [29.5, 85., 109.5], &[])?;
+            }
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
+        cfg.world = tmp.path().to_owned();
+        cfg.difficulty = 0;
+        cfg.view_distance = 2;
+        cfg.spawn_monsters = false;
+        cfg.spawn_animals = false;
+        let game = Running::listen(cfg).await?;
+        let mut a = join(&game, "Forager").await?;
+        let mut b = join(&game, "Logger").await?;
+        for seed in 0..256 {
+            game.state.upgrade().unwrap().replay_hostile_spawns(seed)?;
+        }
+        let seen = a.mob().await?;
+        let other = loop {
+            let m = b.mob().await?;
+            if m.id == seen.id {
+                break m;
+            }
+        };
+        assert_eq!((seen.kind, other.kind), (98, 98));
+        assert_eq!((seen.id, seen.pos), (other.id, other.pos));
+        let [x, y, z] = seen.pos.map(|v| v.div_euclid(32));
+        for peer in [&a, &b] {
+            assert!(matches!(peer.biome(x, z), 21 | 22));
+            assert!(y >= 63);
+            assert_eq!(peer.at(x, y as u8 - 1, z).id, 2);
+        }
+        game.stop().await
+    })
+    .await?
+}
