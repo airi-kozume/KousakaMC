@@ -38,8 +38,7 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
     Some((low, high))
 }
 
-// A stationary cauldron has a low floor and four separate walls. The
-// inner opening is unchanged across the four water levels.
+// Stationary compound shapes are checked one box at a time.
 fn static_boxes(
     p: BlockPos,
     id: u16,
@@ -49,9 +48,30 @@ fn static_boxes(
     let Some((low, high)) = bounds(p, id, meta) else {
         return false;
     };
+    if matches!(id, 53 | 67 | 108 | 109 | 114) {
+        // A continuous half slab and a half-width step. Inversion exchanges
+        // their vertical halves while leaving the facing axis unchanged.
+        let mut base = (low, high);
+        let mut step = (low, high);
+        if meta & 4 == 0 {
+            base.1[1] -= 0.5;
+            step.0[1] += 0.5;
+        } else {
+            base.0[1] += 0.5;
+            step.1[1] -= 0.5;
+        }
+        let axis = if meta & 2 == 0 { 0 } else { 2 };
+        if meta & 1 == 0 {
+            step.0[axis] += 0.5;
+        } else {
+            step.1[axis] -= 0.5;
+        }
+        return intersects(base.0, base.1) || intersects(step.0, step.1);
+    }
     if id != 118 {
         return intersects(low, high);
     }
+    // The cauldron opening is unchanged across all four water levels.
     let mut base = high;
     base[1] = low[1] + 5. / 16.;
     if intersects(low, base) {
@@ -126,6 +146,10 @@ impl World {
     }
 
     // Recheck only shapes measured against player movement packets.
+    pub(in crate::world) fn partial_shape(id: u16) -> bool {
+        matches!(id, 43 | 44 | 53 | 67 | 96 | 107 | 108 | 109 | 114 | 118)
+    }
+
     pub(in crate::world) fn partial_floor(&self, [x, y, z]: [f64; 3], inset: f64) -> Option<f64> {
         let radius = 0.3 - inset;
         let mut top: Option<f64> = None;
@@ -140,7 +164,7 @@ impl World {
                         z: cz,
                     };
                     let (id, meta) = self.block(p);
-                    if !matches!(id, 96 | 107 | 118) {
+                    if !Self::partial_shape(id) {
                         continue;
                     }
                     static_boxes(p, id, meta, |lo, hi| {

@@ -27,3 +27,13 @@ The player correction concerns entry into these shapes. Exact swept movement thr
 The same export produces an additional course for `python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/118"`. Both servers now show the player standing in the center at Y=4.3125 or on the edge at Y=5. At ground level 4 the original accepted feet at 4.2501 and returned the previous position at 4.2499. On the inner floor the horizontal player threshold fell between X=2.3624 and 2.3626.
 
 The twenty diamonds settled with centers at Y=4.4375 on the inner floor or Y=5.125 on the lip. Drops at 0.2499 and 0.2501 from the edge bracketed the wall thickness at 1/8 block after subtracting the item radius. Empty and filled cauldrons shared the same stationary collision shape. Kousaka also checks both players' heights after restarting with one player on the inner floor and the other on the lip. Moving cauldrons under piston pressure have no equivalent grid comparison.
+
+## Stair treads and slabs
+
+The same export includes three additional courses for `--shape-world "$OUT/53"`, `--shape-world "$OUT/44"` and `--shape-world "$OUT/stairs"`.
+
+The original grid gave packed Y=148 for a diamond on a lower tread or slab and 164 on a high tread, upper slab or double slab. Offsets of 0.3749 and 0.3751 bracketed the middle step after accounting for the item radius. Tests span five historical stair IDs, four facings, inverted and high-bit metadata, and six slab variants. Kousaka previously stopped every drop at the top of a full cube on the stair grid.
+
+The original accepted walking from lower slab to lower tread, up onto an upper slab across X=16 and down the opposite stair. At feet height 4.5 the original accepted X=15.2624 and rejected X=15.2626. A path on a lower slab floor under an inverted stair had headroom at X=4.2 and produced a correction at X=4.5. Two boats dropped alongside a stair, with their initial centers 0.0002 apart in X, came to rest half a block apart vertically. Late peers saw the same fixed-point heights on Kousaka and Java. The Rust players also rejoined on the low tread and below the inverted stair after restarting.
+
+These checks concern stationary stair and slab shapes. Placement and metadata rules are unchanged. Moving-piston combinations, mob path selection and graphical feel on the steps have no equivalent comparison here.

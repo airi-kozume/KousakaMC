@@ -6,6 +6,23 @@ use fastnbt::Value;
 
 fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
     let mut samples = Vec::new();
+    if kind == 53 {
+        for m in 0..4 {
+            for d in [0.3749, 0.3751] {
+                let d = if m & 1 == 0 { d } else { 1. - d };
+                samples.push(if m < 2 { (m, d, 0.5) } else { (m, 0.5, d) });
+            }
+        }
+        for m in 4..16 {
+            samples.push((m, 0.25, 0.25));
+        }
+        return samples;
+    }
+    if kind == 44 {
+        return (0..20)
+            .map(|i| ((i % 6) + if (6..12).contains(&i) { 8 } else { 0 }, 0.5, 0.5))
+            .collect();
+    }
     for m in 0..8 {
         samples.push((m, 0.5, 0.5));
     }
@@ -47,7 +64,12 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
         let x = 2 + 3 * (i as i32 % 5);
         let z = 2 + 3 * (i as i32 / 5);
         let block = p(x, 4, z);
-        terrain.push((block, kind, meta));
+        let id = match kind {
+            53 => [53, 67, 108, 109, 114][i % 5],
+            44 if i >= 12 => 43,
+            _ => kind,
+        };
+        terrain.push((block, id, meta));
         if kind == 96 {
             terrain.push((block.adjacent(((meta & 3) + 2) ^ 1).unwrap(), 1, 0));
         }
@@ -218,6 +240,129 @@ async fn walk_into_a_cauldron_and_restart_with_feet_on_its_floor() -> Result<()>
         let b = Peer::join(game.addr, "Watcher").await?;
         assert_eq!(a.entry_y, 4.3125);
         assert_eq!(b.entry_y, 5.);
+        game.stop().await
+    })
+    .await?
+}
+
+fn stair_walk(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = Vec::new();
+    let mut fleet = Vec::new();
+    for z in [4, 8, 12] {
+        for (x, id, m) in [
+            (14, 44, 0),
+            (15, 53, 0),
+            (16, 44, 8),
+            (17, 67, 1),
+            (18, 44, 0),
+        ] {
+            terrain.push((p(x, 4, z), id, m));
+        }
+        if z != 8 {
+            let x = if z == 4 { 14.7499 } else { 14.7501 };
+            fleet.push(encounters::native_mob(
+                "Boat",
+                [x, 7., f64::from(z) + 0.5],
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ],
+            ));
+        }
+    }
+    for x in 2..=5 {
+        terrain.push((p(x, 3, 9), 44, 0));
+        terrain.push(if x == 4 {
+            (p(x, 5, 9), 108, 4)
+        } else {
+            (p(x, 5, 9), 44, 8)
+        });
+    }
+    w.fixture_blocks(&terrain)?;
+    supplies(&w, "builder", [13.5, 4., 8.5], &[])?;
+    supplies(&w, "watcher", [1.5, 4., 9.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+        export_region_fixture(dir, &Path::new(&out).join("stairs"))?;
+    }
+    Ok(())
+}
+#[tokio::test]
+async fn five_stair_materials_and_six_slabs_catch_drops_on_their_actual_treads() -> Result<()> {
+    let stairs = [
+        148, 164, 148, 164, 148, 164, 148, 164, 164, 164, 164, 164, 148, 164, 148, 164, 164, 164,
+        164, 164,
+    ];
+    let mut slabs = [164; 20];
+    slabs[..6].fill(148);
+    for (id, heights) in [(53, &stairs), (44, &slabs)] {
+        timeout(Duration::from_secs(14), check_ledge(id, heights)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn climb_over_a_chunk_edge_then_walk_under_an_inverted_stair_and_resume() -> Result<()> {
+    timeout(Duration::from_secs(19), async {
+        let dir = tempfile::tempdir()?;
+        stair_walk(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        while b.objects.iter().filter(|o| o.kind == 1).count() < 2 {
+            b.packet(0x17).await?;
+            b.read_object().await?;
+        }
+        // A late viewer sees the two boats land on opposite sides of the
+        // vertical face, their horizontal centers only 0.0002 apart.
+        let mut hulls = b
+            .objects
+            .iter()
+            .filter_map(|o| (o.kind == 1).then_some(o.pos))
+            .collect::<Vec<_>>();
+        hulls.sort();
+        assert_eq!(hulls, [[471, 153, 144], [472, 169, 400]]);
+        let start = a.corrections;
+        for (x, y, count) in [
+            (14.5, 4.5, 0),
+            (15.2, 4.5, 0),
+            (15.2624, 4.5, 0),
+            (15.2626, 4.5, 1),
+            (15.5, 5., 1),
+            (16.5, 5., 1),
+            (17.2, 5., 1),
+            (17.8, 4.5, 1),
+            (18.5, 4.5, 1),
+            (19.5, 4., 1),
+        ] {
+            a.step([x, y, 8.5], true).await?;
+            a.fence().await?;
+            assert_eq!(a.corrections, start + count, "at {x},{y}");
+            if x != 15.2626 && x != 15.2624 {
+                b.mob_position(a.entity, |p| {
+                    p[0] == (x * 32.) as i32 && p[1] == (y * 32.) as i32
+                })
+                .await?;
+            }
+        }
+        let start = b.corrections;
+        for (x, count) in [(2.5, 0), (3.5, 0), (4.2, 0), (4.5, 1)] {
+            b.step([x, 3.5, 9.5], true).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, start + count);
+        }
+        a.mob_position(b.entity, |p| p == [134, 112, 304]).await?;
+        a.step([15.2, 4.5, 8.5], true).await?;
+        a.fence().await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Builder").await?;
+        let b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(a.entry_y, 4.5);
+        assert_eq!(b.entry_y, 3.5);
         game.stop().await
     })
     .await?
