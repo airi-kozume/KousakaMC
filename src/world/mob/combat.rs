@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 pub(crate) struct MobEvents {
     pub records: Vec<(BlockPos, i16)>,
     pub hits: Vec<(i32, Hit)>,
+    pub pearls: Vec<(i32, [f64; 3])>,
     pub doses: Vec<(i32, crate::play::SplashHit)>,
     pub targeted: Vec<(i32, Vec<u8>)>,
     pub packets: Vec<(Coord, Vec<u8>)>,
@@ -86,8 +87,8 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        // Egg and snowball shooter identities stay server-side.
-        let data = if matches!(self.kind, 61 | 62) {
+        // Egg, pearl and snowball shooter identities stay server-side.
+        let data = if matches!(self.kind, 61 | 62 | 65) {
             0
         } else {
             self.splash.map_or(self.owner, i32::from)
@@ -401,7 +402,7 @@ impl World {
                     }) {
                         struck = Some(p.id);
                         if !self.creative
-                            && !matches!(shot.kind, 61 | 62 | 75)
+                            && !matches!(shot.kind, 61 | 62 | 65 | 75)
                             && shot.splash.is_none()
                         {
                             if shot.kind == 63 {
@@ -460,7 +461,7 @@ impl World {
                         }
                         let [w, h, _] = m.half_size();
                         let pad = if shot.splash.is_some()
-                            || matches!(shot.kind, 61 | 62) && shot.owner != 0
+                            || matches!(shot.kind, 61 | 62 | 65) && shot.owner != 0
                         {
                             0.3
                         } else {
@@ -473,7 +474,7 @@ impl World {
                     }) {
                         struck = Some(m.id);
                         let mut amount = match shot.kind {
-                            62 | 73 | 75 => 0,
+                            62 | 65 | 73 | 75 => 0,
                             61 if m.kind == 61 => 3,
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
@@ -495,7 +496,7 @@ impl World {
                             .or(shot.hand_thrower.as_deref())
                             .or_else(|| reflector.map(|p| p.name.as_str()));
                         let thrown =
-                            matches!(shot.kind, 61 | 62) && shot.owner != 0 && m.kind != 63;
+                            matches!(shot.kind, 61 | 62 | 65) && shot.owner != 0 && m.kind != 63;
                         let origin = crate::play::Pose {
                             pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
                             look: [0.; 2],
@@ -538,6 +539,10 @@ impl World {
                 }
                 shot.age += 1;
                 if ended {
+                    // Java peers land at the start of the impact tick, before substeps.
+                    if shot.kind == 65 && cell(shot.pos).is_some_and(|p| self.contains(p)) {
+                        out.pearls.push((shot.owner, tick_origin));
+                    }
                     if (shot.kind == 62 || shot.owner == 0 && matches!(shot.kind, 64 | 75))
                         && cell(tick_origin).is_some_and(|p| self.contains(p))
                     {
@@ -583,10 +588,10 @@ impl World {
                 if shot.lodged.is_some() {
                     continue;
                 }
-                if matches!(shot.kind, 60..=62 | 73 | 75) {
+                if matches!(shot.kind, 60..=62 | 65 | 73 | 75) {
                     shot.velocity = shot.velocity.map(|v| v * 0.99);
                     shot.velocity[1] -= match shot.kind {
-                        61 | 62 => 0.03,
+                        61 | 62 | 65 => 0.03,
                         75 => 0.07,
                         _ => 0.05,
                     };

@@ -18,3 +18,20 @@ Use `--weather egg-player`, `egg-creative` and `egg-survival` for the same trial
 For `--weather egg-brood` the keeper throws one egg at a time and waits for the observer to see its removal. The two original trials of 256 eggs yielded 225 and 220 empty impacts, 29 and 35 singles, and 2 and 1 quadruples respectively. Both observers counted 37 and 39 chicks with negative ages. These samples are consistent with the existing dispenser model of one hatch per eight throws and four chicks per 32 successful hatches on average. They do not determine exact probabilities.
 
 Rust shares the hatch rule for hand and dispenser throws. Its multiplayer regression seeds the pasture random stream with 0, 6 and 370 for an empty impact, one chick and four chicks. Both players observe the young, then a returning keeper and a new visitor see five chicks after restart, an empty hotbar and no restored fourth projectile. Separate tests cover cow impacts in both modes. Exact hatch coordinates on high-speed impacts and interaction with stacked entities remain approximate.
+
+## Ender pearls
+
+Run `python3 tests/reference_gameplay.py /path/to/server.jar --pearl wall`
+and repeat with `survival`, `down`, `grace` and `creative`.
+Both original observers received object 65, data zero and separate velocity
+near 12,000 packed units. For a wall 3.5 blocks ahead, a level throw landed
+about 3 blocks forward. The correction matches two completed ticks, before
+the impact tick. A downward throw stopped above the floor. Four pearls
+became three. Health fell from 20 to 15 except during login protection.
+Creative left four pearls, with no projectile or correction.
+
+Three Rust TCP scenarios cover a cross-chunk wall hit with a destination
+calculated from the wire velocity, both players rejoining after restart,
+Creative refusal, immediate protected travel, and logout with a second
+pearl airborne. An old throw cannot transport a new connection. Exact
+spread, in-flight save interchange and impacts while mounted remain open.

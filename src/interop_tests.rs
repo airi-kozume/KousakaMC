@@ -145,6 +145,7 @@ mod nether;
 mod notes;
 mod orchard;
 mod pantry;
+mod pearls;
 mod peer;
 mod pets;
 mod piston_mounts;

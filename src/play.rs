@@ -73,6 +73,10 @@ impl Pose {
             <= 36.0
     }
 }
+enum Impact {
+    Potion(SplashHit),
+    Pearl([f64; 3]),
+}
 struct Avatar {
     potion_color: i32,
     flags: u8,
@@ -84,7 +88,7 @@ struct Avatar {
     last_position: Option<Instant>,
     alive: bool,
     hits: tokio::sync::mpsc::Sender<life::Hit>,
-    splashes: tokio::sync::mpsc::Sender<SplashHit>,
+    impacts: tokio::sync::mpsc::Sender<Impact>,
     shifted: tokio::sync::watch::Sender<()>,
     riding: Option<i32>,
     kick: tokio::sync::watch::Sender<Option<String>>,
@@ -570,11 +574,18 @@ impl Game {
             });
         }
         self.play_records(events.records);
-        if !events.hits.is_empty() || !events.doses.is_empty() {
+        if !events.hits.is_empty() || !events.doses.is_empty() || !events.pearls.is_empty() {
             let avatars = self.avatars.lock().unwrap();
             for (id, dose) in events.doses {
                 if let Some(target) = avatars.get(&id) {
-                    let _ = target.splashes.try_send(dose);
+                    let _ = target.impacts.try_send(Impact::Potion(dose));
+                }
+            }
+            for (id, pos) in events.pearls {
+                if let Some(target) = avatars.get(&id)
+                    && target.alive
+                {
+                    let _ = target.impacts.try_send(Impact::Pearl(pos));
                 }
             }
             for (id, hit) in events.hits {
@@ -1075,7 +1086,7 @@ pub async fn run(
     let username = name.to_owned();
     let kick = game.access.lock().unwrap().kick_signal(name);
     let (hits, mut damage) = tokio::sync::mpsc::channel(16);
-    let (splashes, mut doses) = tokio::sync::mpsc::channel(32);
+    let (impacts, mut impacts_rx) = tokio::sync::mpsc::channel(32);
     let (init, mut events, mut pose, mut inventory, mut view) =
         tokio::task::spawn_blocking(move || {
             let mut world = state.world.lock().unwrap();
@@ -1244,7 +1255,7 @@ pub async fn run(
                 last_position: None,
                 alive: inventory.life.health > 0,
                 hits,
-                splashes,
+                impacts,
                 shifted: tokio::sync::watch::channel(()).0,
                 riding: None,
                 kick,
@@ -1269,7 +1280,7 @@ pub async fn run(
         &mut events,
         &mut view,
         &mut damage,
-        &mut doses,
+        &mut impacts_rx,
         transferred,
         portal_arrival,
         selected,
@@ -1317,7 +1328,7 @@ async fn play_loop(
     events: &mut broadcast::Receiver<Event>,
     view: &mut View,
     damage: &mut tokio::sync::mpsc::Receiver<life::Hit>,
-    doses: &mut tokio::sync::mpsc::Receiver<SplashHit>,
+    impacts_rx: &mut tokio::sync::mpsc::Receiver<Impact>,
     mut awaiting_respawn_position: bool,
     portal_arrival: bool,
     mut selected: usize,
@@ -1413,9 +1424,38 @@ async fn play_loop(
                         }
                     }
                 }
-                Some(dose)=doses.recv()=>{
+                Some(impact)=impacts_rx.recv()=>{
                     if credits || inventory.life.health==0 {continue;}
-                    let packet=survival.receive_splash(game,inventory,id,name,*pose,dose).await?;
+                    let packet=match impact {
+                        Impact::Potion(dose)=>survival.receive_splash(game,inventory,id,name,*pose,dose).await?,
+                        Impact::Pearl(pos)=>{
+                            let dest=Pose{pos,look:pose.look};
+                            if sleeping || !game.valid_pose(&dest) {continue;}
+                            if dest.column()!=pose.column(){
+                                let Some((next, packets))=game.stream_to(id,dest,view).await? else {continue;};
+                                send(out,&packets).await?;
+                                *view=next;
+                            }
+                            if let Some(w)=&window && !w.usable(game,&dest){
+                                send(out,&[0x65,w.id]).await?;
+                                ground::release_grid(game,dest,name,inventory).await?;
+                                window=None;
+                                rejected=None;
+                            }
+                            *pose=dest;
+                            survival.fall=0.;
+                            mining=None;
+                            {
+                                let mut avatars=game.avatars.lock().unwrap();
+                                let avatar=avatars.get_mut(&id).unwrap();
+                                avatar.pose=dest;
+                                avatar.moved=true;
+                            }
+                            awaiting_respawn_position=true;
+                            send(out,&dest.correction()).await?;
+                            survival.damage(game,id,name,dest,inventory,Cause::Fall.hit(5)).await?
+                        }
+                    };
                     if !packet.is_empty(){send(out,&packet).await?;}
                 }
                 Some(mut hit)=damage.recv()=>{

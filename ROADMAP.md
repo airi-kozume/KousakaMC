@@ -36,6 +36,9 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Thrown items | Player snowballs, eggs and Survival ender pearls | [Java trials and paired clients](tests/throw-evidence.md) cover egg broods, snowball restart and pearl destinations. Mounted travel remains open. |
+| Sapling crowns | Spruce tiers and giant jungle branches | [Spruce](tests/SPRUCE.md) and [jungle](tests/JUNGLE_TREES.md) comparisons measure shapes and clearance. Exact distributions remain open. |
+| Powered rails | Per-axis travel limits on bends | [Four original courses](tests/powered-grades.md) checked slopes, bends and late arrivals. Mixed trains remain open. |
 | Death loot | Independent launches, observer agreement and recovery across a seam | [Nine-stack test](tests/item-hazards.md) and three Java samples. Exact probability distribution remains open. |
 | Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
 | Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
@@ -46,7 +49,7 @@ paired protocol clients, original-server comparisons and genuine client checks.
 | Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
 | Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. The target set, firing interval and launch packets have paired checks. Follow-up impacts remain open. |
-| Overworld night spawning | Rare enderman groups with three blocks of clearance | [Six original censuses](tests/night-census.md) and seeded two-player cave controls. Population weights remain estimates. [Daylight slime chunks](tests/night-census.md) have original and Rust controls. |
+| Overworld night spawning | Rare enderman groups with three blocks of clearance | [Six original censuses](tests/night-census.md) and seeded two-player cave controls. Population weights remain estimates. [Daylight slime chunks](tests/night-census.md) have original and Rust controls. Swapped pads gave 42 shared centered spawns at Y39 and none at Y40. |
 | Plants on sand | Dead bush shearing and direct replacement | [Java inventory checks](tests/MEADOW.md) include shears wear and player reconnect. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |

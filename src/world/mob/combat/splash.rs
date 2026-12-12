@@ -54,6 +54,7 @@ impl Item {
     pub(crate) fn throw_kind(&self) -> Option<u8> {
         match self.id {
             332 => Some(61),
+            368 => Some(65),
             344 => Some(62),
             373 if self.damage & 0x4000 != 0 => Some(73),
             _ => None,
@@ -77,7 +78,7 @@ impl World {
         else {
             return Ok(events);
         };
-        if self.projectiles.len() >= 1024 {
+        if (kind == 65 && self.creative) || self.projectiles.len() >= 1024 {
             return Ok(events);
         }
         let potion = kind == 73;
@@ -132,7 +133,7 @@ impl World {
         if shot.persistent() {
             self.save_launch(&shot, key, &pose, name, &next)?;
         } else {
-            // An egg vanishes on shutdown but the consumed item stays spent.
+            // An egg or pearl vanishes on shutdown but the consumed item stays spent.
             self.save_player(name, &pose, &next)?;
         }
         *inv = next;
