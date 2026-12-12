@@ -108,6 +108,15 @@ impl World {
         }
         Ok(())
     }
+    pub(in crate::world) fn hatch_silverfish(&mut self, p: BlockPos) -> (Coord, Tags) {
+        let pos = [f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5];
+        let species = SPECIES
+            .iter()
+            .find(|s| s.0 == 60)
+            .expect("silverfish species");
+        (p.column(), tag(pos, self.mob_id(60), species))
+    }
+
     pub(in crate::world) fn pumpkin_golem(
         &mut self,
         head: BlockPos,

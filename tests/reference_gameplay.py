@@ -2211,6 +2211,7 @@ def main():
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--sandstone", action="store_true")
     mode.add_argument("--masonry", type=int, choices=(0, 270, 278))
+    mode.add_argument("--infested", choices=("creative","hand","pick"))
     mode.add_argument("--outfit-shift", action="store_true")
     mode.add_argument("--chat-actions", action="store_true")
     mode.add_argument("--self-respawn", choices=("creative", "survival", "early"))
@@ -2825,7 +2826,7 @@ def main():
         if options.vine_world or options.vine_growth or options.vine_panel:
             shutil.copytree(options.vine_world or options.vine_growth or options.vine_panel, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
-        if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.self_respawn or options.chat_actions or options.outfit_shift or options.masonry is not None or options.sandstone or options.clay or options.ladder_mount or options.vines or options.pumpkins:
+        if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.self_respawn or options.chat_actions or options.outfit_shift or options.masonry is not None or options.infested or options.sandstone or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -2917,7 +2918,7 @@ def main():
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed={1 if options.smithy else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
-            f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
+            f"spawn-monsters={str(bool(options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
@@ -3242,6 +3243,9 @@ def main():
                     elif options.outfit_shift:
                         from reference_bench import outfit_shift
                         outfit_shift(port, player, string)
+                    elif options.infested:
+                        from reference_clay import infested
+                        infested(port, player, string, options.infested, options.difficulty)
                     elif options.masonry is not None:
                         from reference_clay import masonry
                         masonry(port, player, string, options.masonry)

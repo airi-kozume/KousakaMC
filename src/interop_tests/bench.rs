@@ -162,8 +162,8 @@ async fn masonry(tool: i16, ticks: [u32; 5]) -> Result<()> {
             let x = 13 + i as i32;
             let y = if i == 4 { 5 } else { 4 };
             assert_eq!(break_ticks(block, pick.as_ref()), Some(ticks[i]));
-            enchanted_tools::mine(&mut a, [x, y, 6]).await?;
             let started = tokio::time::Instant::now();
+            enchanted_tools::mine(&mut a, [x, y, 6]).await?;
             tokio::try_join!(
                 a.expect_change([x, y, 6], 0, 0),
                 b.expect_change([x, y, 6], 0, 0)
@@ -199,6 +199,91 @@ async fn masonry(tool: i16, ticks: [u32; 5]) -> Result<()> {
             assert_eq!(b.at(x, 5, 6).id, 0);
         }
         game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn infested_stone_releases_one_shared_silverfish_in_both_modes() -> Result<()> {
+    use super::environment::{held, p, supplies};
+    use crate::{
+        config::Mode,
+        inventory::Item,
+        world::{World, break_ticks},
+    };
+    timeout(Duration::from_secs(55), async {
+        for (mode, tool, difficulty) in [
+            (Mode::Creative, 0, 1),
+            (Mode::Survival, 0, 1),
+            (Mode::Survival, 278, 1),
+            (Mode::Survival, 0, 0),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+            cfg.world = dir.path().to_owned();
+            cfg.spawn_monsters = false;
+            cfg.spawn_animals = false;
+            cfg.difficulty = difficulty;
+            cfg.spawn_protection = 0;
+            cfg.view_distance = 2;
+            cfg.game_mode = Some(mode);
+            {
+                let mut w = World::open_mode(dir.path(), Some(mode))?;
+                if matches!(mode, Mode::Survival) {
+                    w.fixture_blocks(&[(p(15, 4, 6), 97, if tool == 0 { 1 } else { 2 })])?;
+                }
+                let kit = [(tool, 1, 0)];
+                supplies(
+                    &w,
+                    "miner",
+                    [15.5, 4., 10.5],
+                    if tool == 0 { &[] } else { &kit },
+                )?;
+                supplies(&w, "witness", [16.5, 4., 10.5], &[])?;
+            }
+            let game = Running::listen(cfg).await?;
+            let mut a = Peer::join(game.addr, "Miner").await?;
+            let mut b = Peer::join(game.addr, "Witness").await?;
+            if matches!(mode, Mode::Creative) {
+                a.select(97, 2).await?;
+                a.use_face(15, 3, 6, 1).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([15, 4, 6], 97, 0).await?;
+                }
+                a.dig(15, 4, 6).await?;
+            } else {
+                if tool != 0 {
+                    held(&mut a, 0, tool, 0).await?;
+                }
+                let pick = (tool != 0).then(|| Item::new(tool, 1, 0));
+                assert_eq!(break_ticks(97, pick.as_ref()), Some(23));
+                enchanted_tools::mine(&mut a, [15, 4, 6]).await?;
+            }
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([15, 4, 6], 0, 0).await?;
+            }
+            let (one, two) = tokio::try_join!(a.mob(), b.mob())?;
+            assert_eq!(one.id, two.id);
+            for m in [&one, &two] {
+                assert_eq!((m.kind, m.pos), (60, [496, 128, 208]));
+            }
+            for peer in [&mut a, &mut b] {
+                if difficulty == 0 {
+                    peer.wait_destroyed(one.id).await?;
+                }
+                for id in [1, 4, 97, 98] {
+                    assert!(!peer.saw_drop(id));
+                }
+            }
+            game.stop().await?;
+            if difficulty != 0 {
+                let game = Running::start(dir.path()).await?;
+                let mut c = Peer::join(game.addr, "Witness").await?;
+                assert_eq!(c.mob().await?.kind, 60);
+                game.stop().await?;
+            }
+        }
+        Ok(())
     })
     .await?
 }

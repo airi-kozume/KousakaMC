@@ -557,7 +557,9 @@ impl World {
             });
         }
         let mut effects = Effects::default();
-        if placed
+        if clicked == 97 && face.is_none() {
+            effects.new_mob = Some(self.hatch_silverfish(p));
+        } else if placed
             && let Some(head) = changes.iter().find(|c| c.id == 86).map(|c| c.pos)
             && let Some((pattern, key, mob)) = self.pumpkin_golem(head)
         {
@@ -1026,7 +1028,10 @@ impl World {
         let mut records = Vec::new();
         let mut birth = None;
         if let Some((key, tag)) = effects.new_mob {
-            birth = Some((key, super::mob::Mob::from_tag(&tag).context("new golem")?));
+            birth = Some((
+                key,
+                super::mob::Mob::from_tag(&tag).context("new mob from block edit")?,
+            ));
             let chunk = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());

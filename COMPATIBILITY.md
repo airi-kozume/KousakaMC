@@ -4,6 +4,10 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Village population | Cottage residents, smithy, supplies and working furnaces in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
+| Mushroom coasts | Mycelium islands, shores and giant mushrooms | [Original terrain surveys and paired foragers](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
+| Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. Silverfish colony behavior remains open. |
+| Rail vehicles | Inclined exits and cobweb contact | [Transport comparisons](tests/web-contact.md). Complex train interactions remain open. |
 | Squid | Aquatic spawn passes and groups | [Original ocean and tank observations](tests/SQUID.md) plus two observers and a restart. Exact population densities remain open. |
 | Villagers | Wooden door crossings and delayed closing | [Two hinge directions, removal and iron controls](tests/zombie-siege-evidence.md). Wider village routines remain open. |
 | Direct mob hits | Observers see hurt before death after armor calculation | [All 23 non-dragon species and two armor controls](tests/lethal-status-evidence.md) on both servers. Indirect hits require their own trials. |
