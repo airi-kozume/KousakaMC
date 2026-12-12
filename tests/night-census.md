@@ -19,7 +19,7 @@ Five of 251 observed monsters were endermen. Kousaka allows an occasional
 enderman group on the Overworld hostile pass. Its six rolls out of 256 are
 an estimate. A sample of entity sightings cannot identify exact pack odds,
 sizes, despawning rules or relative detection distances. The observed slime
-remains a gap in natural spawning.
+prompted the separate daylight trial below.
 
 Run `cargo test --locked -- night_census wide_horizon daylight_cave_spawns enderman`.
 Seed 121248 originally spawned a creeper as the first group member. The new
@@ -28,3 +28,26 @@ the second candidate at X −24, Z −38. Two Rust players observe the same four
 endermen and only the three-block opening admits one into the cave. A late
 visitor sees four after each clean restart. This headroom control is Rust-only.
 The earlier light and distance checks still apply.
+
+## Daylight slimes
+
+`python3 tests/reference_gameplay.py "$JAR" --slime-census --difficulty 2`
+places two Creative observers together at noon in an isolated flat world.
+The [slime chunk description](https://minecraft.wiki/w/Slime_chunks)
+provided a geographic hypothesis. The original server supplied the comparison.
+The Rust filter uses wrapping coordinate arithmetic, the saved world seed
+and a ten-way draw from the 48-bit Java random generator.
+
+The seed 12529 trial near (−380, 202) recorded 30 shared slimes, including
+sizes 1, 2 and 4. Only use initial packet 0x18 positions at Y 4, centered
+on X and Z. A player can come into tracking range after the slime has
+already jumped. All 21 centered samples were in the 13 predicted chunks
+listed in the Rust regression. Wrapping the X quadratic term matters even
+at these distances.
+
+Run `cargo test --locked -- daylight_slime night_census daylight_cave_spawns wide_horizon`.
+At seed 121211 the hostile pass tests two eligible columns on flat seed 0
+in daylight. Two observers and a restart check a slime at Y 39. The Y 40
+control is empty. This is a Rust height test. The Java comparison directly
+establishes bright, low-altitude births. Frequency and pack grouping are
+approximate. No swamp-specific spawning is included.

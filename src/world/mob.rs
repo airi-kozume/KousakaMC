@@ -1342,10 +1342,11 @@ impl World {
         let anchor = players[usize::from(random[0]) % players.len()].pos;
         // Shared nighttime censuses found occasional endermen among the
         // four common Overworld species. The frequency is an estimate.
-        let kind = if !end && !nether && hostile && random[1] < 6 {
-            58
-        } else {
-            pool[usize::from(random[1]) % pool.len()]
+        let common = pool[usize::from(random[1]) % pool.len()];
+        let kind = match (self.dimension, hostile, random[1]) {
+            (super::Dimension::Overworld, true, 0..=5) => 58,
+            (super::Dimension::Overworld, true, 6..=55) => 55,
+            _ => common,
         };
         let species = SPECIES.iter().find(|s| s.0 == kind).unwrap();
         let mut staged = BTreeMap::new();
@@ -1354,6 +1355,9 @@ impl World {
             let x = anchor[0].floor() as i32 + (i32::from(pair[0]) % 113) - 56;
             let z = anchor[2].floor() as i32 + (i32::from(pair[1]) % 113) - 56;
             let key = (x.div_euclid(16), z.div_euclid(16));
+            if kind == 55 && !ecology::slime_chunk(self.dimension_seed, key) {
+                continue;
+            }
             if !self
                 .subscriptions
                 .values()
@@ -1391,7 +1395,7 @@ impl World {
             } else {
                 surface
             };
-            if !(1..=252).contains(&y) {
+            if !(1..=252).contains(&y) || (kind == 55 && y >= 40) {
                 continue;
             }
             let pos = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
@@ -1423,13 +1427,13 @@ impl World {
                 continue;
             }
             let light = col.brightness(feet, day);
-            if (!nether && hostile && light > 7) || (!hostile && light < 9) {
+            if (!nether && hostile && kind != 55 && light > 7) || (!hostile && light < 9) {
                 continue;
             }
             let id = self.mob_id(species.0);
             let entity = tag(pos, id, species);
             let mob = Mob::from_tag(&entity).context("new creature")?;
-            if nether && !self.can_stand(&mob, pos[0], pos[1], pos[2]) {
+            if (nether || kind == 55) && !self.can_stand(&mob, pos[0], pos[1], pos[2]) {
                 continue;
             }
             let chunk = staged

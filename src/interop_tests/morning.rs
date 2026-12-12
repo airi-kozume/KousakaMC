@@ -118,14 +118,19 @@ async fn wide_horizon_streams_and_spawns_natural_animals_and_night_monsters() ->
         }
         assert!(!a.loaded((16, 0)));
         assert!((a.entry_y - 5.62).abs() < 1e-5);
-        let animal = a.mob().await?;
+        let animal = loop {
+            let candidate = a.mob().await?;
+            if candidate.kind != 55 {
+                break candidate;
+            }
+        };
         assert!(matches!(animal.kind, 90..=93));
         let d = animal.pos.map(|n| n as f64 / 32.);
         assert!((d[0] - 8.5).hypot(d[2] - 8.5) > 23.);
         a.chat("/time set 16000").await?;
         let monster = loop {
             let m = a.mob().await?;
-            if m.kind < 90 {
+            if m.kind < 90 && m.kind != 55 {
                 break m;
             }
         };

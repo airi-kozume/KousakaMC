@@ -214,6 +214,10 @@ async fn daylight_cave_spawns_use_the_light_at_each_birth() -> Result<()> {
         while checked.len() < 4 {
             let m = a.mob().await?;
             let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+            if m.kind == 55 {
+                assert!(y < 40);
+                continue;
+            }
             assert!(matches!(m.kind, 50..=52 | 54 | 58));
             let seen = a.at(x, y as u8, z);
             assert!(
@@ -720,6 +724,78 @@ async fn night_census_includes_endermen_only_with_headroom() -> Result<()> {
             game.stop().await?;
         }
         Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn daylight_slime_births_stop_below_forty_and_reopen_in_both_views() -> Result<()> {
+    timeout(Duration::from_secs(35), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let mut pads = vec![];
+            for (x, y, z) in [(17, 38, -44), (46, 39, -34)] {
+                for dx in -2..=2 {
+                    for dz in -2..=2 {
+                        pads.push((p(x + dx, y, z + dz), 1, 0));
+                    }
+                }
+            }
+            w.fixture_blocks(&pads)?;
+            w.save_time(6000)?;
+            for name in ["ranger", "watcher"] {
+                supplies(&w, name, [8.5, 4., 8.5], &[])?;
+            }
+        }
+        let game = Running::settings(dir.path(), &[], None, 4, false).await?;
+        let mut a = Peer::join(game.addr, "Ranger").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(a.at(17, 39, -44).sky, 15);
+        assert_eq!(b.at(46, 40, -34).sky, 15);
+        game.state
+            .upgrade()
+            .unwrap()
+            .replay_hostile_spawns(121211)?;
+        let mut ids = vec![];
+        for peer in [&mut a, &mut b] {
+            loop {
+                let m = peer.mob().await?;
+                assert_eq!(m.kind, 55);
+                assert!(matches!(m.meta[&16], 1 | 2 | 4));
+                assert!(m.pos[1] < 40 * 32);
+                if m.pos[1] >= 39 * 32 {
+                    ids.push((m.id, m.meta[&16]));
+                    break;
+                }
+            }
+        }
+        assert_eq!(ids[0], ids[1]);
+        game.stop().await?;
+        let records = pets::native_pets(dir.path(), "Slime")?;
+        assert!(!records.is_empty());
+        for record in records {
+            let fastnbt::Value::List(pos) = &record["Pos"] else {
+                unreachable!()
+            };
+            assert_ne!(
+                (
+                    pos[0].as_f64().unwrap().floor() as i32,
+                    pos[2].as_f64().unwrap().floor() as i32
+                ),
+                (46, -34)
+            );
+        }
+        let game = Running::settings(dir.path(), &[], None, 4, false).await?;
+        let mut late = Peer::join(game.addr, "Watcher").await?;
+        loop {
+            let m = late.mob().await?;
+            if m.id == ids[0].0 {
+                assert_eq!((m.kind, m.meta[&16]), (55, ids[0].1));
+                break;
+            }
+        }
+        game.stop().await
     })
     .await?
 }

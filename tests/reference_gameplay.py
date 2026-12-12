@@ -81,6 +81,7 @@ class ReferencePlayer:
         self.air_samples = {}
         self.packet_trace = None
         self.mobs = {}
+        self.slime_spawns = {}
         self.mob_spawns = {}
         self.births = {}
         self.objects = {}
@@ -264,6 +265,8 @@ class ReferencePlayer:
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
+            if kind == 55:
+                self.slime_spawns[eid] = (x,y,z)
             self.mob_spawns[eid] = (kind, (x, y, z), (yaw, pitch, head))
             self.births[eid] = (kind,(x//32,y//32,z//32))
             self.mob_fields[kind] = dict(self.last_types)
@@ -2387,6 +2390,7 @@ def main():
                       help="survey two explorers' copy of fresh terrain near these coordinates")
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--night-census", action="store_true")
+    mode.add_argument("--slime-census",action="store_true")
     args.add_argument("--difficulty", type=int, choices=range(4), default=1)
     args.add_argument("--attacker", type=int, choices=(52,54), default=54)
     mode.add_argument("--starvation", action="store_true")
@@ -2759,8 +2763,8 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.wild_stalks or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
-            f"spawn-monsters={str(bool(options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.wild_stalks or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"spawn-monsters={str(bool(options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
@@ -3151,6 +3155,9 @@ def main():
                         world_entry(player)
                     elif options.zombie_survival:
                         zombie_survival(port, player, options.difficulty, options.attacker)
+                    elif options.slime_census:
+                        from reference_population import slimes
+                        slimes(port,player,string)
                     elif options.night_census:
                         from reference_population import census
                         census(port, player, string)

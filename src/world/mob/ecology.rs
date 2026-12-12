@@ -112,3 +112,46 @@ impl World {
         Ok(())
     }
 }
+
+// Match the geographic slime filter. Keep the two horizontal polynomial
+// contributions separate because their quadratic terms wrap at different widths.
+pub(super) fn slime_chunk(world_seed: i64, (x, z): Coord) -> bool {
+    let west = x.wrapping_mul(x).wrapping_mul(4_987_142);
+    let east = x.wrapping_mul(5_947_611);
+    let north = i64::from(z.wrapping_mul(z)) * 4_392_871;
+    let south = z.wrapping_mul(389_711);
+    let offset = i64::from(west) + i64::from(east) + north + i64::from(south);
+    // Java's 48-bit random stream, sampled uniformly over ten choices.
+    const MULT: u64 = 25_214_903_917;
+    let mut state = (world_seed.wrapping_add(offset) as u64) ^ 987_234_911 ^ MULT;
+    loop {
+        state = state.wrapping_mul(MULT).wrapping_add(11) & ((1 << 48) - 1);
+        let n = state >> 17;
+        if n < 2_147_483_640 {
+            return n.is_multiple_of(10);
+        }
+    }
+}
+
+#[test]
+fn daylight_slime_sites_on_the_original_flat_seed() {
+    for key in [
+        (-27, 13),
+        (-20, 12),
+        (-28, 16),
+        (-20, 15),
+        (-25, 8),
+        (-26, 12),
+        (-27, 8),
+        (-22, 17),
+        (-23, 7),
+        (-26, 13),
+        (-19, 8),
+        (-25, 9),
+        (-29, 15),
+    ] {
+        assert!(slime_chunk(12529, key), "{key:?}");
+    }
+    assert!(slime_chunk(0, (1, -3)));
+    assert!(!slime_chunk(0, (0, 0)));
+}
