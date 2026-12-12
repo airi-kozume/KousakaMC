@@ -1,4 +1,4 @@
-"""Count naturally generated pumpkins, vines, lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
+"""Count naturally generated dead bushes, pumpkins, vines, lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +17,8 @@ def survey(a, b):
     assert len(shared) >= 40, len(shared)
     cells = Counter()
     plants = Counter()
+    bushes = Counter()
+    shrub_positions = []
     beds = Counter()
     vines = Counter()
     vine_lengths = Counter()
@@ -37,9 +39,9 @@ def survey(a, b):
                 continue
             offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
             section = data[offset : offset + 4096]
-            for species in (39, 40, 81, 82, 83, 86, 106, 111):
+            for species in (32, 39, 40, 81, 82, 83, 86, 106, 111):
                 other = b.columns[cx, cz][1][offset : offset + 4096]
-                assert section.count(species) == other.count(species)
+                assert section.count(species) == other.count(species), (cx, cz, sy, species, section.count(species), other.count(species))
                 i = section.find(bytes([species]))
                 while i >= 0:
                     x, y, z = (
@@ -49,6 +51,13 @@ def survey(a, b):
                     )
                     i = section.find(bytes([species]), i + 1)
                     soil = a.block((x, y - 1, z))[0]
+                    if species == 32:
+                        pos = (x, y, z)
+                        assert a.block(pos) == b.block(pos)
+                        assert b.block((x, y - 1, z))[0] == soil
+                        bushes[data[-256 + x % 16 + 16 * (z % 16)], soil, a.block(pos)[1]] += 1
+                        shrub_positions.append(pos)
+                        continue
                     if species == 86:
                         pos = (x, y, z)
                         assert a.block(pos) == b.block(pos)
@@ -152,3 +161,4 @@ def survey(a, b):
     print("Pads (biome, y, support)", pads, "adjacent pairs", pairs, flush=True)
     print("Vines (biome, support, above)", vines, "lengths", vine_lengths, flush=True)
     print("Pumpkins (biome, soil, facing)", pumpkins, "sample", patches[:25], flush=True)
+    print("Dead bushes (biome, soil, metadata)", bushes, "sample", shrub_positions[:25], flush=True)

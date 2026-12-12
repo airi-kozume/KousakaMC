@@ -1605,3 +1605,66 @@ async fn foragers_turn_a_wild_pumpkin_into_four_seeds_and_return_to_the_patch() 
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_foragers_shear_and_replant_a_wild_desert_bush() -> Result<()> {
+    timeout(Duration::from_secs(40), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "gardener", [-215.5, 69., -281.5], &[(359, 1, 0)])?;
+            environment::supplies(&w, "collector", [-217.5, 70., -282.5], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Gardener").await?;
+        let mut b = join(&game, "Collector").await?;
+        let patch = [(-216, 69, -282), (-218, 70, -283), (-215, 67, -280)];
+        for peer in [&a, &b] {
+            for (x, y, z) in patch {
+                let plant = peer.at(x, y, z);
+                assert_eq!(
+                    (peer.at(x, y - 1, z).id, plant.id, plant.meta),
+                    (12, 32, 0),
+                    "at {x} {y} {z}"
+                );
+            }
+        }
+        a.dig(-216, 69, -282).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-216, 69, -282], 0, 0).await?;
+        }
+        let drop = a.spawned_item((32, 1, 0)).await?;
+        assert_eq!(drop, b.spawned_item((32, 1, 0)).await?);
+        let picker = a.entity;
+        for peer in [&mut a, &mut b] {
+            peer.collected(drop.0, picker).await?;
+        }
+        environment::held(&mut a, 1, 32, 0).await?;
+        a.use_face(-216, 68, -282, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-216, 69, -282], 32, 0).await?;
+        }
+        b.dig(-218, 70, -283).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-218, 70, -283], 0, 0).await?;
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let a = join(&game, "Gardener").await?;
+        let b = join(&game, "Collector").await?;
+        assert_eq!(a.initial_inventory[36], Some((359, 1, 0)));
+        assert_eq!(a.initial_inventory[37], None);
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(-216, 69, -282).id, 32);
+            assert_eq!(peer.at(-218, 70, -283).id, 0);
+            assert_eq!(peer.at(-215, 67, -280).id, 32);
+        }
+        game.stop().await
+    })
+    .await?
+}

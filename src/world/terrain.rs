@@ -207,6 +207,7 @@ impl Terrain {
         self.clay(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
+        self.dead_bushes(&mut c, &villages);
         self.lily_pads(&mut c);
         self.hanging_vines(&mut c);
         self.pumpkin_patches(&mut c, &villages);
@@ -504,6 +505,39 @@ impl Terrain {
             }) {
                 for dy in 1..=height {
                     put(c, x, y + dy, z, id, 0);
+                }
+            }
+        }
+    }
+
+    fn dead_bushes(self, c: &mut Column, villages: &[structures::Village]) {
+        // Small groups on exposed desert sand. Evaluate the same candidate
+        // offsets from either side of a column seam, after cactus and cane.
+        let (ox, oz) = (c.x * 16, c.z * 16);
+        for gz in (oz - 3).div_euclid(24)..=(oz + 18).div_euclid(24) {
+            for gx in (ox - 3).div_euclid(24)..=(ox + 18).div_euclid(24) {
+                let mut r = Draw(self.hash(gx, gz, 0x42555348));
+                let center = (gx * 24 + r.next(24), gz * 24 + r.next(24));
+                for _ in 0..=r.next(3) {
+                    let (x, z) = (center.0 + r.next(7) - 3, center.1 + r.next(7) - 3);
+                    if !inside(c, x, z) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                        continue;
+                    }
+                    let i = ((z - oz) * 16 + x - ox) as usize;
+                    if !matches!(c.biomes[i], 2 | 17) {
+                        continue;
+                    }
+                    let sand = BlockPos {
+                        x,
+                        y: (c.height_map[i] - 1) as u8,
+                        z,
+                    };
+                    if c.read(sand).0 == 12
+                        && let Some(pos) = sand.adjacent(1)
+                        && c.read(pos).0 == 0
+                    {
+                        c.set(pos, 32, 0);
+                    }
                 }
             }
         }
