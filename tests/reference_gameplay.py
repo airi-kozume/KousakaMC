@@ -80,6 +80,7 @@ class ReferencePlayer:
         self.flag_events = []
         self.air_samples = {}
         self.packet_trace = None
+        self.paintings = {}
         self.mobs = {}
         self.slime_spawns = {}
         self.mob_spawns = {}
@@ -262,6 +263,9 @@ class ReferencePlayer:
             blocks = list(struct.iter_unpack(">bbb", self.read(count * 3)))
             self.explosions.append(((x, y, z), strength, blocks))
             self.explosion_times.append(time.monotonic())
+        elif packet == 25:
+            eid, = self.unpack(">i")
+            self.paintings[eid] = (self.text(), self.unpack(">iiii"))
         elif packet == 24:
             eid, kind, x, y, z, yaw, pitch, head = self.unpack(">iBiiibbb")
             self.mobs[eid] = (kind, (x, y, z), self.metadata())
@@ -2171,6 +2175,7 @@ def main():
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
+    mode.add_argument("--paintings",choices=("faces","wall","support","save"))
     mode.add_argument("--pearl",choices=("creative","grace","survival","down","wall"))
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
@@ -2999,6 +3004,9 @@ def main():
                         experience_trial(port,player)
                     elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))
+                    elif options.paintings:
+                        from reference_paintings import trial
+                        trial(port,player,string,options.paintings)
                     elif options.pearl:
                         from reference_pearl import trial
                         trial(port,player,string,options.pearl)
