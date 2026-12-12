@@ -679,3 +679,47 @@ async fn ocelot_step_scares_then_allows_fish_again() -> Result<()> {
 async fn ocelot_turn_scares_then_allows_fish_again() -> Result<()> {
     timeout(Duration::from_secs(17), startled_ocelot(true)).await?
 }
+
+#[tokio::test]
+async fn close_ocelots_notice_pitch_and_accumulated_short_steps() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        for pitch in [false, true] {
+            let tmp = tempfile::tempdir()?;
+            lure_world(tmp.path(), false)?;
+            let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+            let mut keeper = Peer::join(game.addr, "Keeper").await?;
+            let mut watcher = Peer::join(game.addr, "Watcher").await?;
+            let cat = keeper.mob().await?.id;
+            assert_eq!(watcher.mob().await?.id, cat);
+            for peer in [&mut keeper, &mut watcher] {
+                peer.mob_position(cat, |pos| pos[0] < 11 * 32).await?;
+            }
+            for i in 1..=2 {
+                if pitch {
+                    let mut packet = vec![12];
+                    packet.extend(0_f32.to_be_bytes());
+                    packet.extend((if i == 1 { 5_f32 } else { 11_f32 }).to_be_bytes());
+                    packet.push(1);
+                    keeper.socket.write_all(&packet).await?;
+                } else {
+                    keeper
+                        .step([8.5 - 0.051 * f64::from(i), 4., 8.5], true)
+                        .await?;
+                }
+                if i == 1 {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    for peer in [&mut keeper, &mut watcher] {
+                        peer.fence().await?;
+                        assert!(peer.movement[&cat][0] < 11 * 32);
+                    }
+                }
+            }
+            for peer in [&mut keeper, &mut watcher] {
+                peer.east_of(cat, 12 * 32).await?;
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

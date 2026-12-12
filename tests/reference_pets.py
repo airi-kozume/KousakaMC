@@ -493,7 +493,7 @@ def resume_cats(port, actor):
         print("Both original observers reopened the mixed-coat cat family", flush=True)
 
 
-def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_after=None):
+def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_after=None, pitch=False, steps=1):
     """Measure fish approach, flight in the open and feeding recovery in a pen."""
     with closing(type(actor)(port, "Watcher")) as watcher:
         peers = (actor, watcher)
@@ -544,10 +544,14 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
             assert trace[-1] > 5 if observer == "nearer" else trace[-1] < 3
         if step is not None or turn is not None:
             if step is not None:
-                x -= step
-                actor.move(x+.5, 4., z+.5)
+                for i in range(steps):
+                    if i:
+                        time.sleep(.3)
+                    x -= step
+                    actor.move(x+.5, 4., z+.5)
             else:
-                actor.send(b"\x0c" + struct.pack(">ffB", turn, 0., 1))
+                look = (0., turn) if pitch else (turn, 0.)
+                actor.send(b"\x0c" + struct.pack(">ffB", *look, 1))
             if pen:
                 delay = return_after
                 start = time.monotonic()
@@ -568,7 +572,7 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
                 print("First accepted fish", elapsed, actor.status.get(eid), flush=True)
                 watcher.wait(lambda: eid in watcher.status, seconds=2)
                 assert actor.status[eid] == watcher.status[eid] in (6, 7)
-                if (step or 0) > .1 or (turn or 0) > 5:
+                if (step or 0) * steps > .1 or (turn or 0) > 5:
                     minimum = 9.6 if delay is not None and delay >= 6 else 4.8
                     assert elapsed >= minimum, elapsed
                 else:
@@ -577,7 +581,7 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
             with ThreadPoolExecutor(max_workers=2) as pool:
                 traces = list(pool.map(observe, peers))
             print("Ocelot after input", step, turn, traces, flush=True)
-            startled = (step or 0) > .1 or (turn or 0) > 5
+            startled = (step or 0) * steps > .1 or (turn or 0) > 5
             for trace in traces:
                 if startled:
                     assert max(trace) > 5, trace
