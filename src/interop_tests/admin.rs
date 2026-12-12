@@ -269,3 +269,75 @@ async fn a_demoted_survival_miner_keeps_the_block_and_inventory_at_spawn() -> Re
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_protected_farm_reopens_with_its_melon_stem_and_tuned_bell() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::{held, p, supplies};
+    let temp = tempfile::tempdir()?;
+    let path = settings(temp.path())?;
+    let mut doc = std::fs::read_to_string(&path)?.parse::<toml_edit::DocumentMut>()?;
+    doc["spawn_protection"] = toml_edit::value(16);
+    doc["game_mode"] = toml_edit::value("survival");
+    std::fs::write(&path, doc.to_string())?;
+    let dir = temp.path().join("village");
+    {
+        let mut world = World::open_mode(&dir, Some(Mode::Survival))?;
+        world.fixture_blocks(&[
+            (p(15, 3, 8), 60, 7),
+            (p(15, 3, 7), 9, 0),
+            (p(16, 3, 8), 5, 0),
+        ])?;
+        supplies(
+            &world,
+            "foreman",
+            [17.5, 4., 10.5],
+            &[(25, 1, 0), (351, 1, 15)],
+        )?;
+        supplies(&world, "grower", [14.5, 4., 10.5], &[(362, 1, 0)])?;
+    }
+    timeout(Duration::from_secs(18), async {
+        let game = start(&path).await?;
+        let mut op = Peer::join(game.addr, "Foreman").await?;
+        let mut b = Peer::join(game.addr, "Grower").await?;
+        let note = [16, 4, 8];
+        let stem = [15, 4, 8];
+        op.use_face(16, 3, 8, 1).await?;
+        b.expect_change(note, 25, 0).await?;
+        b.use_face(15, 3, 8, 1).await?;
+        b.expect_change(stem, 0, 0).await?;
+        b.use_face(16, 4, 8, 1).await?;
+        b.expect_change(note, 25, 0).await?;
+        b.dig(16, 4, 8).await?;
+        b.expect_change(note, 25, 0).await?;
+        op.use_face(16, 4, 8, 1).await?;
+        for peer in [&mut op, &mut b] {
+            peer.block_action(note, 4, 1).await?;
+            assert!(peer.block_actions.is_empty());
+        }
+        reply(&mut op, "/op Grower", "Opping Grower").await?;
+        b.use_face(15, 3, 8, 1).await?;
+        for peer in [&mut op, &mut b] {
+            peer.expect_change(stem, 105, 0).await?;
+        }
+        held(&mut op, 1, 351, 15).await?;
+        op.use_face(15, 4, 8, 1).await?;
+        b.expect_change(stem, 105, 7).await?;
+        game.stop().await?;
+        let game = start(&path).await?;
+        let mut b = Peer::join(game.addr, "Grower").await?;
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        assert_eq!(c.at(15, 4, 8).meta, 7);
+        assert_eq!(c.at(15, 4, 8).id, 105);
+        b.dig(16, 4, 8).await?;
+        b.dig_status(16, 4, 8, 1).await?;
+        for peer in [&mut b, &mut c] {
+            peer.block_action(note, 4, 1).await?;
+        }
+        game.stop().await?;
+        let w = World::open(&dir)?;
+        assert!(w.player("grower")?.unwrap().1.slots[36].is_none());
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
