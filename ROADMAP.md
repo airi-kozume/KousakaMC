@@ -36,6 +36,12 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Construction and inventory | Sandstone recipes and drops, fire charges and armor transfers | [Paired workbench and field trials](tests/mason-evidence.md) cover two sandstone variants, five uses and manual equipment. Mixed recipes remain open. |
+| Vehicle hazards | Cart destruction and boat burning, extinguishing and salvage | [Carts](tests/washed-carts.md) and [boats](tests/boat-landing-evidence.md) compared on Java. Occupied exits under review. |
+| Wild wolves | Health changes before taming | [Egg and injury checks](tests/WILD_WOLVES.md) on both servers. Natural packs under review. |
+| Wild cats | Jungle spawning and occasional litters | [Paired census and restart](tests/WILD_CATS.md). Grass confirmed. Spawn rates and population cap are estimates. |
+| Group retaliation | Nearby pigmen respond even across walls and retain native anger | [Original pen trials](tests/pigmen-evidence.md) cover lethal hits and three difficulties. Exact random distribution remains open. |
+| Iron golem combat | Hostile targets and wild golem defense | [Original duels and player-built controls](tests/wet-mob-evidence.md). Wider village behavior remains open. |
 | Falling sand and gravel | Scheduled release, moving objects, landing or dropping as items | [Two-player tests and six Java trials](tests/falling-blocks.md). Kousaka retains in-flight blocks on restart. Java lost them on reload. |
 | Jungle | New hills, giant trees, shrubs, ferns and vines | [Original samples](tests/WILD_JUNGLE.md), harvest and reload. Biome placement remains approximate. |
 | Off-track carts | Ground braking and airborne travel | [Wet and dry control runs](tests/washed-carts.md). Intermediate tracking still differs. |

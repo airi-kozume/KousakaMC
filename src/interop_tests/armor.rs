@@ -272,3 +272,58 @@ async fn a_survival_player_equips_one_pumpkin_from_a_stack_and_returns_to_the_sa
     })
     .await?
 }
+
+#[tokio::test]
+async fn shift_click_moves_armor_to_the_pack_until_equipped_by_hand() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let items = [86, 310, 311, 312, 313, 306];
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(
+                &world,
+                "tailor",
+                [15.5, 4., 8.5],
+                &items.map(|id| (id, 1, 0)),
+            )?;
+            environment::supplies(&world, "watcher", [16.5, 4., 8.5], &[])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Tailor").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for (i, id) in items.into_iter().enumerate() {
+            let item = Some((id, 1, 0));
+            let n = i as i16;
+            let (ok, slots, cursor) = a.click_mode(0, 36 + n, 1 + n, item, false, true).await?;
+            assert!(ok && cursor.is_none());
+            assert_eq!(slots[9 + i], item);
+            assert_eq!(slots[5..9], [None; 4]);
+        }
+        for (i, id) in items.into_iter().enumerate() {
+            let n = i as i16;
+            assert!(
+                a.click(0, 9 + n, 10 + 2 * n, Some((id, 1, 0)), false)
+                    .await?
+                    .0
+            );
+            let armor = (1..=4).contains(&n);
+            let dest = if armor { 4 + n } else { 36 + n };
+            assert!(a.click(0, dest, 11 + 2 * n, None, false).await?.0);
+            if armor {
+                b.equipped(a.entity, 5 - n, (id, 0)).await?;
+            }
+        }
+        for (i, &id) in items[1..5].iter().enumerate() {
+            let n = i as i16;
+            let item = Some((id, 1, 0));
+            let (ok, slots, _) = a.click_mode(0, 5 + n, 30 + n, item, false, true).await?;
+            assert!(ok);
+            assert_eq!(slots[9], item);
+            b.equipped(a.entity, 4 - n, (-1, 0)).await?;
+            assert!(a.click(0, 9, 40 + 2 * n, item, false).await?.0);
+            assert!(a.click(0, 37 + n, 41 + 2 * n, None, false).await?.0);
+        }
+        game.stop().await
+    })
+    .await?
+}

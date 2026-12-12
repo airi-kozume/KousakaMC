@@ -74,3 +74,36 @@ def sandstone(port, a, string):
                 drops = sorted(v[0] for v in peer.drops.values() if v[0][0] == 24)
                 print("Sandstone", pos, drops, flush=True)
                 assert drops == [(24, 1, i) for i in range(1, meta + 1)]
+
+
+def outfit_shift(port, a, string):
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in a, b:
+            peer.wait(lambda: peer.position is not None)
+        a.send(b"\x03" + string("/tp Watcher QA"))
+        b.wait(lambda: len(b.corrections) > 1)
+        items = [86, 310, 311, 312, 313, 306]
+        for i, item in enumerate(items):
+            a.select(item, slot=36 + i)
+        a.send(b"\x03" + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+        for i, item in enumerate(items):
+            a.click(0, 36 + i, 1 + i, (item, 1, 0), shift=True)
+        # Accepted clicks don't echo the slot contents. Pick each item
+        # back up at the predicted location and equip it manually.
+        b.pump(.35)
+        for slot in range(1, 5):
+            assert b.equipment.get((a.entity, slot)) == (-1, 0)
+        for i, item in enumerate(items):
+            a.click(0, 9 + i, 10 + 2 * i, (item, 1, 0))
+            dest = 4 + i if 1 <= i <= 4 else 36 + i
+            a.click(0, dest, 11 + 2 * i, None)
+            if 1 <= i <= 4:
+                b.wait(lambda: b.equipment.get((a.entity, 5 - i)) == (item, 0))
+            print("Outfit", item, 9 + i, dest, flush=True)
+        for i, item in enumerate(items[1:5]):
+            a.click(0, 5 + i, 30 + i, (item, 1, 0), shift=True)
+            b.wait(lambda: b.equipment.get((a.entity, 4 - i)) == (-1, 0))
+            a.click(0, 9, 40 + 2 * i, (item, 1, 0))
+            a.click(0, 37 + i, 41 + 2 * i, None)
+            print("Removed", item, 9, flush=True)
