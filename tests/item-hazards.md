@@ -48,3 +48,20 @@ on the short lanes. Use a fresh viewer's packed item positions and the save
 for distance comparisons. The combined course includes both soul sand cases.
 Packet cadence and very small residual velocities remain approximate.
 This experiment covers loose items only.
+
+## Overlapping stacks
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_OVERLAP="$OUT/field" cargo test --locked -- observers_revisit_overlapping
+python3 tests/reference_gameplay.py "$JAR" --overlap-stacks "$OUT/field"
+```
+
+Two stationary stacks containing one and two diamonds started at the same
+position. Two others slid together, and a final pair shared a position with a
+combined count over 64. On Java two observers and a late visitor still saw six
+separate entity IDs and counts after eight seconds. Walking into the first
+pair sent two pickup events and produced one stack of three in the inventory.
+Rust checks all six counts across a restart, both pickups and the resulting
+inventory and remaining entities after another restart. There is no evidence
+for adding automatic ground merging in these cases.

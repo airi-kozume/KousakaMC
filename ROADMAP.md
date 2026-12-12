@@ -18,6 +18,8 @@
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
 | Death loot | Independent launches, observer agreement and recovery across a seam | [Nine-stack test](tests/item-hazards.md) and three Java samples. Exact probability distribution remains open. |
+| Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
+| Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
 | Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |
 | Ghast attacks | Visible charge, launch and reflected kills | [Player and observer comparisons](tests/ghast-evidence.md). Direct-hit and blast overlap under investigation. |
 | Terrain collision | Mixed landing surfaces including frames with and without eyes | [Reference course](tests/hinge-collision-evidence.md). Check remaining exceptional shapes independently. |
@@ -133,7 +135,7 @@ The extended gameplay runner now includes a shared Survival food stand. A joiner
 
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
 
-Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Continue with exact special shapes, fluid motion, lava propulsion, stack merging and death-drop spread.
+Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Java controls retained six [separate stacks](tests/item-hazards.md) even at identical positions. Death scatter, ice and soul sand drag and [web contact](tests/web-contact.md) have network coverage. Continue with remaining special shapes, fluid motion and lava propulsion.
 
 Wooden plates detect Item entities. Both pressure plate materials detect pigs and players. The sensor uses the entity bounding box, and persists the release check and the adjacent door.
 

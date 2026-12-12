@@ -2283,6 +2283,7 @@ def main():
     mode.add_argument("--shape-world", type=Path)
     mode.add_argument("--item-hazards", type=Path)
     mode.add_argument("--item-slide", type=Path)
+    mode.add_argument("--overlap-stacks", type=Path)
     mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
     args.add_argument("--turn-ticks", type=int, default=32, metavar="TICKS",
@@ -2571,8 +2572,8 @@ def main():
             (world/"world").mkdir(exist_ok=True)
             armor=[(103-(item-298)%4,item,effect,level) for item,effect,level in options.armor_piece]
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof,target_equipment=armor)
-        if options.shape_world or options.ladder_world or options.item_slide or options.item_hazards:
-            shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.item_hazards,world/"world")
+        if options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_hazards:
+            shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_hazards,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
         if options.boats:
             if options.boat_world:
@@ -2749,6 +2750,9 @@ def main():
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)
+                    elif options.overlap_stacks:
+                        import reference_item_hazards
+                        reference_item_hazards.overlap(port, player)
                     elif options.item_slide:
                         import reference_item_hazards
                         reference_item_hazards.slide(port, player)

@@ -199,3 +199,83 @@ async fn parallel_slide_lanes_compare_stone_soul_sand_and_ice() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn observers_revisit_overlapping_diamond_stacks() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let w = World::open(dir.path())?;
+        supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+        supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+        drop(w);
+        let mut drops = vec![];
+        for (x, count, speed) in [
+            (2.5, 1, 0.),
+            (2.5, 2, 0.),
+            (6.5, 3, 0.2),
+            (7.5, 4, -0.2),
+            (10.5, 40, 0.),
+            (10.5, 50, 0.),
+        ] {
+            drops.push(encounters::native_mob(
+                "Item",
+                [x, 4.125, 6.5],
+                &[
+                    (
+                        "Motion",
+                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(264, count, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+        encounters::seed_entities(dir.path(), drops)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_OVERLAP") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut seen = a.expect_drops(264, 6).await?;
+        seen.sort_by_key(|d| d.1);
+        assert_eq!(
+            seen.iter().map(|d| d.1).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 40, 50]
+        );
+        b.expect_drops(264, 6).await?;
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut w = Peer::join(game.addr, "Watcher").await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut saved = w.expect_drops(264, 6).await?;
+        saved.sort_by_key(|d| d.1);
+        assert_eq!(
+            saved.iter().map(|d| d.1).collect::<Vec<_>>(),
+            [1, 2, 3, 4, 40, 50]
+        );
+        a.travel([2.5, 4., 6.5], false).await?;
+        for drop in &saved[..2] {
+            w.collected(drop.0, a.entity).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut w = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(
+            a.click(0, 36, 1, Some((264, 3, 0)), false).await?.2,
+            Some((264, 3, 0))
+        );
+        let mut left = w.expect_drops(264, 4).await?;
+        left.sort_by_key(|d| d.1);
+        assert_eq!(left.iter().map(|d| d.1).collect::<Vec<_>>(), [3, 4, 40, 50]);
+        game.stop().await
+    })
+    .await?
+}

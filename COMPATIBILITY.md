@@ -5,6 +5,8 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
 | Death loot | Scatter separate inventory stacks from above the feet. | [Three reference trials](tests/item-hazards.md) and seeded combat with observation, retrieval and restart checks in Rust. Exact random sequence unknown. |
+| Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
+| Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
 | Linked signs | Break a fence and remove dependent signs across a chunk boundary. | [Original server read Rust text and removal results](tests/SIGNS.md). Two synthetic players checked retained text. |
 | Ghast defence | Charge, launch, redirect and award kill credit. | [Original and Rust observers](tests/ghast-evidence.md) tracked shots. Precise reach cutoff and combined damage remain open. |
 | Support and shape | Lever and button mounting, mixed terrain and raised portal eyes. | [Paired switch checks](tests/TORCHES.md) and [landing probes](tests/hinge-collision-evidence.md) used network players. Genuine client retests pending. |

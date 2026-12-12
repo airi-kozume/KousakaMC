@@ -87,3 +87,34 @@ def slide(port, a):
                 )
                 == expected
             )
+
+
+def overlap(port, a):
+    def stacks(peer):
+        peer.wait(lambda: peer.position is not None)
+        peer.pump(4)
+        result = sorted(
+            (s[1], eid, peer.entity_positions[eid])
+            for eid, (s, _, _) in peer.drops.items()
+            if eid not in peer.destroyed
+        )
+        print("Remaining", result, flush=True)
+        return result
+
+    with closing(type(a)(port, "Watcher")) as b:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(stacks, (a, b))
+        with closing(type(a)(port, "Builder")) as late:
+            third = stacks(late)
+            for sample in (first, second, third):
+                assert [n for n, _, _ in sample] == [1, 2, 3, 4, 40, 50]
+                assert [eid for _, eid, _ in sample] == [eid for _, eid, _ in first]
+            a.move(2.5, 4.0, 6.5)
+            for _, eid, _ in first[:2]:
+                for peer in (a, b, late):
+                    peer.wait(lambda: eid in peer.taken)
+                    assert peer.taken[eid] == a.entity
+            a.wait(lambda: (264, 3, 0) in a.slots.values())
+            print(
+                "Two distinct collections produced one three-diamond stack", flush=True
+            )
