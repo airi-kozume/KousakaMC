@@ -3,6 +3,10 @@ import struct
 import time
 
 def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
+    if trial == "vehicles":
+        from reference_actuator import survey
+        survey(port, actor)
+        return
     if trial.startswith("person") or trial in ("item","pig"):
         from reference_piston_collision import measure
         measure(port,actor,trial,cage,offset)

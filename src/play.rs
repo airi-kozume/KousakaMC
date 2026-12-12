@@ -399,6 +399,11 @@ impl Game {
             if let Err(e) = world.push_ground_items(&contacts) {
                 eprintln!("Piston item contact: {e}");
             }
+            match world.push_vehicles(&contacts) {
+                Ok(events) => self.mob_events(&mut world, events),
+                Err(e) => eprintln!("Piston vehicle contact: {e}"),
+            }
+            self.advance_riders(&mut world);
             if let Err(e) = world.push_mobs(&contacts) {
                 eprintln!("Piston creature contact: {e}");
             }

@@ -4,7 +4,7 @@ use crate::{inventory::PlayerState, play::Pose, world::BlockPos};
 use anyhow::Result;
 use fastnbt::Value;
 
-const HALF: [f64; 3] = [0.75, 0.3, 0.75];
+pub(super) const HALF: [f64; 3] = [0.75, 0.3, 0.75];
 
 #[derive(Clone, Copy, Default, PartialEq)]
 pub(super) struct Hull {

@@ -2,6 +2,7 @@
 use super::*;
 use redstone::{craft, face, place};
 mod surfaces;
+mod vehicles;
 
 #[tokio::test]
 async fn builders_craft_both_pistons_and_run_a_wool_press_across_a_chunk_seam() -> Result<()> {

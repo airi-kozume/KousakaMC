@@ -360,6 +360,38 @@ impl World {
         }
         Ok(events)
     }
+    pub(crate) fn push_vehicles(
+        &mut self,
+        contacts: &[super::piston::PistonContact],
+    ) -> Result<MobEvents> {
+        let mut events = MobEvents::default();
+        let ids: Vec<_> = self.vehicles.keys().copied().collect();
+        for id in ids {
+            let vehicle = &self.vehicles[&id];
+            let start = vehicle.pos;
+            let half = if vehicle.body.is_boat() {
+                boat::HALF
+            } else {
+                [0.49, 0.35, 0.49]
+            };
+            let pos = self.pushed_position(contacts, start, half, false)?;
+            if pos == start {
+                continue;
+            }
+            let old = column(start);
+            let index =
+                object::record(&self.columns[&old].level, id).context("missing pushed vehicle")?;
+            let mut moved = self.vehicles[&id].clone();
+            // The actuator displaces the hull or chassis without applying
+            // steering, changing its heading or detaching the passenger.
+            moved.pos = pos;
+            self.store_object(old, column(pos), index, |tag| moved.update_tag(tag))?;
+            moved.sync(self, &mut events, false);
+            self.vehicles.insert(id, moved);
+        }
+        Ok(events)
+    }
+
     pub(crate) fn strike_vehicle(
         &mut self,
         id: i32,
