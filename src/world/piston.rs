@@ -128,6 +128,23 @@ impl World {
                 .get(&p.column())
                 .is_some_and(|c| c.level.tile(p).is_none())
     }
+    fn detach_plate(
+        &self,
+        support: BlockPos,
+        changes: &mut Vec<Change>,
+        effects: &mut Effects<'_>,
+    ) -> Result<()> {
+        if let Some(above) = support.adjacent(1) {
+            let (id, meta) = self.planned(changes, above);
+            if matches!(id, 70 | 72)
+                && let Some(item) = super::mining::detached(id, meta)?
+            {
+                changes.push(Change::new(above, 0, 0));
+                effects.drops.push((above, item));
+            }
+        }
+        Ok(())
+    }
     fn extend_piston(&mut self, base: BlockPos, id: u8, dir: u8) -> Result<Option<Updates>> {
         let mut blocks = Vec::new();
         let Some(head) = base.adjacent(dir) else {
@@ -145,7 +162,7 @@ impl World {
                 break;
             }
             if fragile(block) {
-                if let Some(item) = super::mining::harvest(block, meta, 0)? {
+                if let Some(item) = super::mining::detached(block, meta)? {
                     effects.drops.push((at, item));
                 }
                 self.remove_block_parts(at, block, meta, &mut changes);
@@ -163,6 +180,7 @@ impl World {
         effects.piston_action = Some((base, 0, dir));
         changes.push(Change::new(base, id, dir | 8));
         for (from, block, meta) in blocks.into_iter().rev() {
+            self.detach_plate(from, &mut changes, &mut effects)?;
             Moving::start(
                 &mut changes,
                 &mut effects,
@@ -207,6 +225,7 @@ impl World {
                 // A quick reversal leaves the still-extending payload one block ahead.
                 changes.push(Change::new(front, moving.block, moving.meta));
             } else if block != 0 && !fragile(block) && self.movable(front, block, m) {
+                self.detach_plate(front, &mut changes, &mut effects)?;
                 changes.push(Change::new(front, 0, 0));
                 pull = Some((block as u8, m));
             }

@@ -394,11 +394,8 @@ impl World {
                             && self.block(target).0 == 0
                             && target.adjacent(0).is_some_and(|q| {
                                 let below = self.block(q).0;
-                                if super::rail::track(id.into()) {
-                                    super::rail::support(below)
-                                } else {
-                                    supports_door(below)
-                                }
+                                super::rail::support(below)
+                                    || matches!((id, below), (70 | 72, 85) | (55, 89))
                             })
                         {
                             changes.push(Change::new(target, id, 0));
@@ -456,7 +453,7 @@ impl World {
                     } else if matches!(id, 93 | 94) {
                         if target
                             .adjacent(0)
-                            .is_some_and(|q| supports_door(self.block(q).0))
+                            .is_some_and(|q| super::rail::support(self.block(q).0))
                             && self.block(target).0 == 0
                         {
                             let facing = ((yaw.rem_euclid(360.) / 90. + 2.5).floor() as u8) % 4;
@@ -538,7 +535,7 @@ impl World {
                     id,
                     27 | 28 | 31 | 37..=40 | 50 | 55 | 63 | 65 | 66 | 68 | 69 | 70 | 72 | 75
                         ..=77 | 93 | 94 | 96 | 104 | 105 | 115
-                ) && let Some(item) = super::mining::harvest(id, meta, 0)?
+                ) && let Some(item) = super::mining::detached(id, meta)?
                 {
                     effects.drops.push((c.pos, item));
                 }

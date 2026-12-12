@@ -147,6 +147,7 @@ mod pantry;
 mod peer;
 mod pets;
 mod pistons;
+mod plates;
 mod potions;
 mod rails;
 mod rain_exposure;

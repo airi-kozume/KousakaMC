@@ -55,6 +55,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
                     | 63
                     | 64
                     | 68
+                    | 72
                     | 84
                     | 85
                     | 86
@@ -129,6 +130,14 @@ fn can_harvest(id: u16, tool: i16) -> bool {
 }
 pub(super) fn harvest(id: u16, meta: u8, tool: i16) -> anyhow::Result<Option<Item>> {
     harvest_with(id, meta, tool, 0, false)
+}
+// A stone plate requires a pick for direct mining but drops intact
+// when a support disappears or a piston breaks the plate.
+pub(super) fn detached(id: u16, meta: u8) -> anyhow::Result<Option<Item>> {
+    if id == 70 {
+        return Ok(Some(Item::new(70, 1, 0)));
+    }
+    harvest(id, meta, 0)
 }
 pub(super) fn player_harvest(
     id: u16,

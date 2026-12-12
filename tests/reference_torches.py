@@ -37,6 +37,25 @@ def trial(port, a, string, mode):
             a.expect({top: (1, 0)})
             dig(post)
 
+        if mode == "plates":
+            for item, block in [(70, 70), (72, 72), (331, 55), (356, 93)]:
+                for support in (85, 113, 89, 46, 1):
+                    place(floor, 1, support)
+                    a.expect({post: (support, 0)})
+                    place(post, 1, item)
+                    state = check([top])
+                    print("Support", support, item, state, flush=True)
+                    valid = (support == 1 or (support == 85 and block in (70, 72))
+                             or (support == 89 and block == 55))
+                    assert state[0][0] == (block if valid else 0)
+                    old = set(b.drops)
+                    dig(post)
+                    assert check([top]) == [(0, 0)]
+                    drops = {i for i in set(b.drops) - old if b.drops[i][0] == (item, 1, 0)}
+                    assert len(drops) == int(valid)
+                    assert all(a.drops[i] == b.drops[i] for i in drops)
+            return
+
         if mode == "switches":
             # Three walls and the floor are valid alternate mounts. The
             # player clicks the west wall and both peers inspect the center.
