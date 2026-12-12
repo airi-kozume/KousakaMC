@@ -2186,6 +2186,7 @@ def main():
     mode.add_argument("--map-import",type=Path)
     mode.add_argument("--map-craft",action="store_true")
     args.add_argument("--map-negative", action="store_true")
+    args.add_argument("--map-away", choices=("nether", "end", "distant"))
     mode.add_argument("--painting-import",type=Path)
     mode.add_argument("--paintings",choices=("faces","wall","support","save"))
     mode.add_argument("--pearl",choices=("creative","grace","survival","down","wall"))
@@ -2598,6 +2599,9 @@ def main():
             stage(world/"world",stage_visitors,options.carried_block)
         if options.map_import:
             shutil.copytree(options.map_import,world/"world")
+            if options.map_away:
+                from reference_maps import away
+                away(world/"world", options.map_away)
             kit=[(0,358,0,0)]
             stage_visitors(world/"world",(8,4,8),offsets=(.5,4.5),equipment=kit,target_equipment=kit)
         if options.map_craft:
@@ -3143,6 +3147,9 @@ def main():
                     elif options.carried_block:
                         from reference_carried import trial
                         trial(port,player,options.carried_block)
+                    elif options.map_import and options.map_away:
+                        from reference_maps import observe_away
+                        observe_away(port, player)
                     elif options.map_import:
                         from reference_maps import resume
                         resume(port,player)

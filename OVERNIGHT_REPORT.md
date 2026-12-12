@@ -1,5 +1,14 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 03:42 Eastern · wildlife, transport and player commands
+
+Build `c6d751e` is live on all three services. Each platform passed **562 tests** including the optional imports. Strict Clippy, formatting and all 16 multiplayer scenarios passed with seeds 121273, 1012381636, 843014227 and 1914890646. Verified copies of the stopped worlds, configurations and executables are in `/home/peridot/kousaka-backups/rider-20261212-034212-ghkr14jt`.
+
+Windows reached **127.0.0.1:25567** and **192.168.68.71:25567**. Ely.by rejected unverified sessions. The LAN address was tested from Windows on the host. A second LAN machine and a genuine Minecraft client have yet to check this release.
+
+Look for wolves in forests and taiga or ocelots in jungle. Try mining a decorative sandstone block and checking its variant. The release also changes pigman group reactions, zombie attacks on villagers, cart and boat hazards and rider exits. Try `/me waves` or `/tell YourName hello`. The Survival `/kill` command drops inventory and costs a life. Use only a disposable loadout to check the respawn screen. Newer integration changes have their own entries in the roadmap.
+
+
 ## December 12, 03:24 Eastern · maps, falling blocks and new jungles
 
 Build `50f39d9` is running on all three services. Linux and Windows each passed **544 tests** with zero skips. Formatting and strict Clippy passed. All 16 extended game scenarios passed with seeds 121242, 960781361, 1651255260 and 944415115. The empty services were stopped for verified backups in `/home/peridot/kousaka-backups/atlas-20261212-032410-tkfzlpdo`.

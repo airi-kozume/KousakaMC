@@ -36,8 +36,10 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Squid | Aquatic spawn passes and groups | [Original ocean and tank observations](tests/SQUID.md) plus two observers and a restart. Exact population densities remain open. |
+| Villagers | Wooden door crossings and delayed closing | [Two hinge directions, removal and iron controls](tests/zombie-siege-evidence.md). Wider village routines remain open. |
 | Direct mob hits | Observers see hurt before death after armor calculation | [All 23 non-dragon species and two armor controls](tests/lethal-status-evidence.md) on both servers. Indirect hits require their own trials. |
-| Cobweb contact | Boats and derailed carts slow on entry | [Original grids and late observers](tests/web-contact.md). Rail transitions under review. |
+| Cobweb contact | Boats, carts and experience orbs slow on entry | [Original grids and late observers](tests/web-contact.md). Inclined exits under review. |
 | Survey maps | Water depth, slope shades and partial column updates | [Water and fractional stone trials](tests/maps.md) check the original and both Rust viewers. Coastline mixtures remain open. |
 | Mounted portals | Nether contact begins on dismount | [Boat and cart comparison](tests/vehicle-exit-evidence.md) includes End controls. Cross-world vehicle transport remains out of scope for these checks. |
 | Wolves | Pack response to a nonlethal hit | [Paired wolf trials](tests/WILD_WOLVES.md) check walls, heights and a nearby bystander. Wider pack AI remains open. |

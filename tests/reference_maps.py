@@ -333,3 +333,27 @@ def resume(port, a):
                 v == bytes([1, expected, 1, 255, expected, 1, 0]) for i, d, v in p.maps
             )
             assert any(v[:3] == bytes([0, 64, 0]) and v[67] == 5 for i, d, v in p.maps)
+
+
+def away(world, trial):
+    import gzip
+
+    path = world / "data/map_0.dat"
+    data = bytearray(gzip.decompress(path.read_bytes()))
+    if trial == "distant":
+        struct.pack_into(">i", data, data.index(b"xCenter") + 7, 1024)
+    else:
+        data[data.index(b"dimension") + 9] = 255 if trial == "nether" else 1
+    path.write_bytes(gzip.compress(data))
+
+
+def observe_away(port, a):
+    with closing(type(a)(port, "Watcher")) as b:
+        for p in a, b:
+            p.wait(lambda: p.position is not None)
+            p.wait(lambda: any(d == 0 and v[:3] == bytes([0, 64, 0])
+                               for _, d, v in p.maps), seconds=10)
+            assert [v for _, _, v in p.maps if v[0] == 1] == [bytes([1])]
+            assert any(v[:3] == bytes([0, 64, 0]) and v[67] == 5
+                       for _, _, v in p.maps)
+            print("Preserved distant map", p.entity, flush=True)

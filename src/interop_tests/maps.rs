@@ -286,3 +286,58 @@ async fn recolor(center: f64) -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn both_holders_receive_distant_and_foreign_maps_without_local_markers() -> Result<()> {
+    use crate::{
+        inventory::{Item, PlayerState},
+        world::Dimension,
+    };
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let pose = crate::play::Pose {
+            pos: [8.5, 4., 8.5],
+            look: [0., 0.],
+        };
+        let mut pack = PlayerState::empty();
+        for (i, dim) in [Dimension::Overworld, Dimension::Nether, Dimension::End]
+            .into_iter()
+            .enumerate()
+        {
+            let mut world = World::open_realm(dir.path(), Some(Mode::Survival), dim)?;
+            let mut next = pack.clone();
+            next.slots[36 + i] = Some(Item::new(358, 1, 0));
+            let mut center = pose;
+            if i == 0 {
+                center.pos[0] = 1024.;
+            }
+            world.number_maps(&pack, &mut next, center)?;
+            assert_eq!(next.slots[36 + i].as_ref().unwrap().damage, i as i16);
+            pack = next;
+        }
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.save_player("north", &pose, &pack)?;
+            world.save_player("south", &pose, &pack)?;
+        }
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "North").await?;
+        let mut b = Peer::join(g.addr, "South").await?;
+        async fn inspect(p: &mut Peer) -> Result<()> {
+            for n in 0..3 {
+                p.await_map(|id, v| id == n && v.len() == 131 && v[1] == 64)
+                    .await?;
+                assert!(p.maps.iter().any(|(id, v)| *id == n && v == &[1]));
+            }
+            assert!(p.maps.iter().all(|(_, v)| match v[0] {
+                1 => v.len() == 1,
+                0 => v[3..].iter().all(|&pixel| pixel == 0),
+                _ => false,
+            }));
+            Ok(())
+        }
+        tokio::try_join!(inspect(&mut a), inspect(&mut b))?;
+        g.stop().await
+    })
+    .await?
+}

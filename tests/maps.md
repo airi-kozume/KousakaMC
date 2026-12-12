@@ -81,3 +81,13 @@ the second map. Watcher verifies the final position. Java saved centers
 This matches integer division toward zero on an eight-block grid.
 The Rust three-client test repeats a surface edit with centers 0, 6 and
 −2 on both axes. The saved center itself remains unchanged.
+
+## Outside the mapped area
+
+Pass `--map-away nether`, `--map-away end` or `--map-away distant` alongside
+`--map-import PATH` with the exported Rust map fixture. Only the disposable
+copy is changed. Both Java clients received the existing grass pixel and
+a one-byte empty marker list for all three cases. Two Rust clients carry
+three blank maps created for those locations. They receive the original
+blank pixels without local terrain or markers. This does not establish how
+maps update while the holder is exploring the Nether or the End.
