@@ -16,6 +16,45 @@ pub(super) struct Island {
 }
 
 impl Terrain {
+    /// Initial adult herds belong to a single generated column. Reopening,
+    /// harvesting or clearing an island never reruns this population step.
+    pub(in crate::world) fn populate_island(self, c: &mut Column) -> anyhow::Result<()> {
+        let seed = self.hash(c.x, c.z, 0x4d4f4f);
+        if !seed.is_multiple_of(10) || !c.biomes.contains(&14) {
+            return Ok(());
+        }
+        let mut r = Draw(seed);
+        let center = (4 + r.next(8), 4 + r.next(8));
+        let count = 4 + r.next(5) as usize;
+        let mut sites = Vec::new();
+        for _ in 0..40 {
+            let (dx, dz) = (center.0 + r.next(9) - 4, center.1 + r.next(9) - 4);
+            let i = (dx + 16 * dz) as usize;
+            let feet = BlockPos {
+                x: c.x * 16 + dx,
+                y: c.height_map[i] as u8,
+                z: c.z * 16 + dz,
+            };
+            if c.biomes[i] == 14
+                && c.read(feet.adjacent(0).unwrap()).0 == 110
+                && c.read(feet).0 == 0
+                && c.read(feet.adjacent(1).unwrap()).0 == 0
+                && !sites.contains(&feet)
+            {
+                sites.push(feet);
+                if sites.len() == count {
+                    break;
+                }
+            }
+        }
+        for p in sites {
+            let pos = [p.x as f64 + 0.5, p.y as f64, p.z as f64 + 0.5];
+            c.entities()?
+                .push(fastnbt::Value::Compound(crate::world::mob::mooshroom(pos)));
+        }
+        Ok(())
+    }
+
     pub(super) fn mushroom_island(self, key: Coord, features: Features) -> Option<Island> {
         let (ox, oz) = (key.0 * 16 + 8, key.1 * 16 + 8);
         let (gx, gz) = ((ox + 96).div_euclid(192), (oz + 96).div_euclid(192));

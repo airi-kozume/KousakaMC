@@ -187,6 +187,7 @@ impl Game {
         parent: Option<&Arc<Game>>,
     ) -> Arc<Self> {
         world.difficulty = cfg.difficulty;
+        world.generate_animals = cfg.spawn_animals;
         world.enderman_blocks = cfg.enderman_blocks;
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {

@@ -20,3 +20,22 @@ Run `cargo test --locked island -- --nocapture` and `cargo test --locked interop
 * The region policy test saves one side of a generation boundary, then generates the opposite side, twice in each order. Version 4 joins the island across the boundary. Version 3 keeps the ocean on both sides. The original saved column stays byte-identical in both cases.
 
 The location algorithm, relief, spacing and densities are independent approximations. The current shore stays submerged and lacks targeted clay patches. This evidence covers original server observations and synthetic clients only. No genuine client check was performed.
+
+## Initial herds and later births
+
+The original `--island 4 404 -523` run gave both observers 42 adult mooshrooms in several groups on newly populated land. Adding `--no-herds` disabled animal spawning. Neither observer retained a herd, though the first saw 27 of these entities destroyed shortly after creation.
+
+`--island-pasture MODE` imports a populated, flat 13×13 column area. The mixed pasture repeats eight blocks of mycelium, four grass and four dirt. Two clients watched for 820 world ticks. These are individual runs. Counts vary.
+
+| Mode | Biome | Start time observed | Shared adult mooshrooms |
+| --- | --- | ---: | ---: |
+| 14 | Island | 6339 | 10 |
+| 15 | Shore | 6339 | 10 |
+| 14-night | Island | 18339 | 9 |
+| 14-mycelium | Island, all mycelium | 6339 | 0 |
+
+All 29 shared births on mixed pastures were over grass. Open sky worked at night. This supports distinguishing terrain population from later spawning. The light threshold and shaded sites need further comparison.
+
+The Rust `island_herds` test visits fresh seed 12613 near (985, 68, -9) with animal spawning disabled and enabled. Two players agree on nine adults, shear one and see its replacement and five mushroom drops. The save retains eight mooshrooms and one cow through restart. The `island_and_shore_grass` test replays hostile and passive draws with seed 7 at midnight on a striped pasture. Both clients see four adult mooshrooms on grass across the two biomes.
+
+Fresh herd frequency, group sizes and offsets are estimates. Groups stay in their owning chunk, and later animal passes use the existing KousakaMC population budget and spacing. Generation skips herds when disabled, avoiding the short-lived Java spawn packets. Existing populated chunks receive no new terrain herds.

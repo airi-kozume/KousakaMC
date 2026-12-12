@@ -359,6 +359,10 @@ fn tag(pos: [f64; 3], id: i32, species: &(u8, &str, i16)) -> Tags {
     }
     t
 }
+pub(super) fn mooshroom(pos: [f64; 3]) -> Tags {
+    // New columns receive their runtime IDs in index_mobs.
+    tag(pos, 0, SPECIES.iter().find(|s| s.0 == 96).unwrap())
+}
 impl World {
     fn mob_id(&mut self, kind: u8) -> i32 {
         // Object spawn transmits a velocity only when the owner ID is positive.
@@ -1542,8 +1546,10 @@ impl World {
             }
             let col = &self.columns[&key].level;
             let horiz = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
-            if !end && !nether && !matches!(col.biomes[horiz],0..=7|10..=13|16..=22)
-                || (!hostile && matches!(col.biomes[horiz], 0 | 2 | 7 | 10 | 11 | 16 | 17))
+            let biome = col.biomes[horiz];
+            let island = matches!(biome, 14 | 15);
+            if !end && !nether && (!matches!(biome, 0..=7 | 10..=22) || hostile && island)
+                || (!hostile && matches!(biome, 0 | 2 | 7 | 10 | 11 | 16 | 17))
             {
                 continue;
             }
@@ -1598,10 +1604,19 @@ impl World {
             {
                 continue;
             }
-            let light = col.brightness(feet, day);
+            // Open-air grass in both noon and midnight island trials
+            // produced adults. Use the sky channel before the night penalty.
+            let light = col.brightness(feet, if island { 6000 } else { day });
             if (!nether && hostile && kind != 55 && light > 7) || (!hostile && light < 9) {
                 continue;
             }
+            // Later animal passes need lit grass even in a mushroom biome.
+            // Mycelium only supports the herds seeded with fresh terrain.
+            let species = if !hostile && island {
+                SPECIES.iter().find(|s| s.0 == 96).unwrap()
+            } else {
+                species
+            };
             let id = self.mob_id(species.0);
             let entity = tag(pos, id, species);
             let mob = Mob::from_tag(&entity).context("new creature")?;

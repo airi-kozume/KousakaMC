@@ -2304,3 +2304,163 @@ async fn two_smiths_share_supplies_and_smelt_iron_in_a_fresh_village() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn island_herds_arrive_with_new_land_and_a_shorn_cow_stays_shorn() -> Result<()> {
+    timeout(Duration::from_secs(80), async {
+        for enabled in [false, true] {
+            let dir = tempfile::tempdir()?;
+            {
+                let mut w = World::open_generated(
+                    dir.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(SEED),
+                )?;
+                w.save_time(6000)?;
+                for name in ["scout", "grower"] {
+                    environment::supplies(&w, name, [985.5, 68., -8.5], &[(359, 1, 0)])?;
+                }
+            }
+            let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
+            cfg.world = dir.path().to_owned();
+            cfg.view_distance = 2;
+            cfg.spawn_monsters = false;
+            cfg.spawn_animals = enabled;
+            let game = Running::listen(cfg).await?;
+            let mut a = join(&game, "Scout").await?;
+            let mut b = join(&game, "Grower").await?;
+            for peer in [&mut a, &mut b] {
+                peer.fence().await?;
+                assert_eq!(peer.biome(985, -7), 14);
+                assert_eq!(peer.at(985, 67, -7).id, 110);
+            }
+            if !enabled {
+                game.stop().await?;
+                assert!(pets::native_pets(dir.path(), "MushroomCow")?.is_empty());
+                continue;
+            }
+            let mut ids = std::collections::BTreeSet::new();
+            let mut target = None;
+            for peer in [&mut a, &mut b] {
+                let mut seen = std::collections::BTreeSet::new();
+                while seen.len() < 9 {
+                    let m = peer.mob().await?;
+                    let [x, y, z] = m.pos.map(|n| n.div_euclid(32));
+                    if m.kind == 94 {
+                        continue;
+                    }
+                    assert_eq!((m.kind, m.meta[&12]), (96, 0));
+                    assert_eq!(peer.biome(x, z), 14);
+                    if ids.is_empty() {
+                        assert_eq!(peer.at(x, y as u8 - 1, z).id, 110);
+                        if [x, y, z] == [985, 68, -7] {
+                            target = Some(m.id);
+                        }
+                    }
+                    seen.insert(m.id);
+                }
+                if !ids.is_empty() {
+                    assert_eq!(ids, seen);
+                }
+                ids = seen;
+            }
+            let target = target.unwrap();
+            environment::held(&mut a, 0, 359, 0).await?;
+            a.use_entity(target).await?;
+            let mut cow = None;
+            for p in [&mut a, &mut b] {
+                let adult = loop {
+                    let m = p.mob().await?;
+                    if m.kind != 94 {
+                        break m;
+                    }
+                };
+                assert_eq!(adult.kind, 92);
+                assert_eq!(*cow.get_or_insert(adult.id), adult.id);
+                p.wait_destroyed(target).await?;
+                for _ in 0..5 {
+                    p.spawned_item((40, 1, 0)).await?;
+                }
+            }
+            game.stop().await?;
+            assert_eq!(pets::native_pets(dir.path(), "MushroomCow")?.len(), 8);
+            assert_eq!(pets::native_pets(dir.path(), "Cow")?.len(), 1);
+            let game = start(dir.path()).await?;
+            let mut reader = join(&game, "Grower").await?;
+            let (mut cows, mut mooshrooms) = (0, 0);
+            while cows + mooshrooms < 9 {
+                match reader.mob().await?.kind {
+                    92 => cows += 1,
+                    94 => continue,
+                    96 => mooshrooms += 1,
+                    other => panic!("unexpected island mob {other}"),
+                }
+            }
+            assert_eq!((cows, mooshrooms), (1, 8));
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn island_and_shore_grass_allow_mooshrooms_on_a_midnight_animal_pass() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.save_time(18300)?;
+            for x in -2..=2 {
+                for z in -2..=2 {
+                    w.fixture_biome((x, z), if x < 0 { 15 } else { 14 })?;
+                }
+            }
+            let mut edits = Vec::new();
+            for x in -32_i32..48 {
+                if (8..=11).contains(&x.rem_euclid(16)) {
+                    continue;
+                }
+                for z in -32..48 {
+                    edits.push((
+                        BlockPos { x, y: 3, z },
+                        if x.rem_euclid(16) < 8 { 110 } else { 3 },
+                        0,
+                    ));
+                }
+            }
+            w.fixture_blocks(&edits)?;
+            for name in ["scout", "grower"] {
+                environment::supplies(&w, name, [8.5, 4., 8.5], &[])?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Scout").await?;
+        let mut b = Peer::join(game.addr, "Grower").await?;
+        let server = game.state.upgrade().unwrap();
+        server.replay_hostile_spawns(7)?;
+        server.replay_passive_spawns(7)?;
+        drop(server);
+        let mut first = None;
+        for peer in [&mut a, &mut b] {
+            let mut herd = std::collections::BTreeMap::new();
+            for _ in 0..4 {
+                let m = peer.mob().await?;
+                let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+                assert_eq!((m.kind, m.meta[&12], y), (96, 0, 4));
+                assert_eq!(peer.biome(x, z), if x < 0 { 15 } else { 14 });
+                assert_eq!(peer.at(x, 3, z).id, 2);
+                herd.insert(m.id, (x, z));
+            }
+            let mut sites: Vec<_> = herd.values().copied().collect();
+            sites.sort();
+            assert_eq!(sites, [(-23, -14), (-23, 23), (-5, -29), (25, 47)]);
+            assert_eq!(*first.get_or_insert_with(|| herd.clone()), herd);
+        }
+        game.stop().await?;
+        assert_eq!(pets::native_pets(dir.path(), "MushroomCow")?.len(), 4);
+        Ok(())
+    })
+    .await?
+}

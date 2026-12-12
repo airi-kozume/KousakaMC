@@ -404,6 +404,7 @@ pub struct World {
     new_terrain: HashSet<Coord>,
     feature_cells: HashMap<Coord, terrain::Features>,
     pub creative: bool,
+    pub(crate) generate_animals: bool,
     pub(crate) difficulty: u8,
     level: Value,
     pub revision: u64,
@@ -641,6 +642,7 @@ impl World {
             },
             flat: dimension != Dimension::End
                 && data.get("generatorName") == Some(&Value::String("flat".into())),
+            generate_animals: true,
             difficulty: 1,
             creative: mode.map_or_else(
                 || data.get("GameType") != Some(&Value::Int(0)),
@@ -779,8 +781,12 @@ impl World {
         } else if let Some(terrain) = self.terrain {
             let features = self.terrain_features(key)?;
             self.new_terrain.insert(key);
+            let mut level = terrain.generate(key, true, features)?;
+            if self.generate_animals {
+                terrain.populate_island(&mut level)?;
+            }
             Chunk {
-                level: terrain.generate(key, true, features)?,
+                level,
                 extra: Tags::new(),
             }
         } else if self.flat {
