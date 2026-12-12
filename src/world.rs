@@ -20,6 +20,7 @@ mod jukebox;
 mod light;
 mod mining;
 mod mob;
+mod mushrooms;
 mod nether;
 mod note;
 pub(crate) use interaction::Updates;
@@ -91,7 +92,7 @@ fn array(len: usize, b: i8) -> ByteArray {
 fn random_tick_block(id: u8) -> bool {
     matches!(
         id,
-        6 | 11 | 18 | 59 | 60 | 78 | 79 | 81 | 83 | 104 | 105 | 115
+        6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104 | 105 | 115
     )
 }
 impl Section {

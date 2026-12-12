@@ -26,6 +26,13 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
     {
         return Some(Item::new(381, 1, 0));
     }
+    if used.len() == 3
+        && [39, 40, 281]
+            .iter()
+            .all(|id| used.iter().any(|(_, i)| i.id == *id))
+    {
+        return Some(Item::new(282, 1, 0));
+    }
     let xs = used.iter().map(|(i, _)| i % width);
     let x0 = xs.clone().min()?;
     let x1 = xs.max()?;
@@ -42,6 +49,7 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         return Some(armor);
     }
     let (id, count) = match (w, ids.as_slice()) {
+        (3, [5, 0, 5, 0, 5, 0]) => (281, 4),
         (1, [86]) => (361, 4),
         (1, [360]) => (362, 1),
         (3, [360, 360, 360, 360, 360, 360, 360, 360, 360]) => (103, 1),

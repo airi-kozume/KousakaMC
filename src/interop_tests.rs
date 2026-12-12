@@ -126,6 +126,7 @@ mod loot;
 mod minecarts;
 mod mob_fire;
 mod morning;
+mod mushrooms;
 mod nether;
 mod notes;
 mod orchard;

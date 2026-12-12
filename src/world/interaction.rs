@@ -202,7 +202,11 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if matches!(id, 81 | 83) {
+                    if matches!(id, 39 | 40) {
+                        if clicked != 0 && self.block(target).0 == 0 && self.mushroom_site(target) {
+                            changes.push(Change::new(target, id, 0));
+                        }
+                    } else if matches!(id, 81 | 83) {
                         if clicked != 0
                             && self.block(target).0 == 0
                             && self.stalk_supported(target, id.into(), &[])
@@ -365,7 +369,8 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 55 | 66 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 104 | 105 | 115
+                    27 | 28 | 39 | 40 | 55 | 66 | 69 | 70 | 72 | 75
+                        ..=77 | 93 | 94 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
                     effects.drops.push((c.pos, item));
@@ -521,7 +526,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 59 | 104 | 105 | 115)
+                if face == 1 && matches!(id, 6 | 39 | 40 | 59 | 104 | 105 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                     || super::rail::track(id)
@@ -943,7 +948,7 @@ impl World {
         for (pos, item) in effects.drops.into_iter().flat_map(|(p, mut item)| {
             let stacks = if matches!(
                 item.id,
-                263 | 264 | 331 | 337 | 340 | 348 | 351 | 360..=362 | 372
+                39 | 40 | 263 | 264 | 331 | 337 | 340 | 348 | 351 | 360..=362 | 372
             ) {
                 let n = item.count;
                 item.count = 1;

@@ -19,10 +19,10 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         52 | 116 => 5.,
         48 | 84 => 2.,
         23 | 61 | 62 => 3.5,
-        24 | 25 | 35 | 100 | 99 => 0.8,
+        24 | 25 | 35 => 0.8,
         20 | 89 | 102 | 123 | 124 => 0.3,
         78 => 0.1,
-        18 | 26 | 80 => 0.2,
+        18 | 26 | 80 | 99 | 100 => 0.2,
         79 => 0.5,
         81 => 0.4,
         30 => 4.,
@@ -44,7 +44,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         || axe
             && matches!(
                 id,
-                5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 86 | 107
+                5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 86 | 99 | 100 | 107
             )
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110);
     let speed = if id == 18 && tool == 359 {
@@ -133,7 +133,23 @@ fn harvest_with(
     if silk
         && matches!(
             id,
-            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 80 | 82 | 89 | 103 | 110
+            1 | 2
+                | 13
+                | 16
+                | 18
+                | 20
+                | 21
+                | 47
+                | 56
+                | 73
+                | 74
+                | 80
+                | 82
+                | 89
+                | 99
+                | 100
+                | 103
+                | 110
         )
     {
         let block = if id == 74 { 73 } else { id };
@@ -177,6 +193,10 @@ fn harvest_with(
         let n = (0..3).filter(|_| rng.next(15) <= i32::from(meta)).count();
         let seed = if id == 104 { 361 } else { 362 };
         return Ok((n > 0).then(|| Item::new(seed, n as i8, 0)));
+    }
+    if matches!(id, 99 | 100) {
+        let n = (super::plants::draws()?.next(10) - 7).max(0) as i8;
+        return Ok((n > 0).then(|| Item::new(id as i16 - 60, n, 0)));
     }
     if id == 103 {
         let mut rng = super::plants::draws()?;

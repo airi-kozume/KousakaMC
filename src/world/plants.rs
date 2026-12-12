@@ -62,6 +62,11 @@ impl World {
                     changes.push(Change::new(p, ground as u8, 7));
                 }
             }
+            351 if item.damage == 15 && matches!(ground, 39 | 40) => {
+                if !self.grow_mushroom(p, ground, &mut draws()?, &mut changes) {
+                    return Ok(Some(Updates::default()));
+                }
+            }
             351 if item.damage == 15 && ground == 6 => {
                 self.grow_sapling(p, stage & 3, &mut draws()?, &mut changes)
             }
@@ -227,6 +232,7 @@ impl World {
                         effects.drops.push((p, stack));
                     }
                 }
+                39 | 40 => self.tick_mushroom(p, id, &mut rng, &mut changes, &mut effects),
                 78 | 79 if self.dimension == super::Dimension::Overworld => {
                     let light = self.columns[&p.column()].level.block_light(p);
                     if id == 78 && light >= 12 {

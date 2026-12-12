@@ -2070,6 +2070,10 @@ def main():
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--desert-crops", choices=("farm","contact","armor","growth"))
+    mode.add_argument("--mushrooms", type=int, choices=(39,40))
+    args.add_argument("--mushroom-tool", choices=("hand","axe","silk"), default="axe")
+    mode.add_argument("--mushroom-spread", action="store_true")
+    mode.add_argument("--mushroom-room", action="store_true")
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
     mode.add_argument("--stem-fire", action="store_true")
@@ -2460,6 +2464,13 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
+        if options.mushroom_spread:
+            from reference_mushrooms import stage
+            stage(world/"world")
+            stage_visitors(world/"world",(1064,4,1064),offsets=(.5,2.5))
+        if options.mushrooms:
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(1,279,33,1)] if options.mushroom_tool=="silk" else ())
         if options.desert_crops:
             if options.desert_crops=="growth":
                 from reference_desert_crops import stage
@@ -2739,6 +2750,15 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.mushroom_spread:
+                        from reference_mushrooms import spread
+                        spread(port, player)
+                    elif options.mushroom_room:
+                        from reference_mushrooms import room
+                        room(port, player, string)
+                    elif options.mushrooms:
+                        from reference_mushrooms import trial
+                        trial(port, player, string, options.mushrooms, options.mushroom_tool)
                     elif options.garden:
                         garden_trial(port,player)
                     elif options.fluids:
