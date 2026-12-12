@@ -62,3 +62,47 @@ async fn builders_check_workbench_yields_and_show_each_other_the_finished_items(
     })
     .await?
 }
+
+#[tokio::test]
+async fn masons_recover_both_sandstone_variants_after_a_restart() -> Result<()> {
+    use super::environment::{held, supplies};
+    use crate::{config::Mode, world::World};
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(&world, "mason", [15.5, 4., 8.5], &[(24, 1, 1), (24, 1, 2)])?;
+            supplies(&world, "helper", [16.5, 4., 8.5], &[(278, 1, 0)])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Mason").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        for (x, meta) in [(15, 1), (16, 2)] {
+            held(&mut a, meta - 1, 24, meta.into()).await?;
+            a.use_face(x, 3, 6, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 6], 24, meta).await?;
+            }
+        }
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Mason").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        for (x, meta) in [(15, 1), (16, 2)] {
+            for peer in [&a, &b] {
+                let cell = peer.at(x, 4, 6);
+                assert_eq!((cell.id, cell.meta), (24, meta));
+            }
+            b.dig(x, 4, 6).await?;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            b.dig_status(x, 4, 6, 2).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 6], 0, 0).await?;
+            }
+            let item = (24, 1, meta.into());
+            assert_eq!(a.spawned_item(item).await?, b.spawned_item(item).await?);
+        }
+        game.stop().await
+    })
+    .await?
+}

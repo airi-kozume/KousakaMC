@@ -62,6 +62,7 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         match trio {
             [39, 40, 281] => return Some(Item::new(282, 1, 0)),
             [39, 353, 375] => return Some(Item::new(376, 1, 0)),
+            [263, 289, 377] => return Some(Item::new(385, 3, 0)),
             _ => {}
         }
     }
@@ -146,6 +147,10 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         (2, [a, b, 0, 280, 0, 280] | [a, b, 280, 0, 280, 0]) if a == b => (tool(*a, 4)?, 1),
         (2, [5, 5, 5, 5]) => (58, 1),
         (2, [12, 12, 12, 12]) => (24, 1),
+        (2, [24, 24, 24, 24]) => return Some(Item::new(24, 4, 2)),
+        (1, [44, 44]) if used.iter().all(|(_, item)| item.damage == 1) => {
+            return Some(Item::new(24, 1, 1));
+        }
         (2, [332, 332, 332, 332]) => (80, 1),
         (2, [337, 337, 337, 337]) => (82, 1),
         (2, [287, 287, 287, 287]) => (35, 1),

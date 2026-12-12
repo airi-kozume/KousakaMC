@@ -2207,6 +2207,7 @@ def main():
     mode.add_argument("--torch-support", choices=("materials", "priority", "upper", "switches", "plates"))
     mode.add_argument("--slabs", action="store_true")
     mode.add_argument("--clay", action="store_true")
+    mode.add_argument("--sandstone", action="store_true")
     mode.add_argument("--ladder-mount", action="store_true")
     mode.add_argument("--vines", action="store_true")
     mode.add_argument("--pumpkins", action="store_true")
@@ -2743,7 +2744,7 @@ def main():
         if options.vine_world or options.vine_growth or options.vine_panel:
             shutil.copytree(options.vine_world or options.vine_growth or options.vine_panel, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
-        if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.clay or options.ladder_mount or options.vines or options.pumpkins:
+        if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.sandstone or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -3133,6 +3134,9 @@ def main():
                     elif options.ladder_mount:
                         from reference_ladder_mount import trial
                         trial(port, player, string)
+                    elif options.sandstone:
+                        from reference_bench import sandstone
+                        sandstone(port, player, string)
                     elif options.clay:
                         from reference_clay import trial
                         trial(port, player, string)

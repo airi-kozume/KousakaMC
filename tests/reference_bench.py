@@ -44,3 +44,33 @@ def trial(port, actor, string):
             )
             actor.send(bytes([16, 0, 0]))
             print("Accepted", expected, flush=True)
+
+
+def sandstone(port, a, string):
+    import struct
+
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in a, b:
+            peer.wait(lambda: peer.position is not None)
+        a.send(b"\x03" + string("/tp Watcher QA"))
+        b.wait(lambda: len(b.corrections) > 1)
+        x, z = a.position
+        for meta in (1, 2):
+            a.select(24, damage=meta)
+            a.use((x + 3, 3, z + meta), 1, 24, meta)
+            for peer in a, b:
+                peer.expect({(x + 3, 4, z + meta): (24, meta)})
+        a.select(278)
+        a.send(b"\x03" + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+        for meta in (1, 2):
+            pos = x + 3, 4, z + meta
+            a.dig(pos)
+            a.pump(0.35)
+            a.send(b"\x0e" + struct.pack(">BiBiB", 2, *pos, 1))
+            for peer in a, b:
+                peer.expect({pos: (0, 0)})
+                peer.pump(0.35)
+                drops = sorted(v[0] for v in peer.drops.values() if v[0][0] == 24)
+                print("Sandstone", pos, drops, flush=True)
+                assert drops == [(24, 1, i) for i in range(1, meta + 1)]
