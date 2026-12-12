@@ -371,7 +371,15 @@ impl Game {
                 Err(e) => eprintln!("Dispenser at {pos:?}: {e}"),
             }
         }
-        let contacts = world.piston_contacts(ticks);
+        #[cfg(test)]
+        let piston_ticks = world.piston_tick_budget.as_mut().map_or(ticks, |budget| {
+            let step = ticks.min(*budget);
+            *budget -= step;
+            step
+        });
+        #[cfg(not(test))]
+        let piston_ticks = ticks;
+        let contacts = world.piston_contacts(piston_ticks);
         if !contacts.is_empty() {
             if let Err(e) = world.push_ground_items(&contacts) {
                 eprintln!("Piston item contact: {e}");
@@ -395,7 +403,7 @@ impl Game {
                 }
             }
         }
-        let pistons = world.piston_ticks(ticks);
+        let pistons = world.piston_ticks(piston_ticks);
         publish("Piston", world.revision, pistons);
         let flames = world.crystal_fire();
         publish("End crystal", world.revision, flames);
@@ -606,6 +614,11 @@ impl Game {
     pub(crate) fn seed_equipment_loot(&self, seed: u64) {
         self.world.lock().unwrap().equipment_loot_rng = crate::world::random::Draw(seed);
     }
+    #[cfg(test)]
+    pub(crate) fn piston_tick_budget(&self, ticks: Option<i32>) {
+        self.world.lock().unwrap().piston_tick_budget = ticks;
+    }
+
     #[cfg(test)]
     pub(crate) fn seed_pets(&self, seed: u64) {
         self.world.lock().unwrap().pet_rng = crate::world::random::Draw(seed);

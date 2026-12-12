@@ -108,17 +108,31 @@ async fn a_short_sticky_pulse_leaves_the_block_while_a_saved_extension_finishes_
         let base = [15, 4, 9];
         b.expect_change(base, 29, 5).await?;
         b.change_at([15, 4, 10], 69).await?;
+        // Keep the lever pulse one simulation tick wide even if either TCP
+        // round trip takes longer than the entire extension on a busy host.
+        let server = game.state.upgrade().unwrap();
+        server.piston_tick_budget(Some(0));
         b.use_face(15, 4, 10, 1).await?;
+        b.fence().await?;
+        server.piston_tick_budget(Some(1));
         b.block_action(base, 0, 5).await?;
         b.use_face(15, 4, 10, 1).await?;
+        b.fence().await?;
+        server.piston_tick_budget(Some(1));
         for p in [&mut a, &mut b] {
             p.block_action(base, 1, 5).await?;
             p.expect_change([17, 4, 9], 5, 0).await?;
         }
+        server.piston_tick_budget(None);
+        b.expect_change(base, 29, 5).await?;
         let c = Peer::join(game.addr, "Visitor").await?;
         assert_eq!(c.at(16, 4, 9).id, 0);
+        server.piston_tick_budget(Some(0));
         b.use_face(15, 4, 10, 1).await?;
+        b.fence().await?;
+        server.piston_tick_budget(Some(1));
         b.block_action(base, 0, 5).await?;
+        drop(server);
         game.stop().await?;
         if let Some(dest) = std::env::var_os("KOUSAKA_QA_PISTON_MOTION") {
             export_region_fixture(dir.path(), Path::new(&dest))?;

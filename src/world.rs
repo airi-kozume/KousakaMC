@@ -329,6 +329,8 @@ pub struct World {
     primed: HashMap<i32, tnt::Primed>,
     vehicles: HashMap<i32, vehicle::Vehicle>,
     moving_pistons: std::collections::BTreeSet<BlockPos>,
+    #[cfg(test)]
+    pub(crate) piston_tick_budget: Option<i32>,
     mob_columns: HashSet<Coord>,
     reacting_mobs: HashMap<i32, Coord>,
     mob_targets: HashMap<i32, i32>,
@@ -524,6 +526,8 @@ impl World {
             primed: HashMap::new(),
             vehicles: HashMap::new(),
             moving_pistons: Default::default(),
+            #[cfg(test)]
+            piston_tick_budget: None,
             mob_columns: HashSet::new(),
             reacting_mobs: HashMap::new(),
             mob_targets: HashMap::new(),

@@ -70,6 +70,11 @@ impl<P> Server<P> {
         self.game.seed_equipment_loot(seed);
     }
     #[cfg(test)]
+    pub(crate) fn piston_tick_budget(&self, ticks: Option<i32>) {
+        self.game.piston_tick_budget(ticks);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_pets(&self, seed: u64) {
         self.game.seed_pets(seed);
     }
