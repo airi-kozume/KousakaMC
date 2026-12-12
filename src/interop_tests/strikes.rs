@@ -315,10 +315,20 @@ async fn a_stronger_second_hit_adds_only_the_difference_without_another_impulse(
         environment::held(&mut a, 7, -1, 0).await?;
         tokio::time::sleep(Duration::from_millis(3150)).await;
         let victim = b.entity;
-        a.attack(victim).await?;
+        // Queue both hits and the intervening slot change together. Waiting
+        // for a chat round trip can let the damage immunity interval expire.
+        let mut hits = Vec::new();
+        for i in 0..2 {
+            if i == 1 {
+                hits.extend([0x10, 0, 0]);
+            }
+            hits.push(7);
+            hits.extend(a.entity.to_be_bytes());
+            hits.extend(victim.to_be_bytes());
+            hits.push(1);
+        }
+        a.socket.write_all(&hits).await?;
         assert_eq!(b.health().await?.0, 19);
-        environment::held(&mut a, 0, 276, 0).await?;
-        a.attack(victim).await?;
         assert_eq!(b.health().await?.0, 13);
         for peer in [&mut b, &mut c] {
             peer.fence().await?;
