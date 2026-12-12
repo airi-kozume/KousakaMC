@@ -126,6 +126,29 @@ impl World {
         }) {
             return;
         }
+        // Giant jungle trunks carry intermittent wall vines above the base.
+        // Add them after clearance so a blocked face never cancels growth.
+        if width == 2 {
+            for dy in 1..height - 3 {
+                for dx in 0..2 {
+                    for dz in 0..2 {
+                        let log = offset(root, dx, dy, dz);
+                        for (face, mask) in super::interaction::VINE_WALLS {
+                            let Some(q) = log.adjacent(face) else {
+                                continue;
+                            };
+                            if !tree.contains_key(&q)
+                                && self.contains(q)
+                                && read(q).0 == 0
+                                && rng.next(3) != 0
+                            {
+                                tree.insert(q, (106, mask));
+                            }
+                        }
+                    }
+                }
+            }
+        }
         let growth: Vec<_> = tree
             .into_iter()
             .filter(|&(q, (id, m))| read(q) != (id.into(), m))

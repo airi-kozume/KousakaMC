@@ -975,6 +975,9 @@ def orchard_trial(port, player):
                           for dz in range(-3,4) if (cell := peer.block((rx+dx,ry+dy,rz+dz)))
                           and cell[0] == 18 and cell[1] & 3 == species]
                 assert leaves and logs >= 4, (species, logs, leaves)
+                assert not any(peer.block((rx+i,4+j,rz+k))[0]==106
+                               for i,k in ((0,-1),(0,1),(-1,0),(1,0))
+                               for j in range(logs))
             print(f"Original sapling {species} grew {logs} trunk blocks and {len(leaves)} sampled leaves; "
                   f"canopy at relative Y {min(p[1] for p in leaves)} to {max(p[1] for p in leaves)}, soil {soil}", flush=True)
         rx, rz = x + 34, z
@@ -995,6 +998,20 @@ def orchard_trial(port, player):
                     h += 1
                 heights.append(h)
             assert min(heights) >= 10, heights
+        views = []
+        for peer in (player, observer):
+            peer.pump(.3)
+            vines = []
+            for t in (0,1):
+                for dx,dz,mask in ((-1,t,8),(2,t,2),(t,-1,1),(t,2,4)):
+                    for dy in range(max(heights)):
+                        cell = peer.block((rx+dx,4+dy,rz+dz))
+                        if cell[0] == 106:
+                            assert dy > 0 and cell[1] == mask, (dx,dy,dz,cell)
+                            vines.append((dx,dy,dz,mask))
+            views.append(vines)
+        assert views[0] and views[0]==views[1], views
+        print("Matching trunk vines", len(views[0]), flush=True)
         print("Original 2 by 2 jungle saplings grew four trunks", heights, flush=True)
 
         rx += 6

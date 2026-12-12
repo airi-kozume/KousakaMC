@@ -22,6 +22,7 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Grower").await?;
         let mut b = Peer::join(game.addr, "Helper").await?;
+        let mut original_vines = None;
         let roots = [(15, 8), (23, 8), (31, 8), (39, 8), (47, 15)];
         for (index, (x, z)) in roots.into_iter().enumerate() {
             let species = index.min(3) as u8;
@@ -60,6 +61,17 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
                         v.id == 18 && v.meta & 3 == species
                     })
                     .count();
+                if width == 2 {
+                    let vines = trunk_vines(peer);
+                    assert!(!vines.is_empty());
+                    assert_eq!(original_vines.get_or_insert_with(|| vines.clone()), &vines);
+                } else {
+                    for dy in 0..trunk {
+                        for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                            assert_ne!(peer.at(x + dx, 4 + dy as u8, z + dz).id, 106);
+                        }
+                    }
+                }
                 assert!(leaves >= 1, "missing species {species} canopy");
             }
         }
@@ -67,6 +79,7 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
         let game = Running::start(dir.path()).await?;
         let mut reader = Peer::join(game.addr, "Grower").await?;
         reader.fence().await?;
+        assert_eq!(Some(trunk_vines(&reader)), original_vines);
         for x in [47, 48] {
             for z in [15, 16] {
                 let v = reader.at(x, 13, z);
@@ -154,4 +167,22 @@ async fn a_shaded_sapling_keeps_its_roof_while_a_daylit_one_matures_and_grows() 
         Ok(())
     })
     .await?
+}
+
+fn trunk_vines(peer: &Peer) -> Vec<(i32, u8, i32, u8)> {
+    let mut vines = vec![];
+    for t in [0, 1] {
+        for (dx, dz, mask) in [(-1, t, 8), (2, t, 2), (t, -1, 1), (t, 2, 4)] {
+            for y in 4..36 {
+                let cell = peer.at(47 + dx, y, 15 + dz);
+                if cell.id == 106 {
+                    assert!(y > 4);
+                    assert_eq!(cell.meta, mask);
+                    assert_eq!(peer.at(47 + dx.clamp(0, 1), y, 15 + dz.clamp(0, 1)).id, 17);
+                    vines.push((dx, y, dz, mask));
+                }
+            }
+        }
+    }
+    vines
 }

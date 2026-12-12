@@ -20,3 +20,18 @@ python3 tests/reference_gameplay.py "$JAR" --vine-world "$OUT/saved"
 The two-player Java survey `--wild-stalks 512 256` found 365 swamp strands one to five blocks long and four six-block strands. Common reported supports were leaves, or a matching vine overhead beside air. A second survey at (1600,0) included jungle vines. On new Kousaka swamp banks, oak leaves support hanging strands sampled up to five blocks at a time, clipped by intervening blocks. Only confirmed leaves in the local column are used. Density, long strands, spreading and jungle coverage remain incomplete.
 
 Two Rust players on seed 12613 found a wild pad and a strand by the same inlet. They sheared the bottom at (508,65,245) and checked the remaining strand, drop and shears wear across restart.
+
+## Giant jungle saplings
+
+Two protocol viewers on the original server checked each of four single
+saplings and then a two-by-two jungle planting with bone meal. Single trunks
+were bare. A 30-block giant carried 127 vines beside the trunk and a
+16-block giant carried 55. All observed vines started above the base.
+The west, east, north and south sides had masks 8, 2, 1 and 4 respectively.
+Rust adds a vine on approximately two of three free trunk faces below
+the canopy. Exact density and branching canopy geometry remain open.
+
+Run `python3 tests/reference_gameplay.py "$JAR" --orchard` to compare both
+Java viewers. Run `cargo test --locked -- plant_four_species` for the
+four-chunk Rust planting. The latter checks single-tree controls, wall masks,
+supporting logs, both players' views and the saved coordinates on restart.
