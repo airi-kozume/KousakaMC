@@ -81,8 +81,12 @@ def compare(port, driver):
                     assert y == 176
 
 
-def off_track(port, driver, stack):
+def off_track(port, driver, course):
     import struct
+
+    stack = course != "free"
+    riding = course in ("offset", "stacked")
+    offset = course == "offset"
 
     with closing(type(driver)(port, "Watcher")) as witness, ThreadPoolExecutor(
         2
@@ -94,14 +98,17 @@ def off_track(port, driver, stack):
                 k for k, v in driver.objects.items() if v[2][2] == 208 and v[2][1] > 180
             )
             toggle = bytes([7]) + struct.pack(">iiB", driver.entity, upper, 0)
-            driver.send(toggle)
-            driver.wait(lambda: (driver.entity, upper) in driver.mounts)
+            if riding:
+                driver.send(toggle)
+                driver.wait(lambda: (driver.entity, upper) in driver.mounts)
             driver.dig((7, 7, 6))
-        list(pool.map(lambda p: p.pump(2.0), (driver, witness)))
+        list(pool.map(lambda p: p.pump(3.0 if offset else 2.0), (driver, witness)))
         for peer in driver, witness:
             assert not peer.destroyed.keys() & driver.objects.keys()
             if stack:
-                assert peer.entity_positions[upper][1] in range(158, 165)
+                assert peer.entity_positions[upper][1] in (
+                    range(136, 143) if offset else range(158, 165)
+                )
         with closing(type(driver)(port, "Chief")) as late:
             late.wait(lambda: len(late.objects) == 16)
             assert (
@@ -147,13 +154,21 @@ def off_track(port, driver, stack):
                     261,
                 ]
             )
+            if offset:
+                xs[6:8] = [195, 243]
+            if course == "offset-empty":
+                xs[7] = 232
             print("Off-track", points, flush=True)
             for i, (z, x, y) in enumerate(points):
                 assert z == 16 + 64 * (i // 2)
                 assert x == xs[i]
-                assert y == (161 if stack and i % 2 == 1 and i != 11 else 139)
-        if stack:
+                assert y == (
+                    161
+                    if stack and i % 2 == 1 and i != 11 and not (offset and i == 7)
+                    else 139
+                )
+        if riding:
             driver.send(toggle)
             driver.wait(lambda: (driver.entity, -1) in driver.mounts)
             driver.pump(0.2)
-            assert abs(driver.corrections[-1][2] - 5.4) < 1e-5
+            assert abs(driver.corrections[-1][2] - (4.7 if offset else 5.4)) < 1e-5

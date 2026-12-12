@@ -562,10 +562,16 @@ async fn paired_carts_clip_on_level_track_and_both_ends_of_a_grade() -> Result<(
     .await?
 }
 
-fn off_track(dir: &Path, stack: bool) -> Result<()> {
+fn off_track(dir: &Path, course: &str) -> Result<()> {
+    let stack = course != "free";
     let mut world = World::open(dir)?;
     let mut fleet = vec![];
-    let offsets = [0., 0.005, 0.01, 0., 0.975, 0.99, 0., 0.];
+    let offset = if course.starts_with("offset") {
+        0.25
+    } else {
+        0.
+    };
+    let offsets = [0., 0.005, 0.01, offset, 0.975, 0.99, 0., 0.];
     let pairs = [
         (1.2, 0.35, 0.35),
         (1.3, 0.35, 0.35),
@@ -609,17 +615,16 @@ fn off_track(dir: &Path, stack: bool) -> Result<()> {
     drop(world);
     encounters::seed_entities(dir, fleet)?;
     if let Some(out) = std::env::var_os("KOUSAKA_QA_OFFRAIL") {
-        export_region_fixture(
-            dir,
-            &Path::new(&out).join(if stack { "stacked" } else { "free" }),
-        )?;
+        std::fs::create_dir_all(&out)?;
+        export_region_fixture(dir, &Path::new(&out).join(course))?;
     }
     Ok(())
 }
 
-async fn off_positions(peer: &mut Peer, ids: &[i32], stack: bool) -> Result<()> {
+async fn off_positions(peer: &mut Peer, ids: &[i32], course: &str) -> Result<()> {
+    let stack = course != "free";
     peer.fence().await?;
-    let xs = if stack {
+    let mut xs = if stack {
         [
             224, 224, 224, 224, 224, 224, 224, 224, 224, 255, 221, 261, 224, 224, 224, 224,
         ]
@@ -628,9 +633,15 @@ async fn off_positions(peer: &mut Peer, ids: &[i32], stack: bool) -> Result<()> 
             220, 260, 223, 263, 233, 273, 244, 287, 239, 279, 233, 274, 234, 273, 222, 261,
         ]
     };
+    if course == "offset" {
+        xs[6] = 195;
+        xs[7] = 243;
+    } else if course == "offset-empty" {
+        xs[7] = 232;
+    }
     for (i, &id) in ids.iter().enumerate() {
         assert!(!peer.removed.contains(&id));
-        let y = if stack && i % 2 == 1 && i != 11 {
+        let y = if stack && i % 2 == 1 && i != 11 && !(course == "offset" && i == 7) {
             161
         } else {
             139
@@ -647,27 +658,30 @@ async fn off_positions(peer: &mut Peer, ids: &[i32], stack: bool) -> Result<()> 
 #[tokio::test]
 async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<()> {
     timeout(Duration::from_secs(32), async {
-        for stack in [false, true] {
+        for course in ["offset", "offset-empty", "free", "stacked"] {
+            let ridden = matches!(course, "stacked" | "offset");
             let dir = tempfile::tempdir()?;
-            off_track(dir.path(), stack)?;
+            off_track(dir.path(), course)?;
             let game = Running::start(dir.path()).await?;
             let mut a = Peer::join(game.addr, "Driver").await?;
             let mut b = Peer::join(game.addr, "Guard").await?;
             let ids = meeting_ids(&mut a, 0).await?;
             assert_eq!(ids, meeting_ids(&mut b, 0).await?);
-            if stack {
+            if ridden {
                 a.use_entity(ids[7]).await?;
                 a.mounted(ids[7]).await?;
                 b.field(a.entity, 0, 4).await?;
+            }
+            if course != "free" {
                 a.dig(7, 7, 6).await?;
             }
-            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::time::sleep(Duration::from_secs(if course == "offset" { 3 } else { 2 })).await;
             let mut late = Peer::join(game.addr, "Chief").await?;
             assert_eq!(ids, meeting_ids(&mut late, 0).await?);
             for peer in [&mut a, &mut b, &mut late] {
-                off_positions(peer, &ids, stack).await?;
+                off_positions(peer, &ids, course).await?;
             }
-            if stack {
+            if ridden {
                 late.field(a.entity, 0, 4).await?;
                 a.use_entity(ids[7]).await?;
                 a.mounted(-1).await?;
@@ -676,7 +690,7 @@ async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<
             let game = Running::start(dir.path()).await?;
             let mut returning = Peer::join(game.addr, "Driver").await?;
             let ids = meeting_ids(&mut returning, 0).await?;
-            off_positions(&mut returning, &ids, stack).await?;
+            off_positions(&mut returning, &ids, course).await?;
             game.stop().await?;
         }
         Ok(())

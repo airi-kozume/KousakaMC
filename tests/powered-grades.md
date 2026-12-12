@@ -46,7 +46,7 @@ The high engine in the final east-rising trial stopped at X=8.327833 in the orig
 ### Off-track contact and landings
 
 Set `KOUSAKA_QA_OFFRAIL` to a fresh directory for
-`cargo test --locked derailed_carts`. For each of `free` and `stacked` run
+`cargo test --locked derailed_carts`. For each of `free`, `stacked`, `offset` and `offset-empty` run
 `python3 tests/reference_gameplay.py <jar> --rails <case> --rail-world <directory>/<case>`.
 Two players watched the same 16 carts per run and a third read their settled
 coordinates on joining. Rust also reopened both saves after stopping cleanly.
@@ -58,8 +58,11 @@ coordinates on joining. Rust also reopened both saves after stopping cleanly.
   0.99. Overlapping pairs stopped at packed Y 139 and 161. A driver removed
   the support under their own centered cart, rode onto a lower one and then
   dismounted normally. The original corrected the dismounted player to Y 5.4.
-* An additional original-only experiment moving the upper cart a quarter block
-  sideways while occupied caused the lower cart to roll clear. Removing the
-  rider kept the carts stacked. This special case remains outside these assertions.
+* The seat of a cart landing a quarter block off center contacts the lower
+  cart. Both servers let the rider push it aside, with final packed X 195
+  and 243 and dismount Y 4.7 on the original. Removing the same support
+  without riding produced a stack at packed X 224 and 232 instead. Rust
+  applies the existing player push to carts on grass and in transit as well
+  as on tracks. Both controls include observation and restart checks.
 
 These are protocol and native-save observations, pending a human client check.

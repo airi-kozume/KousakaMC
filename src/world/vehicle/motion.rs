@@ -140,6 +140,7 @@ impl Vehicle {
             if !self.grounded {
                 self.motion = self.motion.map(|v| v * 0.95);
             }
+            self.shove(players);
             return Ok(());
         };
         let length = track.distance();
@@ -256,13 +257,22 @@ impl Vehicle {
             }
         }
         self.motion = [speed * dx, 0., speed * dz];
+        self.shove(players);
+        if let VehicleBody::Furnace(ref mut engine) = self.body {
+            engine.follow([self.motion[0], self.motion[2]]);
+        }
+        Ok(())
+    }
+
+    fn shove(&mut self, players: &[MobPlayer]) {
         for player in players {
-            if self.rider == Some(player.id) || (player.pos[1] + 0.9 - next[1]).abs() >= 0.9 + 0.35
+            if self.rider == Some(player.id)
+                || (player.pos[1] + 0.9 - self.pos[1]).abs() >= 0.9 + 0.35
             {
                 continue;
             }
-            let rx = next[0] - player.pos[0];
-            let rz = next[2] - player.pos[2];
+            let rx = self.pos[0] - player.pos[0];
+            let rz = self.pos[2] - player.pos[2];
             // 0.49 cart half-width, 0.3 player radius and 0.2 extra reach.
             // Keep both components until the next rail step. A direct side
             // shove on the original starts a stationary cart rolling too.
@@ -273,9 +283,5 @@ impl Vehicle {
                 self.motion[2] += force * rz;
             }
         }
-        if let VehicleBody::Furnace(ref mut engine) = self.body {
-            engine.follow([self.motion[0], self.motion[2]]);
-        }
-        Ok(())
     }
 }
