@@ -53,6 +53,12 @@ impl VehicleBody {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Passenger {
+    id: i32,
+    boarding: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct Vehicle {
     id: i32,
@@ -62,6 +68,7 @@ pub(super) struct Vehicle {
     grounded: bool,
     webbed: bool,
     rider: Option<i32>,
+    passenger: Option<Passenger>,
     body: VehicleBody,
     lit: bool,
     damage: i32,
@@ -80,6 +87,7 @@ impl Vehicle {
             grounded: false,
             webbed: false,
             rider: None,
+            passenger: None,
             body,
             lit: body.burning(),
             damage: 0,
@@ -88,6 +96,9 @@ impl Vehicle {
             ticks: 0,
             viewers: HashMap::new(),
         }
+    }
+    fn occupied(&self) -> bool {
+        self.rider.is_some() || self.passenger.is_some()
     }
     fn exit(&self) -> [f64; 3] {
         let [x, y, z] = self.pos;
@@ -332,6 +343,11 @@ impl World {
         let mut update = VehicleUpdate::default();
         let mut active = Vec::new();
         for mut vehicle in self.vehicles.values().cloned().collect::<Vec<_>>() {
+            if let Some(passenger) = vehicle.passenger
+                && !self.passenger_alive(passenger.id)
+            {
+                vehicle.passenger = None;
+            }
             vehicle.sync(self, &mut update.events, false);
             if vehicle.viewers.is_empty() && vehicle.rider.is_none() {
                 self.vehicles.insert(vehicle.id, vehicle);
@@ -362,7 +378,7 @@ impl World {
                     let others = nearby.obstacles(self, &active, i);
                     let seat = Self::passenger_position(&active[i]);
                     active[i].float_tick(self, &others, players)?;
-                    contact::touch_mobs(&mut active[i], &others);
+                    nearby.touch_mobs(&mut active[i], &others);
                     // Keep the seat immediately before impact, including
                     // when several motion ticks share one server update.
                     if let Some(seat) = seat
@@ -375,7 +391,7 @@ impl World {
                 } else {
                     let others = nearby.obstacles(self, &active, i);
                     active[i].move_tick(self, players, &others)?;
-                    contact::touch_mobs(&mut active[i], &others);
+                    nearby.touch_mobs(&mut active[i], &others);
                 }
                 let c = &mut active[i];
                 if let VehicleBody::Furnace(ref mut engine) = c.body {
@@ -433,6 +449,12 @@ impl World {
                     continue;
                 }
                 self.store_object(old, column(c.pos), index, |tag| c.update_tag(tag))?;
+            }
+            if let Some(passenger) = c.passenger
+                && !passenger.boarding
+            {
+                let [x, y, z] = c.pos;
+                self.move_cart_passenger(passenger.id, [x, y - 0.3, z])?;
             }
             c.sync(self, &mut update.events, false);
             self.vehicles.insert(id, c);
@@ -515,6 +537,11 @@ impl World {
 }
 
 impl World {
+    pub(super) fn carries_mob(&self, id: i32) -> bool {
+        self.vehicles
+            .values()
+            .any(|v| v.passenger.is_some_and(|seat| seat.id == id))
+    }
     pub(crate) fn board_vehicle(
         &mut self,
         vehicle_id: i32,
@@ -528,6 +555,7 @@ impl World {
         {
             return None;
         }
+        vehicle.passenger = None;
         vehicle.rider = Some(player);
         Self::passenger_position(vehicle)
     }

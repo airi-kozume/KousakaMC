@@ -1,4 +1,4 @@
-//! Unmounted farm animals beside moving hulls, passenger cars and cargo.
+//! Farm animals beside moving hulls, passenger cars and cargo.
 use super::*;
 
 fn animal(kind: &str, pos: [f64; 3]) -> Value {
@@ -134,4 +134,176 @@ async fn livestock_deflect_storage_carts_and_break_fast_hulls() -> Result<()> {
         Ok(())
     })
     .await?
+}
+
+fn seating(dir: &Path, export: bool) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut entities = vec![];
+    let mut rails = vec![];
+    for (row, speed) in [0.16, 0.16, 0.16, 0.104, 0.105, 0.16, 0.16, 0.16]
+        .into_iter()
+        .enumerate()
+    {
+        let z = 2 * row as i32;
+        // The just-fast-enough cart collects a pig in column zero and
+        // coasts across the border to the next column's brake.
+        let offset = if row == 4 { 8 } else { 0 };
+        rails.extend((1..=14).map(|x| {
+            (
+                p(x + offset, 4, z),
+                if (4..8).contains(&x) { 66 } else { 27 },
+                1,
+            )
+        }));
+        let z = f64::from(z) + 0.5;
+        let start = if row == 4 { 14.75 } else { 7. };
+        entities.push(cart_marker([start, 4.5, z], speed, 0));
+        let species = match row {
+            5 => "Sheep",
+            6 => "Cow",
+            7 => "Chicken",
+            _ => "Pig",
+        };
+        entities.push(animal(
+            species,
+            [if row == 7 { 7.82 } else { start + 1.12 }, 4.001, z],
+        ));
+    }
+    w.fixture_blocks(&rails)?;
+    for (name, x) in [("driver", 5.5), ("guard", 3.5), ("chief", 1.5)] {
+        supplies(&w, name, [x, 4., 2.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, entities)?;
+    if export && let Some(root) = std::env::var_os("KOUSAKA_QA_ANIMAL_CONTACT") {
+        std::fs::create_dir_all(&root)?;
+        export_region_fixture(dir, &Path::new(&root).join("seats"))?;
+    }
+    Ok(())
+}
+
+async fn passengers(peer: &mut Peer) -> Result<([i32; 8], [i32; 8])> {
+    let mut riders = [0; 8];
+    for _ in 0..8 {
+        let passenger = peer.mob().await?;
+        let row = (passenger.pos[2] / 64) as usize;
+        riders[row] = passenger.id;
+    }
+    while peer.objects.len() < 8 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut carts = [0; 8];
+    for o in &peer.objects {
+        carts[(o.pos[2] / 64) as usize] = o.id;
+    }
+    for (row, &id) in riders.iter().enumerate() {
+        if row == 3 {
+            continue;
+        }
+        peer.field(id, 0, 4).await?;
+        if row == 4 {
+            for target in [id, carts[row]] {
+                peer.mob_position(target, |[x, _, _]| x >= 512).await?;
+            }
+        } else {
+            peer.mob_position(id, |[x, y, _]| x == 229 && y == 134)
+                .await?;
+        }
+    }
+    peer.fence().await?;
+    assert_eq!(peer.fields[&riders[3]][&0] & 4, 0);
+    assert!(peer.mounts.is_empty());
+    Ok((riders, carts))
+}
+
+#[tokio::test]
+async fn moving_passenger_carts_collect_animals_then_release_them_on_takeover_death_and_breakage()
+-> Result<()> {
+    timeout(Duration::from_secs(32), async {
+        let dir = tempfile::tempdir()?;
+        seating(dir.path(), true)?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Guard").await?;
+        let (riders, carts) = passengers(&mut a).await?;
+        assert_eq!((riders, carts), passengers(&mut b).await?);
+        let mut c = Peer::join(game.addr, "Chief").await?;
+        assert_eq!((riders, carts), passengers(&mut c).await?);
+        a.use_entity(carts[0]).await?;
+        a.mounted(carts[0]).await?;
+        b.field(a.entity, 0, 4).await?;
+        for peer in [&mut b, &mut c] {
+            peer.field(riders[0], 0, 0).await?;
+        }
+        a.use_entity(carts[0]).await?;
+        a.mounted(-1).await?;
+        a.travel([5.5, 4., 2.5], false).await?;
+        a.select(276, 0).await?;
+        a.attack(riders[1]).await?;
+        b.status(riders[1], 2).await?;
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        b.fence().await?;
+        assert_eq!(b.fields[&riders[1]][&0] & 4, 4);
+        a.attack(riders[1]).await?;
+        b.status(riders[1], 3).await?;
+        b.wait_destroyed(riders[1]).await?;
+        a.use_entity(carts[1]).await?;
+        a.mounted(carts[1]).await?;
+        b.field(a.entity, 0, 4).await?;
+        for _ in 0..6 {
+            a.attack(carts[2]).await?;
+        }
+        for peer in [&mut b, &mut c] {
+            peer.wait_destroyed(carts[2]).await?;
+            peer.field(riders[2], 0, 0).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut returning = Peer::join(game.addr, "Driver").await?;
+        for _ in 0..7 {
+            let m = returning.mob().await?;
+            assert_eq!(m.meta[&0] & 4, 0);
+        }
+        while returning.objects.len() < 7 {
+            returning.packet(0x17).await?;
+            returning.read_object().await?;
+        }
+        returning.fence().await?;
+        assert_eq!(returning.objects.len(), 7);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn unloading_seated_animals_keeps_two_separate_entities_in_the_native_file() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    seating(dir.path(), false)?;
+    {
+        let mut w = World::open(dir.path())?;
+        let (view, _) = w.view(1, (0, 0), 0, &Default::default())?.unwrap();
+        w.step_vehicles(3, &[])?;
+        let before = w.mobs(&view, HashMap::new());
+        assert_eq!(before.iter().filter(|m| m.state().0 & 4 != 0).count(), 7);
+        w.leave_view(1);
+        for x in 1..=270 {
+            w.load((x, 0))?;
+        }
+        assert!(!w.has_mobs(&view));
+    }
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Driver").await?;
+    let mut b = Peer::join(game.addr, "Guard").await?;
+    for peer in [&mut a, &mut b] {
+        for _ in 0..8 {
+            let m = peer.mob().await?;
+            assert_eq!(m.meta[&0] & 4, 0);
+        }
+        while peer.objects.len() < 8 {
+            peer.packet(0x17).await?;
+            peer.read_object().await?;
+        }
+    }
+    game.stop().await
 }

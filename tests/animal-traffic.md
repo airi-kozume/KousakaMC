@@ -20,3 +20,30 @@ animals wandering after the first contact.
   It checks loaded creatures except the dragon. Tests measure the response
   of vehicles. Exact animal recoil and all species-specific differences
   remain unverified. No genuine-client visual checks were performed.
+
+## Animal passengers
+
+With the same export variable, run `cargo test --locked moving_passenger_carts`.
+Start the original with `--rails livestock-seats --rail-world <directory>/seats --export-rails <new-save>`
+then repeat using `--rails livestock-return --rail-world <new-save>`.
+
+Three players observed eight passenger carts. Both servers seated pigs,
+a sheep, a cow and a chicken. Each rider carried entity flag 4. There was
+no attach packet for an animal. A fresh observer saw the six stopped
+riders at packed X=229, Y=134 over carts at Y=144. A launch of 0.104 on
+level track missed the boarding threshold, while 0.105 collected the pig
+and carried it into the next chunk. This brackets a speed of 0.1 after
+rail damping. Faster carts can physically strike the animal and stop
+before boarding.
+
+A player could take an animal's seat. A wounded pig stayed aboard,
+dying freed the cart for the player, and breaking another cart freed
+its pig. After a clean restart, seven carts and seven animals returned
+as separate entities with no seated flags. This also matches a separate
+Rust eviction check with eight occupied and control pairs before damage.
+A moving cart can pick up a nearby animal again.
+
+The server uses transient associations. It moves passengers with their
+cart and retains their other AI decisions. Exact in-flight offsets for
+already connected viewers, mounted pathfinding, unusual species, damage
+recoil and genuine client rendering have not been established.

@@ -6,6 +6,7 @@ const REACH: f64 = 1.18;
 
 pub(super) struct Neighborhood {
     bins: HashMap<Coord, BTreeSet<usize>>,
+    seated: BTreeSet<i32>,
     mobs: HashMap<Coord, Vec<Body>>,
 }
 struct Body {
@@ -28,7 +29,11 @@ impl Neighborhood {
                     .push(Body { id, center, half });
             }
         }
-        Self { bins, mobs }
+        let seated = vehicles
+            .iter()
+            .filter_map(|v| v.passenger.map(|s| s.id))
+            .collect();
+        Self { bins, mobs, seated }
     }
 
     fn columns([x, y, z]: [f64; 3], reach: f64) -> impl Iterator<Item = Coord> {
@@ -57,6 +62,15 @@ impl Neighborhood {
             .filter_map(|key| self.mobs.get(&key))
             .flatten()
             .filter_map(|b| {
+                // The second step still meets the animal at its original
+                // position. Above 0.13 this can stop the occupied cart.
+                if self.seated.contains(&b.id)
+                    && !vehicles[i]
+                        .passenger
+                        .is_some_and(|p| p.id == b.id && p.boarding)
+                {
+                    return None;
+                }
                 let mut shape = Obstacle::new(b.center, half, b.half);
                 if [0, 2]
                     .iter()
@@ -197,18 +211,37 @@ pub(super) fn clip(pos: [f64; 3], others: &[Obstacle], axis: usize, travel: f64)
         .fold(travel, |step, v| v.clip(pos, axis, step))
 }
 
-pub(super) fn touch_mobs(actor: &mut Vehicle, others: &[Obstacle]) {
-    for obstacle in others {
-        if obstacle.mob.is_none() || (actor.pos[1] - obstacle.pos[1]).abs() >= obstacle.size[1] {
-            continue;
+impl Neighborhood {
+    pub fn touch_mobs(&mut self, actor: &mut Vehicle, others: &[Obstacle]) {
+        if let Some(seat) = &mut actor.passenger {
+            seat.boarding = false;
         }
-        let reach = obstacle.size[0] + 0.2;
-        if actor.body.is_boat() {
-            let push = boat::shove(obstacle.pos, actor.pos, reach);
-            actor.motion[0] += push[0];
-            actor.motion[2] += push[2];
-        } else {
-            actor.cart_push(obstacle.pos, reach);
+        for obstacle in others {
+            let Some(id) = obstacle.mob else { continue };
+            let reach = obstacle.size[0] + 0.2;
+            if self.seated.contains(&id)
+                || (actor.pos[1] - obstacle.pos[1]).abs() >= obstacle.size[1]
+                || [0, 2]
+                    .iter()
+                    .any(|&axis| (actor.pos[axis] - obstacle.pos[axis]).abs() >= reach)
+            {
+                continue;
+            }
+            if actor.body.is_boat() {
+                let push = boat::shove(obstacle.pos, actor.pos, reach);
+                actor.motion[0] += push[0];
+                actor.motion[2] += push[2];
+            } else {
+                // Compare after rail damping but before this contact's push.
+                if actor.body == VehicleBody::Passenger
+                    && !actor.occupied()
+                    && actor.motion[0].hypot(actor.motion[2]) > 0.1
+                {
+                    self.seated.insert(id);
+                    actor.passenger = Some(super::Passenger { id, boarding: true });
+                }
+                actor.cart_push(obstacle.pos, reach);
+            }
         }
     }
 }

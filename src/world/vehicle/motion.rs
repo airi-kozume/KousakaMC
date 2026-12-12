@@ -160,11 +160,7 @@ impl Vehicle {
         if track.id == 27 && track.meta & 8 == 0 {
             speed = if speed.abs() < 0.03 { 0. } else { speed * 0.5 };
         }
-        let travel = if self.rider.is_some() {
-            speed * 0.75
-        } else {
-            speed
-        };
+        let travel = if self.occupied() { speed * 0.75 } else { speed };
         // A fast cart can advance 0.4 on both axes through a bend.
         // Limit the largest horizontal component while following the rail.
         let limit = 0.4 / dx.abs().max(dz.abs());
@@ -256,7 +252,7 @@ impl Vehicle {
         }
         // Straight-track saves expose single-precision damping. Rounding
         // this to a decimal f64 can change which cart exits a bend first.
-        speed *= if self.rider.is_some() {
+        speed *= if self.occupied() {
             0.997
         } else {
             f64::from(0.96_f32)

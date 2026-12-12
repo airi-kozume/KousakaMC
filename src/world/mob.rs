@@ -98,6 +98,7 @@ pub struct Mob {
     age: i32,
     love: i32,
     saddle: bool,
+    riding: bool,
     fire: bool,
     swelling: bool,
     carried_data: u8,
@@ -179,6 +180,7 @@ impl Mob {
                 Some(Value::String(s)) => s.clone(),
                 _ => String::new(),
             },
+            riding: false,
             saddle: tag.get("Saddle").and_then(Value::as_i64) == Some(1),
         })
     }
@@ -217,6 +219,9 @@ impl Mob {
         packet.push(self.head_angle());
         packet
     }
+    fn entity_flags(&self) -> u8 {
+        u8::from(self.fire) | if self.riding { 4 } else { 0 }
+    }
     pub fn spawn(&self) -> Vec<u8> {
         let mut out = vec![0x18];
         out.extend(self.id.to_be_bytes());
@@ -227,7 +232,7 @@ impl Mob {
         }
         out.extend(angles);
         out.push(self.head_angle());
-        out.extend([0, u8::from(self.fire), 33]);
+        out.extend([0, self.entity_flags(), 33]);
         out.extend(300i16.to_be_bytes());
         out.push(72);
         out.extend(crate::play::Effect::color(&self.effects).to_be_bytes());
@@ -265,9 +270,9 @@ impl Mob {
         out.push(127);
         out
     }
-    pub fn state(&self) -> (bool, bool, u8, i32, i32, i32) {
+    pub fn state(&self) -> (u8, bool, u8, i32, i32, i32) {
         (
-            self.fire,
+            self.entity_flags(),
             self.swelling,
             if matches!(self.kind, 50 | 56 | 58 | 61 | 91) {
                 self.variant
@@ -292,7 +297,7 @@ impl Mob {
     pub fn metadata(&self) -> Vec<u8> {
         let mut p = vec![0x28];
         p.extend(self.id.to_be_bytes());
-        p.extend([0, u8::from(self.fire), 72]);
+        p.extend([0, self.entity_flags(), 72]);
         p.extend(crate::play::Effect::color(&self.effects).to_be_bytes());
         if matches!(self.kind, 90..=93 | 95 | 96 | 98 | 120) {
             p.push(76);
@@ -501,6 +506,7 @@ impl World {
                 .map(|m| (m.id, m.eyes())),
         );
         for mob in &mut visible {
+            mob.riding = mob.health > 0 && self.carries_mob(mob.id);
             if let Some(order) = self.wolf_orders.get(&mob.id) {
                 order.apply(mob);
             }
@@ -1390,6 +1396,9 @@ impl World {
                         Value::Short((hurt - timer_ticks).max(0) as i16),
                     );
                     changed = true;
+                }
+                if self.carries_mob(mob.id) {
+                    decision.pos = mob.pos;
                 }
                 if decision.pos != mob.pos || decision.yaw != mob.yaw {
                     dest = combat::column(decision.pos);

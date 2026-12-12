@@ -12,6 +12,10 @@ def run(port, builder, trial, origin):
         from reference_cart_meeting import off_track
 
         return off_track(port,builder,trial)
+    if trial in ("livestock-seats","livestock-return"):
+        from reference_vehicle_animals import seats
+
+        return seats(port,builder,trial=="livestock-return")
     if trial in ("livestock-boats","livestock-cargo"):
         from reference_vehicle_animals import traffic
 
