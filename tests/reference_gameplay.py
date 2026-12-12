@@ -2171,6 +2171,7 @@ def main():
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
+    mode.add_argument("--pearl",choices=("creative","grace","survival","down","wall"))
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
     mode.add_argument("--frames", action="store_true")
     mode.add_argument("--stronghold", type=Path, metavar="WORLD")
@@ -2991,6 +2992,9 @@ def main():
                         experience_trial(port,player)
                     elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))
+                    elif options.pearl:
+                        from reference_pearl import trial
+                        trial(port,player,string,options.pearl)
                     elif options.eyes:
                         eye_trial(port, player)
                     elif options.frames:
