@@ -352,3 +352,62 @@ async fn a_survival_cart_descends_a_grade_turns_south_and_stays_in_its_new_chunk
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_walkers_shove_rolls_an_occupied_cart_across_a_chunk_even_from_the_side() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        for (dx, dz) in [(0.9899, 0.), (0.989, 0.98), (0., 0.8)] {
+            let dir = tempfile::tempdir()?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Porter").await?;
+            b.travel([14., 4., 10.5], false).await?;
+            for x in 14..=22 {
+                a.travel([f64::from(x) + 0.5, 4., 10.5], false).await?;
+                place(&mut a, 66, [x, 3, 8], 1).await?;
+            }
+            a.travel([15.5, 4., 10.5], false).await?;
+            let platforms = dz == 0.98;
+            if platforms {
+                place(&mut a, 88, [14, 3, 7], 1).await?;
+                place(&mut a, 44, [14, 3, 9], 1).await?;
+            }
+            a.select(328, 0).await?;
+            a.use_face(15, 4, 8, 1).await?;
+            let cart = a.object(10, 0).await?;
+            b.mob_position(cart.id, |p| p == [496, 144, 272]).await?;
+            a.use_entity(cart.id).await?;
+            a.mounted(cart.id).await?;
+            b.field(a.entity, 0, 4).await?;
+            let y = if platforms { 4.5 } else { 4. };
+            let mut controls = vec![[15.5 - 0.9901, y, 8.5 + dz], [15.5 - dx, y, 8.5 + 0.9901]];
+            if platforms {
+                controls.insert(0, [15.5 - dx, 4.875, 8.5 - dz]);
+            }
+            for pos in controls {
+                b.travel(pos, false).await?;
+                b.fence().await?;
+                tokio::time::sleep(Duration::from_millis(260)).await;
+                for player in [&mut a, &mut b] {
+                    player.fence().await?;
+                    assert_eq!(
+                        player.movement[&cart.id],
+                        [496, 144, 272],
+                        "shove from {pos:?}"
+                    );
+                }
+            }
+            b.travel([15.5 - dx, y, 8.5 + dz], false).await?;
+            for player in [&mut a, &mut b] {
+                player
+                    .mob_position(cart.id, |p| p[0] >= 512 && p[2] == 272)
+                    .await?;
+            }
+            b.mob_position(a.entity, |p| p[0] >= 512 && p[1] == 118)
+                .await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

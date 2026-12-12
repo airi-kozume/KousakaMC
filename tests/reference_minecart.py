@@ -182,6 +182,10 @@ def measure(driver, witness, origin, trial, place, record):
     def use(peer, click):
         peer.send(bytes([7]) + struct.pack(">iiB", peer.entity, cart, click))
 
+    if trial.startswith("shove"):
+        from reference_shove import run
+        run(driver, witness, cart, x + .5, y, z + .5, trial)
+        return
     if trial == "ride":
         before = len(driver.corrections)
         use(driver, 0)

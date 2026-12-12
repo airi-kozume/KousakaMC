@@ -181,18 +181,24 @@ impl Vehicle {
                 }
             }
         }
+        self.motion = [speed * dx, 0., speed * dz];
         for player in players {
-            if self.rider == Some(player.id) || (player.pos[1] + 0.5 - next[1]).abs() > 1.1 {
+            if self.rider == Some(player.id) || (player.pos[1] + 0.9 - next[1]).abs() >= 0.9 + 0.35
+            {
                 continue;
             }
             let rx = next[0] - player.pos[0];
             let rz = next[2] - player.pos[2];
+            // 0.49 cart half-width, 0.3 player radius and 0.2 extra reach.
+            // Keep both components until the next rail step. A direct side
+            // shove on the original starts a stationary cart rolling too.
             let separation = rx.hypot(rz);
-            if separation > 0.01 && rx.abs() < 0.8 && rz.abs() < 0.8 {
-                speed += (rx * dx + rz * dz) / separation * 0.05;
+            if separation >= 0.01 && rx.abs().max(rz.abs()) < 0.99 {
+                let force = 0.05 / (separation * separation.max(1.));
+                self.motion[0] += force * rx;
+                self.motion[2] += force * rz;
             }
         }
-        self.motion = [speed * dx, 0., speed * dz];
         if let VehicleBody::Furnace(ref mut engine) = self.body {
             engine.follow([self.motion[0], self.motion[2]]);
         }

@@ -363,10 +363,12 @@ impl World {
         top
     }
 
-    pub(crate) fn enters_partial_block(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+    pub(crate) fn enters_obstacle(&self, from: [f64; 3], to: [f64; 3]) -> bool {
         // The original allows 1/16 block of overlap on each face. A player
         // enclosed by a closing hinge still needs to be able to move away.
-        self.partial_floor(to, 1. / 16.).is_some() && self.partial_floor(from, 1. / 16.).is_none()
+        let overlaps =
+            |pos| self.partial_floor(pos, 1. / 16.).is_some() || self.overlaps_boat(pos, 1. / 16.);
+        overlaps(to) && !overlaps(from)
     }
 
     pub(crate) fn piston_contacts(&self, elapsed: i32) -> Vec<PistonContact> {

@@ -85,6 +85,9 @@ def run(port, builder, trial, origin):
         elif trial in (
             "cart",
             "ride",
+            "shove",
+            "shove-side",
+            "shove-corner",
             "push",
             "grade",
             "brake",

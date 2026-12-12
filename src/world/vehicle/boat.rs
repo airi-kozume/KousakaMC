@@ -1,5 +1,5 @@
 //! Boats use an aimed item action on land or water and carry one seated player.
-use super::{Tags, Vehicle, VehicleBody, World};
+use super::{MobPlayer, Tags, Vehicle, VehicleBody, World};
 use crate::{inventory::PlayerState, play::Pose, world::BlockPos};
 use anyhow::Result;
 use fastnbt::Value;
@@ -65,6 +65,16 @@ impl World {
         }
     }
 
+    pub(in crate::world) fn overlaps_boat(&self, [x, y, z]: [f64; 3], inset: f64) -> bool {
+        let reach = HALF[0] + 0.3 - inset;
+        self.vehicles.values().any(|v| {
+            v.body.is_boat()
+                && (v.pos[0] - x).abs() < reach
+                && (v.pos[2] - z).abs() < reach
+                && (v.pos[1] - y - 0.9).abs() < HALF[1] + 0.9 - inset
+        })
+    }
+
     fn water_surface(&mut self, pos: [f64; 3]) -> Result<Option<f64>> {
         let mut surface: Option<f64> = None;
         for x in (pos[0] - HALF[0]).floor() as i32..=(pos[0] + HALF[0]).floor() as i32 {
@@ -93,19 +103,26 @@ impl World {
 pub(super) const REACH: f64 = 2. * HALF[0] + 0.2_f32 as f64;
 
 pub(super) fn separate(a: &mut Vehicle, b: &mut Vehicle) {
-    let dx = b.pos[0] - a.pos[0];
-    let dz = b.pos[2] - a.pos[2];
+    if (a.pos[1] - b.pos[1]).abs() < HALF[1] * 2. {
+        let impulse = shove(a.pos, b.pos, REACH);
+        for axis in [0, 2] {
+            a.motion[axis] -= impulse[axis];
+            b.motion[axis] += impulse[axis];
+        }
+    }
+}
+
+// The larger horizontal offset determines the strength of an oblique push.
+// For overlapping hulls the original response falls with sqrt(gap).
+fn shove(from: [f64; 3], to: [f64; 3], reach: f64) -> [f64; 3] {
+    let dx = to[0] - from[0];
+    let dz = to[2] - from[2];
     let gap = dx.abs().max(dz.abs());
-    if !(f64::from(0.01_f32)..REACH).contains(&gap) || (a.pos[1] - b.pos[1]).abs() >= HALF[1] * 2. {
-        return;
+    if !(f64::from(0.01_f32)..reach).contains(&gap) {
+        return [0.; 3];
     }
-    // A diagonal pair gets the same impulse on its major axis as a straight
-    // pair. For overlapping boats the measured impulse falls with sqrt(gap).
     let push = 0.05 / gap.max(gap.sqrt());
-    for (axis, offset) in [(0, dx), (2, dz)] {
-        a.motion[axis] -= push * offset;
-        b.motion[axis] += push * offset;
-    }
+    [push * dx, 0., push * dz]
 }
 
 fn clip_hulls(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) -> f64 {
@@ -122,7 +139,12 @@ fn clip_hulls(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) 
 }
 
 impl Vehicle {
-    pub(super) fn float_tick(&mut self, world: &mut World, others: &[[f64; 3]]) -> Result<()> {
+    pub(super) fn float_tick(
+        &mut self,
+        world: &mut World,
+        others: &[[f64; 3]],
+        players: &[MobPlayer],
+    ) -> Result<()> {
         let VehicleBody::Boat(hull) = &mut self.body else {
             return Ok(());
         };
@@ -189,6 +211,18 @@ impl Vehicle {
             let target = (-dz).atan2(-dx).to_degrees() as f32;
             let turn = (target - hull.yaw + 180.).rem_euclid(360.) - 180.;
             hull.yaw = (hull.yaw + turn.clamp(-20., 20.) + 180.).rem_euclid(360.) - 180.;
+        }
+        for player in players {
+            if Some(player.id) == self.rider
+                || (self.pos[1] - player.pos[1] - 0.9).abs() >= HALF[1] + 0.9
+            {
+                continue;
+            }
+            // Hull half-width, player radius, then the same extra reach
+            // as on a neighboring boat. No input from the rider is needed.
+            let impulse = shove(player.pos, self.pos, HALF[0] + 0.3 + 0.2);
+            self.motion[0] += impulse[0];
+            self.motion[2] += impulse[2];
         }
         Ok(())
     }

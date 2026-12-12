@@ -1746,7 +1746,7 @@ async fn play_loop(
                             .world
                             .lock()
                             .unwrap()
-                            .enters_partial_block(pose.pos, candidate.pos))
+                            .enters_obstacle(pose.pos, candidate.pos))
                 {
                     if candidate.column() != pose.column() {
                         let updated = game.stream_to(id, candidate, view).await?;

@@ -899,3 +899,55 @@ async fn sailor_stays_aboard_after_ten_block_drop_to_land_or_water() -> Result<(
 async fn lily_pad_side_impact_wrecks_a_ridden_hull_and_releases_the_sailor() -> Result<()> {
     timeout(Duration::from_secs(14), ride_off_bank("pad-ride")).await?
 }
+
+#[tokio::test]
+async fn walking_into_a_mounted_hull_is_corrected_but_brushing_its_edge_pushes_both() -> Result<()>
+{
+    timeout(Duration::from_secs(22), async {
+        for (dx, dz) in [(1.2499, 0.), (1.249, 0.98), (0.9876, 0.)] {
+            let dir = tempfile::tempdir()?;
+            paired_boats(dir.path(), 8, 12., &[(9.5, 3.6, 0., 0.)])?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Sailor").await?;
+            let mut b = Peer::join(game.addr, "Mate").await?;
+            while a.objects.iter().filter(|o| o.kind == 1).count() < 2 {
+                a.packet(0x17).await?;
+                a.read_object().await?;
+            }
+            let boat = a
+                .objects
+                .iter()
+                .find(|o| o.kind == 1 && o.pos[0] == 384)
+                .unwrap()
+                .clone();
+            a.use_entity(boat.id).await?;
+            a.mounted(boat.id).await?;
+            b.field(a.entity, 0, 4).await?;
+            let corrections = b.corrections;
+            b.travel([12. - 0.9874, 4., 9.5], false).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, corrections + 1);
+            for pos in [[12. - 1.2501, 4., 9.5 + dz], [12. - dx, 4., 9.5 + 1.2501]] {
+                b.travel(pos, false).await?;
+                b.fence().await?;
+                tokio::time::sleep(Duration::from_millis(260)).await;
+                for peer in [&mut a, &mut b] {
+                    peer.fence().await?;
+                    let [x, _, z] = peer.movement[&boat.id];
+                    assert_eq!([x, z], [384, 304], "push from {pos:?}");
+                }
+            }
+            b.travel([12. - dx, 4., 9.5 + dz], false).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, corrections + 1);
+            for peer in [&mut a, &mut b] {
+                let pos = peer.mob_position(boat.id, |p| p[0] > 392).await?;
+                assert_eq!(pos[2] < 304, dz != 0.);
+            }
+            b.mob_position(a.entity, |p| p[0] > 400).await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

@@ -313,7 +313,7 @@ impl World {
                         continue;
                     }
                     let others = nearby.hulls(&active, i);
-                    active[i].float_tick(self, &others)?;
+                    active[i].float_tick(self, &others, players)?;
                 } else {
                     active[i].move_tick(self, players)?;
                 }

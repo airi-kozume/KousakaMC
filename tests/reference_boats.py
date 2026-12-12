@@ -163,6 +163,13 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
                     assert start[0] < now[0] and start[2] == now[2]
                     assert any(vy != 0 for _, vy, _ in motion)
             return
+        if trial.startswith("shove"):
+            from reference_shove import run
+            driver.wait(lambda: sum(v[0] == 1 for v in driver.objects.values()) == 2)
+            boat = min((i for i, v in driver.objects.items() if v[0] == 1),
+                       key=lambda i: driver.objects[i][2][0])
+            run(driver, witness, boat, 12., 4., 9.5, trial)
+            return
         if trial == "nudge":
             for peer in driver, witness:
                 peer.wait(lambda: sum(v[0] == 1 for v in peer.objects.values()) == 2)
