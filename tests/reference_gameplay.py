@@ -2399,6 +2399,7 @@ def main():
     mode.add_argument("--population", action="store_true")
     mode.add_argument("--night-census", action="store_true")
     mode.add_argument("--slime-census",action="store_true")
+    mode.add_argument("--slime-pads", type=int, choices=(0, 1), help="compare elevated spawning pads in either arrangement")
     args.add_argument("--difficulty", type=int, choices=range(4), default=1)
     args.add_argument("--attacker", type=int, choices=(52,54), default=54)
     mode.add_argument("--starvation", action="store_true")
@@ -2424,6 +2425,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.slime_pads is not None:
+        options.slime_census = True
     if options.lure_gap is not None and (not 4 <= options.lure_gap <= 7.5 or options.lure_pen or options.lure_steps != 1 or options.lure_step is None or not .1 < options.lure_step <= .2):
         args.error("--lure-gap requires 4 to 7.5 blocks with one open-field step over 0.1 and up to 0.2")
     if options.lure_steps != 1 and (options.lure_step is None or not 2 <= options.lure_steps <= 5 or options.lure_step * options.lure_steps > .5):
@@ -2766,6 +2769,9 @@ def main():
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
+        if options.slime_pads is not None:
+            from reference_slime_pads import pads
+            pads(world / "world", stage_visitors, options.slime_pads)
         if options.starvation:
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
@@ -3169,6 +3175,9 @@ def main():
                         world_entry(player)
                     elif options.zombie_survival:
                         zombie_survival(port, player, options.difficulty, options.attacker)
+                    elif options.slime_pads is not None:
+                        from reference_slime_pads import census
+                        census(port, player, string)
                     elif options.slime_census:
                         from reference_population import slimes
                         slimes(port,player,string)

@@ -48,6 +48,31 @@ at these distances.
 Run `cargo test --locked -- daylight_slime night_census daylight_cave_spawns wide_horizon`.
 At seed 121211 the hostile pass tests two eligible columns on flat seed 0
 in daylight. Two observers and a restart check a slime at Y 39. The Y 40
-control is empty. This is a Rust height test. The Java comparison directly
-establishes bright, low-altitude births. Frequency and pack grouping are
+control is empty. Frequency and pack grouping remain
 approximate. No swamp-specific spawning is included.
+
+## Paired daylight height survey on the original Java server
+
+```sh
+for layout in 0 1; do
+    python3 tests/reference_gameplay.py "$JAR" --slime-pads "$layout" --difficulty 2
+done
+```
+
+Each invocation starts a fresh world at seed 12529 and watches for 130
+seconds from noon. Every prepared chunk has two 8×8 stone pads with their
+walking surface at Y 39 and two at Y 40. The second layout exchanges the
+heights. Both observers begin near (−371, 199). Only paired packet 0x18
+reports with the same entity ID and initial coordinates count. Both X and Z
+must be centered and Y integral. Both players also check the stone below
+and read block and sky light at the reported position from the chunk data.
+
+The first two runs gave 13 and 15 qualifying spawns across 11 chunks.
+All 28 were at Y 39 with block light 0 and sky light 15. None were at Y 40.
+Sizes 1, 2 and 4 occurred 13, 4 and 11 times respectively. Three other
+shared IDs failed the initial-position filters. Counts vary by run. These
+observations support the height cutoff and daylight spawning. They do not
+measure the absolute spawn chance.
+
+A fresh rerun of layout 1 using the retained CLI added 14 centered
+observations at Y 39 with the same lighting, again with none at Y 40.
