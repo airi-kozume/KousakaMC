@@ -117,6 +117,46 @@ impl World {
             }))
         })
     }
+    pub(super) fn aim_ghast(
+        &mut self,
+        mob: &Mob,
+        tag: &mut super::Tags,
+        target: [f64; 3],
+        ticks: i64,
+        out: &mut MobEvents,
+    ) -> i64 {
+        use fastnbt::Value;
+        let old = tag
+            .get("KousakaGhastAim")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+            .clamp(0, 19);
+        let progress = old + ticks.max(0);
+        let [x, y, z] = mob.pos;
+        // The original sound coordinates truncate toward zero even at negative X.
+        let pos = BlockPos {
+            x: x as i32,
+            y: y as u8,
+            z: z as i32,
+        };
+        let mut sound = |kind| {
+            out.packets
+                .push((pos.column(), crate::protocol::world_effect(pos, kind, 0)))
+        };
+        if old < 11 && progress >= 11 {
+            sound(1007);
+        }
+        if progress >= 20 {
+            sound(1008);
+            tag.remove("KousakaGhastAim");
+            self.shoot(mob, target, 63, out);
+            (60 - progress).max(0)
+        } else {
+            tag.insert("KousakaGhastAim".into(), Value::Byte(progress as i8));
+            0
+        }
+    }
+
     pub(super) fn shoot(&mut self, mob: &Mob, target: [f64; 3], kind: u8, out: &mut MobEvents) {
         if self.projectiles.len() >= 1024 {
             return;
@@ -129,6 +169,18 @@ impl World {
             target[2] - pos[2],
         ];
         let range = aim[0].hypot(aim[2]);
+        if kind == 63 {
+            // Aim from the center, launch four blocks ahead of it.
+            let (dx, dz) = if range > 0. {
+                (aim[0] / range, aim[2] / range)
+            } else {
+                let yaw = f64::from(mob.yaw).to_radians();
+                (-yaw.sin(), yaw.cos())
+            };
+            pos[0] += 4. * dx;
+            pos[2] += 4. * dz;
+            pos[1] += 0.5;
+        }
         if kind == 60 {
             aim[1] += range * 0.045;
         }
@@ -146,7 +198,7 @@ impl World {
             kind,
             owner: mob.id,
             pos,
-            velocity,
+            velocity: if kind == 63 { [0.; 3] } else { velocity },
             age: 0,
             acceleration: if matches!(kind, 63 | 64) {
                 velocity

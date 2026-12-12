@@ -213,6 +213,16 @@ async fn hostile_encounter(
         a.use_face(11, 3, 8, 1).await?;
         let m = a.mob().await?;
         assert_eq!((m.kind, b.mob().await?.id), (kind, m.id));
+        if kind == 56 {
+            // A ghast launches four blocks ahead. Retreat beyond its muzzle.
+            a.travel([-0.5, 4., 8.5], false).await?;
+            for p in [&mut a, &mut b] {
+                p.world_effect(1007, 0, Some([11, 4, 8])).await?;
+                p.field(m.id, 16, 1).await?;
+                p.world_effect(1008, 0, Some([11, 4, 8])).await?;
+                p.field(m.id, 16, 0).await?;
+            }
+        }
         if retaliates {
             tokio::time::sleep(Duration::from_millis(1050)).await;
             a.fence().await?;
@@ -224,6 +234,9 @@ async fn hostile_encounter(
             let o = a.object(object, m.id).await?;
             assert_eq!(b.object(object, m.id).await?, o);
             assert_ne!(o.motion, Some([0; 3]));
+            if kind == 56 {
+                assert_eq!(o.pos, [240, 208, 272]);
+            }
             if fireproof {
                 for p in [&mut a, &mut b] {
                     p.wait_destroyed(o.id).await?;
@@ -419,6 +432,40 @@ async fn previous_blaze_saves_resume_only_the_remaining_fireballs() -> Result<()
         .await??;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn two_players_observe_successive_ghast_charges_and_launches() -> Result<()> {
+    timeout(Duration::from_secs(19), async {
+        let dir = tempfile::tempdir()?;
+        let (game, mut a, mut b) = prepare_encounter(dir.path(), 56, 1, false).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let id = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, id);
+        b.travel([7.5, 4., 14.5], false).await?;
+        // Walker stays inside the launch distance while Watcher stands aside.
+        for cycle in 1..=2 {
+            for p in [&mut a, &mut b] {
+                p.field(id, 16, 1).await?;
+                p.field(id, 16, 0).await?;
+                p.fence().await?;
+                assert_eq!(p.objects.len(), cycle);
+                let shot = &p.objects[cycle - 1];
+                assert_eq!((shot.owner, shot.kind, shot.pos), (id, 63, [240, 208, 272]));
+                assert_eq!(
+                    p.effects
+                        .iter()
+                        .filter(|(k, _, _)| *k == 1007 || *k == 1008)
+                        .map(|(k, _, _)| *k)
+                        .collect::<Vec<_>>(),
+                    [1007, 1008].repeat(cycle)
+                );
+            }
+            assert_eq!(a.objects, b.objects);
+        }
+        game.stop().await
+    })
+    .await?
 }
 
 #[tokio::test]

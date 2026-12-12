@@ -97,6 +97,7 @@ impl Mob {
         };
         let variant = match kind {
             50 => u8::from(num("powered") != 0),
+            56 => u8::from((11..20).contains(&num("KousakaGhastAim"))),
             61 => u8::from(matches!(num("KousakaBurst"), -1 | 1..=3)),
             55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
             91 => num("Color") as u8 & 15 | if num("Sheared") != 0 { 16 } else { 0 },
@@ -217,8 +218,8 @@ impl Mob {
                 out.push(80);
                 out.extend(self.health.to_be_bytes());
             }
-            52 | 56 | 59 => out.extend([16, 0]),
-            55 | 61 | 62 | 91 => out.extend([16, self.variant]),
+            52 | 59 => out.extend([16, 0]),
+            55 | 56 | 61 | 62 | 91 => out.extend([16, self.variant]),
             58 => out.extend([16, 0, 17, 0]),
             90 => out.extend([16, u8::from(self.saddle)]),
             95 | 98 => {
@@ -251,7 +252,7 @@ impl Mob {
         (
             self.fire,
             self.swelling,
-            if matches!(self.kind, 50 | 61 | 91) {
+            if matches!(self.kind, 50 | 56 | 61 | 91) {
                 self.variant
             } else {
                 self.flags
@@ -285,7 +286,7 @@ impl Mob {
         if self.kind == 50 {
             p.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]);
         }
-        if matches!(self.kind, 61 | 91) {
+        if matches!(self.kind, 56 | 61 | 91) {
             p.extend([16, self.variant]);
         }
         if self.kind == 98 {
@@ -1053,6 +1054,9 @@ impl World {
                     t.insert("KousakaSwelling".into(), Value::Byte(i8::from(swelling)));
                     changed = true;
                 }
+                if mob.kind == 56 && !matches!(decision.action, Some(Action::Shoot(_, 63))) {
+                    changed |= t.remove("KousakaGhastAim").is_some();
+                }
                 let previous = cooldown;
                 cooldown = (cooldown - timer_ticks).max(0);
                 if cooldown == 0 {
@@ -1080,6 +1084,16 @@ impl World {
                                 },
                             ));
                             cooldown = 20;
+                        }
+                        Some(Action::Shoot(target, 63)) => {
+                            cooldown = self.aim_ghast(
+                                &mob,
+                                &mut t,
+                                target,
+                                timer_ticks - previous,
+                                &mut out,
+                            );
+                            changed = true;
                         }
                         Some(Action::Shoot(target, 64)) => {
                             // Melee shares AttackTime but leaves the charge and
@@ -1109,7 +1123,7 @@ impl World {
                         }
                         Some(Action::Shoot(target, kind)) => {
                             self.shoot(&mob, target, kind, &mut out);
-                            cooldown = if matches!(kind, 60 | 63) { 60 } else { 50 };
+                            cooldown = if kind == 60 { 60 } else { 50 };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
                             strikes.push((id, damage));

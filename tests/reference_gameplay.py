@@ -1572,7 +1572,7 @@ def walking_cadence(peers, mob):
         assert 80 <= statistics.median(intervals) <= 230, intervals
 
 
-def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None, daylight=None, blaze_impact=None, difficulty=None):
+def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None, daylight=None, blaze_impact=None, difficulty=None, ghast_trial=None):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -1615,6 +1615,9 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if ghast_trial:
+            import reference_ghast
+            return reference_ghast.observe(port,keeper,victim,mob,ghast_trial)
         if switch or blaze_impact=="melee":
             return reference_blaze.observe(keeper,victim,mob,blaze_impact,difficulty)
         if daylight:
@@ -2346,6 +2349,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
+    args.add_argument("--ghast-trial",choices=("charge",))
     args.add_argument("--blaze-impact",choices=("control","protected","melee","charge","volley","last"))
     args.add_argument("--spider-day",choices=("dusk","provoke"))
     args.add_argument("--venom",action="store_true",help="observe the first spider bite")
@@ -2440,6 +2444,8 @@ def main():
         args.error("--export-dispenser requires a dispenser trial and a new destination")
     if options.spider_day and not options.venom:
         args.error("--spider-day requires --venom")
+    if options.ghast_trial and (options.mob_encounter!="ghast" or options.difficulty==0):
+        args.error("--ghast-trial requires --mob-encounter ghast and nonzero difficulty")
     if options.blaze_impact and (options.mob_encounter!="blaze" or options.difficulty==0):
         args.error("--blaze-impact requires --mob-encounter blaze and nonzero difficulty")
     if options.venom and (options.mob_encounter not in ("spider","cave-spider") or options.difficulty==0):
@@ -3027,7 +3033,7 @@ def main():
                     elif options.walk_cadence:
                         mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None, daylight=options.spider_day, blaze_impact=options.blaze_impact, difficulty=options.difficulty)
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None, daylight=options.spider_day, blaze_impact=options.blaze_impact, difficulty=options.difficulty, ghast_trial=options.ghast_trial)
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:
