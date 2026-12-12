@@ -19,3 +19,35 @@ Two clients observed each original-server trial. The courses start from native b
 * On both servers the ridden hull hit a pad at X=14. The two players saw the boat vanish, three planks and two sticks appear at X=13.25 and the pad stay intact. Java sent entity removal with no explicit passenger detach seen during the sampling interval. Kousaka retains its explicit detach on wreck, as in the shore-impact test.
 
 These checks do not establish a fall rule for every height and landing shape. They cover collision with existing pads. Harvesting, manual placement and genuine-client play were outside these trials.
+
+## Cactus, fire, lava and extinguishing
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_BOAT_HAZARDS="$OUT/world" cargo test --locked burning_boats
+python3 tests/reference_gameplay.py "$JAR" --boats hazards --boat-world "$OUT/world" --export-boats "$OUT/saved"
+```
+
+Four boats per hazard fall onto lava, netherrack fire and cactus. On Java
+and Rust both observers saw each hull release three individual planks and
+two sticks. All 60 packed launch coordinates matched, including two narrow
+lava controls. Centers at Y 3.8935 and 3.9025 on the same tick yielded packed
+release Y 124 and 105 respectively. Fire released parts at 137, cactus at 167.
+
+An additional Java trial from Y 6 gave release heights 3.75, 4.6875 and
+5.21875 for lava, fire and cactus. Sustained flame contact showed damage
+10 and 29 then broke the hull on the third tick. Cactus damage climbed
+through 10, 19, 28 and 37. Repeated lava contact could destroy a hull before
+its next fall step. The depth model is inferred from these observations.
+
+The control row contains two burning hulls that enter water, a burning hull
+on dry ground and one unlit dry hull. An original save showed Fire -1 for
+both wet hulls and the unlit control, and 178 for the dry burning hull.
+An existing viewer received a change of fire flag when a hull ignited.
+A late viewer received recurring damage updates for the already burning dry
+hull without the initial fire flag. Rust additionally checks those control
+observations again for both players across a clean restart.
+
+These trials use automated clients and unoccupied boats. Mixed hazards,
+precise side contact, weather interactions, fire packet timing and graphical
+rendering remain unverified.

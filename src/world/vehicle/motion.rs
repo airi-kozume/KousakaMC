@@ -80,23 +80,28 @@ impl Vehicle {
     }
     // Contact uses the occupied block, including the space above a
     // cactus top where the narrower collision surface stopped the cart.
-    pub(super) fn on_hazard(&self, world: &World) -> bool {
+    pub(super) fn hazard(&self, world: &World) -> Option<u16> {
+        let [width, height, _] = if self.body.is_boat() {
+            super::boat::HALF
+        } else {
+            [0.49, 0.35, 0.49]
+        };
         let [x, y, z] = self.pos;
         let cells = |center: f64, half: f64| {
             (center - half + 0.001).floor() as i32..(center + half - 0.001).ceil() as i32
         };
-        for x in cells(x, 0.49) {
-            for z in cells(z, 0.49) {
-                for height in cells(y, 0.35) {
-                    if let Ok(y) = u8::try_from(height)
-                        && matches!(world.block(BlockPos { x, y, z }).0, 10 | 11 | 51 | 81)
+        for x in cells(x, width) {
+            for z in cells(z, width) {
+                for h in cells(y, height) {
+                    if let Ok(y) = u8::try_from(h)
+                        && let id @ (10 | 11 | 51 | 81) = world.block(BlockPos { x, y, z }).0
                     {
-                        return true;
+                        return Some(id);
                     }
                 }
             }
         }
-        false
+        None
     }
     pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {

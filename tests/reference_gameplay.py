@@ -2345,7 +2345,7 @@ def main():
     mode.add_argument("--orb-course", type=Path)
     args.add_argument("--export-orbs", type=Path)
     mode.add_argument("--overlap-stacks", type=Path)
-    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow","shove","shove-edge","waterfalls","shove-corner"))
+    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow","shove","shove-edge","waterfalls","shove-corner","hazards"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
     args.add_argument("--turn-ticks", type=int, default=32, metavar="TICKS",
                       help="southward steering inputs after 40 eastward strokes, negative for north")
@@ -2506,7 +2506,7 @@ def main():
     if options.export_breeding and (options.export_breeding.exists() or
                                    not (options.breed_sheep or options.breed_herd or options.breed_import)):
         args.error("--export-breeding requires a breeding trial and a new destination")
-    if options.boats in ("speed", "impact-speeds", "contact", "nudge", "diagonal", "turn", "immersion", "pads", "launch", "pond-launch", "pad-ride", "currents","item-flow","shove","shove-edge","waterfalls","shove-corner") and not options.boat_world:
+    if options.boats in ("speed", "impact-speeds", "contact", "nudge", "diagonal", "turn", "immersion", "pads", "launch", "pond-launch", "pad-ride", "currents","item-flow","shove","shove-edge","waterfalls","shove-corner","hazards") and not options.boat_world:
         args.error("the measured boat course requires its exported --boat-world fixture")
     if options.boats == "turn" and not 1 <= abs(options.turn_ticks) <= 32:
         args.error("--turn-ticks must be between 1 and 32 in either direction")
@@ -2708,7 +2708,10 @@ def main():
             if options.boat_world:
                 shutil.copytree(options.boat_world, world / "world")
             (world / "world").mkdir(exist_ok=True)
-            stage_visitors(world / "world", tuple(options.cage), offsets=(.5,-1.5))
+            if options.boats == "hazards":
+                stage_visitors(world/"world",(4,4,-12),offsets=(.5,2.5,4.5),names=("QA","Watcher","Chief"))
+            else:
+                stage_visitors(world / "world", tuple(options.cage), offsets=(.5,-1.5))
         if options.rails:
             if options.rail_world:
                 shutil.copytree(options.rail_world, world / "world")

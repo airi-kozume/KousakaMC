@@ -28,7 +28,8 @@ impl Neighborhood {
         self.within(vehicles[i].pos, 1.9)
             .filter_map(|j| {
                 let v = &vehicles[j];
-                (j != i && matches!(v.body, VehicleBody::Boat(h) if !h.broken)).then_some(v.pos)
+                (j != i && v.damage <= 40 && matches!(v.body, VehicleBody::Boat(h) if !h.broken))
+                    .then_some(v.pos)
             })
             .collect()
     }
@@ -50,6 +51,9 @@ impl Neighborhood {
         let heading = (!is_boat).then(|| vehicles[i].heading(world));
         for j in self.within(pos, reach) {
             if let Ok([actor, other]) = vehicles.get_disjoint_mut([i, j]) {
+                if other.damage > 40 {
+                    continue;
+                }
                 match (heading, other.body) {
                     (None, VehicleBody::Boat(hull)) if !hull.broken => boat::separate(actor, other),
                     (Some(direction), kind) if !kind.is_boat() => bump(actor, other, direction),
@@ -61,9 +65,6 @@ impl Neighborhood {
 }
 
 fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
-    if b.damage > 40 {
-        return;
-    }
     let dx = b.pos[0] - a.pos[0];
     let dz = b.pos[2] - a.pos[2];
     if dx.abs() >= REACH || dz.abs() >= REACH || (a.pos[1] - b.pos[1]).abs() >= 0.7 {

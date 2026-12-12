@@ -951,3 +951,150 @@ async fn walking_into_a_mounted_hull_is_corrected_but_brushing_its_edge_pushes_b
     })
     .await?
 }
+
+fn hazard_harbor(dir: &Path) -> Result<()> {
+    use fastnbt::Value;
+    let mut w = World::open(dir)?;
+    let mut cells = vec![];
+    let mut fleet = vec![];
+    for z in [2, 6, 10, 14] {
+        for (x, start) in [(2, 15.956), (6, 15.965), (10, 16.625), (14, 17.25)] {
+            if z == 2 || (z == 14 && x <= 6) {
+                for cx in x - 1..=x + 1 {
+                    for cz in z - 1..=z + 1 {
+                        cells.push((p(cx, 3, cz), if z == 2 { 11 } else { 9 }, 0));
+                    }
+                }
+            } else if z == 6 || z == 10 {
+                cells.push((p(x, 3, z), if z == 6 { 87 } else { 12 }, 0));
+                cells.push((p(x, 4, z), if z == 6 { 51 } else { 81 }, 0));
+            }
+            let y = match (z, x) {
+                (14, 2) => 3.5,
+                (14, _) => 5.75,
+                _ => start,
+            };
+            let fire = if z == 14 && x != 14 { 240 } else { -1 };
+            fleet.push(encounters::native_mob(
+                "Boat",
+                [f64::from(x) + 0.5, y, f64::from(z) + 0.5],
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ("Fire", Value::Short(fire)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&cells)?;
+    for (name, x) in [("sailor", 4.5), ("mate", 6.5), ("chief", 8.5)] {
+        supplies(&w, name, [x, 4., -11.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(path) = std::env::var_os("KOUSAKA_QA_BOAT_HAZARDS") {
+        export_region_fixture(dir, Path::new(&path))?;
+    }
+    Ok(())
+}
+
+async fn check_hazard_harbor(peer: &mut Peer) -> Result<Vec<i32>> {
+    while peer.objects.len() < 16 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut markers = peer
+        .objects
+        .iter()
+        .map(|o| (o.pos[2], o.pos[0], o.id))
+        .collect::<Vec<_>>();
+    markers.sort_unstable();
+    for &(z, _, id) in &markers[..12] {
+        peer.wait_destroyed(id).await?;
+        if z == 336 {
+            assert!(matches!(peer.fields[&id][&19], 10 | 19 | 28 | 37));
+        }
+    }
+    assert!(
+        markers[..12]
+            .iter()
+            .any(|&(_, _, id)| peer.fields.get(&id).and_then(|m| m.get(&0)) == Some(&1))
+    );
+    for (item, n) in [(5, 3), (280, 2)] {
+        let drops = peer.expect_drops(item, n * 12).await?;
+        for &(z, x, _) in &markers[..12] {
+            let y = match (z, x) {
+                (80, 80) => 124,
+                (80, _) => 105,
+                (208, _) => 137,
+                (336, _) => 167,
+                _ => unreachable!(),
+            };
+            assert_eq!(
+                drops
+                    .iter()
+                    .filter(|(_, count, p)| *count == 1 && *p == [x, y, z])
+                    .count(),
+                n,
+                "{item} at {x}/{y}/{z}: {drops:?}"
+            );
+        }
+    }
+    for &(_, _, id) in &markers[12..] {
+        assert!(!peer.removed.contains(&id));
+    }
+    Ok(markers.into_iter().map(|(_, _, id)| id).collect())
+}
+
+async fn harbor_controls(peer: &mut Peer) -> Result<()> {
+    while peer.objects.len() < 4 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    peer.fence().await?;
+    assert_eq!(peer.objects.len(), 4);
+    let hot = peer.objects.iter().find(|o| o.pos[0] == 336).unwrap().id;
+    peer.field_matches(hot, 19, |damage| damage > 0).await?;
+    for o in &peer.objects {
+        assert_eq!((o.kind, o.pos[2]), (1, 464));
+        let flag = peer
+            .fields
+            .get(&o.id)
+            .and_then(|m| m.get(&0))
+            .copied()
+            .unwrap_or(0);
+        assert_eq!(flag, 0, "boat {:?}", o.pos);
+        if o.id != hot {
+            assert!(
+                peer.fields
+                    .get(&o.id)
+                    .and_then(|m| m.get(&19))
+                    .is_none_or(|&d| d == 0)
+            );
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn burning_boats_scatter_parts_and_water_extinguishes_the_survivors() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        hazard_harbor(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        let ids = check_hazard_harbor(&mut a).await?;
+        assert_eq!(ids, check_hazard_harbor(&mut b).await?);
+        let mut late = Peer::join(game.addr, "Chief").await?;
+        harbor_controls(&mut late).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Sailor", "Mate"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            harbor_controls(&mut peer).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

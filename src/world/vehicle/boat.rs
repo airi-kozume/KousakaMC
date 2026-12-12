@@ -10,6 +10,7 @@ pub(super) const HALF: [f64; 3] = [0.75, 0.3, 0.75];
 pub(super) struct Hull {
     pub yaw: f32,
     pub broken: bool,
+    pub fire: i16,
     input: [f64; 2],
 }
 
@@ -25,6 +26,11 @@ impl Hull {
         };
         Self {
             yaw: (yaw % 360.) as f32,
+            fire: tag
+                .get("Fire")
+                .and_then(Value::as_i64)
+                .unwrap_or(-1)
+                .clamp(-1, i64::from(i16::MAX)) as i16,
             ..Self::default()
         }
     }
@@ -50,7 +56,14 @@ impl World {
             f64::from(y) + HALF[1],
             f64::from(p.z) + 0.5,
         ];
-        let boat = Vehicle::new(self.entity_id(), pos, VehicleBody::Boat(Hull::default()));
+        let boat = Vehicle::new(
+            self.entity_id(),
+            pos,
+            VehicleBody::Boat(Hull {
+                fire: -1,
+                ..Hull::default()
+            }),
+        );
         self.launch_vehicle(boat, pose, name, state, slot)
     }
 
@@ -139,6 +152,39 @@ fn clip_hulls(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) 
 }
 
 impl Vehicle {
+    // In a falling lane, a center at Y 3.8935 takes lava damage before
+    // descending again. At 3.9025 the next step reaches the floor first.
+    pub(super) fn expose_hull(&mut self, world: &World) {
+        let VehicleBody::Boat(hull) = &mut self.body else {
+            return;
+        };
+        let [x, y, z] = self.pos;
+        let mut lava = false;
+        if (0.1..0.9).contains(&y.fract())
+            && let Ok(y) = u8::try_from(y.floor() as i32)
+        {
+            let span =
+                |v: f64| (v - HALF[0] + 0.001).floor() as i32..(v + HALF[0] - 0.001).ceil() as i32;
+            for x in span(x) {
+                for z in span(z) {
+                    match world.block(BlockPos { x, y, z }).0 {
+                        8 | 9 => hull.fire = -1,
+                        10 | 11 => lava = true,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        let burn = hull.fire > 0 && hull.fire % 20 == 0;
+        hull.fire = if hull.fire > 0 { hull.fire - 1 } else { -1 };
+        if burn {
+            self.impact(1);
+        }
+        if lava {
+            self.impact(4);
+        }
+    }
+
     pub(super) fn float_tick(
         &mut self,
         world: &mut World,

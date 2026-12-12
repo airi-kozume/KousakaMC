@@ -42,6 +42,57 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
     try:
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
+        if trial == "hazards":
+            from contextlib import closing
+
+            def observe(peer):
+                peer.wait(lambda: len(peer.objects) >= 16)
+                lost = {
+                    i for i, (_, _, (_, _, z), _) in peer.objects.items() if z != 464
+                }
+                assert len(lost) == 12
+                peer.wait(lambda: lost <= peer.destroyed.keys())
+                peer.pump(0.4)
+                landings = Counter(
+                    (int(x * 32), int(y * 32), int(z * 32), kind)
+                    for (kind, n, _), (x, y, z), _ in peer.drops.values()
+                    if n == 1
+                )
+                print(
+                    "Boat planks",
+                    sorted(
+                        (x, y, z, n) for (x, y, z, k), n in landings.items() if k == 5
+                    ),
+                )
+                assert len(peer.drops) == 60
+                for x in [80, 208, 336, 464]:
+                    for z, y in [(80, 124 if x == 80 else 105), (208, 137), (336, 167)]:
+                        assert landings[x, y, z, 5] == 3 and landings[x, y, z, 280] == 2
+                assert all(
+                    peer.vehicle_metadata.get(i, {}).get(19, (0,))[0]
+                    in (10, 19, 28, 37)
+                    for i in lost
+                    if peer.objects[i][2][2] == 336
+                )
+                assert any(peer.flags.get(i)==1 for i in lost)
+                return lost, landings
+
+            with ThreadPoolExecutor(2) as pool:
+                a, b = pool.map(observe, (driver, witness))
+                assert a == b
+            with closing(type(driver)(port, "Chief")) as late:
+                late.wait(lambda: len(late.objects) >= 4)
+                late.pump(0.4)
+                assert len(late.objects) == 4
+                hot=next(i for i,(_,_,(x,_,_),_) in late.objects.items() if x==336)
+                late.wait(lambda:late.vehicle_metadata.get(hot,{}).get(19,(0,))[0]>0,seconds=3)
+                print("late hull flags and damage",late.flags,late.vehicle_metadata)
+                for i, (_, _, (x, y, z), _) in late.objects.items():
+                    assert z == 464
+                    assert late.flags.get(i,0)==0
+                    if i!=hot:
+                        assert not late.vehicle_metadata.get(i,{}).get(19,(0,))[0]
+            return
         if trial == "waterfalls":
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(lambda p: p.pump(1.4), (driver, witness)))

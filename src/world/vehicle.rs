@@ -38,6 +38,7 @@ impl VehicleBody {
     }
     fn burning(self) -> bool {
         matches!(self, Self::Furnace(engine) if engine.fuel > 0)
+            || matches!(self, Self::Boat(hull) if hull.fire > 0)
     }
 }
 
@@ -80,7 +81,8 @@ impl Vehicle {
             <= 5.
     }
     fn burn_flag(&self) -> [u8; 8] {
-        let mut packet = [0x28, 0, 0, 0, 0, 16, u8::from(self.body.burning()), 0x7f];
+        let field = if self.body.is_boat() { 0 } else { 16 };
+        let mut packet = [0x28, 0, 0, 0, 0, field, u8::from(self.body.burning()), 0x7f];
         packet[1..5].copy_from_slice(&self.id.to_be_bytes());
         packet
     }
@@ -91,6 +93,7 @@ impl Vehicle {
         tag.insert("OnGround".into(), Value::Byte(i8::from(self.grounded)));
         tag.insert("KousakaRuntimeId".into(), Value::Int(self.id));
         if let VehicleBody::Boat(hull) = self.body {
+            tag.insert("Fire".into(), Value::Short(hull.fire));
             tag.insert(
                 "Rotation".into(),
                 Value::List(vec![Value::Float(hull.yaw), Value::Float(0.)]),
@@ -140,7 +143,13 @@ impl Vehicle {
             out,
             (self.ticks >= 3).then_some(1),
             end,
-            if self.body.burning() { &flag } else { &[] },
+            // Only the engine includes its lit status in a fresh spawn.
+            // An already burning boat sends subsequent changes and damage.
+            if self.body.burning() && !self.body.is_boat() {
+                &flag
+            } else {
+                &[]
+            },
         );
         if !end && self.lit != self.body.burning() {
             out.packets.push((column(self.pos), flag.to_vec()));
@@ -315,9 +324,16 @@ impl World {
                 if active[i].damage > 40 {
                     continue;
                 }
+                let previous_damage = active[i].damage;
+                active[i].damage = (active[i].damage - 1).max(0);
+                active[i].rocking = (active[i].rocking - 1).max(0);
                 let old = column(active[i].pos);
                 if let VehicleBody::Boat(hull) = active[i].body {
                     if hull.broken {
+                        continue;
+                    }
+                    active[i].expose_hull(self);
+                    if active[i].damage > 40 {
                         continue;
                     }
                     let others = nearby.hulls(&active, i);
@@ -329,17 +345,27 @@ impl World {
                 if let VehicleBody::Furnace(ref mut engine) = c.body {
                     engine.tick();
                 }
-                c.damage = (c.damage - 1).max(0);
-                c.rocking = (c.rocking - 1).max(0);
                 c.ticks += 1;
-                if !c.body.is_boat() && c.on_hazard(self) {
+                if let Some(block) = c.hazard(self) {
                     c.impact(1);
-                    if c.damage > 40 {
-                        continue;
+                    if let VehicleBody::Boat(hull) = &mut c.body
+                        && block != 81
+                    {
+                        hull.fire = if hull.fire <= 0 {
+                            160
+                        } else {
+                            hull.fire.saturating_add(1)
+                        };
                     }
-                    if c.ticks >= 3 {
-                        events.packets.push((column(c.pos), c.wobble()));
-                    }
+                }
+                if c.damage > 40 {
+                    continue;
+                }
+                let settling = c.body.is_boat() && previous_damage > 0;
+                if (c.ticks.is_multiple_of(3) && (c.rocking == 10 || settling))
+                    || (settling && c.damage == 0)
+                {
+                    events.packets.push((column(c.pos), c.wobble()));
                 }
                 nearby.resolve(self, &mut active, i, old);
             }
