@@ -38,48 +38,8 @@ impl World {
         let Some(peak) = root.y.checked_add(height) else {
             return false;
         };
-        let giant = kind as u8 + 60;
         let mut growth = vec![Change::new(soil, 3, 0)];
-        for y in root.y..peak {
-            growth.push(Change::new(BlockPos { y, ..root }, giant, 10));
-        }
-        // Brown caps are a single filled layer. Red caps have three
-        // hollow skirts around the stem and a smaller filled top.
-        let bottom = if kind == 39 { peak } else { peak - 3 };
-        for y in bottom..=peak {
-            let radius: i32 = if kind == 39 {
-                3
-            } else if y == peak {
-                1
-            } else {
-                2
-            };
-            for x in -radius..=radius {
-                for z in -radius..=radius {
-                    let outer = x.abs().max(z.abs());
-                    let inner = x.abs().min(z.abs());
-                    if radius > 1 && inner == radius || y < peak && outer < radius {
-                        continue;
-                    }
-                    // Each edge has its own face metadata. At a clipped
-                    // corner both adjoining cells show the corner texture.
-                    let edge = |d: i32| {
-                        if outer == radius && d.abs() >= radius - 1 {
-                            d.signum()
-                        } else {
-                            0
-                        }
-                    };
-                    let meta = (5 + edge(x) + 3 * edge(z)) as u8;
-                    let pos = BlockPos {
-                        x: root.x + x,
-                        y,
-                        z: root.z + z,
-                    };
-                    growth.push(Change::new(pos, giant, meta));
-                }
-            }
-        }
+        growth.extend(giant_shape(root, kind, peak));
         if growth.iter().skip(1).any(|c| {
             c.pos != root && (!self.contains(c.pos) || !matches!(self.block(c.pos).0, 0 | 18))
         }) {
@@ -136,4 +96,51 @@ impl World {
             changes.push(Change::new(site, kind as u8, 0));
         }
     }
+}
+
+/// Shared by planted mushrooms and mushroom island generation.
+pub(super) fn giant_shape(root: BlockPos, kind: u16, peak: u8) -> Vec<Change> {
+    let giant = kind as u8 + 60;
+    let mut growth = Vec::new();
+    for y in root.y..peak {
+        growth.push(Change::new(BlockPos { y, ..root }, giant, 10));
+    }
+    // Brown caps are a single filled layer. Red caps have three
+    // hollow skirts around the stem and a smaller filled top.
+    let bottom = if kind == 39 { peak } else { peak - 3 };
+    for y in bottom..=peak {
+        let radius: i32 = if kind == 39 {
+            3
+        } else if y == peak {
+            1
+        } else {
+            2
+        };
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                let outer = x.abs().max(z.abs());
+                let inner = x.abs().min(z.abs());
+                if radius > 1 && inner == radius || y < peak && outer < radius {
+                    continue;
+                }
+                // Each edge has its own face metadata. At a clipped
+                // corner both adjoining cells show the corner texture.
+                let edge = |d: i32| {
+                    if outer == radius && d.abs() >= radius - 1 {
+                        d.signum()
+                    } else {
+                        0
+                    }
+                };
+                let meta = (5 + edge(x) + 3 * edge(z)) as u8;
+                let pos = BlockPos {
+                    x: root.x + x,
+                    y,
+                    z: root.z + z,
+                };
+                growth.push(Change::new(pos, giant, meta));
+            }
+        }
+    }
+    growth
 }

@@ -2144,3 +2144,59 @@ async fn three_cottage_residents_respond_to_survival_players_and_resume_after_re
     })
     .await?
 }
+
+#[tokio::test]
+async fn island_foragers_harvest_below_a_giant_cap_across_chunks() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "scout", [941.5, 65., -26.5], &[])?;
+            environment::supplies(&w, "grower", [943.5, 66., -28.5], &[(40, 1, 0)])?;
+        }
+        for restored in [false, true] {
+            let game = start(tmp.path()).await?;
+            let mut a = join(&game, "Scout").await?;
+            let mut b = join(&game, "Grower").await?;
+            for peer in [&mut a, &mut b] {
+                peer.fence().await?;
+                assert_eq!(peer.biome(943, -27), 14);
+                assert_eq!(peer.at(942, 64, -28).id, 3);
+                assert_eq!(peer.at(943, 65, -27).id, 110);
+                assert_eq!(peer.at(943, 66, -27).id, if restored { 40 } else { 39 });
+                let peak = (69..=71).find(|&y| peer.at(942, y, -28).meta == 5).unwrap();
+                for y in 65..peak {
+                    let stem = peer.at(942, y, -28);
+                    assert_eq!((stem.id, stem.meta), (99, 10));
+                }
+                for (x, m) in [(943, 5), (944, 5), (945, 6)] {
+                    let cap = peer.at(x, peak, -28);
+                    assert_eq!((cap.id, cap.meta), (99, m));
+                }
+            }
+            if !restored {
+                environment::held(&mut b, 0, 40, 0).await?;
+                a.dig(943, 66, -27).await?;
+                for p in [&mut a, &mut b] {
+                    p.expect_change([943, 66, -27], 0, 0).await?;
+                }
+                assert_eq!(
+                    a.spawned_item((39, 1, 0)).await?,
+                    b.spawned_item((39, 1, 0)).await?
+                );
+                b.use_face(943, 65, -27, 1).await?;
+                for p in [&mut a, &mut b] {
+                    p.expect_change([943, 66, -27], 40, 0).await?;
+                }
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

@@ -4,6 +4,7 @@ mod dungeon;
 mod end;
 mod features;
 mod fortress;
+mod island;
 mod jungle;
 mod nether;
 mod stronghold;
@@ -138,10 +139,20 @@ impl Terrain {
             ]),
         };
         let villages = self.villages(key);
+        let island = self.mushroom_island(key, features);
         for z in oz..oz + 16 {
             for x in ox..ox + 16 {
-                let (mut h, base_biome) = self.surface(x, z);
-                let biome = self.land_biome(key, features, (x, z), (h, base_biome), &villages);
+                let (mut h, biome) = if let Some(land) = island.and_then(|site| site.surface(x, z))
+                {
+                    land
+                } else {
+                    let base = self.surface(x, z);
+                    (
+                        base.0,
+                        self.land_biome(key, features, (x, z), base, &villages),
+                    )
+                };
+                let mushroom = matches!(biome, 14 | 15);
                 for village in &villages {
                     h = village.grade(x, z, h);
                 }
@@ -160,7 +171,11 @@ impl Terrain {
                     c.sections.push(Section::empty(c.sections.len() as i8));
                 }
                 let grain = self.hash(x, z, 7);
-                let sand = biome == 2 || h <= SEA + 1;
+                let sand = if mushroom {
+                    h < SEA && self.noise(x, z, 11, 0x53414e44) > 0.
+                } else {
+                    biome == 2 || h <= SEA + 1
+                };
                 // Three winding, vertically undulating galleries. The upper gallery
                 // can break through hillsides; retain a bed beneath surface water.
                 let mut tunnels = [(0, 0); 3];
@@ -186,14 +201,20 @@ impl Terrain {
                         9
                     } else if y == 0 || (y < 4 && (grain >> (y * 3)) & 3 >= y as u64) {
                         7
-                    } else if ((!village_floor && h > SEA + 1) || y < h - 4)
+                    } else if ((!mushroom && !village_floor && h > SEA + 1) || y < h - 4)
                         && y > 4
                         && (tunnels.iter().any(|&(lo, hi)| (lo..=hi).contains(&y))
                             || cut.is_some_and(|(lo, hi)| (lo..=hi).contains(&y)))
                     {
                         if y < 10 { 11 } else { 0 }
                     } else if y == h {
-                        if sand { 12 } else { 2 }
+                        if sand {
+                            12
+                        } else if mushroom {
+                            if h >= SEA { 110 } else { 3 }
+                        } else {
+                            2
+                        }
                     } else if y >= h - 3 {
                         if sand { 12 } else { 3 }
                     } else if sand && y >= h - 5 {
@@ -212,6 +233,9 @@ impl Terrain {
         self.clay(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.jungle(&mut c, &villages, features);
+        if let Some(site) = island {
+            site.decorate(&mut c);
+        }
         self.stalks(&mut c, &villages);
         self.dead_bushes(&mut c, &villages);
         self.lily_pads(&mut c);
