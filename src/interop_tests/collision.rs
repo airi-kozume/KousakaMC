@@ -157,7 +157,15 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
         if kind == 88 {
             match id {
                 26 => terrain.push((p(x, 4, z + 1), 26, 8)),
-                60 => terrain.push((p(x + 1, 3, z), 9, 0)),
+                // Irrigation must be at soil level or one above. Keep the
+                // basin off the walking line and away from all drop probes.
+                60 => terrain.extend([
+                    (p(9, 4, 1), 9, 0),
+                    (p(8, 4, 1), 1, 0),
+                    (p(10, 4, 1), 1, 0),
+                    (p(9, 4, 0), 1, 0),
+                    (p(9, 4, 2), 1, 0),
+                ]),
                 111 => terrain.push((p(x, 3, z), 9, 0)),
                 54 if i == 19 => terrain.push((p(x - 1, 4, z), 54, 2)),
                 _ => {}
@@ -257,6 +265,10 @@ async fn check_ledge(kind: u8, heights: &[i32]) -> Result<()> {
     platform(dir.path(), kind)?;
     let game = Running::start(dir.path()).await?;
     let mut a = Peer::join(game.addr, "Builder").await?;
+    if kind == 88 {
+        // Draw the farmland cell (5,4,5) before the second player joins.
+        game.state.upgrade().unwrap().replay_plant_ticks(4917)?;
+    }
     if matches!(kind, 101 | 102) {
         let state = game.state.upgrade().unwrap();
         // First draws at (7,4,11) and (10,4,11) in the origin section.
