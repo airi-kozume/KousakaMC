@@ -4,9 +4,9 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
-| Village population | Cottage residents, smithy, supplies and working furnaces in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
+| Village population | Cottage residents, working smithies, libraries, chapels and butcher shops in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
 | Mushroom coasts | Mycelium islands, shores, giant mushrooms and native herds | [Original terrain and grass trials, paired shearing and restart](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
-| Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. Silverfish colony behavior remains open. |
+| Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. [Optional colony behavior](tests/colony.md) covers hiding and calls for help. Search odds and vertical range remain open. |
 | Surface collisions | Assorted surfaces with irrigated farmland | [Forced moisture tick before the second login](tests/hinge-collision-evidence.md) reproduces the old test failure under seed 4917. |
 | Dragon egg | Survival movement, Creative removal, falling and torch collection | [Six original paired courses](tests/falling-blocks.md#dragon-egg) and Rust restarts. Offset probabilities and search limits remain provisional. |
 | Boats | Per-axis speed caps on diagonal launches | [Original four-lane course](tests/boat-turn-evidence.md). Rider position after a wall crash remains under review. |

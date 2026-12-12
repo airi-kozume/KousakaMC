@@ -45,6 +45,8 @@ pub struct Config {
     pub fire_spread: bool,
     #[serde(default)]
     pub enderman_blocks: bool,
+    #[serde(default)]
+    pub silverfish_blocks: bool,
     pub max_players: u8,
     pub world: PathBuf,
     #[serde(default)]

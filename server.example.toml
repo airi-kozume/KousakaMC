@@ -15,6 +15,7 @@ spawn_monsters = true
 fire_spread = true
 # Allow endermen to move blocks, including blocks in player builds.
 enderman_blocks = false
+silverfish_blocks = false
 # Names are compared without ASCII case after Ely.by verifies the session.
 # With no explicit switch, a nonempty list enables the whitelist at startup.
 # whitelist_enabled = false

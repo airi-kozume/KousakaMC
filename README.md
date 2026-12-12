@@ -94,6 +94,8 @@ Set `difficulty` in server.toml and restart. The numeric choices are 0 Peaceful,
 
 ## Fire spread
 
+Set `silverfish_blocks = true` to allow idle silverfish to hide in stone, cobblestone or stone bricks and injured silverfish to release nearby occupants. This is off by default to preserve existing builds. Either setting allows players to [release a silverfish by mining its host](tests/colony.md).
+
 The optional setting `enderman_blocks = true` allows endermen to pick up and set down [certain blocks](tests/enderman-blocks.md), including parts of player builds. The default is off. Both settings display carried blocks from existing saves.
 
 The sample configuration explicitly enables `fire_spread`. A flame can burn a nearby wooden wall and ignite TNT. Settled lava can also light nearby fuel. Before using the sample with an existing save, back up the world and inspect fireplaces or set `fire_spread = false`. Older files that omit this setting and launches without a settings file keep spread disabled. Fire can still hurt players and creatures.

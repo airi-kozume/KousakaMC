@@ -17,6 +17,7 @@ mod potion;
 mod reaction;
 mod shearing;
 mod siege;
+mod silverfish;
 mod snow;
 pub(super) mod spawner;
 mod squid;
@@ -716,6 +717,9 @@ impl World {
         };
         let status = if hp > 0 {
             packet.push(2);
+            if mob.kind == 60 && self.silverfish_blocks && attacker.is_some() {
+                tag.entry("KousakaAlarm".into()).or_insert(Value::Short(20));
+            }
             if mob.kind == 95 {
                 tag.insert("Sitting".into(), Value::Byte(0));
             }
@@ -1023,6 +1027,27 @@ impl World {
                 t.insert("KousakaFireTicks".into(), Value::Short((burn % 20) as i16));
             }
             let mut changed = tracked_motion || fire != old_fire || old_burn != burn % 20;
+            if mob.kind == 60 && self.silverfish_blocks {
+                if let Some(Value::Short(left)) = t.remove("KousakaAlarm") {
+                    if i64::from(left) <= dt {
+                        self.call_colony(feet, &mut out)?;
+                    } else {
+                        t.insert(
+                            "KousakaAlarm".into(),
+                            Value::Short((i64::from(left) - dt) as i16),
+                        );
+                    }
+                    changed = true;
+                } else if !self.reacting_mobs.contains_key(&mob.id)
+                    && (self.creative
+                        || !players.iter().any(|p| {
+                            combat::distance(p.pos, mob.pos) < 16. && self.sees(&mob, p.pos)
+                        }))
+                    && self.hide_silverfish(feet, index, ticks, &mut out)?
+                {
+                    continue;
+                }
+            }
             if mob.age != 0 && matches!(mob.kind, 90..=93 | 95 | 96 | 98 | 120) {
                 let age = i64::from(mob.age);
                 mob.age = (age - age.signum() * dt.min(age.abs())) as i32;

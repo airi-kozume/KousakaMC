@@ -112,7 +112,7 @@ impl World {
             .get(&column(m.pos))
             .is_some_and(|c| y + 0.5 >= f64::from(c.level.height_map[i as usize]))
     }
-    fn sees(&self, from: &Mob, to: [f64; 3]) -> bool {
+    pub(super) fn sees(&self, from: &Mob, to: [f64; 3]) -> bool {
         let mut eye = from.pos;
         eye[1] += from.half_size()[1] * 1.7;
         self.clear_ray(eye, [to[0], to[1] + 1.3, to[2]])

@@ -74,6 +74,8 @@ def masonry(port, a, string, tool):
 
 
 def infested(port, a, string, mode, difficulty):
+    if mode not in ("creative", "hand", "pick"):
+        return colony(port, a, string, mode)
     import time
 
     with closing(type(a)(port, "Watcher")) as b:
@@ -114,3 +116,80 @@ def infested(port, a, string, mode, difficulty):
                     seen = fish
                 else:
                     assert seen == fish
+
+
+def colony(port, a, string, mode):
+    import time
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in a, b:
+            peer.wait(lambda: peer.position is not None)
+        a.send(b"\x03" + string("/tp Watcher QA"))
+        b.wait(lambda: len(b.corrections) > 1)
+        x,z = a.position
+        home = x+2,4,z
+        alarm = mode in ("alarm", "remote", "quiet", "ten", "eleven")
+        item, meta = {"stone":(1,0), "cobble":(4,0), "brick":(98,0),
+                      "mossy":(98,1), "plank":(5,0)}.get(mode, (97,0))
+        a.select(item, damage=meta)
+        cells = [(x+2+i,4,z+j) for i,j in [(0,-1),(1,0),(0,1),(-1,0)]]
+        if mode == "remote":
+            cells = [(x-3,4,z)]
+        if mode in ("ten","eleven"):
+            for i in range(0,10,2):
+                a.move(x+i+.5,4,z+.5)
+                a.pump(.1)
+            cells = [(x+2+(10 if mode=="ten" else 11),4,z)]
+        for pos in cells:
+            a.use((pos[0],3,pos[2]),1,item,meta)
+        if not alarm:
+            a.select(20)
+            for pos in cells:
+                a.use(pos,1,20)
+            a.use((x+1,5,z),5,20)
+        for peer in a,b:
+            peer.expect({p:(item,meta) for p in cells})
+            peer.watched_blocks.update(cells)
+        if mode in ("ten","eleven"):
+            for i in range(8,-1,-2):
+                a.move(x+i+.5,4,z+.5)
+                a.pump(.1)
+            a.select(20)
+            for pos in [(x+1,3,z),(x+3,3,z),(x+2,3,z+1),(x+2,3,z-1)]:
+                a.use(pos,1,20)
+                a.use((pos[0],4,pos[2]),1,20)
+            a.use((x+1,5,z),5,20)
+        a.select(383, damage=60)
+        start=time.monotonic()
+        a.use((home[0],3,home[2]),1,383,60)
+        a.wait(lambda: any(v[0]==60 for v in a.mob_spawns.values()))
+        first=next(k for k,v in a.mob_spawns.items() if v[0]==60)
+        if mode in ("alarm","remote","ten","eleven"):
+            a.send(bytes([16,0,1]))
+            start=time.monotonic()
+            a.send(b"\x07" + struct.pack(">iiB", a.entity, first, 1))
+        if alarm or mode == "plank":
+            a.pump(2.8)
+        else:
+            a.wait(lambda: first in a.destroyed, seconds=25)
+            a.pump(.2)
+        b.pump(.25)
+        for peer in a,b:
+            changes = [(round(t-start,2),p,v) for t,p,v in peer.block_events if p in cells]
+            spawns = {i:v[1] for i,v in peer.mob_spawns.items() if v[0]==60}
+            print(mode,peer.entity,home,changes,spawns, first in peer.destroyed,peer.status.get(first), flush=True)
+            if mode in ("alarm","remote","ten"):
+                assert peer.status.get(first)==2 and changes
+                assert all(v == (0,0) for _,p,v in changes)
+                assert len(spawns) == len(changes)+1
+                if peer is a:
+                    assert .75 < changes[0][0] < 2
+            elif mode in ("quiet","plank","eleven"):
+                assert not changes and first not in peer.destroyed
+            else:
+                assert first in peer.destroyed and len(changes)==1
+                assert changes[0][2] == (97, {1:0,4:1,98:2}[item])
+            state=(sorted((p,v) for _,p,v in changes),spawns)
+            if peer is a:
+                seen=state
+            else:
+                assert state == seen

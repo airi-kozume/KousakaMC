@@ -2212,7 +2212,7 @@ def main():
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--sandstone", action="store_true")
     mode.add_argument("--masonry", type=int, choices=(0, 270, 278))
-    mode.add_argument("--infested", choices=("creative","hand","pick"))
+    mode.add_argument("--infested", choices=("creative","hand","pick","alarm","remote","ten","eleven","quiet","stone","cobble","brick","mossy","plank"))
     mode.add_argument("--outfit-shift", action="store_true")
     mode.add_argument("--chat-actions", action="store_true")
     mode.add_argument("--self-respawn", choices=("creative", "survival", "early"))

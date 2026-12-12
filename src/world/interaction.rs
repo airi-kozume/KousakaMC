@@ -50,7 +50,7 @@ pub(super) struct Effects<'a> {
     pub(super) remove_entity: Option<(Coord, usize)>,
     pub(super) replace_entity: Option<(Coord, usize, Tags)>,
     pub(super) orbs: Vec<([f64; 3], i16)>,
-    new_mob: Option<(Coord, Tags)>,
+    pub(super) new_mob: Option<(Coord, Tags)>,
     pub(super) tile: Option<(BlockPos, Tags)>,
     pub(super) drops: Vec<(BlockPos, Item)>,
     pub(super) player: Option<(&'a str, Vec<u8>)>,

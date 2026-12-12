@@ -189,6 +189,7 @@ impl Game {
         world.difficulty = cfg.difficulty;
         world.generate_animals = cfg.spawn_animals;
         world.enderman_blocks = cfg.enderman_blocks;
+        world.silverfish_blocks = cfg.silverfish_blocks;
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {
             peers: Arc::clone(&peers),
@@ -682,6 +683,11 @@ impl Game {
     #[cfg(test)]
     pub(crate) fn seed_carry(&self, seed: u64) {
         self.world.lock().unwrap().carry_rng = crate::world::random::Draw(seed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_colony(&self, seed: u64) {
+        self.world.lock().unwrap().colony_rng = crate::world::random::Draw(seed);
     }
 
     #[cfg(test)]
