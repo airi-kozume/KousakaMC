@@ -40,3 +40,33 @@ def survey(port, a):
             assert positions[13] == (144, 100, 240)
             assert positions[31] == (176, 100, 240)
             assert positions[11][0] > 210 and positions[12][0] < 76
+
+
+def web(port, a):
+    def watch_web(peer):
+        peer.wait(lambda: len(peer.orbs) == 16)
+        markers = {v: eid for eid, (_, v) in peer.orbs.items()}
+        peer.pump(4.8)
+        positions = {v: peer.entity_positions[eid] for v, eid in markers.items()}
+        print("Tracking XP web", positions)
+        assert positions[1][1] > 265 and positions[2][1] == 132
+        assert positions[5][1] > 170 and positions[6][1] == 132
+        assert positions[11][0] < positions[15][0]
+        return markers
+
+    with closing(type(a)(port, "Watcher")) as b, ThreadPoolExecutor(2) as pool:
+        left, right = pool.map(watch_web, (a, b))
+        assert left == right
+        with closing(type(a)(port, "Chief")) as c:
+            c.wait(lambda: len(c.orbs) == 16)
+            assert left == {v: eid for eid, (_, v) in c.orbs.items()}
+            positions = {v: pos for pos, v in c.orbs.values()}
+            print("Late XP web", positions)
+            for v, (_, y, _) in positions.items():
+                target = {1: 276, 5: 178, 9: 157, 10: 147}.get(v)
+                if target is None:
+                    assert y == 132, (v, y)
+                else:
+                    assert abs(y - target) <= 5, (v, y)
+            assert positions[11] == (344, 132, 336)
+            assert positions[15] == (354, 132, 464)

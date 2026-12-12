@@ -61,3 +61,15 @@ The original 1.2.5 server ran 16 native boats and a second grid of 16 passenger,
 In separate native saves the webbed boats reached X=10.7697 and carts reached X=10.77. Both move freely on the first tick. The next grounded step is quartered horizontally and divided by twenty vertically, with momentum cleared. A suspended cart saved at Y=8.2541 reached Y=8.0202 after approximately 97 more ticks across reload. The initial free step recurs on load.
 
 On both servers, breaking the web at (2,5,6) released its vehicle. Both players saw the descent. A fresh Java viewer saw the adjacent lane still suspended at packed Y=193. The Rust pair also restart the server and rejoin before breaking the web. These are automated wire observations of empty vehicles. Riding and rail transitions need separate comparisons.
+
+## Experience orbs
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_ORB_WEB="$OUT/orbs" cargo test --locked orb_webs
+python3 tests/reference_gameplay.py "$JAR" --orb-web "$OUT/orbs"
+```
+
+Two observers stand outside the eight-block attraction radius of 16 native orbs. The third viewer joins after 4.8 seconds. On Java the two orbs overlapping a web by 0.0015 blocks hung at packed Y=277 and 179. Their paired 0.0005-block controls had reached the grass at Y=132. Two centered falls into floor webs gave Y=158 and 148. The horizontal launch at Y=4.126 and speed 0.24 reached packed X=344 inside the web and X=354 on grass.
+
+Existing Java viewers reported X=361 and X=363 for that grass slide through relative movement packets. The exact horizontal checks use fresh spawn coordinates. Kousaka checks settled endpoints for both existing players, a late viewer and both returning players after restart. The comparison does not establish identical movement packet cadence, attraction inside a web or genuine-client rendering.

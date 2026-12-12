@@ -289,9 +289,7 @@ impl World {
                         next.motion[axis] = 0.;
                     }
                 }
-                if !next.is_orb() {
-                    next.webbed = self.item_contact(next.pos, 30);
-                }
+                next.webbed = self.item_contact(next.pos, 30);
                 if self.item_contact(next.pos, 81) {
                     next.health -= 1;
                 }

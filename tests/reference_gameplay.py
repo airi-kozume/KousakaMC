@@ -2349,6 +2349,7 @@ def main():
     mode.add_argument("--vehicle-portal",type=Path)
     mode.add_argument("--vehicle-web",type=Path)
     mode.add_argument("--orb-course", type=Path)
+    mode.add_argument("--orb-web", type=Path)
     args.add_argument("--export-orbs", type=Path)
     mode.add_argument("--overlap-stacks", type=Path)
     mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow","shove","shove-edge","waterfalls","shove-corner","hazards"))
@@ -2731,8 +2732,8 @@ def main():
             shutil.copytree(options.vehicle_exit or options.vehicle_portal, world/"world")
             entry=(4,8,2) if options.vehicle_exit else (2,4,4)
             stage_visitors(world/"world",entry,offsets=(.5,2.5))
-        if options.orb_course:
-            shutil.copytree(options.orb_course,world/"world")
+        if options.orb_course or options.orb_web:
+            shutil.copytree(options.orb_course or options.orb_web,world/"world")
             stage_visitors(world/"world",(2,4,-9),offsets=(.5,3.5,5.5),names=("QA","Watcher","Chief"))
         if options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards:
             shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards,world/"world")
@@ -2938,6 +2939,9 @@ def main():
                     elif options.vehicle_exit:
                         from reference_vehicle_exits import survey
                         survey(port,player)
+                    elif options.orb_web:
+                        from reference_orbs import web
+                        web(port,player)
                     elif options.orb_course:
                         from reference_orbs import survey
                         survey(port,player)

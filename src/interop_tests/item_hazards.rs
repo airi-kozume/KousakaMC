@@ -512,3 +512,101 @@ fn orb_lava_damage_timing_and_native_fire_match_the_original_course() -> Result<
     }
     Ok(())
 }
+
+fn orb_web_course(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = Vec::new();
+    let mut orbs = Vec::new();
+    for z in [2, 6, 10, 14] {
+        for x in [2, 6, 10, 14] {
+            let value = orbs.len() as i16 + 1;
+            if x < 14 && z != 14 {
+                let layers = match z {
+                    2 => 5..=8,
+                    6 => 5..=5,
+                    _ => 4..=4,
+                };
+
+                for h in layers {
+                    terrain.push((p(x, h, z), 30, 0));
+                }
+            }
+            let cx = match (z, x) {
+                (2 | 6, 2) => 2. - 0.125 + 0.0015,
+                (2 | 6, 6) => 6. - 0.125 + 0.0005,
+                _ => f64::from(x) + 0.5,
+            };
+            let (height, speed) = match x {
+                2 => (16., 0.),
+                6 => (8.5, 0.),
+                _ => (4.126, 0.24),
+            };
+            orbs.push(encounters::native_mob(
+                "XPOrb",
+                [cx, height, f64::from(z) + 0.5],
+                &[
+                    (
+                        "Motion",
+                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ("Value", Value::Short(value)),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(16)),
+                    ("Fire", Value::Short(-1)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("builder", 2.5), ("watcher", 5.5), ("chief", 7.5)] {
+        supplies(&w, name, [x, 4., -8.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, orbs)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_ORB_WEB") {
+        export_region_fixture(dir, Path::new(&out))?;
+    }
+    Ok(())
+}
+
+async fn check_webbed_orbs(peer: &mut Peer) -> Result<()> {
+    let ids = orb_markers(peer, 16).await?;
+    let pos = |v| peer.movement[&ids[&v]];
+    for (v, y) in [(1, 276), (5, 178), (9, 157), (10, 147)] {
+        assert!((pos(v)[1] - y).abs() <= 7, "orb {v} at {:?}", pos(v));
+    }
+    for v in [2, 3, 4, 6, 7, 8, 11, 12, 13, 14, 15, 16] {
+        assert_eq!(pos(v)[1], 132, "orb {v}");
+    }
+    assert_eq!(pos(11), [344, 132, 336]);
+    assert_eq!(pos(15), [354, 132, 464]);
+    Ok(())
+}
+
+#[tokio::test]
+async fn orb_webs_slow_falls_and_sideways_motion_across_restart() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        orb_web_course(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let ids = orb_markers(&mut a, 16).await?;
+        assert_eq!(ids, orb_markers(&mut b, 16).await?);
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(ids[&13], |v| v[1] == 132).await?;
+            check_webbed_orbs(peer).await?;
+        }
+        let mut c = Peer::join(game.addr, "Chief").await?;
+        check_webbed_orbs(&mut c).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Builder", "Watcher"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            check_webbed_orbs(&mut peer).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
