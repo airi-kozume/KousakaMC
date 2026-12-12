@@ -2153,7 +2153,7 @@ async fn play_loop(
                     && window.is_none()
                     && inventory.slots[selected]
                         .as_ref()
-                        .is_some_and(|s| s.id == 373 && s.damage & 0x4000 != 0)
+                        .is_some_and(|s| s.throw_kind().is_some())
                 {
                     let state = game.clone();
                     let mut inv = inventory.clone();
@@ -2161,7 +2161,7 @@ async fn play_loop(
                     let aim = *pose;
                     *inventory = tokio::task::spawn_blocking(move || {
                         let mut w = state.world.lock().unwrap();
-                        let events = w.throw_potion(id, &key, aim, &mut inv, selected)?;
+                        let events = w.throw_item(id, &key, aim, &mut inv, selected)?;
                         state.mob_events(&mut w, events);
                         Ok::<_, anyhow::Error>(inv)
                     })

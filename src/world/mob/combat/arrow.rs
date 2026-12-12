@@ -36,6 +36,7 @@ impl Projectile {
     pub(super) fn persistent(&self) -> bool {
         self.arrow.is_some()
             || self.splash.is_some()
+            || self.hand_thrower.is_some()
             || (self.owner == 0 && matches!(self.kind, 61 | 64 | 75))
     }
     fn write_record(&self, tag: &mut Tags) {
@@ -156,6 +157,7 @@ impl Projectile {
             acceleration: [0.; 3],
             viewers: HashSet::new(),
             splash: None,
+            hand_thrower: None,
             skeleton_arrow: false,
             arrow: Some(Arrow {
                 shooter: match t.get("KousakaShooter") {
@@ -341,6 +343,7 @@ impl World {
             acceleration: [0.; 3],
             viewers: HashSet::new(),
             splash: None,
+            hand_thrower: None,
             skeleton_arrow: false,
             arrow: Some(Arrow {
                 shooter: name.to_owned(),

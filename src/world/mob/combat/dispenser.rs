@@ -55,6 +55,7 @@ impl World {
             },
             age: 0,
             lodged: None,
+            hand_thrower: None,
             skeleton_arrow: false,
             arrow: (kind == 60).then(|| Arrow {
                 shooter: String::new(),

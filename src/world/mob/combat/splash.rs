@@ -1,7 +1,7 @@
-//! Thrown bottles and the observable radius of a protocol-29 splash.
+//! Hand throws and the observable radius of a protocol-29 splash.
 use super::{MobEvents, Projectile, column, distance};
 use crate::{
-    inventory::PlayerState,
+    inventory::{Item, PlayerState},
     play::{Dose, Effect, Pose, SplashHit},
     world::{Tags, World, eye::read_vector},
 };
@@ -19,6 +19,7 @@ impl Projectile {
             velocity: read_vector(t, "Motion")?.map(|v| v.clamp(-3.9, 3.9)),
             age: 0,
             lodged: None,
+            hand_thrower: None,
             skeleton_arrow: false,
             arrow: None,
             splash: Some(0),
@@ -49,8 +50,18 @@ impl Projectile {
         // Original ThrownPotion saves omit the potion value and the thrower's identity.
     }
 }
+impl Item {
+    pub(crate) fn throw_kind(&self) -> Option<u8> {
+        match self.id {
+            332 => Some(61),
+            373 if self.damage & 0x4000 != 0 => Some(73),
+            _ => None,
+        }
+    }
+}
+
 impl World {
-    pub(crate) fn throw_potion(
+    pub(crate) fn throw_item(
         &mut self,
         actor: i32,
         name: &str,
@@ -59,16 +70,16 @@ impl World {
         slot: usize,
     ) -> Result<MobEvents> {
         let mut events = MobEvents::default();
-        let Some(item) = inv.slots[slot]
+        let Some((kind, damage)) = inv.slots[slot]
             .as_ref()
-            .filter(|s| s.id == 373 && s.damage & 0x4000 != 0)
+            .and_then(|s| Some((s.throw_kind()?, s.damage)))
         else {
             return Ok(events);
         };
         if self.projectiles.len() >= 1024 {
             return Ok(events);
         }
-        let damage = item.damage;
+        let snowball = kind == 61;
         let mut next = inv.clone();
         if !self.creative {
             let held = next.slots[slot].as_mut().unwrap();
@@ -83,28 +94,35 @@ impl World {
             pose.pos[1] + 1.52,
             pose.pos[2] - yaw.sin() * 0.16,
         ];
+        let (speed, lift) = if snowball {
+            (1.5, 0.)
+        } else {
+            (0.5, 20f64.to_radians())
+        };
         let aim = [
             -yaw.sin() * pitch.cos(),
-            -(pitch - 20f64.to_radians()).sin(),
+            -(pitch - lift).sin(),
             yaw.cos() * pitch.cos(),
         ];
         let len = distance(aim, [0.; 3]).max(0.001);
         let jitter = crate::world::random::seed()?.to_le_bytes();
         let velocity = std::array::from_fn(|i| {
-            0.5 * (aim[i] / len
-                + (f64::from(jitter[2 * i]) + f64::from(jitter[2 * i + 1]) - 255.) * 0.000075)
+            speed
+                * (aim[i] / len
+                    + (f64::from(jitter[2 * i]) + f64::from(jitter[2 * i + 1]) - 255.) * 0.000075)
         });
         let mut shot = Projectile {
             id: self.entity_id(),
-            kind: 73,
+            kind,
             owner: actor,
             pos,
             velocity,
             age: 0,
             lodged: None,
+            hand_thrower: snowball.then(|| name.to_owned()),
             skeleton_arrow: false,
             arrow: None,
-            splash: Some(damage),
+            splash: (!snowball).then_some(damage),
             acceleration: [0.; 3],
             viewers: HashSet::new(),
         };

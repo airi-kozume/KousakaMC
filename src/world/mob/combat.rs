@@ -41,6 +41,7 @@ pub(crate) struct Projectile {
     lodged: Option<BlockPos>,
     arrow: Option<arrow::Arrow>,
     skeleton_arrow: bool,
+    hand_thrower: Option<String>,
     splash: Option<i16>,
     acceleration: [f64; 3],
     viewers: HashSet<i32>,
@@ -85,7 +86,7 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        // A snowball keeps its shooter for collision checks only.
+        // Snowball shooter identity stays server-side.
         let data = if self.kind == 61 {
             0
         } else {
@@ -254,6 +255,7 @@ impl World {
             },
             lodged: None,
             arrow: None,
+            hand_thrower: None,
             skeleton_arrow: mob.kind == 51 && kind == 60,
             splash: None,
             viewers: HashSet::new(),
@@ -384,7 +386,10 @@ impl World {
                                     .as_ref()
                                     .is_some_and(|a| a.shooter.eq_ignore_ascii_case(&p.name))))
                             && {
-                                let pad = if shot.splash.is_some() || shot.kind == 63 {
+                                let pad = if shot.splash.is_some()
+                                    || shot.kind == 63
+                                    || shot.hand_thrower.is_some()
+                                {
                                     0.3
                                 } else {
                                     0.1
@@ -485,13 +490,14 @@ impl World {
                             .as_ref()
                             .map(|a| a.shooter.as_str())
                             .filter(|s| !s.is_empty())
+                            .or(shot.hand_thrower.as_deref())
                             .or_else(|| reflector.map(|p| p.name.as_str()));
                         let snowball = shot.kind == 61 && shot.owner != 0 && m.kind != 63;
                         let origin = crate::play::Pose {
                             pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
                             look: [0.; 2],
                         };
-                        let attacker = if snowball {
+                        let attacker = if snowball && shooter.is_none() {
                             Some(super::MobAttacker::Entity(shot.owner, origin))
                         } else {
                             shooter.map(|name| super::MobAttacker::Player(origin, name))

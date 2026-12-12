@@ -169,6 +169,7 @@ mod storm_damage;
 mod strikes;
 mod survival;
 mod thaw;
+mod throws;
 mod tnt;
 mod torches;
 mod trains;
