@@ -370,7 +370,8 @@ impl World {
                             .insert(active[i].id, VehicleExit::HullImpact(seat));
                     }
                 } else {
-                    active[i].move_tick(self, players)?;
+                    let others = nearby.carts(&active, i);
+                    active[i].move_tick(self, players, &others)?;
                 }
                 let c = &mut active[i];
                 if let VehicleBody::Furnace(ref mut engine) = c.body {

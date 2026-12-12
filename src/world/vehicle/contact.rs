@@ -34,6 +34,15 @@ impl Neighborhood {
             .collect()
     }
 
+    pub fn carts(&self, vehicles: &[Vehicle], i: usize) -> Vec<[f64; 3]> {
+        self.within(vehicles[i].pos, 1.4)
+            .filter_map(|j| {
+                let v = &vehicles[j];
+                (j != i && v.damage <= 40 && !v.body.is_boat()).then_some(v.pos)
+            })
+            .collect()
+    }
+
     pub fn resolve(&mut self, world: &World, vehicles: &mut [Vehicle], i: usize, old: Coord) {
         if vehicles.len() <= 1 {
             return;
@@ -98,4 +107,20 @@ fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
         a.motion[axis] = next_a.clamp(-1e150, 1e150);
         b.motion[axis] = next_b.clamp(-1e150, 1e150);
     }
+}
+
+// On straight tracks, touching faces stop movement before the usual
+// separation impulse. Carts that already overlap can still move apart.
+pub(super) fn clip_carts(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) -> f64 {
+    let width = f64::from(0.98f32);
+    for other in others {
+        if (pos[2 - axis] - other[2 - axis]).abs() >= width || (pos[1] - other[1]).abs() >= 0.7 {
+            continue;
+        }
+        let gap = (other[axis] - pos[axis]) * travel.signum() - width;
+        if gap >= -1e-9 && gap < travel.abs() {
+            travel = gap.max(0.).copysign(travel);
+        }
+    }
+    travel
 }

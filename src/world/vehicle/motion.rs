@@ -107,7 +107,12 @@ impl Vehicle {
         }
         (webbed, hazard)
     }
-    pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
+    pub(super) fn move_tick(
+        &mut self,
+        world: &mut World,
+        players: &[MobPlayer],
+        others: &[[f64; 3]],
+    ) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {
             self.motion[1] = (self.motion[1] - 0.04).max(-3.9);
             // Wet and dry lanes gave the same stopping distance. Grounded
@@ -166,6 +171,20 @@ impl Vehicle {
             speed = 0.;
         }
         let start = track.point(t);
+        if !others.is_empty() && (dx == 0. || dz == 0.) {
+            // On a grade the collision pass uses the upper support height,
+            // then the visible cart center follows the rail.
+            let mut center = start;
+            center[1] = f64::from(track.cell.y) + track.span[1].abs() + 0.35;
+            let axis = if dx == 0. { 2 } else { 0 };
+            let direction = dx + dz;
+            let step =
+                super::contact::clip_carts(center, others, axis, distance * direction) * direction;
+            if step != distance {
+                distance = step;
+                speed = 0.;
+            }
+        }
         let mut next = track.point(t + distance / length);
         // A different segment can begin in the neighboring cell in this step.
         let destination = Track::at(world, next);

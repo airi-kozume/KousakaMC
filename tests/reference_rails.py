@@ -4,6 +4,10 @@ from itertools import combinations
 
 
 def run(port, builder, trial, origin):
+    if trial == "meet":
+        from reference_cart_meeting import compare
+
+        return compare(port, builder)
     if trial == "hazards":
         from collections import Counter
         from concurrent.futures import ThreadPoolExecutor

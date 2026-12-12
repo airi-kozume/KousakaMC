@@ -389,3 +389,164 @@ async fn two_porters_unload_a_saved_engine_driven_freight_train_at_its_stop() ->
     })
     .await?
 }
+
+fn meet_on_grade(dir: &Path, grade: i32) -> Result<()> {
+    let mut world = World::open(dir)?;
+    let mut rails = vec![];
+    let mut fleet = vec![];
+    let pairs = [
+        (0.22, 0.22),
+        (0.30, 0.30),
+        (0.40, 0.40),
+        (0.38, 0.15),
+        (0.15, 0.38),
+        (0.40, 0.25),
+        (0.32, 0.12),
+        (0.28, 0.35),
+    ];
+    for (row, (left, right)) in pairs.into_iter().enumerate() {
+        let z = row as i32 * 2;
+        for i in 1..=14 {
+            let x = if grade < 0 { 15 - i } else { i };
+            let high = grade != 0 && i > 7;
+            if high {
+                rails.push((p(x, 4, z), 1, 0));
+            }
+            let direction = if grade != 0 && i == 7 {
+                if grade < 0 { 3 } else { 2 }
+            } else {
+                1
+            };
+            let rail = if (3..=12).contains(&i) { 66 } else { 27 };
+            rails.push((p(x, if high { 5 } else { 4 }, z), rail, direction));
+        }
+        let (a, b) = match row {
+            5 => (1, 1),
+            6 => (2, 0),
+            7 => (0, 2),
+            _ => (0, 0),
+        };
+        for (mut x, y, mut speed, kind) in [
+            (4.5, 4.5, left, a),
+            (10.5, if grade == 0 { 4.5 } else { 5.5 }, -right, b),
+        ] {
+            if grade < 0 {
+                x = 16. - x;
+                speed = -speed;
+            }
+            fleet.push(encounters::native_mob(
+                "Minecart",
+                [x, y, f64::from(z) + 0.5],
+                &[
+                    ("Type", Value::Int(kind)),
+                    (
+                        "Motion",
+                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ("Items", Value::List(vec![])),
+                    ("Fuel", Value::Short(0)),
+                    ("PushX", Value::Double(0.)),
+                    ("PushZ", Value::Double(0.)),
+                ],
+            ));
+        }
+    }
+    world.fixture_blocks(&rails)?;
+    for (name, x) in [("driver", 2.5), ("guard", 5.5), ("chief", 7.5)] {
+        supplies(&world, name, [x, 4., -8.5], &[])?;
+    }
+    drop(world);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_CART_MEET") {
+        export_region_fixture(dir, &Path::new(&out).join(grade.to_string()))?;
+    }
+    Ok(())
+}
+
+async fn meeting_ids(peer: &mut Peer, grade: i32) -> Result<Vec<i32>> {
+    while peer.objects.len() < 16 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut ids = peer
+        .objects
+        .iter()
+        .map(|o| (o.pos[2], if grade < 0 { -o.pos[0] } else { o.pos[0] }, o.id))
+        .collect::<Vec<_>>();
+    ids.sort_unstable();
+    Ok(ids.into_iter().map(|(_, _, id)| id).collect())
+}
+
+async fn check_meeting(peer: &mut Peer, grade: i32, ids: &[i32]) -> Result<()> {
+    peer.fence().await?;
+    // The same launch on level track and with the two grades mirrored.
+    // Some cars are still coasting at roughly 90 ticks.
+    let targets = if grade == 0 {
+        [
+            179, 298, 277, 402, 178, 300, 149, 273, 93, 168, 241, 365, 219, 293, 146, 254,
+        ]
+    } else {
+        [
+            94, 166, 94, 169, 81, 119, 131, 363, 93, 138, 147, 364, 219, 247, 146, 266,
+        ]
+    };
+    let xs = ids
+        .iter()
+        .map(|id| {
+            let x = peer.movement[id][0];
+            if grade < 0 { 511 - x } else { x }
+        })
+        .collect::<Vec<_>>();
+    for (i, &id) in ids.iter().enumerate() {
+        let [_, y, z] = peer.movement[&id];
+        assert_eq!(z, 16 + 64 * (i / 2) as i32);
+        assert!(!peer.removed.contains(&id));
+        let tolerance = if i == 15 {
+            0
+        } else if grade != 0 && i == 6 {
+            22
+        } else {
+            11
+        };
+        assert!(
+            (xs[i] - targets[i]).abs() <= tolerance,
+            "grade {grade}, cart {i}, observed {xs:?}"
+        );
+        if grade == 0 || ![7, 11, 13, 15].contains(&i) {
+            assert_eq!(y, 144);
+        } else if i != 13 {
+            assert_eq!(y, 176);
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn paired_carts_clip_on_level_track_and_both_ends_of_a_grade() -> Result<()> {
+    timeout(Duration::from_secs(42), async {
+        for grade in [0, 1, -1] {
+            let dir = tempfile::tempdir()?;
+            meet_on_grade(dir.path(), grade)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Guard").await?;
+            let ids = meeting_ids(&mut a, grade).await?;
+            assert_eq!(ids, meeting_ids(&mut b, grade).await?);
+            tokio::time::sleep(Duration::from_millis(4500)).await;
+            let mut late = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(ids, meeting_ids(&mut late, grade).await?);
+            for peer in [&mut a, &mut b, &mut late] {
+                check_meeting(peer, grade, &ids).await?;
+            }
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut returning = Peer::join(game.addr, "Driver").await?;
+            let ids = meeting_ids(&mut returning, grade).await?;
+            check_meeting(&mut returning, grade, &ids).await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

@@ -19,3 +19,26 @@ done
 ```
 
 Add `--export-rails "$OUT/$course"` with a fresh output path to inspect the cart's native Pos in chunk (1, 0).
+
+## Approaching pairs
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_CART_MEET="$OUT" cargo test --locked paired_carts_clip
+for grade in 0 1 -1
+do
+    python3 tests/reference_gameplay.py "$JAR" --rails meet --rail-world "$OUT/$grade"
+done
+```
+
+Eight pairs of carts start six blocks apart, facing each other. The first five lanes contain empty passenger carts. Two storage carts follow, then two trials with a passenger cart and an unlit furnace cart. Their starting speeds range from 0.12 to 0.4. The 16 carts run together on level track, then on single east-rising and west-rising grades in separate disposable worlds.
+
+Two Java players tracked the approach. A fresh observer joined at about 4.2 seconds. The table shows example packed X values from the fresh view. Some carts were coasting, so tests allow time-dependent drift and compare the last engine's fixed position exactly.
+
+| Initial speeds by magnitude | Level | Rising east | Mirrored, rising west |
+| --- | --- | --- | --- |
+| 0.30 and 0.30 | 277, 402 | 94, 169 | 417, 342 |
+| 0.40 and 0.40 | 178, 300 | 81, 119 | 430, 392 |
+| 0.28 and 0.35, engine at high end | 146, 254 | 146, 266 | 365, 245 |
+
+The high engine in the final east-rising trial stopped at X=8.327833 in the original save, a cart width from the ascending cart at contact. Using the upper support height during movement on a grade reproduced the paired X and Y observations. The visible center continues to follow the slope. Vehicle faces can stop travel before the existing separation impulse is applied. Kousaka also checks both observers, a late viewer and a returning player after shutdown. These launches do not cover approaching pairs on curves or unrailed carts.
