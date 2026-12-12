@@ -15,6 +15,10 @@ def run(port, player):
     with closing(type(player)(port, "Watcher")) as witness:
         witness.wait(lambda: witness.position is not None)
         witness.pump(0.6)
+        if 34 in (witness.block((2, 4, 2))[0], witness.block((2, 6, 2))[0]):
+            from reference_piston_surfaces import run as heads
+            heads(player, witness)
+            return
         if witness.block((2, 4, 2))[0] == 92:
             cake(player, witness)
             return

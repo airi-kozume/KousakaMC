@@ -220,4 +220,13 @@ def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
             guest.wait(lambda:all(guest.block(p) is not None for p in watched))
             print("New player's snapshot",[guest.block(p) for p in watched],flush=True)
         finally:guest.close()
+        if trial=="push":
+            before=len(actor.corrections)
+            actor.move(x+.5,y,z+.5)
+            actor.pump(.35)
+            print("Correction on entering retracted base", actor.corrections[before:],flush=True)
+            assert len(actor.corrections)==before+1
+            actor.move(x-.5,y,z+.5)
+            actor.pump(.35)
+            assert len(actor.corrections)==before+1
     finally:other.close()

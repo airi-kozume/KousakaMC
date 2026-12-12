@@ -1,6 +1,7 @@
 //! Independent builders measure piston travel and revisit native moving blocks.
 use super::*;
 use redstone::{craft, face, place};
+mod surfaces;
 
 #[tokio::test]
 async fn builders_craft_both_pistons_and_run_a_wool_press_across_a_chunk_seam() -> Result<()> {
@@ -9,7 +10,7 @@ async fn builders_craft_both_pistons_and_run_a_wool_press_across_a_chunk_seam() 
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Mechanic").await?;
         let mut b = Peer::join(game.addr, "Surveyor").await?;
-        a.travel([15.5, 4., 8.5], false).await?;
+        a.travel([14.5, 4., 8.5], false).await?;
         b.travel([14.5, 4., 9.5], false).await?;
         place(&mut a, 58, [15, 3, 6], 1).await?;
         b.expect_change([15, 4, 6], 58, 0).await?;
@@ -31,7 +32,7 @@ async fn builders_craft_both_pistons_and_run_a_wool_press_across_a_chunk_seam() 
                 craft(&mut a, &[(341, &[1]), (33, &[4])], 29).await?;
             }
             // Stand off the axis; heading west points the mechanism to the east.
-            a.travel([15.5, 4., f64::from(z) - 2.5], false).await?;
+            a.travel([14.5, 4., f64::from(z) - 2.5], false).await?;
             face(&mut a, 90.).await?;
             a.use_face(15, 3, z, 1).await?;
             a.select(35, 11).await?;
@@ -76,7 +77,7 @@ async fn builders_craft_both_pistons_and_run_a_wool_press_across_a_chunk_seam() 
                     p.expect_change([16, 4, z], 0, 0).await?;
                 }
             }
-            a.travel([15.5, 4., 8.5], false).await?;
+            a.travel([14.5, 4., 8.5], false).await?;
         }
         game.stop().await?;
         let game = Running::start(dir.path()).await?;

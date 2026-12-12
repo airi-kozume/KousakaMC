@@ -64,6 +64,41 @@ fn static_boxes(
     let Some((low, high)) = bounds(p, id, meta) else {
         return false;
     };
+    if matches!(id, 29 | 33 | 34) && (meta & 7) < 6 {
+        let face = meta & 7;
+        let axis = [1, 1, 2, 2, 0, 0][usize::from(face)];
+        let mut block = (low, high);
+        if id != 34 {
+            if meta & 8 != 0 {
+                // The extended base leaves its front quarter clear.
+                if face & 1 == 0 {
+                    block.0[axis] += 0.25;
+                } else {
+                    block.1[axis] -= 0.25;
+                }
+            }
+            return intersects(block.0, block.1);
+        }
+        // The head plate occupies a quarter of the adjacent cell.
+        if face & 1 == 0 {
+            block.1[axis] -= 0.75;
+        } else {
+            block.0[axis] += 0.75;
+        }
+        if intersects(block.0, block.1) {
+            return true;
+        }
+        // Measured shaft bounds in eighths. On 1.2.5 the west-facing
+        // shaft is taller and extends towards positive Z.
+        let (start, end) = match face {
+            0 | 1 => ([3, 0, 3], [5, 8, 5]),
+            2 | 3 => ([2, 3, 0], [6, 5, 8]),
+            4 => ([3, 2, 2], [5, 6, 8]),
+            _ => ([0, 3, 2], [8, 5, 6]),
+        };
+        let corner = |v: [i32; 3]| std::array::from_fn(|i| low[i] + f64::from(v[i]) / 8.);
+        return intersects(corner(start), corner(end));
+    }
     if matches!(id, 85 | 113) {
         // Original corner, T and cross measurements give one rectangle.
         // Only unconnected faces are inset to the edge of the central post.
@@ -267,7 +302,7 @@ impl World {
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
         matches!(
             id,
-            26 | 43 | 44
+            26 | 29 | 33 | 34 | 43 | 44
                 | 53
                 | 54
                 | 60
