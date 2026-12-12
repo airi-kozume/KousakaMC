@@ -1,5 +1,17 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, meadows, furnaces and boat movement are live
+
+Build `32d66aa` adds seeded cane and cactus (`2e778fc`), cave mushrooms (`90482fe`), mushroom plots and stew (`34be2a3`), meadow growth (`16ae29b`), grass and mycelium spread (`002b07f`), dye mixes and white wool coloring (`4c31541`). New wild plants appear in new terrain. Existing columns remain in place. The generator samples sites independently and does not reproduce original seed layouts. Brown mushrooms can differ by one level of block light.
+
+Boat corrections include five buoyancy bands, small turn suppression and lily impact height (`6e93e19`, `58d743b`). The furnace accepts period fuels and four additional ore recipes (`2cd5b52`, `221cf3f`). In 1.2.5 a furnace consumes a lava bucket including its container. Fire spread remains disabled on these worlds.
+
+Linux and Windows each passed 382 tests with four optional native-save fixtures skipped. On the first Windows run one two-hit combat case recorded 12 health instead of 13. Five repeats and a full rerun passed on the same executable. The follow-up test in `069990e` removes a chat round trip between strikes to keep both hits within the immunity window. All eight extended multiplayer scenarios passed using seeds 121161, 825954836, 160880227 and 3257813094.
+
+All profiles were empty. The stopped saves matched the [backup](/home/peridot/kousaka-backups/shore-20261212-010622-l55bhnw0). All three running binaries matched the [tested release](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/shore-release). Both Windows endpoints **127.0.0.1:25567** and **192.168.68.71:25567** reached the Overworld and rejected an unverified session through Ely.by. A separate physical LAN client remains untested.
+
+For a genuine-client check, use bone meal on grass, shear tall grass, dye white wool and reconnect. Look for cane along new sandy shores or mushrooms on underground stone. Try a slow boat turn and watch the hull settle after you stop. Water currents, manual lily placement and the newer recipes are in the following candidate.
+
 ## December 12, difficulty, boats and desert farming are live
 
 All three servers are running `bfd1def`. This includes boat collisions (`ac5d9a0`), selectable difficulty and starvation (`6d85645`, `bedf2c7`), skeleton arrow damage (`23cd5ba`), opt-in lava ignition (`41257fa`) and sugar cane and cactus farming (`9d3faac`). Existing saves, Easy difficulty, Ely.by and the disabled spread and spawn restrictions remain in place.
