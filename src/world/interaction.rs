@@ -408,7 +408,7 @@ impl World {
                             [2, 5, 3, 4][((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                         changes.push(Change::new(target, id, facing));
                     } else if matches!(id, 63 | 68) {
-                        if side != 0 && supports_door(clicked) && self.block(target).0 == 0 {
+                        if side != 0 && super::sign::support(clicked) && self.block(target).0 == 0 {
                             let (id, meta) = if side == 1 {
                                 (63, ((yaw.rem_euclid(360.) / 22.5 + 8.5).floor() as u8) % 16)
                             } else {
@@ -536,7 +536,7 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 31 | 37..=40 | 50 | 55 | 65 | 66 | 69 | 70 | 72 | 75
+                    27 | 28 | 31 | 37..=40 | 50 | 55 | 63 | 65 | 66 | 68 | 69 | 70 | 72 | 75
                         ..=77 | 93 | 94 | 96 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
@@ -699,8 +699,10 @@ impl World {
     }
 
     pub(super) fn update_attachments(&self, changes: &mut Vec<Change>) {
-        for i in 0..changes.len() {
-            let c = changes[i];
+        let initial = changes.len();
+        let mut cursor = 0;
+        while let Some(&c) = changes.get(cursor) {
+            cursor += 1;
             if c.id != 0 {
                 continue;
             }
@@ -709,7 +711,13 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
+                // Signs can support signs. Follow the chain without recursion,
+                // retaining single-pass handling for the other attachments.
+                if id == 63 && face == 1 || id == 68 && face >= 2 && meta == face {
+                    changes.push(Change::new(q, 0, 0));
+                } else if cursor > initial {
+                    continue;
+                } else if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
                     || id == 65 && meta == face
                     || id == 96 && (meta & 3) + 2 == face
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)

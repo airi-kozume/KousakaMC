@@ -3,6 +3,32 @@ use crate::protocol::put_string;
 use anyhow::Result;
 use fastnbt::Value;
 
+// Glass, posts, plates and even existing signs can support a new sign.
+// Torches, track, snow layers and plants failed the same placement trials.
+pub(super) fn support(id: u16) -> bool {
+    super::interaction::supports_door(id)
+        || matches!(
+            id,
+            18 | 20
+                | 30
+                | 44
+                | 53
+                | 63
+                | 67
+                | 68
+                | 70
+                | 72
+                | 79
+                | 85
+                | 101
+                | 102
+                | 108
+                | 109
+                | 113
+                | 114
+        )
+}
+
 fn sign_tags(p: BlockPos) -> Tags {
     let mut tags = Tags::from([
         ("id".into(), Value::String("Sign".into())),

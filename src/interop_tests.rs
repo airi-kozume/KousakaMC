@@ -156,6 +156,7 @@ mod records;
 mod redstone;
 mod repairs;
 mod shearing;
+mod signs;
 mod slabs;
 mod soil;
 mod splash;

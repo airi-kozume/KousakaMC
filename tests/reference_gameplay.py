@@ -43,6 +43,7 @@ class ReferencePlayer:
         self.columns = {}
         self.high_ids = {}
         self.changes = {}
+        self.signs = {}
         self.watched_blocks = set()
         self.watch_fires = False
         self.block_events = []
@@ -365,6 +366,9 @@ class ReferencePlayer:
         elif packet == 106:
             w, seq, ok = self.unpack(">BhB")
             self.acks[w, seq] = ok
+        elif packet == 130:
+            pos = self.unpack(">ihi")
+            self.signs[pos] = tuple(self.text() for _ in range(4))
         elif packet == 201:
             self.text()
             self.read(3)
@@ -2149,6 +2153,9 @@ def main():
     args.add_argument("--mushroom-tool", choices=("hand","axe","silk"), default="axe")
     mode.add_argument("--bench", action="store_true")
     mode.add_argument("--cauldron", action="store_true")
+    mode.add_argument("--signs", choices=("write","remove","check"))
+    args.add_argument("--sign-world", type=Path)
+    args.add_argument("--export-signs", type=Path)
     mode.add_argument("--gates", action="store_true")
     mode.add_argument("--torch-support", choices=("materials", "priority", "upper", "switches"))
     mode.add_argument("--slabs", action="store_true")
@@ -2444,6 +2451,10 @@ def main():
         args.error("cow target trials require --dispenser-item 262 or 385")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
+    if options.export_signs and (not options.signs or options.export_signs.exists()):
+        args.error("--export-signs requires --signs and a new destination")
+    if options.signs in ("remove","check") and not options.sign_world:
+        args.error("Sign replay requires --sign-world")
     if options.export_vines and (not options.vine_world or options.export_vines.exists()):
         args.error("--export-vines requires --vine-world and a new destination")
     if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
@@ -2595,6 +2606,11 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
+        if options.signs:
+            if options.sign_world:
+                shutil.copytree(options.sign_world, world / "world")
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", (14, 4, 6), offsets=(.5, 2.5))
         if options.vine_world:
             shutil.copytree(options.vine_world, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
@@ -2925,6 +2941,9 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.signs:
+                        from reference_signs import trial
+                        trial(port, player, string, options.signs)
                     elif options.vine_world:
                         from reference_vines import imported
                         imported(port, player, bool(options.export_vines))
@@ -3086,6 +3105,8 @@ def main():
                 shutil.copytree(world / "world", options.export_shearing)
             if options.export_pets:
                 shutil.copytree(world / "world", options.export_pets)
+            if options.export_signs:
+                shutil.copytree(world / "world", options.export_signs)
             if options.export_vines:
                 shutil.copytree(world / "world", options.export_vines)
             if options.export_dispenser:
