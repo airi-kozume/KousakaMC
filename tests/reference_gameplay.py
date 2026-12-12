@@ -2475,6 +2475,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--lava-drain", type=Path)
     mode.add_argument("--spring-world", type=Path)
     mode.add_argument("--spring-survey", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--swamp-survey", type=int, nargs=2, metavar=("X","Z"))
@@ -2714,6 +2715,9 @@ def main():
             stage_visitors(world / "world", (10,4,8), offsets=(.5,1.5))
         if options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow:
             shutil.copytree(options.terrain_import or options.spawn_light or options.dungeon or options.ravine or options.stronghold or options.eyes or options.end or options.experience or options.sunlight_experience or options.recover_arrow, world / "world")
+        if options.lava_drain:
+            shutil.copytree(options.lava_drain, world / "world")
+            stage_visitors(world / "world", (6,5,8), offsets=(.5,2.5))
         if options.spring_world:
             shutil.copytree(options.spring_world, world / "world")
             assert options.spring_world.name in ("lava", "water")
@@ -3483,6 +3487,10 @@ def main():
                         from reference_fort import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             survey(player, watcher)
+                    elif options.lava_drain:
+                        from reference_drain import watch
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            watch(player, watcher)
                     elif options.spring_world:
                         from reference_springs import gather
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
@@ -3618,6 +3626,9 @@ def main():
                         proc.wait()
             if options.villager_watch:
                 reference_families.saved(world / "world")
+            if options.lava_drain:
+                from reference_drain import saved
+                saved(world / "world")
             if options.resident_census:
                 reference_residents.saved(world / "world")
             if options.weather and options.weather.startswith("pigman-"):

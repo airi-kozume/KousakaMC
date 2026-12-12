@@ -113,6 +113,9 @@ def gather(a, b, lava, string):
         if lava:
             peer.wait(lambda: peer.block((0, 15, 100)), seconds=20)
             print("Across seam", light(peer, 0, 15, 100), flush=True)
+    if lava:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda peer: peer.pump(20), (a, b)))
     if a.mode != 0:
         a.send(b"\x03" + string("/gamemode QA 0"))
         a.wait(lambda: a.mode == 0)

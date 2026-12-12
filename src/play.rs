@@ -636,10 +636,13 @@ impl Game {
         }
     }
     fn advance_plants(&self, world: &mut World, ticks: u32, day: i64, seed: u64) -> Result<()> {
-        for (key, packet) in world
-            .plant_ticks(ticks, day, seed, self.fire_spread)?
-            .changes
-        {
+        let updates = world.plant_ticks(ticks, day, seed, self.fire_spread)?;
+        self.publish_changes(world, updates);
+        Ok(())
+    }
+
+    fn publish_changes(&self, world: &World, updates: crate::world::Updates) {
+        for (key, packet) in updates.changes {
             let _ = self.events.send(Event {
                 exclude: None,
                 only: None,
@@ -647,23 +650,22 @@ impl Game {
                 data: packet.into(),
             });
         }
+    }
+    #[cfg(test)]
+    pub(crate) fn replay_lava(&self, cells: &[crate::world::BlockPos]) -> Result<()> {
+        let mut world = self.world.lock().unwrap();
+        let updates = world.replay_lava(cells)?;
+        self.publish_changes(&world, updates);
         Ok(())
     }
     #[cfg(test)]
     pub(crate) fn replay_winter(&self, ticks: i32, seed: u64) -> Result<()> {
         let players = self.living_players();
         let mut world = self.world.lock().unwrap();
-        for (key, packet) in world.winter_ticks(ticks, &players, seed)?.changes {
-            let _ = self.events.send(Event {
-                exclude: None,
-                only: None,
-                column: Some((key, world.revision)),
-                data: packet.into(),
-            });
-        }
+        let updates = world.winter_ticks(ticks, &players, seed)?;
+        self.publish_changes(&world, updates);
         Ok(())
     }
-
     #[cfg(test)]
     pub(crate) fn replay_lightning(&self, seed: u64) -> Result<()> {
         let players = self.living_players();
@@ -672,6 +674,11 @@ impl Game {
         let events = w.lightning_ticks(1, &players)?;
         self.mob_events(&mut w, events);
         Ok(())
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_lava(&self, seed: u64) {
+        self.world.lock().unwrap().lava_rng = crate::world::random::Draw(seed);
     }
 
     #[cfg(test)]

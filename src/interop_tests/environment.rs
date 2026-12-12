@@ -799,3 +799,79 @@ async fn daylight_slime_births_stop_below_forty_and_reopen_in_both_views() -> Re
     })
     .await?
 }
+
+#[tokio::test]
+async fn paired_miners_watch_disconnected_lava_recede() -> Result<()> {
+    timeout(Duration::from_secs(110), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut cells = vec![];
+            for x in 0..=14 {
+                for z in 0..=14 {
+                    let (id, m) = match (x % 2, z % 4) {
+                        (1, n @ 1..=3) if z <= 11 => (10, 2 * n as u8),
+                        (1, 1) if z == 13 => (10, 2),
+                        _ => (1, 0),
+                    };
+                    cells.push((p(x, 4, z), id, m));
+                }
+            }
+            w.fixture_blocks(&cells)?;
+            supplies(&w, "miner", [6.5, 5., 8.5], &[])?;
+            supplies(&w, "reader", [8.5, 5., 8.5], &[])?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_DRAIN") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let g = Running::settings(dir.path(), &[], Some(Mode::Survival), 2, false).await?;
+        g.state.upgrade().unwrap().seed_lava(12529);
+        let (mut a, mut b) =
+            tokio::try_join!(Peer::join(g.addr, "Miner"), Peer::join(g.addr, "Reader"))?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.at(1, 4, 1).meta, 2);
+            assert_eq!(peer.at(1, 4, 2).meta, 4);
+            assert_eq!(peer.at(1, 4, 3).meta, 6);
+        }
+        for peer in [&mut a, &mut b] {
+            for x in (1..14).step_by(2) {
+                peer.expect_change([x, 4, 13], 0, 0).await?;
+            }
+        }
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        tokio::try_join!(a.fence(), b.fence())?;
+        let heads = |peer: &Peer| {
+            (1..14)
+                .step_by(2)
+                .flat_map(|x| {
+                    [1, 5, 9].map(|z| {
+                        let cell = peer.at(x, 4, z);
+                        (cell.id, cell.meta)
+                    })
+                })
+                .collect::<Vec<_>>()
+        };
+        let states = heads(&a);
+        assert_eq!(states, heads(&b));
+        assert!(
+            states.contains(&(0, 0)) && states.contains(&(10, 2)),
+            "{states:?}"
+        );
+        g.stop().await?;
+        let g = Running::settings(dir.path(), &[], Some(Mode::Survival), 2, false).await?;
+        let mut c = Peer::join(g.addr, "Reader").await?;
+        c.fence().await?;
+        assert_eq!(states, heads(&c));
+        for seed in 0..240 {
+            g.state
+                .upgrade()
+                .unwrap()
+                .replay_plant_ticks(seed + 12529)?;
+        }
+        c.fence().await?;
+        assert!(!heads(&c).contains(&(10, 2)));
+        g.stop().await
+    })
+    .await?
+}

@@ -265,6 +265,17 @@ pub(super) trait FlowSpace {
     }
 
     fn plan_flow(&self, p: BlockPos, base: u8, meta: u8, plan: &mut BTreeMap<BlockPos, (u8, u8)>) {
+        self.flow_step(p, base, meta, plan, false);
+    }
+
+    fn flow_step(
+        &self,
+        p: BlockPos,
+        base: u8,
+        meta: u8,
+        plan: &mut BTreeMap<BlockPos, (u8, u8)>,
+        hold: bool,
+    ) {
         // A lava fall may have solidified this water cell earlier in this same batch.
         if plan.get(&p) == Some(&(1, 0)) {
             return;
@@ -311,6 +322,12 @@ pub(super) trait FlowSpace {
             plan.insert(p, (0, 0));
             return;
         };
+        // Original disconnected lava lanes often keep a flowing head
+        // with no scheduled tick. Only a shallower horizontal stream can
+        // stall here. A cell without a contributor still disappears.
+        if hold && base == 10 && meta < m && m < 8 {
+            return;
+        }
         plan.insert(p, (if m == meta { base + 1 } else { base }, m));
         if let Some(q) = below {
             let (id, old) = self.block(q);
@@ -360,6 +377,36 @@ impl FlowSpace for World {
 }
 
 impl World {
+    pub(super) fn retry_lava(&self, p: BlockPos, meta: u8, changes: &mut Vec<Change>) {
+        if self.nether()
+            || self.columns[&p.column()].level.has_switch_tick(p, 10)
+            || sides(p).any(|q| !self.contains(q))
+        {
+            return;
+        }
+        let mut plan = BTreeMap::new();
+        self.plan_flow(p, 10, meta, &mut plan);
+        for (q, (id, m)) in plan {
+            if self.block(q) != (u16::from(id), m) && !changes.iter().any(|c| c.pos == q) {
+                changes.push(Change::new(q, id, m));
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replay_lava(&mut self, positions: &[BlockPos]) -> Result<Updates> {
+        let mut changes = Vec::new();
+        for &p in positions {
+            if let (10, m @ 1..=6) = self.block(p) {
+                self.retry_lava(p, m, &mut changes);
+            }
+        }
+        if changes.is_empty() {
+            return Ok(Updates::default());
+        }
+        self.commit_blocks(&changes, Effects::default())
+    }
+
     pub(crate) fn fluid_ticks(&mut self, elapsed: i32) -> Result<Updates> {
         let due = self.due_ticks(elapsed, |id| matches!(id, 8..=11));
         let mut plan = BTreeMap::new();
@@ -374,7 +421,11 @@ impl World {
             if let Some(base) = family(actual)
                 && Some(base) == family(id.into())
             {
-                self.plan_flow(p, base, m, &mut plan);
+                let hold = actual == 10
+                    && (1..7).contains(&m)
+                    && !self.nether()
+                    && self.lava_rng.next(4) != 0;
+                self.flow_step(p, base, m, &mut plan, hold);
             }
             if done.len() >= 512 {
                 break;

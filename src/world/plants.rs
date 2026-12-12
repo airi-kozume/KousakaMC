@@ -296,6 +296,7 @@ impl World {
         let mut rng = Draw(seed);
         let mut wall_rng = Draw(super::random::mix(seed ^ 0x57414c4c));
         let mut vine_rng = Draw(super::random::mix(seed ^ 0x56494e45));
+        let mut lava_rng = Draw(super::random::mix(seed ^ 0x4c415641));
         let mut soil_rng = Draw(super::random::mix(seed ^ 0x534f494c));
         let mut positions = BTreeSet::new();
         for (&(cx, cz), chunk) in &self.columns {
@@ -343,6 +344,9 @@ impl World {
                     } else {
                         self.grow_sapling(p, m & 3, &mut rng, &mut changes);
                     }
+                }
+                10 if (1..7).contains(&m) && lava_rng.next(4) == 0 => {
+                    self.retry_lava(p, m, &mut changes);
                 }
                 11 if fire_spread => self.lava_ignition(p, &mut rng, &mut changes),
                 18 if m & 12 == 8 => match self.supported_leaf(p) {

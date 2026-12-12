@@ -61,6 +61,16 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn replay_lava(&self, cells: &[crate::world::BlockPos]) -> Result<()> {
+        self.game.replay_lava(cells)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_lava(&self, seed: u64) {
+        self.game.seed_lava(seed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_pasture(&self, seed: u64) {
         self.game.seed_pasture(seed);
     }

@@ -3082,6 +3082,9 @@ async fn gather_spring(lava: bool) -> Result<()> {
         look.extend(pitch.to_be_bytes());
         look.push(1);
         a.socket.write_all(&look).await?;
+        if lava {
+            game.state.upgrade().unwrap().seed_lava(6);
+        }
         a.use_face(-1, 255, -1, 255).await?;
         for p in [&mut a, &mut b] {
             p.expect_change([x, y.into(), z], 0, 0).await?;
@@ -3101,6 +3104,26 @@ async fn gather_spring(lava: bool) -> Result<()> {
         assert_eq!(c.at(x, y, z).id, 0);
         assert_eq!(c.at(x, y, z + 1).id, 0);
         let tip = if lava { [-12, 13, 101] } else { [246, 16, 59] };
+        if lava {
+            // Target the saved stream for extra random updates, keeping
+            // scheduled ticks and the surrounding terrain on live time.
+            let mut cells = vec![];
+            for x in -15..=-1 {
+                for z in 92..=106 {
+                    for y in 10..=15 {
+                        cells.push(BlockPos { x, y, z });
+                    }
+                }
+            }
+            for _ in 0..60 {
+                if c.at(tip[0], tip[1] as u8, tip[2]).id == 0 {
+                    break;
+                }
+                game.state.upgrade().unwrap().replay_lava(&cells)?;
+                tokio::time::sleep(Duration::from_millis(500)).await;
+                c.fence().await?;
+            }
+        }
         if c.at(tip[0], tip[1] as u8, tip[2]).id != 0 {
             c.expect_change(tip, 0, 0).await?;
         }

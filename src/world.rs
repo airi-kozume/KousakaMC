@@ -99,7 +99,7 @@ fn array(len: usize, b: i8) -> ByteArray {
 fn random_tick_block(id: u8) -> bool {
     matches!(
         id,
-        2 | 6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104..=106 | 110 | 115
+        2 | 6 | 10 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104..=106 | 110 | 115
     )
 }
 impl Section {
@@ -343,6 +343,7 @@ pub struct World {
     pub(crate) weather: weather::Weather,
     pub(crate) equipment_loot_rng: random::Draw,
     pub(crate) food_rng: random::Draw,
+    pub(crate) lava_rng: random::Draw,
     pub(crate) pasture_rng: random::Draw,
     pub(crate) pet_rng: random::Draw,
     pub(crate) fire_rng: random::Draw,
@@ -570,6 +571,7 @@ impl World {
             weather: weather::Weather::load(data)?,
             equipment_loot_rng: random::Draw(random::seed()?),
             food_rng: random::Draw(random::seed()?),
+            lava_rng: random::Draw(random::seed()?),
             pasture_rng: random::Draw(random::seed()?),
             pet_rng: random::Draw(random::seed()?),
             fire_rng: random::Draw(random::seed()?),
