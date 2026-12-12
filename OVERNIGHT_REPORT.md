@@ -1,5 +1,17 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 04:41 Eastern · villages, transport and exploration
+
+Build `a9c9ccf` is running on all three services with Ely.by. Linux and Windows each passed **620 tests** including the optional import fixtures. Formatting, strict Clippy and 16 extended multiplayer scenarios across four seeds passed. The stopped-world backup and previous binaries are in `/home/peridot/kousaka-backups/delta-20261212-044148-irh44ua2`. All three running executables matched the qualified build.
+
+Survival is at **127.0.0.1:25567** from Windows or **192.168.68.71:25567** on the LAN. The first check reported the Ely.by service unavailable and denied entry. On retry Windows reached both addresses and the server rejected unverified sessions. A second physical LAN device and genuine client checks are outstanding.
+
+* Try a new coastline, mushroom island or village. Previously explored chunks keep their existing terrain. New villages can have working smithies, libraries, chapels, butcher shops and residents. Villagers use wooden doors and occupied villages can gain defenders.
+* Try the same boat course straight and diagonally, then hit a solid bank at speed. Check the broken boat, salvage and where you land. Both horizontal speed components are now capped independently. Rust's measured straight crash distance was 7.95 blocks against about 7.94–8.02 in the original course. Cart slopes, webs and vehicle collisions also received changes.
+* Compare a map after crossing a chunk boundary and a restart. Other changes include wild wolf defense, squid and mooshroom groups, mining and silverfish, dragon egg movement and falling, and Hard-only zombie door breaking. The live difficulty remains Easy and optional silverfish burrowing stays off.
+
+The source tree includes additional work pending its own release checks. See [compatibility evidence](COMPATIBILITY.md) for behavior and remaining gaps.
+
 ## December 12, 03:42 Eastern · wildlife, transport and player commands
 
 Build `c6d751e` is live on all three services. Each platform passed **562 tests** including the optional imports. Strict Clippy, formatting and all 16 multiplayer scenarios passed with seeds 121273, 1012381636, 843014227 and 1914890646. Verified copies of the stopped worlds, configurations and executables are in `/home/peridot/kousaka-backups/rider-20261212-034212-ghkr14jt`.
