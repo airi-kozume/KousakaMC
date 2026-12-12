@@ -296,8 +296,10 @@ impl World {
                     enemy = nearest(16., &opponent);
                     damage = 2;
                 } else if !m.owner.is_empty() {
-                    target = nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
-                        .map(|p| (p.id, p.pos));
+                    target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
+                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
+                            .map(|p| (p.id, p.pos))
+                    });
                     stop = 2.;
                 } else {
                     quarry = nearby_mob(12., &|k| k == 91);

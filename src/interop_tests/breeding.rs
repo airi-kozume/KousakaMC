@@ -5,7 +5,7 @@ use environment::{held, p, supplies};
 use fastnbt::Value;
 use std::collections::HashMap;
 
-fn records(dir: &Path) -> Result<Vec<HashMap<String, Value>>> {
+pub(super) fn records(dir: &Path) -> Result<Vec<HashMap<String, Value>>> {
     let file = std::fs::File::open(dir.join("region/r.0.0.mca"))?;
     let mut region = fastanvil::Region::from_stream(file)?;
     let mut animals = Vec::new();
@@ -78,7 +78,7 @@ fn ranch(dir: &Path, name: &str) -> Result<()> {
     Ok(())
 }
 
-async fn herd(peer: &mut Peer, count: usize) -> Result<Vec<PeerMob>> {
+pub(super) async fn herd(peer: &mut Peer, count: usize) -> Result<Vec<PeerMob>> {
     let mut animals = Vec::new();
     for _ in 0..count {
         animals.push(peer.mob().await?);

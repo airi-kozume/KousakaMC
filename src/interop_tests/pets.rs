@@ -42,6 +42,12 @@ fn fixture(dir: &Path, owner: &str, health: i16, angry: bool, item: i16) -> Resu
 }
 
 fn native(dir: &Path) -> Result<HashMap<String, Value>> {
+    let mut wolves = wolves(dir)?;
+    assert_eq!(wolves.len(), 1);
+    Ok(wolves.pop().unwrap())
+}
+
+pub(super) fn wolves(dir: &Path) -> Result<Vec<HashMap<String, Value>>> {
     let mut wolves = Vec::new();
     for file in std::fs::read_dir(dir.join("region"))? {
         let path = file?.path();
@@ -70,8 +76,7 @@ fn native(dir: &Path) -> Result<HashMap<String, Value>> {
             }
         }
     }
-    assert_eq!(wolves.len(), 1);
-    Ok(wolves.pop().unwrap())
+    Ok(wolves)
 }
 
 #[tokio::test]

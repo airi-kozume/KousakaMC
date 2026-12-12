@@ -3,6 +3,120 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 import json
 import struct
+import time
+
+
+def resume_family(port, actor):
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = (actor, watcher)
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+            peer.pump(.5)
+        wolves = {eid: m for eid, m in actor.mobs.items() if m[0] == 95}
+        assert len(wolves) in (2, 3)
+        parents = {eid for eid, m in wolves.items() if m[2][12][0] >= 0}
+        assert len(parents) == 2
+        if len(wolves) == 2:
+            actor.send(bytes([16]) + struct.pack(">h", 1))
+            for eid in parents:
+                px, py, pz = actor.mobs[eid][1]
+                actor.move(px/32-1.5, py/32, pz/32)
+                actor.send(bytes([7]) + struct.pack(">iiB", actor.entity, eid, 0))
+        for peer in peers:
+            peer.wait(lambda: any(m[0] == 95 and m[2][12][0] < 0 for m in peer.mobs.values()), seconds=15)
+            print("Resumed wolf births", peer.mobs, flush=True)
+            pup_id = next(eid for eid,m in peer.mobs.items() if m[0] == 95 and m[2][12][0] < 0)
+            peer.wait(lambda: peer.mobs[pup_id][2][18][0] == 8 and peer.mobs[pup_id][2][16][0] == 4)
+            family = {eid: m for eid, m in peer.mobs.items() if m[0] == 95}
+            assert len(family) == 3
+            assert all(m[2][17] == "Keeper" for m in family.values())
+            pup, = [m for m in family.values() if m[2][12][0] < 0]
+            assert pup[2][18][0] == 8 and pup[2][16][0] == 4
+            for eid in parents:
+                peer.wait(lambda: peer.mobs[eid][2][12][0] > 0)
+        print("Both original players resumed the Kousaka wolf family; initial wolves", len(wolves), flush=True)
+
+
+def breed(port, actor, string, trial):
+    """Tame and feed two wolves through player packets, then inspect both views."""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = (actor, watcher)
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) > 1)
+        x, z = actor.position
+        actor.move(x+.5, 4., z+.5)
+        watcher.move(x+.5, 4., z+3.5)
+        parents = []
+        owners = []
+
+        def use(peer, eid):
+            px, py, pz = peer.mobs[eid][1]
+            peer.move(px/32-1.5, py/32, pz/32)
+            peer.send(bytes([7]) + struct.pack(">iiB", peer.entity, eid, 0))
+
+        for index in range(2):
+            old = set(actor.mobs)
+            actor.select(383, damage=95)
+            actor.use((x+2+2*index, 3, z), 1, 383, damage=95)
+            actor.wait(lambda: any(e not in old and m[0] == 95 for e, m in actor.mobs.items()))
+            eid = next(e for e, m in actor.mobs.items() if e not in old and m[0] == 95)
+            watcher.wait(lambda: eid in watcher.mobs)
+            owner = watcher if index == 1 and trial == "different-owners" else actor
+            owners.append(owner)
+            owner.select(352, count=64)
+            for attempt in range(64):
+                for peer in peers:
+                    peer.status.pop(eid, None)
+                use(owner, eid)
+                for peer in peers:
+                    peer.wait(lambda: eid in peer.status)
+                assert actor.status[eid] == watcher.status[eid]
+                if owner.status[eid] == 7:
+                    break
+            else:
+                raise AssertionError("No tame wolf after 64 bone attempts")
+            for peer in peers:
+                peer.wait(lambda: peer.mobs[eid][2][17] != "")
+            parents.append(eid)
+
+        # Empty-hand commands leave the selected controls sitting.
+        for index, (eid, owner) in enumerate(zip(parents, owners)):
+            if trial == "both-sitting" or trial == "one-sitting" and index == 1:
+                continue
+            owner.send(bytes([16]) + struct.pack(">h", 1))
+            use(owner, eid)
+            for peer in peers:
+                peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+        actor.select(319, count=5)
+        actor.send(bytes([16]) + struct.pack(">h", 0))
+        actor.wait(lambda: actor.slots.get((0, 36)) == (319, 5, 0))
+        actor.send(bytes([3]) + string("/gamemode QA 0"))
+        actor.wait(lambda: actor.mode == 0)
+        began = time.monotonic()
+        for eid in parents:
+            use(actor, eid)
+        actor.wait(lambda: actor.slots.get((0, 36)) == (319, 3, 0))
+        actor.send(bytes([16]) + struct.pack(">h", 1))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda peer: peer.pump(8), peers))
+        views = [{eid: m for eid, m in peer.mobs.items() if m[0] == 95} for peer in peers]
+        print("WOLF FAMILY", json.dumps(dict(trial=trial, elapsed=time.monotonic()-began,
+              parents=parents, views=views, meat=actor.slots.get((0, 36)))), flush=True)
+        assert views[0].keys() == views[1].keys()
+        blocked = trial in ("one-sitting", "both-sitting")
+        assert len(views[0]) == (2 if blocked else 3)
+        for eid in views[0]:
+            assert views[0][eid][2][17] == views[1][eid][2][17]
+            for view in views:
+                fields = view[eid][2]
+                if eid in parents:
+                    assert fields[12][0] == 0 if blocked else 5700 < fields[12][0] <= 6000
+                else:
+                    assert -24000 <= fields[12][0] < -23700
+                    assert fields[16][0] == 4 and fields[18][0] == 8
+                    assert fields[17] in {view[p][2][17] for p in parents}
 
 
 def resume(port, actor):

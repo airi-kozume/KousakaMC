@@ -144,6 +144,7 @@ mod tnt;
 mod trains;
 mod weather;
 mod winter;
+mod wolf_breeding;
 use peer::*;
 
 #[tokio::test]
