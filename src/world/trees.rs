@@ -81,24 +81,7 @@ impl World {
             trunk_height = height - rng.next(3);
             spruce_canopy(&mut tree, root, height, base, span, rng.next(2));
         } else {
-            for (dy, radius) in [
-                (height - 3, 2_i32),
-                (height - 2, 2),
-                (height - 1, 1),
-                (height, 1),
-            ] {
-                for dx in -radius..=radius {
-                    for dz in -radius..=radius {
-                        if dx.abs() == radius
-                            && dz.abs() == radius
-                            && (dy == height || rng.next(2) == 0)
-                        {
-                            continue;
-                        }
-                        tree.insert(offset(root, dx, dy, dz), (18, species));
-                    }
-                }
-            }
+            broadleaf_canopy(&mut tree, root, height, species, rng);
         }
         for dx in 0..width {
             for dz in 0..width {
@@ -169,10 +152,34 @@ impl World {
     }
 }
 
+pub(super) fn broadleaf_canopy(
+    tree: &mut BTreeMap<BlockPos, (u8, u8)>,
+    root: BlockPos,
+    height: i32,
+    species: u8,
+    rng: &mut Draw,
+) {
+    for (dy, radius) in [
+        (height - 3, 2_i32),
+        (height - 2, 2),
+        (height - 1, 1),
+        (height, 1),
+    ] {
+        for dx in -radius..=radius {
+            for dz in -radius..=radius {
+                if dx.abs() == radius && dz.abs() == radius && (dy == height || rng.next(2) == 0) {
+                    continue;
+                }
+                tree.insert(offset(root, dx, dy, dz), (18, species));
+            }
+        }
+    }
+}
+
 /// Large oaks have overlapping four-level leaf clusters. Their outer
 /// boughs rise toward the base of each cluster. The shortest forms
 /// carry small side crowns without separate visible limbs.
-fn oak_canopy(
+pub(super) fn oak_canopy(
     tree: &mut BTreeMap<BlockPos, (u8, u8)>,
     root: BlockPos,
     top: i32,

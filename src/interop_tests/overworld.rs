@@ -1668,3 +1668,68 @@ async fn two_foragers_shear_and_replant_a_wild_desert_bush() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn forest_oak_spans_generation_cells_in_either_exploration_order() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let mut baseline = None;
+        for first in [(39, 62), (40, 62)] {
+            let tmp = tempfile::tempdir()?;
+            {
+                let mut w = World::open_generated(
+                    tmp.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(SEED),
+                )?;
+                assert!(w.view(1, first, 0, &Default::default())?.is_some());
+                environment::supplies(&w, "logger", [638.5, 77., 997.5], &[(279, 1, 0)])?;
+                environment::supplies(&w, "ranger", [641.5, 77., 997.5], &[])?;
+            }
+            let game = start(tmp.path()).await?;
+            let mut a = join(&game, "Logger").await?;
+            let mut b = join(&game, "Ranger").await?;
+            for peer in [&mut a, &mut b] {
+                peer.fence().await?;
+                assert_eq!(peer.biome(639, 998), 4);
+                let mut tree = vec![];
+                for x in 632..=646 {
+                    for z in 991..=1005 {
+                        for y in 77..=92 {
+                            let v = peer.at(x, y, z);
+                            if matches!(v.id, 17 | 18) {
+                                tree.push((x, y, z, v.id, v.meta & 3));
+                            }
+                        }
+                    }
+                }
+                assert_eq!(baseline.get_or_insert_with(|| tree.clone()), &tree);
+                for y in 77..=88 {
+                    assert!(tree.contains(&(639, y, 998, 17, 0)));
+                }
+                assert!(tree.contains(&(640, 82, 998, 17, 0)));
+                for y in 75..=81 {
+                    let birch = peer.at(648, y, 1006);
+                    assert_eq!((birch.id, birch.meta), (17, 2));
+                }
+            }
+            environment::held(&mut a, 0, 279, 0).await?;
+            enchanted_tools::mine(&mut a, [639, 78, 998]).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([639, 78, 998], 0, 0).await?;
+            }
+            let id = a.spawned_item((17, 1, 0)).await?;
+            assert_eq!(id, b.spawned_item((17, 1, 0)).await?);
+            game.stop().await?;
+            let game = start(tmp.path()).await?;
+            let mut reader = join(&game, "Ranger").await?;
+            reader.fence().await?;
+            assert_eq!(reader.at(639, 78, 998).id, 0);
+            assert_eq!(reader.at(640, 82, 998).id, 17);
+            assert_eq!(reader.at(648, 81, 1006).meta, 2);
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

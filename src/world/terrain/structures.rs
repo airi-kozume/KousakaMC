@@ -168,11 +168,17 @@ impl Terrain {
     pub(super) fn villages(self, key: Coord) -> Vec<Village> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut sites = Vec::new();
-        for gz in (oz - 35).div_euclid(256)..=(oz + 50).div_euclid(256) {
-            for gx in (ox - 35).div_euclid(256)..=(ox + 50).div_euclid(256) {
+        // Reserve 32 blocks around the village plus the full reach of a canopy.
+        let margin = 32 + super::CROWN_REACH;
+        for gz in (oz - margin).div_euclid(256)..=(oz + 15 + margin).div_euclid(256) {
+            for gx in (ox - margin).div_euclid(256)..=(ox + 15 + margin).div_euclid(256) {
                 let mut r = Draw(self.hash(gx, gz, 67));
                 let (x, z) = (gx * 256 + 32 + r.next(192), gz * 256 + 32 + r.next(192));
-                if x < ox - 35 || x > ox + 50 || z < oz - 35 || z > oz + 50 {
+                if x < ox - margin
+                    || x > ox + 15 + margin
+                    || z < oz - margin
+                    || z > oz + 15 + margin
+                {
                     continue;
                 }
                 let (y, biome) = self.surface(x, z);

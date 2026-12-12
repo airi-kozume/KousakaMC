@@ -16,6 +16,8 @@ use super::{BlockPos, Column, Coord, Section, Tags, array};
 use fastnbt::{IntArray, Value};
 
 const SEA: i32 = 62;
+// The longest oak limb extends five blocks and its leaves another two.
+const CROWN_REACH: i32 = 7;
 
 #[derive(Clone, Copy)]
 pub(super) struct Terrain {
@@ -122,6 +124,7 @@ impl Terrain {
             extra: Tags::from([
                 ("KousakaRavines".into(), Value::Byte(features.ravines)),
                 ("KousakaWinter".into(), Value::Byte(features.winter)),
+                ("KousakaCanopies".into(), Value::Byte(features.canopies)),
                 (
                     "KousakaStrongholds".into(),
                     Value::Byte(features.strongholds),
@@ -545,8 +548,13 @@ impl Terrain {
 
     fn vegetation(self, c: &mut Column, villages: &[structures::Village], features: Features) {
         let (ox, oz) = (c.x * 16, c.z * 16);
-        for gz in (oz - 2).div_euclid(5)..=(oz + 17).div_euclid(5) {
-            for gx in (ox - 2).div_euclid(5)..=(ox + 17).div_euclid(5) {
+        let reach = if features.canopies == 0 {
+            2
+        } else {
+            CROWN_REACH
+        };
+        for gz in (oz - reach).div_euclid(5)..=(oz + 15 + reach).div_euclid(5) {
+            for gx in (ox - reach).div_euclid(5)..=(ox + 15 + reach).div_euclid(5) {
                 let mut r = Draw(self.hash(gx, gz, 52));
                 let (x, z) = (gx * 5 + r.next(5), gz * 5 + r.next(5));
                 let (h, base_biome) = self.surface(x, z);
@@ -566,9 +574,22 @@ impl Terrain {
                     12 | 13 => 180,
                     _ => 27,
                 }) == 0;
-                if tree {
+                let new_crown = matches!(b, 3 | 4) && features.canopy_at((c.x, c.z), x, z);
+                // Forest surveys found about six trunks per chunk. Keep all
+                // established sites and use two fifths of the remaining grid.
+                let extra = new_crown && b == 4 && self.hash(gx, gz, 0x43414e4f5059) % 5 < 2;
+                if tree || extra {
                     let height = 4 + r.next(3);
                     let wood = if b == 4 && r.next(5) == 0 { 2 } else { 0 };
+                    if new_crown {
+                        let root = BlockPos {
+                            x,
+                            y: (h + 1) as u8,
+                            z,
+                        };
+                        forest_tree(c, root, wood, height, &mut r);
+                        continue;
+                    }
                     for dy in height - 2..=height + 1 {
                         let w = if dy >= height { 1i32 } else { 2 };
                         for dz in -w..=w {
@@ -605,6 +626,37 @@ impl Terrain {
         }
     }
 }
+// Build the whole shape from its origin before clipping to the current
+// column, so loading adjacent columns in either order gives the same branches.
+fn forest_tree(c: &mut Column, root: BlockPos, wood: u8, height: i32, rng: &mut Draw) {
+    let mut tree = std::collections::BTreeMap::new();
+    let logs = if wood == 0 && rng.next(10) == 0 {
+        let top = 5 + rng.next(11);
+        super::trees::oak_canopy(&mut tree, root, top, rng)
+    } else {
+        let top = height + i32::from(wood == 2);
+        super::trees::broadleaf_canopy(&mut tree, root, top, wood, rng);
+        top
+    };
+    for dy in 0..logs {
+        tree.insert(
+            BlockPos {
+                y: root.y + dy as u8,
+                ..root
+            },
+            (17, wood),
+        );
+    }
+    for (p, (id, meta)) in tree {
+        if inside(c, p.x, p.z) {
+            let old = c.read(p).0;
+            if old == 0 || (id == 17 && matches!(old, 18 | 31 | 37 | 38)) {
+                c.set(p, id, meta);
+            }
+        }
+    }
+}
+
 fn inside(c: &Column, x: i32, z: i32) -> bool {
     (x.div_euclid(16), z.div_euclid(16)) == (c.x, c.z)
 }
@@ -711,6 +763,111 @@ mod tests {
         let mut imported = World::open_generated(a.path(), None, Generator::Overworld, Some(-783))?;
         assert!(imported.load(keys[0])?);
         assert!(!imported.load((102, -190))?);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod canopy_tests {
+    use super::*;
+    use crate::{
+        config::{Generator, Mode},
+        world::{Chunk, World},
+    };
+    use anyhow::Result;
+
+    #[test]
+    fn forest_density_and_birch_heights() -> Result<()> {
+        let terrain = Terrain { seed: 12613 };
+        let (mut cells, mut oak, mut birch) = (0, 0, 0);
+        for cx in 36..44 {
+            for cz in 58..66 {
+                let c = terrain.column((cx, cz))?;
+                for i in 0..256 {
+                    if c.biomes[i] != 4 {
+                        continue;
+                    }
+                    let x = cx * 16 + i as i32 % 16;
+                    let z = cz * 16 + i as i32 / 16;
+                    let read = |y| c.read(BlockPos { x, y, z });
+                    let Some(y) = (64..150).rev().find(|y| matches!(read(*y).0, 2 | 3)) else {
+                        continue;
+                    };
+                    cells += 1;
+                    match read(y + 1) {
+                        (17, 2) => {
+                            let height = (y + 1..180).take_while(|i| read(*i) == (17, 2)).count();
+                            assert!((5..=7).contains(&height), "{x} {y} {z}: {height}");
+                            birch += 1;
+                        }
+                        (17, 0) => oak += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        eprintln!("Forest floor {cells}, rooted oak {oak}, birch {birch}");
+        let density = (oak + birch) as f64 * 256. / cells as f64;
+        assert!(cells > 2048 && birch > 5 && (4.0..8.0).contains(&density));
+        Ok(())
+    }
+
+    #[test]
+    fn upgraded_canopy_stops_at_legacy_cells_without_rewriting_edits() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let terrain = Terrain { seed: 12613 };
+        let old = (39, 62);
+        let fresh = (40, 62);
+        let legacy = Features {
+            canopies: 0,
+            ..Features::CURRENT
+        };
+        let before;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(terrain.seed),
+            )?;
+            let mut level = terrain.generate(old, true, legacy)?;
+            level.extra.remove("KousakaCanopies");
+            level.set(
+                BlockPos {
+                    x: 639,
+                    y: 89,
+                    z: 998,
+                },
+                5,
+                2,
+            );
+            w.save_batch([&Chunk {
+                level,
+                extra: Default::default(),
+            }])?;
+            before = w.saved_column(old)?.unwrap();
+        }
+        let expected = terrain.generate(fresh, true, legacy)?;
+        for _ in 0..2 {
+            let mut w = World::open(dir.path())?;
+            assert_eq!(w.terrain_features((38, 62))?.canopies, 0);
+            let f = w.terrain_features(fresh)?;
+            assert_eq!(f.canopies, 1);
+            assert!(!f.canopy_at(fresh, 639, 998));
+            assert!(!f.canopy_at(fresh, 646, 998));
+            assert!(f.canopy_at(fresh, 647, 998));
+            w.load(fresh)?;
+            let c = &w.columns[&fresh];
+            assert_eq!(c.level.extra["KousakaCanopies"], Value::Byte(1));
+            for z in 994..1004 {
+                for y in 77..=93 {
+                    let p = BlockPos { x: 640, y, z };
+                    assert_eq!(c.level.read(p), expected.read(p), "{p:?}");
+                }
+            }
+            w.save_batch([c])?;
+            assert_eq!(w.saved_column(old)?.as_ref(), Some(&before));
+        }
         Ok(())
     }
 }

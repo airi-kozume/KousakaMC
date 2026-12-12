@@ -18,6 +18,10 @@ pub(in crate::world) struct Features {
     pub(in crate::world) strongholds: i8,
     #[serde(default, rename = "KousakaWinter")]
     pub(super) winter: i8,
+    #[serde(default, rename = "KousakaCanopies")]
+    pub(super) canopies: i8,
+    #[serde(skip)]
+    pub(super) old_canopies: u16,
     #[serde(skip)]
     pub(super) legacy_neighbors: u16,
     #[serde(default, rename = "KousakaFortresses")]
@@ -27,6 +31,8 @@ pub(in crate::world) struct Features {
 impl Features {
     pub(super) const CURRENT: Self = Self {
         winter: 1,
+        canopies: 1,
+        old_canopies: 0,
         legacy_neighbors: 0,
         ravines: 1,
         strongholds: 1,
@@ -34,16 +40,22 @@ impl Features {
     };
     pub(super) const LEGACY: Self = Self {
         winter: 0,
+        canopies: 0,
+        old_canopies: 0,
         legacy_neighbors: 0,
         ravines: 0,
         strongholds: 0,
         fortresses: 0,
     };
     pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
-        if self.winter == 0 {
-            return false;
-        }
-        if self.legacy_neighbors == 0 {
+        self.winter != 0 && Self::clear_of_legacy(key, x, z, self.legacy_neighbors, 5)
+    }
+    pub(super) fn canopy_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.canopies != 0
+            && Self::clear_of_legacy(key, x, z, self.old_canopies, super::CROWN_REACH)
+    }
+    fn clear_of_legacy(key: Coord, x: i32, z: i32, mask: u16, pad: i32) -> bool {
+        if mask == 0 {
             return true;
         }
         // Keep border trees intact at an upgrade frontier. New neighboring cells
@@ -53,11 +65,11 @@ impl Features {
         let oz = key.1.div_euclid(CELL) * span;
         for dz in -1..=1 {
             for dx in -1..=1 {
-                if self.legacy_neighbors & (1 << ((dz + 1) * 3 + dx + 1)) != 0 {
+                if mask & (1 << ((dz + 1) * 3 + dx + 1)) != 0 {
                     let left = ox + dx * span;
                     let back = oz + dz * span;
-                    if (left - 5..left + span + 5).contains(&x)
-                        && (back - 5..back + span + 5).contains(&z)
+                    if (left - pad..left + span + pad).contains(&x)
+                        && (back - pad..back + span + pad).contains(&z)
                     {
                         return false;
                     }
@@ -73,13 +85,21 @@ impl World {
     pub(in crate::world) fn terrain_features(&mut self, key: Coord) -> Result<Features> {
         let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
         let mut f = self.cell_features(cell)?;
-        if f.winter != 0 && self.dimension == crate::world::Dimension::Overworld {
+        if (f.winter != 0 || f.canopies != 0)
+            && self.dimension == crate::world::Dimension::Overworld
+        {
             for dz in -1..=1 {
                 for dx in -1..=1 {
-                    if (dx, dz) != (0, 0)
-                        && self.cell_features((cell.0 + dx, cell.1 + dz))?.winter == 0
-                    {
-                        f.legacy_neighbors |= 1 << ((dz + 1) * 3 + dx + 1);
+                    if (dx, dz) == (0, 0) {
+                        continue;
+                    }
+                    let other = self.cell_features((cell.0 + dx, cell.1 + dz))?;
+                    let bit = 1 << ((dz + 1) * 3 + dx + 1);
+                    if other.winter == 0 {
+                        f.legacy_neighbors |= bit;
+                    }
+                    if other.canopies == 0 {
+                        f.old_canopies |= bit;
                     }
                 }
             }
