@@ -40,3 +40,18 @@ Unridden hulls started at X=8 with eastward speed 0.1 in still water with its su
 Additional height trials bracketed lift transitions within 0.0001 blocks of 3.945, 4.065, 4.185, 4.305 and 4.425. Kousaka's continuous spring gave 867 at Y=3.65 and -328 at Y=4.30 on tick three. Discrete lift and damping downward motion when fully submerged fit the original observations. Rust checks both viewers against early velocity samples for each lane.
 
 All three new Rust scenarios failed before correction and passed six consecutive reruns after correction. The shared tracker regression selection passed 43 tests. These trials leave moving currents, shoreline transitions, exact packet timing and genuine-client feel unverified.
+
+## Speed and wall recheck
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_BOAT_HARBOR="$OUT/pond" KOUSAKA_QA_BOAT_IMPACTS="$OUT/walls" KOUSAKA_QA_BOAT_COMPONENTS="$OUT/diagonals" cargo test --locked -- two_survivors_launch_a_boat a_stone_wall_breaks diagonal_launches
+cargo test --locked a_sailor_crosses_a_chunk -- --nocapture
+python3 tests/reference_gameplay.py "$JAR" --boats speed --boat-world "$OUT/pond" --at 12 4 9 --boat-input .01568
+python3 tests/reference_gameplay.py "$JAR" --boats impact-speeds --boat-world "$OUT/walls" --at 4 4 9
+python3 tests/reference_gameplay.py "$JAR" --boats components --boat-world "$OUT/diagonals" --at -2 4 9
+```
+
+Two new Java runs using the recorded forward input of 0.01568 reached the bank after 8.022 and 7.936 seconds. Kousaka's rider observed the wreck at 7.952 seconds. Rust checks for removal every four packets, so these timings are approximate. The seven-hull Java and Rust courses again yielded nine planks, six sticks and four intact boats. A finer Java wall probe left 0.2 intact and broke 0.200000001. Oblique approaches with components (0.12, 0.16) and (0.12, 0.161) straddled the same threshold.
+
+A new square pond compares four diagonal launches. Java limited horizontal velocity independently to ±0.4 on each axis. The old Rust calculation reduced both components whenever the combined speed exceeded 0.4. At three ticks it reported packed (876, −2978) after a (0.25, −0.85) launch. The independent cap gives (1940, −3104), also seen on Java. Both players check velocities during the approach, destruction of all four boats and twelve separate planks plus eight sticks. The correction leaves ordinary forward acceleration, drag, buoyancy, yaw and the collision threshold unchanged. No ice speedup is involved. These runs used protocol players.

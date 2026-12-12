@@ -154,6 +154,7 @@ async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers(
         // A stock client holding forward sent about 0.01568 per tick on the pond.
         let mut cadence = tokio::time::interval(Duration::from_millis(50));
         cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let began = std::time::Instant::now();
         for _ in 0..40 {
             cadence.tick().await;
             paddle(&mut a, 0.01568, 0.).await?;
@@ -175,6 +176,7 @@ async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers(
             }
             a.fence().await?;
             if a.removed.contains(&boat.id) {
+                eprintln!("Shore impact observed after {:?}", began.elapsed());
                 break;
             }
         }
@@ -1093,6 +1095,76 @@ async fn burning_boats_scatter_parts_and_water_extinguishes_the_survivors() -> R
         for name in ["Sailor", "Mate"] {
             let mut peer = Peer::join(game.addr, name).await?;
             harbor_controls(&mut peer).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn diagonal_launches_keep_independent_speed_limits_until_wall_impact() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        still_pond(dir.path(), -2)?;
+        let mut walls = vec![];
+        for i in 0..=15 {
+            for y in 3..=5 {
+                for (x, z) in [(i, 0), (i, 15), (0, i), (15, i)] {
+                    walls.push((p(x, y, z), 1, 0));
+                }
+            }
+        }
+        World::open(dir.path())?.fixture_blocks(&walls)?;
+        let fleet = [
+            (9.5, 9.5, 0.4, 0.4),
+            (6.5, 9.5, -0.8, 0.2),
+            (9.5, 6.5, 0.25, -0.85),
+            (6.5, 6.5, -0.30, -0.30),
+        ]
+        .into_iter()
+        .map(|(x, z, vx, vz)| {
+            encounters::native_mob(
+                "Boat",
+                [x, 4.15, z],
+                &[
+                    (
+                        "Motion",
+                        Value::List([vx, 0., vz].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ],
+            )
+        })
+        .collect();
+        encounters::seed_entities(dir.path(), fleet)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_COMPONENTS") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let (mut a, mut b) = tokio::try_join!(
+            Peer::join(game.addr, "Sailor"),
+            Peer::join(game.addr, "Mate")
+        )?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_drops(5, 12).await?;
+            peer.expect_drops(280, 8).await?;
+            let mut sampled = 0;
+            for hull in peer.objects.iter().filter(|v| v.kind == 1) {
+                let lane = usize::from(hull.pos[0] < 256) + 2 * usize::from(hull.pos[2] < 256);
+                let (vx, vz) = [(0.4, 0.4), (-0.4, 0.2), (0.25, -0.4), (-0.3, -0.3)][lane];
+                assert!(peer.removed.contains(&hull.id));
+                let valid = peer.velocities.iter().any(|&(id, [x, _, z])| {
+                    id == hull.id
+                        && (1..=11).any(|n| {
+                            let scale = 8000. * 0.99_f64.powi(n);
+                            x == (vx * scale) as i16 && z == (vz * scale) as i16
+                        })
+                });
+                assert!(valid, "lane {lane} {:?}", peer.velocities);
+                sampled |= 1 << lane;
+            }
+            assert_eq!(sampled, 15);
         }
         game.stop().await
     })

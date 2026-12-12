@@ -256,10 +256,10 @@ impl Vehicle {
             self.motion[2] += input[1] * 0.2;
         }
         let speed = self.motion[0].hypot(self.motion[2]);
-        if speed > 0.4 {
-            for axis in [0, 2] {
-                self.motion[axis] *= 0.4 / speed;
-            }
+        // A diagonal launch can retain 0.4 on both axes. Breaking on
+        // impact still depends on the combined horizontal speed.
+        for axis in [0, 2] {
+            self.motion[axis] = self.motion[axis].clamp(-0.4, 0.4);
         }
         if self.grounded {
             self.motion = self.motion.map(|n| n * 0.5);

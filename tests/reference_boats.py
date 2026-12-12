@@ -306,6 +306,27 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
                 print("drops", peer.drops, flush=True)
                 assert sorted(v[0] for v in peer.drops.values()) == [(5,1,0)]*3 + [(280,1,0)]*2
             return
+        if trial == "components":
+            with ThreadPoolExecutor(2) as pool:
+                list(pool.map(lambda p: p.pump(1.7), (driver,witness)))
+            for peer in (driver,witness):
+                samples=set()
+                for eid,(kind,_,(x,_,z),_) in peer.objects.items():
+                    if kind!=1:
+                        continue
+                    lane=(x<256)+2*(z<256)
+                    speeds=peer.boat_velocities.get(eid,[])
+                    print("Diagonal launch",lane,speeds,flush=True)
+                    vx,vz=[(.4,.4),(-.4,.2),(.25,-.4),(-.3,-.3)][lane]
+                    expected={(int(vx*8000*.99**n),int(vz*8000*.99**n)) for n in range(1,12)}
+                    assert any((a,b) in expected for a,_,b in speeds)
+                    assert eid in peer.destroyed
+                    samples.add(lane)
+                assert samples=={0,1,2,3}
+                drops=Counter(v[0][0] for v in peer.drops.values())
+                print("Diagonal salvage",drops)
+                assert drops=={5:12,280:8}
+            return
         if trial == "impact-speeds":
             for peer in (driver, witness):
                 peer.pump(1.)
