@@ -41,3 +41,5 @@ Fresh exports on e1cfa6a passed all six Rust collision regressions and all origi
 ## Keeping the landing course dry
 
 Windows reproduced a transient landing of Y=145 in the leaf cell beside the ice control. The old grid put glowstone three blocks from ice, inside the random thaw range. Exchanging the glowstone and solid glass controls keeps both required connections, moves the light away and preserves the full expected height array. Both peers now check that ice is still present and receives less than nine block light. Fresh Java exports for 101 and 102 passed all 50 heights and the player boundary checks.
+
+The leaf control also had metadata zero with no log. Replaying tick seeds 4518 and 3688 removed the leaf at (7,4,11) even with the glowstone moved. Keeping it as player-placed foliage (metadata 4) preserves the pane connection. Both seeds and assertions on the leaf and ice remain in the network test. The initial Windows height alone cannot tell which random ticks happened on that run.
