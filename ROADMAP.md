@@ -28,7 +28,7 @@
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 | Meadows | Bone meal, flowers, tall grass, grass and mycelium spread | [Original plots and multiplayer replays](tests/MEADOW.md) cover harvesting, glass, stone, cross-chunk growth and restart. Measure exact light thresholds. |
 | Dyes | Mix twelve dye recipes and color white wool | [Two-player color samples](tests/DYES.md) cover sixteen colors, negative controls, placement and restart. Check genuine client display. |
-| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Stair directions and slab joins verified. Check obstruction and collision. |
+| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Stair directions and slab joins verified. [Collision trials](tests/hinge-collision-evidence.md) cover stair edges, inverted clearance and vehicles. Check graphical behavior. |
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Natural placement and client targeting need verification. |
 | Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. Partial cake collision and overflow need checks. |
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. [Floor and rim](tests/hinge-collision-evidence.md) verified. Check overflow. |
@@ -36,7 +36,8 @@
 | Repair | Combining matching equipment in either grid | [Original trials](tests/REPAIRS.md) and three multiplayer replays cover durability, tags and restart. Check genuine client. |
 | Brewing | Splash recipes, inventory transfers and imported timers | [Two-player comparisons](tests/stand-evidence.md) verified recipes and transfers. An imported partly brewed batch resumes differently. |
 | Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Imported totals checked for saved fuels and an empty slot. |
-| Fishing | Rod crafting, casting and reeling | [Two observers](tests/FISHING.md) verify motion, snag wear, cleanup and dimension changes. Catches and current handling remain open. |
+| Fishing | Rod crafting, casting and reeling | [Two observers](tests/FISHING.md) verify motion, snag wear, cleanup and dimension changes. Timed catches, a missed bite and pickup after reeling passed. Current handling and entity hooks remain open. |
+| Cave spiders | Difficulty-dependent poison after an accepted bite | [First-bite comparisons](tests/spider-venom.md) cover three difficulties, ordinary spider controls and login protection. Daylight behavior under review. |
 | Food effects | Golden apple regeneration, spider eye poison, raw meat and Hunger | [Two-player meals](tests/food-evidence.md) check duration, saturation, persistence and milk. Exact probabilities remain estimates. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
