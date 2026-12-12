@@ -281,6 +281,21 @@ impl World {
                                 facing | if side == 0 { 4 } else { 0 },
                             ));
                         }
+                    } else if id == 65 {
+                        // A floor click can still attach to a neighboring wall.
+                        let mut faces = std::iter::once(side)
+                            .filter(|f| (2..=5).contains(f))
+                            .chain(2..=5);
+                        if clicked != 0
+                            && matches!(self.block(target).0, 0 | 8..=11)
+                            && let Some(facing) = faces.find(|f| {
+                                target
+                                    .adjacent(*f ^ 1)
+                                    .is_some_and(|q| supports_door(self.block(q).0))
+                            })
+                        {
+                            changes.push(Change::new(target, 65, facing));
+                        }
                     } else if id == 96 {
                         if (2..=5).contains(&side)
                             && supports_door(clicked)
@@ -497,7 +512,7 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 31 | 37..=40 | 55 | 66 | 69 | 70 | 72 | 75
+                    27 | 28 | 31 | 37..=40 | 55 | 65 | 66 | 69 | 70 | 72 | 75
                         ..=77 | 93 | 94 | 96 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
@@ -656,6 +671,7 @@ impl World {
                 };
                 let (id, meta) = self.planned(changes, q);
                 if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
+                    || id == 65 && meta == face
                     || id == 96 && (meta & 3) + 2 == face
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1

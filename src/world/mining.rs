@@ -25,6 +25,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         18 | 26 | 80 | 99 | 100 => 0.2,
         79 => 0.5,
         81 => 0.4,
+        65 => 0.4,
         30 => 4.,
         27 | 28 | 66 => 0.7,
         117 => 0.5,
@@ -245,7 +246,7 @@ fn harvest_with(
         26 => (355, 0),
         63 | 68 => (323, 0),
         55 => (331, 0),
-        23 | 25 | 50 | 54 | 58 | 61 | 69 | 70 | 72 | 77 | 84 => (id, 0),
+        23 | 25 | 50 | 54 | 58 | 61 | 65 | 69 | 70 | 72 | 77 | 84 => (id, 0),
         27 | 28 | 66 => (id, 0),
         75 | 76 => (76, 0),
         93 | 94 => (356, 0),
@@ -324,4 +325,10 @@ fn wear(slot: &mut Option<Item>, sword: i16, other: i16) -> bool {
         *slot = None;
     }
     true
+}
+
+#[test]
+fn ladder_break_time_matches_bare_hand_with_an_iron_axe() {
+    assert_eq!(break_ticks(65, None), Some(12));
+    assert_eq!(break_ticks(65, Some(&Item::new(258, 1, 0))), Some(12));
 }

@@ -90,3 +90,98 @@ async fn both_hinges_follow_one_lever_and_the_trapdoor_loses_its_post() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn ladders_keep_wall_faces_across_restart_and_detach_as_individual_items() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::{held, p, supplies};
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(15, 4, 6), 5, 0),
+                (p(13, 4, 8), 20, 0),
+                (p(17, 4, 8), 44, 0),
+            ])?;
+            supplies(&w, "builder", [15.5, 4., 9.5], &[(65, 5, 0)])?;
+            supplies(&w, "helper", [16.5, 4., 9.5], &[(258, 1, 0)])?;
+        }
+        let walls = [(15, 5, 2), (15, 7, 3), (14, 6, 4), (16, 6, 5)];
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 65, 0).await?;
+        a.use_face(15, 3, 8, 1).await?;
+        for x in [13, 17] {
+            a.use_face(x, 4, 8, 2).await?;
+        }
+        for (x, z, face) in walls {
+            if face == 2 {
+                a.use_face(x, 3, z, 1).await?;
+            } else {
+                a.use_face(15, 4, 6, face).await?;
+            }
+            pair(&mut a, &mut b, [x, 4, z], 65, face).await?;
+        }
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        assert_eq!(a.initial_inventory[36], Some((65, 1, 0)));
+        for peer in [&a, &b] {
+            for (x, z, face) in walls {
+                let ladder = peer.at(x, 4, z);
+                assert_eq!((ladder.id, ladder.meta), (65, face));
+            }
+            for (x, z) in [(15, 8), (13, 7), (17, 7)] {
+                assert_eq!(peer.at(x, 4, z).id, 0);
+            }
+        }
+        held(&mut b, 0, 258, 0).await?;
+        for (x, z) in [(16, 6), (15, 6)] {
+            b.dig(x, 4, z).await?;
+            tokio::time::sleep(Duration::from_millis(690)).await;
+            b.dig_status(x, 4, z, 2).await?;
+            pair(&mut a, &mut b, [x, 4, z], 0, 0).await?;
+        }
+        for (x, z, _) in &walls[..3] {
+            pair(&mut a, &mut b, [*x, 4, *z], 0, 0).await?;
+        }
+        let mut seen = std::collections::HashSet::new();
+        for _ in 0..4 {
+            let drop = a.spawned_item((65, 1, 0)).await?;
+            assert_eq!(drop, b.spawned_item((65, 1, 0)).await?);
+            assert!(seen.insert(drop.0));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn ladder_floor_click_finds_each_remaining_wall_in_order() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        let supports = [(8, 7, 2), (8, 5, 3), (9, 6, 4), (7, 6, 5)];
+        for (x, z, _) in supports {
+            redstone::place(&mut a, 1, [x, 3, z], 1).await?;
+            pair(&mut a, &mut b, [x, 4, z], 1, 0).await?;
+        }
+        for (x, z, face) in supports {
+            redstone::place(&mut a, 65, [8, 3, 6], 1).await?;
+            pair(&mut a, &mut b, [8, 4, 6], 65, face).await?;
+            b.dig(x, 4, z).await?;
+            pair(&mut a, &mut b, [8, 4, 6], 0, 0).await?;
+            assert_eq!(
+                a.spawned_item((65, 1, 0)).await?,
+                b.spawned_item((65, 1, 0)).await?
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}
