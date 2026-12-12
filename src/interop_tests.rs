@@ -121,6 +121,7 @@ mod enchanted_tools;
 mod enchanting;
 mod encounters;
 mod experience;
+mod falling;
 mod fire_spread;
 mod fishing;
 mod fleece;

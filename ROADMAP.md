@@ -36,6 +36,9 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Falling sand and gravel | Scheduled release, moving objects, landing or dropping as items | [Two-player tests and six Java trials](tests/falling-blocks.md). Kousaka retains in-flight blocks on restart. Java lost them on reload. |
+| Jungle | New hills, giant trees, shrubs, ferns and vines | [Original samples](tests/WILD_JUNGLE.md), harvest and reload. Biome placement remains approximate. |
+| Off-track carts | Ground braking and airborne travel | [Wet and dry control runs](tests/washed-carts.md). Intermediate tracking still differs. |
 | Enderman blocks | Native hands, paired block and metadata edits when enabled | [Java pens and two-player restarts](tests/enderman-blocks.md). Pickup rates are estimates. Disabled by default for existing builds. |
 | Taiga | Snowy forest and hill variants | [Java tree counts and storm replay](tests/TAIGA.md). Terrain boundaries still differ. |
 | Experience orbs | Water currents, cactus, fire and lava timers | [Original exposure trials and reloads](tests/orb-hazards.md). Partial fluid edges remain open. |

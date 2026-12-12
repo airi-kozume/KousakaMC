@@ -41,6 +41,7 @@ pub struct SurvivalEdit<'a> {
 pub(super) struct Effects<'a> {
     pub(super) moving_tiles: Vec<(BlockPos, Tags)>,
     pub(super) piston_action: Option<(BlockPos, u8, u8)>,
+    pub(super) falling: Option<(Coord, fastnbt::Value)>,
     pub(super) primed: Vec<(BlockPos, i16)>,
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
@@ -1035,6 +1036,14 @@ impl World {
                 .level
                 .entities()?[index] = fastnbt::Value::Compound(tag);
         }
+        if let Some((key, falling)) = effects.falling {
+            staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone())
+                .level
+                .entities()?
+                .push(falling);
+        }
         let mut charges = Vec::new();
         for (p, fuse) in effects.primed {
             let charge = super::tnt::Primed::ignite(self.entity_id(), p, fuse)?;
@@ -1079,6 +1088,9 @@ impl World {
             if old_id == 18 && id == 18 && old_meta ^ meta == 8 {
                 next.level.set(pos, id, meta);
                 continue;
+            }
+            if matches!(old_id, 12 | 13) && old_id != u16::from(id) {
+                next.level.set_tick(pos, None, |i| matches!(i, 12 | 13));
             }
             if matches!(old_id, 17 | 18) && u16::from(id) != old_id {
                 removed_foliage.push((pos, if old_id == 17 { 4 } else { 1 }));
@@ -1197,6 +1209,7 @@ impl World {
                 packets.entry(key).or_default().extend(pos.packet(id, meta));
             }
         }
+        self.schedule_falls(&wake, &mut staged);
         self.schedule_flow(wake, &mut staged, &mut packets);
         for (p, schedule) in effects.lamp_timers {
             let key = p.column();

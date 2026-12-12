@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 03:06 Eastern · paintings, throws, forests and transport
+
+Build `8572faf` is running on all three servers. Windows and Linux each passed **523 tests** with no skips. Formatting, strict Clippy and 16 multiplayer scenarios passed. The first seed was 4268906880, which had previously exposed a client keepalive timeout. The [offline backup](/home/peridot/kousaka-backups/gallery-20261212-030641-z3_8smq_) preserves all three worlds and previous builds. No terrain reset or authentication changes were made.
+
+Connect to Survival from Windows at **127.0.0.1:25567** or use **192.168.68.71:25567** on the LAN. Windows reached both addresses and Ely.by refused unverified logins. A separate LAN device and genuine-client check remain outstanding.
+
+Try crafting and hanging a painting, throwing a Survival pearl at a wall, or pushing a rider with an extending piston. This build also includes throwable eggs, snowballs and experience bottles, powered-rail corrections, tree shapes and denser forests in new chunks. Newer work including maps, taiga and jungle changes, enderman block transport and falling blocks remains in integration.
+
 ## December 12, 02:50 Eastern · natural spawning and environmental interactions
 
 All three empty servers moved to `d26abc0`. The [offline backup](/home/peridot/kousaka-backups/canopy2-20261212-025044-yatm2jol) contains the previous builds and verified copies of the existing worlds. The deployed binary starts with SHA-256 `b2d345a24469`. Windows reached **127.0.0.1:25567** and **192.168.68.71:25567** and an unverified session was refused over each route. Creative remains on 25565 and the flat Survival lab on 25566. A separate LAN machine and a genuine client have not been tested in this release.

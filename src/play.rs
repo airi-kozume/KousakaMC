@@ -372,6 +372,10 @@ impl Game {
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
+        match world.step_falling(ticks) {
+            Ok(events) => self.mob_events(&mut world, events),
+            Err(e) => eprintln!("Falling block: {e}"),
+        }
         match world.step_tnt(ticks.max(0) as u32, &positions) {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("TNT tick: {e}"),

@@ -2180,6 +2180,8 @@ def main():
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
+    mode.add_argument("--falling-import",type=Path)
+    mode.add_argument("--falling",choices=("sand","gravel","torch","slab","water","stack","save"))
     mode.add_argument("--carried-block",choices=("death","lift","place","palette","plants"))
     mode.add_argument("--map-import",type=Path)
     mode.add_argument("--map-craft",action="store_true")
@@ -2563,6 +2565,9 @@ def main():
             shutil.copytree(options.shearing_world, world / "world")
             if options.shear_mooshroom == "resume":
                 stage_visitors(world / "world", (12,4,6), offsets=(.5,1.5))
+        if options.falling_import:
+            shutil.copytree(options.falling_import,world/"world")
+            stage_visitors(world/"world", options.cage, offsets=(-1.5,2.5))
         if options.carried_block:
             from reference_carried import stage
             stage(world/"world",stage_visitors,options.carried_block)
@@ -3052,6 +3057,12 @@ def main():
                         experience_trial(port,player)
                     elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))
+                    elif options.falling_import:
+                        from reference_falling import resume
+                        resume(port,player,options.cage)
+                    elif options.falling:
+                        from reference_falling import trial
+                        trial(port,player,string,options.falling)
                     elif options.carried_block:
                         from reference_carried import trial
                         trial(port,player,options.carried_block)

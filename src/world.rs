@@ -8,6 +8,7 @@ pub use chest::Container;
 mod crystal;
 mod end;
 mod eye;
+mod falling;
 mod fire;
 mod fishing;
 mod fluid;
@@ -363,6 +364,7 @@ pub struct World {
     floats: HashMap<i32, fishing::Float>,
     crystals: HashMap<i32, crystal::Crystal>,
     paintings: HashMap<i32, painting::Painting>,
+    falling: HashMap<i32, falling::Falling>,
     primed: HashMap<i32, tnt::Primed>,
     vehicles: HashMap<i32, vehicle::Vehicle>,
     moving_pistons: std::collections::BTreeSet<BlockPos>,
@@ -579,6 +581,7 @@ impl World {
             floats: HashMap::new(),
             crystals: HashMap::new(),
             paintings: HashMap::new(),
+            falling: HashMap::new(),
             primed: HashMap::new(),
             vehicles: HashMap::new(),
             moving_pistons: Default::default(),
@@ -805,6 +808,7 @@ impl World {
             self.paintings
                 .retain(|_, a| object::column(a.center()) != old);
             self.forget_tnt(old);
+            self.falling.retain(|_, f| f.key() != old);
             self.forget_vehicles(old);
             self.moving_pistons.retain(|p| p.column() != old);
             self.powered_notes.retain(|p| p.column() != old);
@@ -825,6 +829,7 @@ impl World {
         self.index_crystals(key, &mut chunk.level);
         self.index_paintings(key, &mut chunk.level);
         self.index_tnt(key, &mut chunk.level);
+        self.index_falling(key, &mut chunk.level);
         self.index_vehicles(key, &mut chunk.level);
         self.index_pistons(&chunk.level);
         self.index_mobs(key, &mut chunk.level)?;
