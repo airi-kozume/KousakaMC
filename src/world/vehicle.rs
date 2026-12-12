@@ -17,6 +17,14 @@ use engine::Engine;
 use fastnbt::Value;
 use std::collections::{BTreeSet, HashMap};
 
+#[derive(Default)]
+pub(crate) struct VehicleUpdate {
+    pub events: MobEvents,
+    // A destroyed vehicle is gone by the time riders advance. Preserve its
+    // exact final center so the correction matches an ordinary dismount.
+    pub exits: HashMap<i32, [f64; 3]>,
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum VehicleBody {
     Boat(Hull),
@@ -73,6 +81,10 @@ impl Vehicle {
             ticks: 0,
             viewers: HashMap::new(),
         }
+    }
+    fn exit(&self) -> [f64; 3] {
+        let [x, y, z] = self.pos;
+        [x, y + if self.body.is_boat() { 0.3 } else { 0.35 }, z]
     }
     fn in_reach(&self, [x, y, z]: [f64; 3]) -> bool {
         (self.pos[0] - x)
@@ -305,11 +317,15 @@ impl World {
         }
         occupied
     }
-    pub(crate) fn step_vehicles(&mut self, ticks: u32, players: &[MobPlayer]) -> Result<MobEvents> {
-        let mut events = MobEvents::default();
+    pub(crate) fn step_vehicles(
+        &mut self,
+        ticks: u32,
+        players: &[MobPlayer],
+    ) -> Result<VehicleUpdate> {
+        let mut update = VehicleUpdate::default();
         let mut active = Vec::new();
         for mut vehicle in self.vehicles.values().cloned().collect::<Vec<_>>() {
-            vehicle.sync(self, &mut events, false);
+            vehicle.sync(self, &mut update.events, false);
             if vehicle.viewers.is_empty() && vehicle.rider.is_none() {
                 self.vehicles.insert(vehicle.id, vehicle);
             } else {
@@ -365,7 +381,7 @@ impl World {
                 if (c.ticks.is_multiple_of(3) && (c.rocking == 10 || settling))
                     || (settling && c.damage == 0)
                 {
-                    events.packets.push((column(c.pos), c.wobble()));
+                    update.events.packets.push((column(c.pos), c.wobble()));
                 }
                 nearby.resolve(self, &mut active, i, old);
             }
@@ -377,9 +393,7 @@ impl World {
             };
             let before = (saved.pos, saved.motion, saved.grounded, saved.body);
             if c.damage > 40 || matches!(c.body, VehicleBody::Boat(hull) if hull.broken) {
-                self.dismantle_vehicle(&c, column(before.0))?;
-                c.sync(self, &mut events, true);
-                self.vehicles.remove(&id);
+                self.break_vehicle(&mut c, column(before.0), &mut update)?;
                 continue;
             }
             if before != (c.pos, c.motion, c.grounded, c.body) {
@@ -392,16 +406,16 @@ impl World {
                     self.save_batch([&chunk])?;
                     self.entity_removed(old, index);
                     self.columns.insert(old, chunk);
-                    c.sync(self, &mut events, true);
+                    c.sync(self, &mut update.events, true);
                     self.vehicles.remove(&id);
                     continue;
                 }
                 self.store_object(old, column(c.pos), index, |tag| c.update_tag(tag))?;
             }
-            c.sync(self, &mut events, false);
+            c.sync(self, &mut update.events, false);
             self.vehicles.insert(id, c);
         }
-        Ok(events)
+        Ok(update)
     }
     pub(crate) fn push_vehicles(
         &mut self,
@@ -435,30 +449,43 @@ impl World {
         Ok(events)
     }
 
+    fn break_vehicle(
+        &mut self,
+        vehicle: &mut Vehicle,
+        key: Coord,
+        update: &mut VehicleUpdate,
+    ) -> Result<()> {
+        self.dismantle_vehicle(vehicle, key)?;
+        if vehicle.rider.is_some() {
+            update.exits.insert(vehicle.id, vehicle.exit());
+        }
+        vehicle.sync(self, &mut update.events, true);
+        self.vehicles.remove(&vehicle.id);
+        Ok(())
+    }
+
     pub(crate) fn strike_vehicle(
         &mut self,
         id: i32,
         feet: [f64; 3],
         damage: i16,
-    ) -> Result<Option<MobEvents>> {
+    ) -> Result<Option<VehicleUpdate>> {
         let Some(mut vehicle) = self.vehicles.get(&id).cloned() else {
             return Ok(None);
         };
-        let mut events = MobEvents::default();
+        let mut update = VehicleUpdate::default();
         if !vehicle.in_reach(feet) {
-            return Ok(Some(events));
+            return Ok(Some(update));
         }
         vehicle.impact(i32::from(damage));
         let key = column(vehicle.pos);
         if vehicle.damage > 40 {
-            self.dismantle_vehicle(&vehicle, key)?;
-            vehicle.sync(self, &mut events, true);
-            self.vehicles.remove(&id);
+            self.break_vehicle(&mut vehicle, key, &mut update)?;
         } else {
-            events.packets.push((key, vehicle.wobble()));
+            update.events.packets.push((key, vehicle.wobble()));
             self.vehicles.insert(id, vehicle);
         }
-        Ok(Some(events))
+        Ok(Some(update))
     }
 }
 
@@ -502,7 +529,6 @@ impl World {
             .get_mut(&vehicle_id)
             .filter(|c| c.rider == Some(player))?;
         vehicle.rider = None;
-        let [x, y, z] = vehicle.pos;
-        Some([x, y + if vehicle.body.is_boat() { 0.3 } else { 0.35 }, z])
+        Some(vehicle.exit())
     }
 }

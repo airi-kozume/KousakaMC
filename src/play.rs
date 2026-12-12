@@ -366,10 +366,12 @@ impl Game {
             publish("Winter", world.revision, winter);
         }
         match world.step_vehicles(ticks.max(0) as u32, &positions) {
-            Ok(events) => self.mob_events(&mut world, events),
+            Ok(update) => {
+                self.advance_riders(&mut world, update.exits);
+                self.mob_events(&mut world, update.events);
+            }
             Err(e) => eprintln!("Vehicle tick: {e}"),
         }
-        self.advance_riders(&mut world);
         let switches =
             world.switch_ticks(ticks, &positions.iter().map(|p| p.pos).collect::<Vec<_>>());
         publish("Switch", world.revision, switches);
@@ -409,7 +411,7 @@ impl Game {
                 Ok(events) => self.mob_events(&mut world, events),
                 Err(e) => eprintln!("Piston vehicle contact: {e}"),
             }
-            self.advance_riders(&mut world);
+            self.advance_riders(&mut world, Default::default());
             if let Err(e) = world.push_mobs(&contacts) {
                 eprintln!("Piston creature contact: {e}");
             }
@@ -1797,10 +1799,13 @@ async fn play_loop(
                         }
                         if let Some(events) = w.deflect_fireball(target, id, from) {
                             state.mob_events(&mut w, events);
-                        } else if let Some(events) =
+                        } else if let Some(update) =
                             w.strike_vehicle(target, pos, strike.damage_against(0)?)?
                         {
-                            state.mob_events(&mut w, events);
+                            if !update.exits.is_empty() {
+                                state.advance_riders(&mut w, update.exits);
+                            }
+                            state.mob_events(&mut w, update.events);
                         } else if let Some(events) =
                             w.strike_crystal(target, pos, &state.living_players())?
                         {

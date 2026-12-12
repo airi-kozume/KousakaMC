@@ -77,7 +77,11 @@ impl Game {
         pkt
     }
 
-    pub(super) fn advance_riders(&self, world: &mut World) {
+    pub(super) fn advance_riders(
+        &self,
+        world: &mut World,
+        mut exits: std::collections::HashMap<i32, [f64; 3]>,
+    ) {
         let mut detached = Vec::new();
         let mut avatars = self.avatars.lock().unwrap();
         for (&id, av) in avatars.iter_mut() {
@@ -93,7 +97,9 @@ impl Game {
                     av.shifted.send_replace(());
                 }
             } else {
-                let exit = world.leave_vehicle(vehicle, id);
+                let exit = exits
+                    .remove(&vehicle)
+                    .or_else(|| world.leave_vehicle(vehicle, id));
                 av.riding = None;
                 if av.alive {
                     if let Some(pos) = exit {

@@ -179,6 +179,7 @@ mod throws;
 mod tnt;
 mod torches;
 mod trains;
+mod vehicle_exits;
 mod weather;
 mod winter;
 mod wolf_breeding;
