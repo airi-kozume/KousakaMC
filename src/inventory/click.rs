@@ -292,19 +292,9 @@ impl PlayerState {
             into_slots(&mut stack, &mut self.slots[9..], true);
             chest[n] = stack;
         } else {
-            if brewing
-                && stack
-                    .as_ref()
-                    .is_some_and(|s| super::brewing::ingredient(s.id))
-            {
-                transfer(&mut stack, &mut chest[3], 64);
-            } else if brewing && stack.as_ref().is_some_and(|s| matches!(s.id, 373 | 374)) {
-                for bottle in chest[..3].iter_mut().filter(|s| s.is_none()) {
-                    if transfer(&mut stack, bottle, 1) {
-                        break;
-                    }
-                }
-            } else if brewing {
+            if brewing {
+                // In 1.2.5 even bottles and reagents shift between the
+                // hotbar and backpack. Loading a stand takes ordinary clicks.
                 let target = if n - chest.len() < 27 { 36..45 } else { 9..36 };
                 into_slots(&mut stack, &mut self.slots[target], false);
             } else if furnace {

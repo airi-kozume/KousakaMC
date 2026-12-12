@@ -322,3 +322,75 @@ async fn creative_bottle_filling_keeps_a_stack_and_replaces_the_final_single() -
     })
     .await?
 }
+
+#[tokio::test]
+async fn stand_shift_clicks_move_supplies_between_hotbar_and_backpack() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let supplies = [
+            (379, 1, 0),
+            (374, 3, 0),
+            (373, 1, 16),
+            (372, 2, 0),
+            (376, 1, 0),
+            (1, 1, 0),
+            (373, 1, 16384),
+        ];
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.fixture_blocks(&[(environment::p(9, 4, 7), 117, 0)])?;
+            environment::supplies(&world, "brewer", [9.5, 4., 9.5], &supplies)?;
+            environment::supplies(&world, "helper", [10.5, 4., 9.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Brewer").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        let (wb, _) = b.open_container(STAND, 5, 4).await?;
+        let items = supplies.map(Some);
+        for (from, to) in [(32, 4), (4, 32)] {
+            let (w, slots) = a.open_container(STAND, 5, 4).await?;
+            assert_eq!(slots[from..from + 6], items[1..]);
+            for (i, &item) in items[1..].iter().enumerate() {
+                let (ok, s, cursor) = a
+                    .click_mode(w, (from + i) as i16, i as i16 + 1, item, false, true)
+                    .await?;
+                assert!(ok && cursor.is_none());
+                assert_eq!(s[..4], [None; 4]);
+                assert_eq!(s[from + i], None);
+                assert_eq!(s[to + i], item);
+            }
+            a.socket.write_all(&[0x65, w]).await?;
+        }
+        let (w, s) = a.open_container(STAND, 5, 4).await?;
+        assert_eq!(s[31..38], items);
+        for (seq, (slot, item)) in [(33, items[2]), (0, None), (34, items[3]), (3, None)]
+            .into_iter()
+            .enumerate()
+        {
+            assert!(a.click(w, slot, seq as i16 + 1, item, false).await?.0);
+        }
+        b.expect_change(STAND, 117, 1).await?;
+        for (slot, target, seq, item) in [(0, 39, 5, items[2]), (3, 38, 6, items[3])] {
+            let (ok, s, cursor) = a.click_mode(w, slot, seq, item, false, true).await?;
+            assert!(ok && cursor.is_none());
+            assert_eq!(s[target], item);
+        }
+        b.expect_change(STAND, 117, 0).await?;
+        b.socket.write_all(&[0x65, wb]).await?;
+        let (_, s) = b.open_container(STAND, 5, 4).await?;
+        assert_eq!(s[..4], [None; 4]);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Brewer").await?;
+        let (_, s) = a.open_container(STAND, 5, 4).await?;
+        assert_eq!(s[..4], [None; 4]);
+        assert_eq!(
+            s[31..40],
+            [
+                items[0], items[1], None, None, items[4], items[5], items[6], items[3], items[2]
+            ]
+        );
+        game.stop().await
+    })
+    .await?
+}

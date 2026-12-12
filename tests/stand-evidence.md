@@ -17,3 +17,20 @@ checks the 37-row table and reopens seven working stands from two clients.
 It includes gunpowder remaining untouched beside the three corrupted
 bottles. The original probes used injected damage values and do not
 establish that every input can be obtained in normal Survival.
+
+## Shift clicks
+
+In `python3 tests/reference_gameplay.py "$JAR" --brew-shift`, a Survival
+player moved six stacks from the hotbar to the backpack and back. The
+player reopened the window after each round. A second player saw no
+bottles appear on the stand. This covered stacked empty bottles, two
+potions, two reagents and one unrelated stone. Loading one potion and
+one reagent normally and then shift-clicking them out put them in the
+last and next-to-last hotbar slots.
+
+The Rust Survival test `stand_shift_clicks_move_supplies_between_hotbar_and_backpack`
+initially put an empty bottle into the first stand slot. The corrected
+replay keeps the stand empty during player inventory shifts, shows a
+bottle on ordinary insertion, removes it on extraction and verifies the
+inventory ordering and empty stand after restart. No graphical client
+check was performed for these new cases.

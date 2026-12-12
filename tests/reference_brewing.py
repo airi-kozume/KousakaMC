@@ -198,3 +198,70 @@ def bottles(port, player, string):
         print("Water after both fills", player.block((x + 1, 4, z)), flush=True)
     finally:
         other.close()
+
+
+def shift(port, player, string):
+    """Reopen the inventory after every transfer group to read authoritative slots."""
+    from contextlib import closing
+    import struct
+
+    with closing(type(player)(port, "Watcher")) as observer:
+        for p in player, observer:
+            p.wait(lambda: p.position is not None)
+        player.send(bytes([3]) + string("/op Watcher"))
+        player.send(bytes([3]) + string("/tp Watcher QA"))
+        observer.wait(lambda: len(observer.corrections) > 1)
+        x, z = player.position
+        stand = (x + 1, 4, z)
+        player.select(379)
+        player.use((x + 1, 3, z), 1, 379)
+        player.expect({stand: (117, 0)})
+        items = ((374, 3, 0), (373, 1, 16), (372, 2, 0), (376, 1, 0), (1, 1, 0), (373, 1, 16384))
+        for i, (item, count, damage) in enumerate(items):
+            player.select(item, 37 + i, count, damage)
+        player.send(bytes([3]) + string("/gamemode QA 0"))
+        player.wait(lambda: player.mode == 0)
+
+        def open_stand(p):
+            p.use(stand, 1, 379 if p is player else -1)
+            p.wait(lambda: p.window is not None)
+            w = p.window[0]
+            p.wait(lambda: (w, 39) in p.slots)
+            return w
+
+        w = open_stand(player)
+        ow = open_stand(observer)
+
+        def shift_click(w, slot, seq, stack):
+            player.send(bytes([102]) + struct.pack(">BhBhBhbh", w, slot, 0, seq, 1, *stack))
+            player.wait(lambda: (w, seq) in player.acks)
+            assert player.acks[w, seq]
+
+        for source, target in [(32, 4), (4, 32)]:
+            for i, stack in enumerate(items):
+                assert player.slots[w, source + i] == stack, (w, i, player.slots[w, source + i])
+                shift_click(w, source + i, i + 1, stack)
+            player.send(bytes([101, w]))
+            player.window = None
+            w = open_stand(player)
+            observer.pump(0.35)
+            assert all(observer.slots[ow, i] is None for i in range(4))
+            assert observer.block(stand) == (117, 0)
+            assert all(player.slots[w, source + i] is None for i in range(len(items)))
+            print("Shifted", items, source, target, flush=True)
+            assert tuple(player.slots[w, target + i] for i in range(len(items))) == items
+        for seq, (slot, expected) in enumerate(
+            ((33, items[1]), (0, None), (34, items[2]), (3, None)), 1
+        ):
+            player.click(w, slot, seq, expected)
+        observer.wait(lambda: observer.slots[ow, 3] == items[2])
+        for seq, (slot, stack) in enumerate(((0, items[1]), (3, items[2])), 5):
+            shift_click(w, slot, seq, stack)
+        player.send(bytes([101, w]))
+        player.window = None
+        w = open_stand(player)
+        observer.pump(0.35)
+        assert player.slots[w, 39] == items[1] and player.slots[w, 38] == items[2]
+        assert all(observer.slots[ow, i] is None for i in range(4))
+        assert observer.block(stand) == (117, 0)
+        print("Shifted out of stand", player.slots[w, 39], player.slots[w, 38], flush=True)

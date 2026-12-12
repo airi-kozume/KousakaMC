@@ -2227,6 +2227,7 @@ def main():
     args.add_argument("--enchant-samples", type=int, default=1)
     args.add_argument("--enchant-blocked", action="store_true")
     mode.add_argument("--enchant", nargs=3, type=int, metavar=("ITEM","SHELVES","CHOICE"))
+    mode.add_argument("--brew-shift", action="store_true")
     mode.add_argument("--brew-bottles", action="store_true")
     mode.add_argument("--brew-import", type=Path, help="resume a Kousaka brewing stand on the original server")
     mode.add_argument("--brew-matrix", type=int, nargs=4, metavar=("INGREDIENT", "FIRST", "SECOND", "THIRD"))
@@ -2726,6 +2727,9 @@ def main():
                         elif options.enchant_mining: reference_enchanting.mining(port, player, string)
                         elif options.enchant_recipes: reference_enchanting.recipes(port, player)
                         else: reference_enchanting.trial(port, player, string, *options.enchant, options)
+                    elif options.brew_shift:
+                        import reference_brewing
+                        reference_brewing.shift(port,player,string)
                     elif options.brew_bottles:
                         import reference_brewing
                         reference_brewing.bottles(port, player, string)
