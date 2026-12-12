@@ -1,4 +1,4 @@
-"""Zombie choices in an enclosed lane at night."""
+"""Villager and zombie door choices at night."""
 
 from reference_plots import write_fields
 from reference_snowman import creature
@@ -16,6 +16,27 @@ def stage(world, scene):
         pos = 256 * y + 16 * z + x
         blocks[pos] = bid
         metadata[pos // 2] |= meta << (4 * (pos % 2))
+
+    if scene.startswith("rooms"):
+        pen = []
+        door = 71 if scene.endswith("-iron") else 64
+        lower = 5 if scene.endswith(("-open", "-power")) else 1
+        for x in range(1, 14, 2):
+            for z in range(7):
+                for y in (4, 5):
+                    for dx in (-1, 1):
+                        set_at(x + dx, y, z, 1)
+                    if z == 0:
+                        set_at(x, y, z, 1)
+                if z < 6:
+                    set_at(x, 6, z, 1)
+            set_at(x, 4, 6, door, lower)
+            set_at(x, 5, 6, door, 8)
+            if scene.endswith("-power"):
+                set_at(x - 1, 4, 6, 69, 13)
+            pen.append(creature(1024.5 + x, 1028.5, b"Villager", 20))
+        write_fields(world, [(64, 64, blocks, metadata, [4] * 256)], {(64, 64): pen})
+        return
 
     for z in range(3, 16):
         for x in (6, 8):
@@ -41,6 +62,33 @@ def trial(actor, watcher, string, scene):
     for p in (actor, watcher):
         p.status_events = []
         p.effects = []
+    if scene.startswith("rooms"):
+        actor.move(1031.5, 4, 1038.5)
+        watcher.move(1033.5, 4, 1038.5)
+        start = time.monotonic()
+        print("villagers", watcher.births, flush=True)
+        while time.monotonic() - start < 20:
+            seen = len(watcher.effects)
+            watcher.packet()
+            for kind, x, y, z, _ in watcher.effects[seen:]:
+                print(
+                    "door",
+                    round(time.monotonic() - start, 2),
+                    kind,
+                    (x, y, z),
+                    watcher.block((x, 4, z)),
+                    [
+                        (i, tuple(round(n / 32, 2) for n in pos))
+                        for i, pos in watcher.entity_positions.items()
+                        if i in watcher.births and abs(pos[0] / 32 - x - 0.5) < 1
+                    ],
+                    flush=True,
+                )
+        actor.pump(0.2)
+        for p in (actor, watcher):
+            print("result", p.entity, p.effects, p.entity_positions, flush=True)
+        return
+
     actor.move(1033.5, 4, 1033.5)
     watcher.move(
         1031.5,

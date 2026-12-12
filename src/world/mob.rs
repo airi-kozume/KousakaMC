@@ -19,6 +19,7 @@ mod shearing;
 mod siege;
 mod snow;
 pub(super) mod spawner;
+mod village;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
     inventory::{Item, PlayerState},
@@ -32,6 +33,7 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
+pub(super) use village::Passage;
 
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {
@@ -850,6 +852,7 @@ impl World {
     ) -> Result<MobEvents> {
         use brain::Action;
         let mut out = MobEvents::default();
+        self.close_passages(clock, &mut out)?;
         if players.is_empty() {
             self.zombie_chases.clear();
             return Ok(out);
@@ -1329,6 +1332,9 @@ impl World {
             }
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
+            }
+            if let Some(Action::Pass(door)) = decision.action {
+                self.begin_passage(mob.id, door, &mut out)?;
             }
             if mob.kind == 97 {
                 snowmen.push(mob.pos);

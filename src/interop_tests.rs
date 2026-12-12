@@ -182,6 +182,7 @@ mod tnt;
 mod torches;
 mod trains;
 mod vehicle_exits;
+mod village_doors;
 mod weather;
 mod winter;
 mod wolf_breeding;

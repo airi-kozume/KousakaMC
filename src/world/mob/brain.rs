@@ -10,6 +10,7 @@ pub(super) enum Action {
     Swell,
     StrikeMob(i32, i16),
     Besiege(BlockPos),
+    Pass(super::Passage),
 }
 pub(super) struct Decision {
     pub pos: [f64; 3],
@@ -468,7 +469,15 @@ impl World {
             result.action = Some(Action::Besiege(door));
         }
         let has_target = target.is_some();
-        let t = if let Some((id, pos)) = target {
+        let t = if m.kind == 120
+            && let Some(door) = self.village_passages.get(&m.id)
+        {
+            // Finish crossing even if a wander phase ends mid-step.
+            away = false;
+            speed = 0.16;
+            stop = 0.;
+            door.waypoint(m.pos)
+        } else if let Some((id, pos)) = target {
             if !away {
                 result.watch = Some((id, pos));
             }
@@ -493,6 +502,14 @@ impl World {
         let sign = if away { -1. } else { 1. };
         if d > 0.001 {
             result.yaw = (-(sign * dx).atan2(sign * dz)).to_degrees() as f32;
+            if m.kind == 120
+                && ticks > 0
+                && !self.village_passages.contains_key(&m.id)
+                && let Some(door) = self.passage_ahead(m, [sign * dx, sign * dz], clock)
+            {
+                result.action = Some(Action::Pass(door));
+                return result;
+            }
             for _ in 0..ticks.min(10) {
                 let mut step = speed;
                 if !away {
