@@ -12,7 +12,7 @@ Run `python3 tests/reference_gameplay.py "$JAR" --mob-encounter ghast --difficul
 
 The measured launch point was approximately four blocks forward and 2.5 above the ghast's feet. Motion between entity position reports limits precision. Rust tests verify two complete cycles including both effects, both changes in byte 16 and the matching launch position and owner. The Survival impact test now steps beyond the launch point. The previous close-range fixture stood behind the projectile's starting position.
 
-Remaining gaps include flight and aim variation, losing sight during preparation, direct player damage versus blast damage, and original save behavior.
+Remaining gaps include flight and aim variation, losing sight during preparation, and original save behavior.
 
 ## Returning a large fireball
 
@@ -23,3 +23,12 @@ Repeat the command with `--ghast-trial reflect`, `distant` and `return`. The ori
 * Rust network tests cover the redirected velocity, a distant second player's failed punch, ownership and direction for a new arrival, a return against the shooter, both statuses, matching explosion and orb identities, and ghast removal from the saved chunk. Moving orbs can first reach observers on different ticks, so the check compares each orb's ID and XP value.
 
 Deflection uses the existing six-block attack range. The precise original boundary, deflection by another projectile, credit after the reflector disconnects and persistence of a ghast projectile in flight remain unverified.
+
+## Player contact and blast
+
+Use `--mob-encounter ghast --difficulty 2 --ghast-trial high` or `low`, then add `--ghast-fireproof` to repeat after drinking Fire Resistance. A peer intercepts the moving shot and an observer checks the explosion. Repeat attempts that miss the chosen distance band.
+
+* Outside the two-block explosion radius, a direct hit left 16 HP on Easy, Normal and Hard. On Normal the protected player retained all 20 HP at distance 2.212.
+* At distances 1.696 and 1.262 on clear flat terrain, the first unprotected health packet showed 16 and 15 HP respectively. Protected players had 18 HP at 1.698 and 17 HP at 1.487. These samples fit an initial four points on contact with only excess blast damage added. Fire Resistance removes contact damage while leaving the full blast.
+* Add `--armor-piece 298 1 4 --armor-piece 301 1 4` for a leather cap and boots with Fire Protection IV. Repeat with enchantment 4 or 3. Outside blast range, samples left 19 HP with Fire or Projectile Protection and 17 with Blast Protection. Each piece took one wear in those three trials.
+* Rust TCP tests compare the two observers' explosion and hurt reports, the player's health and equipped item wear across ten trajectories and equipment combinations. The armor passes for contact and any excess blast are inferred. The original sometimes delivered a later additional damage point or extra armor wear. Exact secondary damage timing, shielding by terrain and fire after a blast remain open.

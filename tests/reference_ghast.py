@@ -7,6 +7,8 @@ import time
 
 
 def observe(port, keeper, victim, mob, trial):
+    if trial in ("high", "low"):
+        return intercept(keeper, victim, mob, trial)
     if trial != "charge":
         return reflect(port, keeper, victim, mob, trial)
 
@@ -84,3 +86,42 @@ def reflect(port, keeper, victim, mob, trial):
             assert p.explosions[0][1] == 1.
         assert keeper.orbs == victim.orbs
         assert keeper.explosions[0] == victim.explosions[0]
+
+
+def intercept(keeper, victim, mob, trial):
+    victim.wait(lambda: any(o[:2] == (63, mob) for o in victim.objects.values()))
+    eid, shot = next((i, o) for i, o in victim.objects.items() if o[:2] == (63, mob))
+    x, y, z = (n / 32 for n in shot[2])
+    dx, dy, dz = shot[3]
+    assert dy < 0, "ascending shot, repeat trial"
+    # Step into the ray at head or knee height. The original fireball's
+    # path varies, so only use shots that cross nearby on the flat world.
+    advance = (4 + (1.9 if trial == "high" else .4) - y) / dy
+    feet = (x + advance * dx, 4., z + advance * dz)
+    kx, kz = keeper.position
+    print("Incoming", eid, shot, "intercept", feet, flush=True)
+    assert advance > 0 and math.dist((kx + 9.5, 4, kz + .5), feet) < 8, "repeat trial"
+    victim.move(*feet)
+    for p in (keeper, victim):
+        p.wait(lambda: eid in p.destroyed and p.explosions)
+        p.pump(.25)
+    assert keeper.objects[eid] == victim.objects[eid]
+    assert keeper.explosions[0] == victim.explosions[0]
+    center, strength, _ = keeper.explosions[0]
+    distance = math.dist(center, feet)
+    resistant = keeper.potion_colors.get(victim.entity) == 14981690
+    print("Impact", center, "distance", distance, "resistance", resistant,
+          "health", victim.health_events, "observer", keeper.status, flush=True)
+    assert strength == 1 and (distance > 2) == (trial == "high"), "repeat trial"
+    armor = [victim.slots.get((0, i)) for i in range(5, 9)]
+    if any(armor):
+        print("Armor after impact", armor, flush=True)
+        return
+    fraction = 1 - distance / 2
+    blast = int(8 * (fraction * fraction + fraction) + 1) if distance < 2 else 0
+    damage = max(blast, 0 if resistant else 4)
+    if damage:
+        assert victim.health_events[1][1] == 20 - damage
+        assert keeper.status.get(victim.entity) == 2
+    else:
+        assert victim.health[0] == 20 and victim.entity not in keeper.status

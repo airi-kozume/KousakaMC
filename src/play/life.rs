@@ -183,7 +183,7 @@ impl Game {
 pub(crate) enum Cause {
     Melee,
     Projectile,
-    SmallFireball,
+    Fireball { blast: i16 },
     Blast,
     FireContact,
     Cactus,
@@ -210,11 +210,19 @@ impl Damage {
         self.poison_ticks = ticks;
         self
     }
-    pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
-        matches!(
-            self.cause,
-            Cause::FireContact | Cause::Burning | Cause::SmallFireball
-        ) && state.potency(12) > 0
+    pub(super) fn after_resistance(self, state: &PlayerState) -> Option<Self> {
+        if state.potency(12) == 0 {
+            return Some(self);
+        }
+        match self.cause {
+            Cause::FireContact | Cause::Burning => None,
+            Cause::Fireball { blast } => (blast > 0).then_some(Self {
+                amount: blast,
+                cause: Cause::Blast,
+                ..self
+            }),
+            _ => Some(self),
+        }
     }
 }
 impl Cause {
@@ -231,7 +239,7 @@ impl Cause {
             self,
             Self::Melee
                 | Self::Projectile
-                | Self::SmallFireball
+                | Self::Fireball { .. }
                 | Self::Blast
                 | Self::FireContact
                 | Self::Cactus
@@ -268,6 +276,12 @@ pub(crate) struct Hit {
     pub impulse: Option<[f64; 3]>,
 }
 impl Hit {
+    pub(crate) fn include_fireball_blast(&mut self, blast: Self) {
+        self.damage.cause = Cause::Fireball {
+            blast: blast.damage.amount,
+        };
+        self.impulse = blast.impulse;
+    }
     pub fn velocity(&self, target: Pose) -> [f64; 3] {
         if let Some(v) = self.impulse {
             return v;
@@ -572,6 +586,36 @@ impl Survival {
         }
         self.apply_damage(game, actor, name, pose, state, hit).await
     }
+    fn after_armor(
+        &mut self,
+        slots: &mut [Option<super::Item>],
+        cause: Cause,
+        raw: i16,
+    ) -> Result<i16> {
+        let amount = if cause.wears_armor() {
+            crate::inventory::armor::absorb(slots, raw, &mut self.armor_remainder)
+        } else {
+            raw
+        };
+        if amount <= 0 || matches!(cause, Cause::Void | Cause::Starvation) {
+            return Ok(amount);
+        }
+        let special: &[i16] = match cause {
+            Cause::FireContact | Cause::Burning => &[1],
+            Cause::Fall => &[2],
+            Cause::Blast => &[3],
+            Cause::Projectile => &[4],
+            // Both kinds of protection count toward the same capped roll.
+            Cause::Fireball { .. } => &[1, 4],
+            _ => &[],
+        };
+        let ward = crate::inventory::armor::ward(slots, special)?;
+        Ok(if ward > 0 {
+            crate::inventory::armor::reduce(amount, ward, &mut self.armor_remainder)
+        } else {
+            amount
+        })
+    }
     pub(super) async fn apply_damage(
         &mut self,
         game: &Game,
@@ -610,34 +654,15 @@ impl Survival {
         let world = game.world.clone();
         let name = name.to_ascii_lowercase();
         let mut next = state.clone();
-        let amount = if hit.cause.wears_armor() {
-            crate::inventory::armor::absorb(
-                &mut next.slots[5..9],
-                hit.amount,
-                &mut self.armor_remainder,
-            )
-        } else {
-            hit.amount
-        };
-        let amount = if amount > 0 && !matches!(hit.cause, Cause::Void | Cause::Starvation) {
-            let special: &[i16] = match hit.cause {
-                Cause::FireContact | Cause::Burning => &[1],
-                Cause::Fall => &[2],
-                Cause::Blast => &[3],
-                Cause::Projectile => &[4],
-                // Both kinds of protection count toward the same capped roll.
-                Cause::SmallFireball => &[1, 4],
-                _ => &[],
-            };
-            let ward = crate::inventory::armor::ward(&next.slots[5..9], special)?;
-            if ward > 0 {
-                crate::inventory::armor::reduce(amount, ward, &mut self.armor_remainder)
-            } else {
-                amount
-            }
-        } else {
-            amount
-        };
+        let slots = &mut next.slots[5..9];
+        let mut amount = self.after_armor(slots, hit.cause, hit.amount)?;
+        // Contact and explosion share a single hurt interval. Only the
+        // excess blast damage gets a second pass through the armor.
+        if let Cause::Fireball { blast } = hit.cause
+            && blast > hit.amount
+        {
+            amount += self.after_armor(slots, Cause::Blast, blast - hit.amount)?;
+        }
         let mut updates = Vec::new();
         for slot in 5..9 {
             if state.slots[slot] != next.slots[slot] {

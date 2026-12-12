@@ -80,3 +80,85 @@ async fn a_new_observer_sees_the_reflector_as_owner_and_a_distant_punch_is_ignor
     })
     .await?
 }
+
+#[tokio::test]
+async fn fire_resistance_blocks_ghast_contact_but_not_its_blast() -> Result<()> {
+    // Same aim at launch. Stepping up into the shot moves the player's feet
+    // inside the blast radius, with a different blast strength at each range.
+    for (x, rise, protected, expected_hp) in [
+        (2.5, false, true, 20),
+        (2.5, false, false, 16),
+        (2.5, true, true, 18),
+        (2.5, true, false, 16),
+        (-0.5, true, false, 15),
+        (-0.5, true, true, 15),
+    ] {
+        intercept(x, rise, protected, expected_hp..=expected_hp, None).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn ghast_contact_and_excess_blast_damage_apply_matching_armor_protection() -> Result<()> {
+    for enchantment in [1, 4] {
+        intercept(2.5, false, false, 18..=19, Some((enchantment, 1))).await?;
+    }
+    // Blast Protection reduces only the extra damage unless the direct
+    // hit is prevented entirely, in which case the whole blast is reduced.
+    intercept(-0.5, true, false, 16..=17, Some((3, 2))).await?;
+    intercept(-0.5, true, true, 18..=19, Some((3, 1))).await
+}
+
+async fn intercept(
+    x: f64,
+    rise: bool,
+    protected: bool,
+    expected: std::ops::RangeInclusive<i16>,
+    armor: Option<(i16, i16)>,
+) -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        let mut kit = crate::inventory::PlayerState::empty();
+        if let Some((enchantment, _)) = armor {
+            kit.slots[5] = enchanted_tools::tool(298, &[(enchantment, 4)])?.into();
+            kit.slots[8] = enchanted_tools::tool(301, &[(enchantment, 4)])?.into();
+        }
+        let (game, mut a, mut b) =
+            encounters::prepare_equipped_encounter(dir.path(), 56, 2, protected, kit).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let ghast = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, ghast);
+        a.travel([x, 4., 8.5], false).await?;
+        let shot = a.object(63, ghast).await?;
+        if rise {
+            a.step([x, 4.42, 8.5], false).await?;
+            a.step([x, 4.75, 8.5], false).await?;
+            a.step([x, 5., 8.5], false).await?;
+        }
+        assert_eq!(b.object(63, ghast).await?, shot);
+        let blast = a.blast().await?;
+        assert_eq!(blast, b.blast().await?);
+        let [bx, by, bz] = blast.center;
+        let distance = (bx - x).hypot(by - a.pos[1]).hypot(bz - 8.5);
+        eprintln!("target {x} rise {rise} resistance {protected} blast distance {distance}");
+        assert_eq!(distance < 2., rise);
+        for p in [&mut a, &mut b] {
+            p.wait_destroyed(shot.id).await?;
+            p.fence().await?;
+        }
+        if !expected.contains(&20) {
+            b.status(a.entity, 2).await?;
+        }
+        a.fence().await?;
+        assert!(expected.contains(&a.vitals.unwrap().0), "{:?}", a.vitals);
+        if let Some((_, wear)) = armor {
+            let (_, bag, _) = a.click(0, 9, 1, None, false).await?;
+            for slot in [5, 8] {
+                assert_eq!(bag[slot].unwrap().2, wear);
+            }
+        }
+        assert!(!b.statuses.contains(&(a.entity, 2)));
+        game.stop().await
+    })
+    .await?
+}

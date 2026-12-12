@@ -166,7 +166,16 @@ pub(super) async fn prepare_encounter(
     difficulty: u8,
     fireproof: bool,
 ) -> Result<(Running, Peer, Peer)> {
-    let mut kit = PlayerState::empty();
+    prepare_equipped_encounter(dir, kind, difficulty, fireproof, PlayerState::empty()).await
+}
+
+pub(super) async fn prepare_equipped_encounter(
+    dir: &Path,
+    kind: u8,
+    difficulty: u8,
+    fireproof: bool,
+    mut kit: PlayerState,
+) -> Result<(Running, Peer, Peer)> {
     kit.slots[36] = Some(Item::new(383, 1, i16::from(kind)));
     kit.life.food = 17;
     if fireproof {

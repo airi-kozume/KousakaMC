@@ -299,6 +299,7 @@ impl World {
                 }
                 let tick_origin = shot.pos;
                 let mut struck = None;
+                let mut direct_hit = None;
                 let mut block_face = None;
                 let steps = (distance(shot.velocity, [0.; 3]) * 12.).ceil().max(1.) as usize;
                 for _ in 0..steps {
@@ -367,7 +368,11 @@ impl World {
                                     .as_ref()
                                     .is_some_and(|a| a.shooter.eq_ignore_ascii_case(&p.name))))
                             && {
-                                let pad = if shot.splash.is_some() { 0.3 } else { 0.1 };
+                                let pad = if shot.splash.is_some() || shot.kind == 63 {
+                                    0.3
+                                } else {
+                                    0.1
+                                };
                                 (p.pos[0] - shot.pos[0]).abs() <= 0.3 + pad
                                     && (p.pos[2] - shot.pos[2]).abs() <= 0.3 + pad
                                     && (p.pos[1] - pad..p.pos[1] + 1.8 + pad).contains(&shot.pos[1])
@@ -378,8 +383,11 @@ impl World {
                             && !matches!(shot.kind, 61 | 62 | 75)
                             && shot.splash.is_none()
                         {
-                            let cause = if shot.kind == 64 {
-                                crate::play::Cause::SmallFireball
+                            if shot.kind == 63 {
+                                direct_hit = Some(out.hits.len());
+                            }
+                            let cause = if matches!(shot.kind, 63 | 64) {
+                                crate::play::Cause::Fireball { blast: 0 }
                             } else {
                                 crate::play::Cause::Projectile
                             };
@@ -519,7 +527,21 @@ impl World {
                         )?;
                     }
                     if shot.kind == 63 && cell(shot.pos).is_some_and(|p| self.contains(p)) {
-                        self.explode(shot.pos, 1., None, players, &mut out)?;
+                        // Player contact uses the position at the start of the hit tick.
+                        let center = if direct_hit.is_some() {
+                            tick_origin
+                        } else {
+                            shot.pos
+                        };
+                        self.explode(center, 1., None, players, &mut out)?;
+                        // One player can receive both sources from this same shot.
+                        if let Some(i) = direct_hit
+                            && let Some(j) =
+                                (i + 1..out.hits.len()).find(|&j| out.hits[j].0 == out.hits[i].0)
+                        {
+                            let (_, blast) = out.hits.remove(j);
+                            out.hits[i].1.include_fireball_blast(blast);
+                        }
                     }
                     break;
                 }
