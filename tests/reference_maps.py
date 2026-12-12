@@ -1,0 +1,207 @@
+"""Craft and carry a map in a disposable original world."""
+
+import struct
+from contextlib import closing
+
+
+def trial(port, a, string):
+    with closing(type(a)(port, "Watcher")) as b:
+        for p in a, b:
+            p.wait(lambda: p.position is not None)
+        x, z = a.position
+        for _ in range(4):
+            x += 6
+            a.move(x + 0.5, 4, z + 0.5)
+            a.pump(0.25)
+        a.select(58)
+        bench = (x - 2, 4, z)
+        a.use((x - 2, 3, z), 1, 58)
+        a.expect({bench: (58, 0)})
+        a.send(b"\x03" + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+        a.send(b"\x10" + struct.pack(">h", 8))
+        a.use(bench, 1, -1)
+        a.wait(lambda: a.window is not None)
+        w = a.window[0]
+        a.pump(0.4)
+        for i in range(9):
+            a.click(w, i + 10, 2 * i + 1, a.slots[w, i + 10])
+            a.click(w, i + 1, 2 * i + 2, None)
+        a.pump(0.3)
+        print("result", a.slots.get((w, 0)), flush=True)
+        a.click(w, 0, 19, (358, 1, 0))
+        a.click(w, 45, 20, None)
+        a.send(bytes([101, w]))
+        a.pump(1.6)
+        held = len(a.maps)
+        assert held > 10
+        a.send(bytes([16, 0, 1]))
+        a.pump(2.4)
+        assert len(a.maps) > held + 10
+        a.send(bytes([16, 0, 8]))
+        a.pump(3.5)
+        assert not b.maps
+        assert a.maps[0] == (358, 0, bytes([1, 0, 0, 0]))
+        assert [p[:3] for i, d, p in a.maps if p[0] == 0][:128] == [
+            bytes([0, (11 * n) % 128, 0]) for n in range(128)
+        ]
+        assert all(
+            i == 358 and d == 0 and 4 <= len(p) <= 131 and p[2] + len(p) - 3 <= 128
+            for i, d, p in a.maps
+            if p[0] == 0
+        )
+        print(
+            "markers", [(i, p.hex()) for i, (_, _, p) in enumerate(a.maps) if p[0] == 1]
+        )
+        b.pump(0.4)
+        print(
+            "inventory",
+            a.slots.get((0, 44)),
+            a.slots.get((w, 45)),
+            "maps",
+            len(a.maps),
+            len(b.maps),
+            flush=True,
+        )
+        print([(i, d, len(p), p[:9].hex()) for i, d, p in a.maps[:18]], flush=True)
+        a.send(bytes([16, 0, 7]))
+        a.window = None
+        a.use(bench, 1, -1)
+        a.wait(lambda: a.window is not None)
+        w = a.window[0]
+        a.pump(0.4)
+        for i in range(9):
+            a.click(w, i + 19, 2 * i + 1, a.slots[w, i + 19])
+            a.click(w, i + 1, 2 * i + 2, None)
+        a.click(w, 0, 19, (358, 1, 0))
+        a.click(w, 44, 20, None)
+        a.send(bytes([101, w]))
+        a.pump(0.5)
+        print(
+            "second",
+            a.slots.get((0, 43)),
+            a.slots.get((w, 44)),
+            [(d, p[:4].hex()) for i, d, p in a.maps[-6:]],
+        )
+        assert a.slots[0, 43] == (358, 1, 1)
+        assert any(i == 358 and d == 1 for i, d, p in a.maps)
+
+
+MATERIALS = [
+    1,
+    2,
+    3,
+    4,
+    5,
+    7,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    20,
+    21,
+    22,
+    24,
+    35,
+    41,
+    42,
+    45,
+    47,
+    48,
+    49,
+    56,
+    57,
+    60,
+    73,
+    79,
+    80,
+    82,
+    86,
+    87,
+    88,
+    89,
+    91,
+    98,
+    103,
+    110,
+    112,
+    121,
+]
+
+
+def pads(world):
+    from reference_plots import write_fields
+
+    plots = []
+    for cx in range(66, 70):
+        for cz in range(65, 68):
+            blocks = bytearray(4096)
+            blocks[:768] = bytes([7]) * 256 + bytes([3]) * 512
+            for x in range(16):
+                for z in range(16):
+                    i = (cx - 66) * 2 + x // 8 + 8 * ((cz - 65) * 2 + z // 8)
+                    blocks[768 + x + 16 * z] = MATERIALS[i] if i < len(MATERIALS) else 2
+            plots.append((cx, cz, blocks, bytes(2048), [4] * 256))
+    write_fields(world, plots)
+
+
+def colors(world):
+    import gzip
+
+    data = gzip.decompress((world / "data/map_0.dat").read_bytes())
+    i = data.index(b"colors") + 10
+    print(
+        "Pads",
+        [
+            (bid, data[i + (65 + j // 8) * 128 + 64 + j % 8])
+            for j, bid in enumerate(MATERIALS)
+        ],
+    )
+    assert [
+        data[i + (65 + j // 8) * 128 + 64 + j % 8] for j in range(len(MATERIALS))
+    ] == [
+        45,
+        5,
+        41,
+        45,
+        53,
+        45,
+        9,
+        9,
+        45,
+        45,
+        45,
+        53,
+        29,
+        41,
+        45,
+        45,
+        45,
+        13,
+        25,
+        25,
+        45,
+        53,
+        45,
+        45,
+        45,
+        25,
+        41,
+        45,
+        21,
+        33,
+        37,
+        29,
+        45,
+        9,
+        41,
+        29,
+        45,
+        29,
+        5,
+        45,
+        45,
+    ]
