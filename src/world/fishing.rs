@@ -1,7 +1,11 @@
 //! Player-owned fishing floats are ephemeral, even when their column is saved.
-use super::{BlockPos, MobEvents, MobPlayer, World};
-use crate::{inventory::PlayerState, play::Pose, protocol};
-use anyhow::Result;
+use super::{BlockPos, MobEvents, MobPlayer, World, ground::column};
+use crate::{
+    inventory::{Item, PlayerState},
+    play::Pose,
+    protocol,
+};
+use anyhow::{Result, ensure};
 use std::collections::HashSet;
 
 pub(super) struct Float {
@@ -11,6 +15,7 @@ pub(super) struct Float {
     last_sent: [f64; 3],
     lodged: Option<BlockPos>,
     age: u32,
+    bite: u8,
     viewers: HashSet<i32>,
 }
 
@@ -39,6 +44,7 @@ impl Float {
             last_sent: pos,
             lodged: None,
             age: 0,
+            bite: 0,
             viewers: HashSet::new(),
         })
     }
@@ -63,8 +69,7 @@ impl Float {
     }
 
     fn sync(&mut self, world: &World, events: &mut MobEvents, moved: bool, end: bool) {
-        let cx = (self.pos[0].floor() as i32).div_euclid(16);
-        let cz = (self.pos[2].floor() as i32).div_euclid(16);
+        let (cx, cz) = column(self.pos);
         let visible = |viewer: &i32| {
             !end && world
                 .subscriptions
@@ -88,7 +93,7 @@ impl Float {
         }
     }
 
-    fn advance(&mut self, world: &World) {
+    fn advance(&mut self, world: &mut World) {
         self.age += 1;
         if let Some(p) = self.lodged {
             if world.block(p).0 != 0 {
@@ -139,6 +144,20 @@ impl Float {
         }
         let drag = if wet > 0. { 0.828 } else { 0.92 };
         self.velocity = self.velocity.map(|v| v * drag);
+        if wet == 0. {
+            self.bite = 0;
+        } else if self.bite > 0 {
+            self.bite -= 1;
+            self.velocity[1] -= 0.018;
+        } else {
+            let rain = cell(self.pos)
+                .and_then(|p| p.adjacent(1))
+                .is_some_and(|p| world.rained_on(p));
+            if world.fishing_rng.next(if rain { 300 } else { 500 }) == 0 {
+                self.bite = 10 + world.fishing_rng.next(21) as u8;
+                self.velocity[1] -= 0.18;
+            }
+        }
     }
 }
 
@@ -160,18 +179,28 @@ impl World {
         slot: usize,
     ) -> Result<MobEvents> {
         let mut events = MobEvents::default();
-        if self
-            .floats
-            .get(&owner)
-            .is_some_and(|cast| cast.lodged.is_some())
-            && !self.creative
-            && let Some(rod) = inv.slots[slot].as_mut()
-        {
-            rod.damage = rod.damage.saturating_add(2);
-            if rod.damage > 64 {
-                inv.slots[slot] = None;
+        if let Some(cast) = self.floats.get(&owner) {
+            let wear = if cast.lodged.is_some() {
+                2
+            } else if cast.bite > 0 {
+                1
+            } else {
+                0
+            };
+            if wear != 0
+                && !self.creative
+                && let Some(rod) = inv.slots[slot].as_mut()
+            {
+                rod.damage = rod.damage.saturating_add(wear);
+                if rod.damage > 64 {
+                    inv.slots[slot] = None;
+                }
             }
-            self.save_player(name, &pose, inv)?;
+            if wear == 1 {
+                self.land_fish(cast.pos, pose, name, inv)?;
+            } else if wear != 0 && !self.creative {
+                self.save_player(name, &pose, inv)?;
+            }
         }
         if let Some(mut cast) = self.floats.remove(&owner) {
             cast.sync(self, &mut events, false, true);
@@ -180,10 +209,7 @@ impl World {
             cast.sync(self, &mut events, false, false);
             self.floats.insert(owner, cast);
         }
-        let (cx, cz) = (
-            (pose.pos[0].floor() as i32).div_euclid(16),
-            (pose.pos[2].floor() as i32).div_euclid(16),
-        );
+        let (cx, cz) = column(pose.pos);
         for (&viewer, &((x, z), r)) in &self.subscriptions {
             if viewer != owner && (cx - x).abs() <= r && (cz - z).abs() <= r {
                 events
@@ -192,6 +218,34 @@ impl World {
             }
         }
         Ok(events)
+    }
+
+    fn land_fish(
+        &mut self,
+        pos: [f64; 3],
+        pose: Pose,
+        name: &str,
+        inv: &PlayerState,
+    ) -> Result<()> {
+        let key = column(pos);
+        ensure!(self.load(key)?, "missing fishing column");
+        let delta: [f64; 3] = std::array::from_fn(|n| pose.pos[n] - pos[n]);
+        let distance = delta[0].hypot(delta[1]).hypot(delta[2]);
+        let mut velocity = delta.map(|d| d * 0.1);
+        velocity[1] += distance.sqrt() * 0.08;
+        let fish = Item::new(349, 1, 0);
+        let mut chunk = self.columns[&key].clone();
+        let index = chunk.level.append_drop(pos, &fish, 0, velocity)?;
+        // Persist the launched item and rod wear in one transaction.
+        let player = if self.creative {
+            None
+        } else {
+            Some((name, Self::player_bytes(&pose, inv)?))
+        };
+        self.save_transaction([&chunk], player)?;
+        self.columns.insert(key, chunk);
+        self.register_drop(key, index, pos, fish, 0, velocity);
+        Ok(())
     }
 
     pub(crate) fn stop_fishing(&mut self, owner: i32) -> MobEvents {
@@ -204,7 +258,9 @@ impl World {
 
     pub(crate) fn step_fishing(&mut self, ticks: u32, players: &[MobPlayer]) -> MobEvents {
         let mut events = MobEvents::default();
-        for owner in self.floats.keys().copied().collect::<Vec<_>>() {
+        let mut owners: Vec<_> = self.floats.keys().copied().collect();
+        owners.sort_unstable();
+        for owner in owners {
             let mut cast = self.floats.remove(&owner).unwrap();
             let active = players.iter().any(|p| {
                 p.id == owner

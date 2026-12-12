@@ -48,6 +48,12 @@ impl GroundItem {
             out.extend(n.to_be_bytes());
         }
         match self.payload {
+            // A catch can outrun the signed byte fields. The reference
+            // follows them with full velocity, including on a long cast.
+            Payload::Stack(ref item) if item.id == 349 && self.age == 0 && self.delay == 0 => {
+                out.extend(self.motion.map(|n| (n * 128.) as i32 as u8));
+                out.extend(crate::protocol::velocity(self.id, self.motion));
+            }
             Payload::Stack(_) => out.extend(
                 self.motion
                     .map(|n| (n * 128.).clamp(-128., 127.) as i8 as u8),
@@ -67,7 +73,7 @@ impl GroundItem {
             && self.pos[1] < p.pos[1] + 2.3
     }
 }
-fn column(p: [f64; 3]) -> Coord {
+pub(super) fn column(p: [f64; 3]) -> Coord {
     (
         (p[0].floor() as i32).div_euclid(16),
         (p[2].floor() as i32).div_euclid(16),

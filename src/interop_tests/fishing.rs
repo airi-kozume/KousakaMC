@@ -143,6 +143,7 @@ async fn each_angler_has_a_float_and_switching_away_cancels_only_their_cast() ->
         let mut b = Peer::join(game.addr, "Watcher").await?;
         held(&mut a, 0, 346, 0).await?;
         held(&mut b, 0, 346, 0).await?;
+        game.state.upgrade().unwrap().seed_fishing(12529);
         let first = cast(&mut a, &mut b, 0.).await?;
         let second = cast(&mut b, &mut a, 25.).await?;
         assert_ne!(first, second);
@@ -212,6 +213,73 @@ async fn crossing_a_nether_portal_retires_the_overworld_float() -> Result<()> {
         b.wait_destroyed(id).await?;
         a.fence().await?;
         assert!(a.objects.iter().all(|obj| obj.kind != 90));
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_visible_dip_yields_one_raw_fish_only_if_reeled_in_time() -> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        {
+            let mut world = World::open_mode(dir, Some(Mode::Survival))?;
+            let mut pond = vec![];
+            for x in 6..=13 {
+                for z in 9..=30 {
+                    for y in 2..=3 {
+                        pond.push((p(x, y, z), 9, 0));
+                    }
+                }
+            }
+            world.fixture_blocks(&pond)?;
+            supplies(&world, "angler", [8.5, 4., 8.5], &[(346, 1, 0)])?;
+            supplies(&world, "watcher", [10.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir).await?;
+        let mut a = Peer::join(game.addr, "Angler").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        held(&mut a, 0, 346, 0).await?;
+        for missed in [true, false] {
+            // The 40th submerged tick starts a 24-tick bite.
+            game.state.upgrade().unwrap().seed_fishing(12836);
+            let id = cast(&mut a, &mut b, 0.).await?;
+            for peer in [&mut a, &mut b] {
+                peer.mob_position(id, |pos| pos[2] > 690 && pos[1] >= 121)
+                    .await?;
+                peer.mob_position(id, |pos| pos[1] < 118).await?;
+            }
+            if missed {
+                tokio::time::sleep(Duration::from_millis(1500)).await;
+                reel(&mut a, &mut b, id).await?;
+                b.fence().await?;
+                assert!(!b.saw_drop(349));
+            } else {
+                reel(&mut a, &mut b, id).await?;
+                let (fish, pos) = a.spawned_item((349, 1, 0)).await?;
+                assert_eq!(b.spawned_item((349, 1, 0)).await?, (fish, pos));
+                assert!(pos[2] > 690 && pos[1] < 124);
+                let speed = a.velocity(fish).await?;
+                assert_eq!(speed, b.velocity(fish).await?);
+                // Recover the long-cast velocity from a signed byte that wrapped.
+                assert_eq!(a.drop_velocity[&fish], b.drop_velocity[&fish]);
+                assert!(a.drop_velocity[&fish][2] > 0);
+                assert!(speed[2] < -10000 && (2000..3400).contains(&speed[1]));
+                assert!((i32::from(speed[2]) - (272 - pos[2]) * 25).abs() <= 26);
+                b.equipped(a.entity, 0, (346, 1)).await?;
+                a.collected(fish, a.entity).await?;
+                b.collected(fish, a.entity).await?;
+                let last = b.movement[&fish];
+                assert!(last[2] < pos[2] && last[1] > pos[1]);
+                assert!(b.orbs.is_empty());
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir).await?;
+        let late = Peer::join(game.addr, "Angler").await?;
+        assert_eq!(late.initial_inventory[36], Some((346, 1, 1)));
+        assert_eq!(late.initial_inventory[37], Some((349, 1, 0)));
         game.stop().await
     })
     .await?

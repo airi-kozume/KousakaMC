@@ -3,11 +3,12 @@
 from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
 import struct
+import time
 
 
 def stage(world, visitors, mode):
     world.mkdir(exist_ok=True)
-    if mode == "water":
+    if mode in ("water", "catch"):
         from reference_plots import write_fields
 
         plots = []
@@ -80,7 +81,11 @@ def trial(port, a, string, mode):
             if mode == "cast"
             else [(0, 0, 5, "reel"), (0, 25, 5, "reel"), (0, 65, 4, "reel")]
         )
+        if mode == "catch":
+            casts = [(0, 0, 2, "reel"), (0, 25, 2, "reel")] * 2
+        catches = 0
         for index, (yaw, pitch, delay, finish) in enumerate(casts):
+            before = set(a.drops)
             a.send(b"\x0c" + struct.pack(">ffB", yaw, pitch, 1))
             prev = set(a.objects)
             use()
@@ -107,6 +112,18 @@ def trial(port, a, string, mode):
                 peer.movement_samples = []
                 peer.hurt_motion = []
             both(delay)
+            if mode == "catch":
+                a.hurt_motion = []
+                start = time.monotonic()
+                while time.monotonic() - start < 32:
+                    a.pump(0.065)
+                    if (
+                        any(k == "velocity" and v[1] < -350 for k, v in a.hurt_motion)
+                        or a.entity_positions[eid][1] < 116
+                    ):
+                        break
+                    b.pump(0.055)
+                print("Reaction", round(time.monotonic() - start, 3), a.hurt_motion[-3:], flush=True)
             assert a.object_velocities[eid] == b.object_velocities[eid]
             print(
                 "Flight",
@@ -122,6 +139,26 @@ def trial(port, a, string, mode):
                 use()
             both(0.5)
             assert eid in a.destroyed and eid in b.destroyed
+            if mode == "catch":
+                both(0.85)
+                for drop in a.drops.keys() - before:
+                    if a.drops[drop][0][0] == 349:
+                        assert a.drops[drop] == b.drops[drop]
+                        assert a.drops[drop][0] == (349, 1, 0)
+                        catches += 1
+                        print(
+                            "Raw fish",
+                            drop,
+                            a.drops[drop],
+                            a.object_velocities.get(drop),
+                            a.taken.get(drop),
+                            a.orbs,
+                            flush=True,
+                        )
+                print("Rod", a.slots.get((0, 44)), flush=True)
+                if catches:
+                    assert a.slots[0, 44] == (346, 1, catches)
+                    break
             if mode == "cast":
                 assert a.slots[0, 44] == (346, 1, min(2 + index * 2, 4))
             print(
@@ -137,6 +174,8 @@ def trial(port, a, string, mode):
             )
             if finish == "switch":
                 a.send(b"\x10" + struct.pack(">h", 8))
+        if mode == "catch":
+            assert catches, "No bite in sampled casts, inspect the motion log"
         if mode == "cast":
             a.send(b"\x0c" + struct.pack(">ffB", 0, 0, 1))
             prev = set(a.objects)

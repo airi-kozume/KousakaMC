@@ -217,6 +217,8 @@ class ReferencePlayer:
             self.entity_positions[eid] = (x, y, z)
         elif packet == 28:
             entity, vx, vy, vz = self.unpack(">ihhh")
+            if entity in self.drops:
+                self.object_velocities.setdefault(entity,(vx,vy,vz))
             if entity in self.objects:
                 self.object_velocities.setdefault(entity,(vx,vy,vz))
                 if self.objects[entity][0] == 1:
@@ -2094,7 +2096,7 @@ def main():
     mode.add_argument("--food-effects",choices=("eyes","apples","full","flesh","chicken","pork","hunger"))
     mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
     mode.add_argument("--repairs", choices=("tools", "armor", "bench"))
-    mode.add_argument("--fishing", choices=("cast","water"))
+    mode.add_argument("--fishing", choices=("cast","water","catch"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--meadow",choices=("grow","flowers"))
     mode.add_argument("--mushroom-room", action="store_true")
