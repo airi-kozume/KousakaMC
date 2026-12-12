@@ -209,6 +209,7 @@ impl Terrain {
         self.stalks(&mut c, &villages);
         self.lily_pads(&mut c);
         self.hanging_vines(&mut c);
+        self.pumpkin_patches(&mut c, &villages);
         self.cave_mushrooms(&mut c);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
@@ -329,6 +330,41 @@ impl Terrain {
 
     fn wetland(self, x: i32, z: i32, h: i32, biome: i8) -> bool {
         biome == 1 && (SEA - 3..=SEA + 4).contains(&h) && self.noise(x, z, 112, 0x5357414d50) > 0.39
+    }
+
+    fn pumpkin_patches(self, c: &mut Column, villages: &[structures::Village]) {
+        // Re-evaluate the same sparse cluster on either side of a column seam.
+        const SPACING: i32 = 96;
+        let (ox, oz) = (c.x * 16, c.z * 16);
+        for gz in (oz - 4).div_euclid(SPACING)..=(oz + 19).div_euclid(SPACING) {
+            for gx in (ox - 4).div_euclid(SPACING)..=(ox + 19).div_euclid(SPACING) {
+                let mut rng = Draw(self.hash(gx, gz, 0x47555244));
+                let x = gx * SPACING + rng.next(SPACING);
+                let z = gz * SPACING + rng.next(SPACING);
+                for _ in 0..3 + rng.next(4) {
+                    let (x, z, facing) =
+                        (x + rng.next(9) - 4, z + rng.next(9) - 4, rng.next(4) as u8);
+                    if !inside(c, x, z) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                        continue;
+                    }
+                    let i = ((z - oz) * 16 + x - ox) as usize;
+                    if c.biomes[i] != 1 {
+                        continue;
+                    }
+                    let ground = BlockPos {
+                        x,
+                        y: (c.height_map[i] - 1) as u8,
+                        z,
+                    };
+                    if c.read(ground).0 == 2
+                        && let Some(pos) = ground.adjacent(1)
+                        && c.read(pos).0 == 0
+                    {
+                        c.set(pos, 86, facing);
+                    }
+                }
+            }
+        }
     }
 
     fn hanging_vines(self, c: &mut Column) {

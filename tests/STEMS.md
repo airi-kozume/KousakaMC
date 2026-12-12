@@ -27,3 +27,9 @@ Run the reference player with `--stem-fire`. Two clients watched 14 netherrack f
 Use `--pumpkins` on the original server. Two clients saw pumpkin and lantern metadata 2, 3, 0 and 1 at yaw 0, 90, 180 and 270. Placement beside a floating block, on glass and on a bottom slab failed. Removing the floor under an existing lantern left it in place. Mining with a diamond axe yielded one item of the original block type and damage zero in about 0.2 seconds. The existing stem trial still produces metadata zero.
 
 Rust builders spend four of each in Survival, undercut one lantern, restart and check all eight faces and light 14 on the next column. They also compare both drops. Exact support rules on other partial blocks remain open.
+
+### Natural fruit
+
+In six Java views, `--wild-stalks -620 432` on seed 12529 found three plains pumpkins at (−578,68,467), (−583,68,469) and (−581,69,474), over grass or dirt, with metadata 2 or 3. The other sampled views contained none. This supports sparse clusters with varying directions. It does not establish a particular noise function, abundance or biome exclusion.
+
+New Kousaka plains use independent patch origins and sample nearby exposed grass. Two Survival foragers on seed 12613 harvested the fruit at (12,95,−181). The second player picked up the drop, crafted four seeds in the personal grid and retained the stack across restart. Both checked that two adjacent pumpkins remained and the harvested one stayed gone.

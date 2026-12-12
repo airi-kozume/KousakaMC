@@ -1,4 +1,4 @@
-"""Count naturally generated vines, lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
+"""Count naturally generated pumpkins, vines, lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -20,6 +20,8 @@ def survey(a, b):
     beds = Counter()
     vines = Counter()
     vine_lengths = Counter()
+    pumpkins = Counter()
+    patches = []
     pads = Counter()
     pad_positions = set()
     samples = []
@@ -35,7 +37,7 @@ def survey(a, b):
                 continue
             offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
             section = data[offset : offset + 4096]
-            for species in (39, 40, 81, 82, 83, 106, 111):
+            for species in (39, 40, 81, 82, 83, 86, 106, 111):
                 other = b.columns[cx, cz][1][offset : offset + 4096]
                 assert section.count(species) == other.count(species)
                 i = section.find(bytes([species]))
@@ -47,6 +49,12 @@ def survey(a, b):
                     )
                     i = section.find(bytes([species]), i + 1)
                     soil = a.block((x, y - 1, z))[0]
+                    if species == 86:
+                        pos = (x, y, z)
+                        assert a.block(pos) == b.block(pos)
+                        pumpkins[data[-256 + x % 16 + 16 * (z % 16)], soil, a.block(pos)[1]] += 1
+                        patches.append(pos)
+                        continue
                     if species == 106:
                         pos = (x, y, z)
                         assert a.block(pos) == b.block(pos)
@@ -143,3 +151,4 @@ def survey(a, b):
     )
     print("Pads (biome, y, support)", pads, "adjacent pairs", pairs, flush=True)
     print("Vines (biome, support, above)", vines, "lengths", vine_lengths, flush=True)
+    print("Pumpkins (biome, soil, facing)", pumpkins, "sample", patches[:25], flush=True)

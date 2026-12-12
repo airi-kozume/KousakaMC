@@ -16,6 +16,9 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Water lilies | Wild pads in new swamp lowlands, aimed placement on water, loss of support, harvesting and protected spawn | [Two original runs and multiplayer tests](tests/lily-evidence.md) include restart and an unusual direct click on shallow water. |
 | Bakery | Milk bucket returns, cookies and six servings of cake | [Original trials and four gameplay scenarios](tests/BAKERY.md) cover both crafting paths, hunger and support loss. |
 | Cauldrons | Water bucket fills, glass bottle withdrawals and mining | [Two observers and returning players](tests/CAULDRONS.md) verify level, inventory and pick drops. [Basin collision](tests/hinge-collision-evidence.md) checked. Overflow remains unverified. |
+| Brewing stand and enchanting table | Stand base, post and tabletop collision | [Paired landing grids](tests/hinge-collision-evidence.md) check item height, movement and saved feet. |
+| Torches | Placement and detachment | [Java and Rust probes](tests/TORCHES.md) cover material controls and fallback order. |
+| Blaze attacks | Close melee and charged volley share a cooldown | [Reference sequences](tests/fireball-evidence.md) cover interrupted attacks and armor. Rust checks charge persistence. |
 | Fences | Material-aware posts and gate connections | [Java grid and movement checks](tests/FENCES.md) cover both materials. |
 | Pumpkins | Placed fruit and jack o’lanterns face the player | [Java and Rust](tests/STEMS.md) agree on four directions and drops. Rust checks cross-column light after restart. |
 | Panes and bars | Neighbor-dependent collision, drops and mining speed | [Original grids and paired Survival checks](tests/PANES.md) include independent hinge and stair rechecks. |

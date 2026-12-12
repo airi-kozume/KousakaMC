@@ -18,7 +18,9 @@
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
 | Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Deployed in a0dd37c. Genuine-client checks remain. |
-| Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Wild patches under study. |
+| Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Two players harvest a new plains patch and craft seeds. Distribution remains approximate. |
+| Torches | Mounting priority and support loss | [Original and network checks](tests/TORCHES.md) cover ordinary and redstone torches. |
+| Blaze attacks | Shared melee and ranged timing, charge indicators and volley | [Java comparisons](tests/fireball-evidence.md) cover interruption during charge, after firing and restart. Check visual timing. |
 | Fences | Wood and nether brick connections, gates and landing heights | [Java probes and Rust players](tests/FENCES.md) cover posts, corners and standing after restart. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
 | Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Spread is off on the live servers. |
@@ -32,7 +34,7 @@
 | Dyes | Mix twelve dye recipes and color white wool | [Two-player color samples](tests/DYES.md) cover sixteen colors, negative controls, placement and restart. Check genuine client display. |
 | Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Stair directions and slab joins verified. [Collision trials](tests/hinge-collision-evidence.md) cover stair edges, inverted clearance and vehicles. Check graphical behavior. |
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Wild pads on new swamp banks pass two-player harvest and restart checks. Client targeting and distribution need verification. |
-| Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. Partial cake collision and overflow need checks. |
+| Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. [All six bite shapes](tests/BAKERY.md) matched. Check overflow. |
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. [Floor and rim](tests/hinge-collision-evidence.md) verified. Check overflow. |
 | Panes and iron bars | Connected collision and harvesting | [Java measurements](tests/PANES.md) and Rust network checks cover cross-chunk changes, Silk Touch and restart. More neighbors need study. |
 | Vines | Wild swamp vines, wall faces, hanging support, shearing | [Paired tests](tests/vines.md) cover item cost, wear, support loss and restart. Natural growth remains open. |
