@@ -202,7 +202,20 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if matches!(id, 39 | 40) {
+                    if matches!(id, 31 | 37 | 38) {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|below| matches!(self.block(below).0, 2 | 3 | 60))
+                        {
+                            changes.push(Change::new(
+                                target,
+                                id,
+                                if id == 31 { damage } else { 0 },
+                            ));
+                        }
+                    } else if matches!(id, 39 | 40) {
                         if clicked != 0 && self.block(target).0 == 0 && self.mushroom_site(target) {
                             changes.push(Change::new(target, id, 0));
                         }
@@ -369,7 +382,7 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 39 | 40 | 55 | 66 | 69 | 70 | 72 | 75
+                    27 | 28 | 31 | 37..=40 | 55 | 66 | 69 | 70 | 72 | 75
                         ..=77 | 93 | 94 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
@@ -406,7 +419,8 @@ impl World {
                         effects.drops.push((p, item));
                     }
                 }
-                if super::break_ticks(clicked, held).is_some_and(|ticks| ticks > 0)
+                if (super::break_ticks(clicked, held).is_some_and(|ticks| ticks > 0)
+                    || (clicked == 31 && held.is_some_and(|item| item.id == 359)))
                     && super::mining::wear_tool(&mut s.inventory.slots[s.selected], clicked)
                 {
                     effects.player = Some((s.name, Self::player_bytes(s.pose, s.inventory)?));
@@ -526,7 +540,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 39 | 40 | 59 | 104 | 105 | 115)
+                if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 104 | 105 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                     || super::rail::track(id)

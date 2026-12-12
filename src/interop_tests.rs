@@ -124,6 +124,7 @@ mod lava;
 mod lightning;
 mod locomotives;
 mod loot;
+mod meadow;
 mod minecarts;
 mod mob_fire;
 mod morning;

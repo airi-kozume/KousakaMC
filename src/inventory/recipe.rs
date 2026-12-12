@@ -12,6 +12,11 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         return Some(Item::new(5, 4, item.damage & 3));
     }
     if let [(_, item)] = used.as_slice()
+        && matches!(item.id, 37 | 38)
+    {
+        return Some(Item::new(351, 2, if item.id == 37 { 11 } else { 1 }));
+    }
+    if let [(_, item)] = used.as_slice()
         && item.id == 352
     {
         return Some(Item::new(351, 3, 15));

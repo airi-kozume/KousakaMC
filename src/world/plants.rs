@@ -53,6 +53,9 @@ impl World {
             372 if face == 1 && ground == 88 && self.block(above).0 == 0 => {
                 changes.push(Change::new(above, 115, 0))
             }
+            351 if item.damage == 15 && ground == 2 => {
+                self.meadow(p, &mut draws()?, &mut changes);
+            }
             351 if item.damage == 15 && ground == 59 && stage < 7 => {
                 changes.push(Change::new(p, 59, 7))
             }
@@ -86,6 +89,51 @@ impl World {
         }
         Ok(Some(self.commit_blocks(&changes, effects)?))
     }
+    // Flat fields on the original server typically gained about twenty
+    // plants on the first dose and another ten on the second. Scatter
+    // outward along grass, stopping a trail at a gap or obstruction.
+    fn meadow(&self, origin: BlockPos, rng: &mut Draw, changes: &mut Vec<Change>) {
+        for distance in 0..=7 {
+            let attempts = if distance == 0 { 1 } else { 16 };
+            'trial: for _ in 0..attempts {
+                let mut ground = origin;
+                for _ in 0..distance {
+                    let dy = match rng.next(8) {
+                        0 => -1,
+                        1 => 1,
+                        _ => 0,
+                    };
+                    let Some(y) = ground.y.checked_add_signed(dy) else {
+                        continue 'trial;
+                    };
+                    ground = BlockPos {
+                        x: ground.x + rng.next(3) - 1,
+                        y,
+                        z: ground.z + rng.next(3) - 1,
+                    };
+                    if self.block(ground).0 != 2
+                        || !ground
+                            .adjacent(1)
+                            .is_some_and(|p| matches!(self.block(p).0, 0 | 31 | 37 | 38))
+                    {
+                        continue 'trial;
+                    }
+                }
+                let Some(pos) = ground.adjacent(1) else {
+                    continue;
+                };
+                if self.planned(changes, pos).0 == 0 {
+                    let (id, meta) = match rng.next(24) {
+                        0 => (38, 0),
+                        1 | 2 => (37, 0),
+                        _ => (31, 1),
+                    };
+                    changes.push(Change::new(pos, id, meta));
+                }
+            }
+        }
+    }
+
     fn supported_leaf(&self, leaf: BlockPos) -> bool {
         let mut seen = BTreeSet::from([leaf]);
         let mut queue = VecDeque::from([(leaf, 0)]);
