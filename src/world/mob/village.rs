@@ -1,5 +1,6 @@
 //! Follow a villager's current route through a wooden door and shut it behind them.
 mod census;
+mod defense;
 mod family;
 mod guardian;
 mod shelter;

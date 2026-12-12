@@ -183,6 +183,7 @@ mod tnt;
 mod torches;
 mod trains;
 mod vehicle_exits;
+mod village_defense;
 mod village_doors;
 mod village_families;
 mod village_guardians;

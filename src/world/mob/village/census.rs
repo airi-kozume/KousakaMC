@@ -9,7 +9,7 @@ pub(super) struct Census {
     pub golems: usize,
 }
 
-fn close(p: BlockPos, center: BlockPos, radius: u32) -> bool {
+pub(super) fn close(p: BlockPos, center: BlockPos, radius: u32) -> bool {
     p.x.abs_diff(center.x) <= radius
         && p.z.abs_diff(center.z) <= radius
         && p.y.abs_diff(center.y) <= 4

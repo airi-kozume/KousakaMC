@@ -817,6 +817,11 @@ impl World {
             && let Some(name) = player
         {
             self.iron_opponents.insert(id, name.to_owned());
+        } else if mob.kind == 120
+            && !self.creative
+            && let Some(name) = player
+        {
+            self.defend_villager(mob, name);
         }
         if player.is_some() || status == 3 {
             self.golem_targets.remove(&id);

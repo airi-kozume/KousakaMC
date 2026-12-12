@@ -214,3 +214,32 @@ mob updates per run, median time was 0.35–0.42 ms, p95 was 2.22–2.58
 ms, p99 was 3.91–4.85 ms and the slowest step was 6.57 ms. This times
 `step_mobs` alone on a shared host. The separate optimized TCP test
 observed all five entrances close at 5.15 seconds on eight connections.
+
+## Injury to a villager
+
+Run `tests/reference_gameplay.py <jar> --village-defense SAMPLE` with
+`wild`, `lethal`, `snow`, `built`, `iron`, `empty` and `creative`.
+Two peers watch a single villager and iron golem on a disposable plain.
+Both see golem metadata 16 equal zero on the imported wild guardian
+or one after a player assembles the iron T and adds a pumpkin. After
+eight seconds the operator injures the resident, with the bystander
+initially nearer the guardian. Both peers watch for ten more seconds.
+
+With one wooden doorway shaded on one side, an unbuilt guardian attacked
+the Survival assailant after a punch, after a fatal punch and after a
+snowball. Both peers saw villager status 2, also 3 for the fatal hit,
+then golem 4 and attacker 2. Only the assailant lost health. Neither saw
+a swing with an iron door, no door, a player-built golem or the Creative
+attacker. This Creative control differs from striking the golem itself,
+which produced a swing in the prior direct retaliation trial.
+
+Rust checks the injured villager's own homes using its position before
+the saved hit, then reuses live targeting of the named player. The
+current hit must be attributed to a player. Delayed experience credit
+alone cannot raise an alarm. Village extent is a bounded local estimate,
+targeting uses the existing 16-block limit, and long chases, competing
+assailants, alert lifetime and other indirect damage remain unmeasured.
+`village_defense` runs eight TCP scenarios with non-operators, adding an
+unroofed control. It uses a walled pen with a feeding slit because the
+four isolated posts of the original comparison allowed diagonal escape
+in a Rust trial. No genuine-client check was made.
