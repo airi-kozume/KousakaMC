@@ -264,13 +264,13 @@ impl Terrain {
             village.smithy(&mut c, self, features)?;
             village.specialists(&mut c, self, features)?;
         }
-        if features.strongholds == 1
+        if features.strongholds >= 1
             && let Some(site) = self
                 .strongholds()
                 .into_iter()
                 .find(|s| s.cell() == (key.0.div_euclid(8), key.1.div_euclid(8)))
         {
-            site.build(&mut c, self)?;
+            site.build(&mut c, self, features.strongholds)?;
         }
         if features.winter != 0 {
             winter::cover(&mut c);

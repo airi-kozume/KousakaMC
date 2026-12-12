@@ -2682,3 +2682,45 @@ async fn beach_farmers_plant_cane_using_water_in_the_next_chunk_then_harvest_it_
     })
     .await?
 }
+
+#[tokio::test]
+async fn miners_wake_a_silverfish_from_natural_stronghold_masonry() -> Result<()> {
+    timeout(Duration::from_secs(36), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            for (name, z) in [("miner", -436.5), ("witness", -431.5)] {
+                environment::supplies(&w, name, [447.5, 27., z], &[])?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Miner").await?;
+        let mut b = join(&game, "Witness").await?;
+        let host = [445, 27, -434];
+        for peer in [&a, &b] {
+            let cell = peer.at(445, 27, -434);
+            assert_eq!((cell.id, cell.meta), (97, 2));
+        }
+        enchanted_tools::mine(&mut a, host).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(host, 0, 0).await?;
+        }
+        let (m, n) = tokio::try_join!(a.mob(), b.mob())?;
+        assert_eq!(
+            (m.kind, m.id, m.pos),
+            (60, n.id, [445 * 32 + 16, 27 * 32, -434 * 32 + 16])
+        );
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Witness").await?;
+        assert_eq!(c.at(445, 27, -434).id, 0);
+        assert_eq!(c.mob().await?.kind, 60);
+        game.stop().await
+    })
+    .await?
+}

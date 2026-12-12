@@ -209,7 +209,10 @@ fn ridge_upgrade_keeps_the_saved_village_and_smithy_policy_independent() -> anyh
             assert_eq!(fresh.canopies, Features::CURRENT.canopies);
             assert_eq!(fresh.residents_at(kiln.column(), 145, 114), residents >= 1);
             assert_eq!(fresh.smithy_at(kiln.column(), 145, 114), residents >= 2);
-            assert_eq!(fresh.specialists_at(kiln.column(), 145, 114), residents >= 3);
+            assert_eq!(
+                fresh.specialists_at(kiln.column(), 145, 114),
+                residents >= 3
+            );
             w.load(kiln.column())?;
             assert_eq!(w.block(kiln), if residents >= 2 { (61, 2) } else { (0, 0) });
             w.save_batch([&w.columns[&kiln.column()]])?;

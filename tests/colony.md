@@ -33,4 +33,28 @@ off for existing builds. Mining an infested block still releases its
 occupant. The horizontal boundary has direct evidence on one axis.
 Vertical reach, the search order, random odds and targeting during
 combat are provisional. Only loaded chunks participate in a call.
-Natural infested stone distribution and blast behavior remain open.
+Blast behavior and other sources of infested stone remain open.
+
+## Stronghold stone
+
+Run `python3 tests/reference_gameplay.py "$JAR" --fort-survey`.
+Two original clients visited seed 12529 near (-615, 673) in separate
+new worlds on two runs. In both surveys their shared 107 chunks at
+Y 6 through 54 included 12 frame blocks, 466 bookshelves and these
+masonry counts.
+
+| Block | Data | Count |
+| --- | --- | --- |
+| Stone brick | 0 | 9,219 |
+| Mossy stone brick | 1 | 5,467 |
+| Cracked stone brick | 2 | 3,625 |
+| Infested brick | 2 | 946 |
+
+KousakaStrongholds revision 2 uses rounded sample proportions for
+new stronghold shells. This is a single complex, so the frequencies
+are estimates and include any other masonry inside the sampled volume.
+The independent layouts, room sizes and coordinates still differ.
+A revision 1 cell retains its earlier palette even across a previously
+unvisited chunk boundary. Two Survival clients in Rust seed 12613 mine
+the host at (445, 27, -434), see one matching silverfish, then reopen
+the world to check the cavity and live mob.

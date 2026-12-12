@@ -9,7 +9,10 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. [Optional colony behavior](tests/colony.md) covers hiding and calls for help. Search odds and vertical range remain open. |
 | Surface collisions | Assorted surfaces with irrigated farmland | [Forced moisture tick before the second login](tests/hinge-collision-evidence.md) reproduces the old test failure under seed 4917. |
 | Dragon egg | Survival movement, Creative removal, falling and torch collection | [Six original paired courses](tests/falling-blocks.md#dragon-egg) and Rust restarts. Offset probabilities and search limits remain provisional. |
-| Boats | Per-axis speed caps on diagonal launches | [Original four-lane course](tests/boat-turn-evidence.md). Rider position after a wall crash remains under review. |
+| Strongholds | Stone variants and infested masonry in new complexes | [Paired original census and Rust mining across restart](tests/colony.md#stronghold-stone). One sampled complex, independent layouts. |
+| Biomes | Desert Hills, Forest Hills, Extreme Hills Edge and Beach | [Ridge trials](tests/RIDGES.md) and [coastal harvesting](tests/COAST.md). Shapes and distribution differ. |
+| Trains | Cart contact on straight rails and slopes | [Paired cart courses](tests/powered-grades.md). Curves and off-rail contact under review. |
+| Boats | Per-axis speed caps and release at the previous seat after a collision | [Original four-lane course and crash observations](tests/boat-turn-evidence.md). Genuine rider checks pending. |
 | Falling blocks | Web capture, release and boat contact | [Paired original and Rust courses](tests/falling-blocks.md). Native fractional boat heights can affect contact. |
 | Rail vehicles | Inclined exits and cobweb contact | [Transport comparisons](tests/web-contact.md). Complex train interactions remain open. |
 | Squid | Aquatic spawn passes and groups | [Original ocean and tank observations](tests/SQUID.md) plus two observers and a restart. Exact population densities remain open. |

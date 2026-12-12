@@ -2431,6 +2431,7 @@ def main():
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
     mode.add_argument("--coast", type=int, nargs=3, metavar=("SEED","X","Z"))
+    mode.add_argument("--fort-survey",action="store_true")
     mode.add_argument("--ridges", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island-pasture", choices=("14", "15", "14-mycelium", "14-night", "1"))
@@ -2484,6 +2485,8 @@ def main():
         args.error("--no-herds requires --island")
     if options.coast:
         options.ridges = options.coast
+    if options.fort_survey:
+        options.forest = [-615,673]
     if options.ridges:
         options.forest = options.ridges[1:]
     if options.island:
@@ -3380,6 +3383,10 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.fort_survey:
+                        from reference_fort import survey
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            survey(player, watcher)
                     elif options.ridges:
                         from reference_ridges import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

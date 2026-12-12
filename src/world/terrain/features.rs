@@ -41,7 +41,7 @@ impl Features {
         ravines: 1,
         residents: 3,
         prior_villages: [0; 3],
-        strongholds: 1,
+        strongholds: 2,
         fortresses: 1,
     };
     pub(super) const LEGACY: Self = Self {

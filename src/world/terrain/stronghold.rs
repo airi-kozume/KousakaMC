@@ -34,7 +34,7 @@ impl Stronghold {
     pub(super) fn cell(self) -> Coord {
         (self.center.x.div_euclid(128), self.center.z.div_euclid(128))
     }
-    pub(super) fn build(self, c: &mut Column, terrain: Terrain) -> Result<()> {
+    pub(super) fn build(self, c: &mut Column, terrain: Terrain, revision: i8) -> Result<()> {
         let base = self.center;
         let at = |dx, dy: i32, dz| BlockPos {
             x: base.x + dx,
@@ -76,15 +76,27 @@ impl Stronghold {
                     let door = (dz == 7 || dz == 22) && dx.abs() <= 1 || dx == -6 && dz.abs() <= 1;
                     let stone =
                         dy == floor || dy == roof || walls && !(door && (0..=2).contains(&dy));
-                    let mut id = if stone { 98 } else { 0 };
-                    let mut meta = if stone {
-                        match terrain.hash(x, z, 400 + u64::from(p.y)) % 13 {
-                            0 | 1 => 1,
-                            2 => 2,
-                            _ => 0,
+                    let roll = terrain.hash(x, z, 400 + u64::from(p.y));
+                    let (mut id, mut meta) = if !stone {
+                        (0, 0)
+                    } else if revision >= 2 {
+                        // Rounded from the original seed-12529 survey, including
+                        // infested stone brick in the structure's outer shell.
+                        match roll % 100 {
+                            0..=4 => (97, 2),
+                            5..=32 => (98, 1),
+                            33..=51 => (98, 2),
+                            _ => (98, 0),
                         }
                     } else {
-                        0
+                        (
+                            98,
+                            match roll % 13 {
+                                0 | 1 => 1,
+                                2 => 2,
+                                _ => 0,
+                            },
+                        )
                     };
                     if library
                         && !stone
@@ -159,6 +171,46 @@ mod tests {
         config::{Generator, Mode},
         world::{Chunk, World, terrain::Features},
     };
+    #[test]
+    fn earlier_stronghold_cells_keep_their_masonry_across_unvisited_chunks() -> Result<()> {
+        let terrain = Terrain { seed: 12613 };
+        let site = terrain.strongholds()[0].center;
+        let host = BlockPos {
+            x: site.x - 2,
+            z: site.z + 15,
+            ..site
+        };
+        let key = host.column();
+        assert_ne!(key, site.column());
+        assert_eq!(terrain.column(key)?.read(host), (97, 2));
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(terrain.seed),
+            )?;
+            let level = terrain.generate(
+                site.column(),
+                true,
+                Features {
+                    strongholds: 1,
+                    ..Features::CURRENT
+                },
+            )?;
+            w.save_batch([&Chunk {
+                level,
+                extra: Default::default(),
+            }])?;
+        }
+        let mut w = World::open(dir.path())?;
+        assert_eq!(w.terrain_features(key)?.strongholds, 1);
+        w.load(key)?;
+        assert_eq!(w.block(host).0, 98);
+        Ok(())
+    }
+
     #[test]
     fn an_existing_ravine_era_chunk_excludes_the_whole_new_stronghold() -> Result<()> {
         let dir = tempfile::tempdir()?;
