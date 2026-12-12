@@ -1519,3 +1519,143 @@ async fn two_keepers_observe_a_stationary_golem_fire_at_ten_blocks_but_not_eleve
     })
     .await?
 }
+
+#[tokio::test]
+async fn keepers_see_the_struck_mob_answer_the_golem_without_player_credit() -> Result<()> {
+    for (species, reply) in [
+        ("Skeleton", Some(60)),
+        ("PigZombie", None),
+        ("Blaze", Some(64)),
+        ("Zombie", None),
+    ] {
+        golem_response(species, reply, true).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn keepers_see_a_snowball_draw_a_melee_reply_from_short_mobs() -> Result<()> {
+    for species in ["Spider", "CaveSpider", "Silverfish"] {
+        golem_response(species, None, false).await?;
+    }
+    Ok(())
+}
+
+async fn golem_response(species: &str, reply: Option<u8>, check_death: bool) -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let z = if species == "Silverfish" { 6.5 } else { 8.5 };
+        seed_entities(dir.path(), vec![native_mob(species, [7.5, 4., z], &[])])?;
+        {
+            let mut w = crate::world::World::open(dir.path())?;
+            w.save_time(16000)?;
+            environment::supplies(&w, "keeper", [9.5, 4., 10.5], &[])?;
+            environment::supplies(&w, "witness", [5.5, 4., 10.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let target = a.mob().await?;
+        assert_eq!(target.id, b.mob().await?.id);
+        a.select(80, 0).await?;
+        for y in [3, 4] {
+            a.use_face(7, y, 11, 1).await?;
+            a.expect_change([7, i32::from(y) + 1, 11], 80, 0).await?;
+        }
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(!p.objects.iter().any(|o| matches!(o.kind, 60 | 64)));
+        }
+        a.select(86, 0).await?;
+        a.use_face(7, 5, 11, 1).await?;
+        let defender = a.mob().await?;
+        assert_eq!((defender.kind, defender.id), (97, b.mob().await?.id));
+        assert_eq!(a.object(61, 0).await?, b.object(61, 0).await?);
+        for p in [&mut a, &mut b] {
+            p.status(target.id, 2).await?;
+        }
+        if let Some(kind) = reply {
+            let shot = a.object(kind, target.id).await?;
+            assert_eq!(shot, b.object(kind, target.id).await?);
+            assert!(shot.motion.unwrap()[2] > 0);
+        }
+        if species != "Zombie" {
+            for p in [&mut a, &mut b] {
+                p.status(defender.id, 2).await?;
+                if check_death {
+                    p.status(defender.id, 3).await?;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(1300)).await;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(p.orbs.is_empty());
+            if species == "Zombie" {
+                assert!(!p.statuses.contains(&(defender.id, 2)));
+                let pos = p.movement[&defender.id];
+                assert_eq!(pos[1], 128);
+                assert!(pos[2] < 11 * 32, "golem did not advance {pos:?}");
+            }
+        }
+        game.stop().await?;
+        let saved = splash::saved_creatures(dir.path(), (0, 0))?;
+        assert!(saved.contains_key(species));
+        if check_death {
+            assert_eq!(saved.contains_key("SnowMan"), species == "Zombie");
+        } else if let Some((health, _)) = saved.get("SnowMan") {
+            assert!(*health < 4);
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await
+    .unwrap_or_else(|_| panic!("timed out on {species}"))
+}
+
+#[tokio::test]
+async fn a_skeleton_switches_from_a_survival_player_to_the_thrower_then_back() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        seed_entities(
+            dir.path(),
+            vec![native_mob("SnowMan", [7.5, 4., 11.5], &[])],
+        )?;
+        {
+            let mut w =
+                crate::world::World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+            w.save_time(16000)?;
+            environment::supplies(&w, "keeper", [2.5, 4., 8.5], &[(383, 1, 51)])?;
+            environment::supplies(&w, "witness", [1.5, 4., 10.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let defender = a.mob().await?;
+        assert_eq!(defender.id, b.mob().await?.id);
+        a.use_face(7, 3, 8, 1).await?;
+        let archer = a.mob().await?;
+        assert_eq!((archer.kind, archer.id), (51, b.mob().await?.id));
+        for axis in [0, 2, 0] {
+            let arrow = a.object(60, archer.id).await?;
+            assert_eq!(arrow, b.object(60, archer.id).await?);
+            let motion = arrow.motion.unwrap();
+            assert!(
+                if axis == 0 {
+                    motion[0] < -5000
+                } else {
+                    motion[2] > 5000
+                },
+                "{motion:?}"
+            );
+            for p in [&mut a, &mut b] {
+                p.objects.retain(|o| o.id != arrow.id);
+                if axis == 2 {
+                    p.status(defender.id, 2).await?;
+                    p.status(defender.id, 3).await?;
+                }
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

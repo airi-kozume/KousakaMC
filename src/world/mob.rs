@@ -758,6 +758,9 @@ impl World {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
         }
+        if player.is_some() || status == 3 {
+            self.snowball_targets.remove(&id);
+        }
         if status == 2 && attacker.is_some() && mob.kind != 63 {
             self.reacting_mobs.insert(id, key);
         } else if status == 3 {
@@ -796,6 +799,19 @@ impl World {
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
+        // Like other AI targets, retaliation belongs only to these live entity IDs.
+        self.snowball_targets.retain(|id, target| {
+            mobs.iter().any(|m| {
+                m.id == *id
+                    && m.health > 0
+                    && mobs.iter().any(|n| {
+                        n.id == *target
+                            && n.kind == 97
+                            && n.health > 0
+                            && combat::distance(m.pos, n.pos) < 16.
+                    })
+            })
+        });
         self.wolf_orders.retain(|id, order| {
             mobs.iter().any(|m| {
                 m.id == *id
@@ -827,10 +843,12 @@ impl World {
         });
         enum Strike {
             Damage(i16),
+            Retaliation(i16, i32, Pose),
             Exposure,
         }
         let mut strikes = Vec::new();
         let mut snowmen = Vec::new();
+        let mut approaches = HashMap::new();
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);
             if !players.iter().any(|p| {
@@ -1009,8 +1027,20 @@ impl World {
                 && let Some((id, _)) = decision.watch
             {
                 self.mob_targets.insert(mob.id, id);
+                if mob.kind == 97 {
+                    let start = self
+                        .snowman_approach
+                        .get(&mob.id)
+                        .filter(|(target, _)| *target == id)
+                        .map_or(clock, |(_, start)| *start);
+                    approaches.insert(mob.id, (id, start));
+                }
             }
-            if !reacting {
+            let retaliating = decision
+                .watch
+                .is_some_and(|(id, _)| self.snowball_targets.get(&mob.id) == Some(&id));
+            // Ranged replies can begin in mid-recoil. Motion already advanced the timers.
+            if !reacting || retaliating && matches!(mob.kind, 51 | 61) {
                 let impulse = match mob.kind {
                     52 | 59
                         if cooldown <= timer_ticks
@@ -1155,7 +1185,19 @@ impl World {
                             };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
-                            strikes.push((id, Strike::Damage(damage)));
+                            let strike = if retaliating {
+                                Strike::Retaliation(
+                                    damage,
+                                    mob.id,
+                                    Pose {
+                                        pos: decision.pos,
+                                        look: [decision.yaw, 0.],
+                                    },
+                                )
+                            } else {
+                                Strike::Damage(damage)
+                            };
+                            strikes.push((id, strike));
                             cooldown = 20;
                         }
                         _ => {}
@@ -1202,17 +1244,19 @@ impl World {
                 strikes.push((mob.id, Strike::Damage(burning_damage.min(20) as i16)));
             }
         }
+        self.snowman_approach = approaches;
         self.snow_trails(snowmen, &mut out)?;
         for (id, strike) in strikes {
-            let amount = match strike {
-                Strike::Exposure => 1,
-                Strike::Damage(n) => n,
+            let (amount, attacker) = match strike {
+                Strike::Exposure => (1, None),
+                Strike::Damage(n) => (n, None),
+                Strike::Retaliation(n, id, pose) => (n, Some(MobAttacker::Entity(id, pose))),
             };
             if let Some((k, i, m)) = self.locate_mob(id)
-                && let Some(packet) = self.damage_mob(k, i, &m, amount, None, Default::default())?
+                && let Some(packet) =
+                    self.damage_mob(k, i, &m, amount, attacker, Default::default())?
             {
-                // Both peers see hurt, then death, on lethal exposure.
-                if matches!(strike, Strike::Exposure) && m.health == 1 {
+                if !matches!(strike, Strike::Damage(_)) && m.health <= i32::from(amount) {
                     let mut hurt = vec![0x26];
                     hurt.extend(id.to_be_bytes());
                     hurt.push(2);

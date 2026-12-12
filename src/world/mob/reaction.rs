@@ -133,6 +133,7 @@ impl World {
                 .unwrap_or(0.);
             let mut yaw = mob.yaw;
             let leap = t.get("KousakaSpiderLeap").and_then(Value::as_i64) == Some(1);
+            let countering = !leap && self.snowball_targets.contains_key(&id);
             let victim = if leap && !self.creative {
                 self.mob_targets
                     .get(&id)
@@ -199,9 +200,20 @@ impl World {
                 if blocked && panic > 0 {
                     angle += std::f64::consts::FRAC_PI_2;
                 }
-                let drag = if grounded { 0.546 } else { 0.91 };
+                // A mob pursuing a snow golem slows its backward slide in the
+                // air. In the flat-field duel it lands about 1.2 blocks back.
+                let drag = if grounded || countering && v[1] > 0.32 {
+                    0.546
+                } else {
+                    0.91
+                };
                 v[0] *= drag;
                 v[2] *= drag;
+                if countering {
+                    let braking = (1. - 0.02 / v[0].hypot(v[2]).max(0.02)).max(0.);
+                    v[0] *= braking;
+                    v[2] *= braking;
+                }
                 v[1] = (v[1] - 0.08) * 0.98;
                 panic = (panic - 1).max(0);
                 active = center[1] > -64. && (panic > 0 || !grounded || v[0].hypot(v[2]) > 0.02);
@@ -209,7 +221,12 @@ impl World {
                     break;
                 }
             }
-            let pos = [center[0], center[1] - half[1], center[2]];
+            let mut pos = [center[0], center[1] - half[1], center[2]];
+            // Subtracting a silverfish's 0.35 half-height can turn a landing
+            // at Y 4 into 3.9999999999999996, leaving it stuck in the floor.
+            if grounded && (pos[1] - pos[1].round()).abs() < 1e-9 {
+                pos[1] = pos[1].round();
+            }
             t.insert("Pos".into(), Value::List(pos.map(Value::Double).to_vec()));
             t.insert("Motion".into(), Value::List(v.map(Value::Double).to_vec()));
             t.insert(

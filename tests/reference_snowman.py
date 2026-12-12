@@ -159,7 +159,7 @@ def offset_trial(actor, watcher):
                 assert all(peer.block(c) == (expected, 0) for c in cells)
 
 
-def stage_duel(world, target, distance):
+def stage_duel(world, target, distance, open_field=False):
     from reference_plots import write_fields
 
     blocks = bytearray(4096)
@@ -167,7 +167,7 @@ def stage_duel(world, target, distance):
         blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
     # Window at head height. Shade the target from daylight.
     for z, forward in (
-        ((13, -1), (13 - distance, 1)) if target in (51, 54, 57, 61) else ()
+        ((13, -1), (13 - distance, 1)) if not open_field and target in (51, 54, 57, 61) else ()
     ):
         for dz in range(-1, 2):
             for dx in range(-1, 2):
@@ -195,8 +195,12 @@ def duel(actor, watcher, target, distance, seconds):
     actor.use((1031, 3, 1037 - distance), 1, 383, target)
     watcher.wait(lambda: any(k == target for k, _ in watcher.births.values()))
     mob = next(i for i, (k, _) in watcher.births.items() if k == target)
+    actor.trace_entity = mob
+    watcher.trace_entity = next(i for i, (k, _) in watcher.births.items() if k == 97)
     watcher.pump(seconds or (7 if target in (51, 54, 57, 61) else 3.1))
     actor.pump(0.15)
+    print("Defender motion", [(round(t - start, 3), pos) for t, _, pos in watcher.movement_samples], flush=True)
+    print("Target path", [pos for _, _, pos in actor.movement_samples], flush=True)
     for p in (actor, watcher):
         print(
             "Duel",

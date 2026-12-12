@@ -2295,6 +2295,8 @@ def main():
     args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--golem-range", type=int, choices=range(3,13), default=6)
+    args.add_argument("--golem-open", action="store_true")
+    args.add_argument("--golem-survival-observer", action="store_true")
     args.add_argument("--golem-seconds", type=int, choices=range(1,61))
     args.add_argument("--golem-target", type=int, choices=(50,51,52,54,55,56,57,58,59,60,61,62,92), default=54)
     args.add_argument("--wet-species", type=int, choices=(58, 61, 92, 97), default=61)
@@ -2607,7 +2609,7 @@ def main():
                 stage_visitors(world / "world",(1031,4,1034),offsets=(-3.5,5.5))
             elif options.weather == "golem-duel":
                 import reference_snowman
-                reference_snowman.stage_duel(world / "world", options.golem_target, options.golem_range)
+                reference_snowman.stage_duel(world / "world", options.golem_target, options.golem_range, options.golem_open)
                 stage_visitors(world / "world", (1031,4,1037-options.golem_range), offsets=(2.5, -1.5))
             elif options.weather == "golem-trail":
                 import reference_snowman
@@ -2845,7 +2847,7 @@ def main():
                         trial(port, player, string, world, options.local_admin)
                     elif options.weather:
                         import reference_weather
-                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy, options.wet_species, (options.golem_target, options.golem_range, options.golem_seconds))
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy, options.wet_species, (options.golem_target, options.golem_range, options.golem_seconds, options.golem_survival_observer))
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)

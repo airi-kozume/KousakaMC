@@ -138,6 +138,15 @@ impl World {
         None
     }
     fn ground_step(&self, m: &Mob, pos: [f64; 3], dx: f64, dz: f64) -> [f64; 3] {
+        // A pumpkin build spawns 0.05 above the base. Allow its first
+        // supported step down to the ground after the launch packet.
+        let mut pos = pos;
+        if m.kind == 97
+            && (pos[1].fract() - 0.05).abs() < 1e-9
+            && self.can_stand(m, pos[0], pos[1].floor(), pos[2])
+        {
+            pos[1] = pos[1].floor();
+        }
         // Try straight ahead and then either side around a corner. Step up one block or descend one.
         for (x, z) in [(dx, dz), (dx, 0.), (0., dz)] {
             if x == 0. && z == 0. {
@@ -346,7 +355,13 @@ impl World {
                 });
                 damage = if m.kind == 99 { 10 } else { 0 };
                 if m.kind == 97 {
-                    stop = 8.;
+                    // In an open field the golem advances for about a second
+                    // before standing still and continuing to throw.
+                    let settled = self.snowman_approach.get(&m.id).is_some_and(|(id, start)| {
+                        quarry.is_some_and(|n| n.id == *id) && clock - start >= 20
+                    });
+                    stop = if settled { 10. } else { 1. };
+                    speed = 0.1;
                     ranged = Some(61);
                 }
             }
@@ -419,6 +434,20 @@ impl World {
         }
         if self.creative {
             enemy = None;
+        }
+        if let Some(id) = self.snowball_targets.get(&m.id)
+            && let Some(defender) = mobs
+                .iter()
+                .find(|n| n.id == *id && n.kind == 97 && n.health > 0 && self.sees(m, n.pos))
+        {
+            // A successful golem hit diverts even a skeleton already shooting a player.
+            enemy = None;
+            quarry = Some(defender);
+            if m.kind == 57 {
+                speed = 0.2;
+            } else if m.kind == 60 {
+                speed = 0.13;
+            }
         }
         if let Some(p) = enemy {
             target = Some((p.id, p.pos));
