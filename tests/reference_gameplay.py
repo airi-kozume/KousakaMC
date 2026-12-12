@@ -2050,6 +2050,8 @@ def main():
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
+    mode.add_argument("--stems", action="store_true")
+    mode.add_argument("--stem-harvest", choices=("hand", "axe"))
     mode.add_argument("--brewing", action="store_true")
     mode.add_argument("--graze", choices=("ground","tall","interrupt"))
     mode.add_argument("--fleece", choices=("survival","creative"))
@@ -2666,6 +2668,12 @@ def main():
                         respawn_transition(port, player)
                     elif options.spawn_light:
                         spawn_light_trial(port,player)
+                    elif options.stem_harvest:
+                        from reference_stems import harvest
+                        harvest(port, player, string, options.stem_harvest)
+                    elif options.stems:
+                        from reference_stems import stems
+                        stems(port, player, string)
                     elif options.garden:
                         garden_trial(port,player)
                     elif options.fluids:

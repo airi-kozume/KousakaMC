@@ -88,7 +88,7 @@ fn array(len: usize, b: i8) -> ByteArray {
     ByteArray::new(vec![b; len])
 }
 fn random_tick_block(id: u8) -> bool {
-    matches!(id, 6 | 18 | 59 | 60 | 78 | 79 | 115)
+    matches!(id, 6 | 18 | 59 | 60 | 78 | 79 | 104 | 105 | 115)
 }
 impl Section {
     fn block_id(&self, index: usize) -> u16 {

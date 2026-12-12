@@ -29,7 +29,7 @@ impl World {
             return Ok(None);
         };
         let id = item.id;
-        if !matches!(id, 290..=295 | 351 | 372) || !action.in_reach {
+        if !matches!(id, 290..=295 | 351 | 361 | 362 | 372) || !action.in_reach {
             return Ok(None);
         }
         let p = action.target;
@@ -42,14 +42,25 @@ impl World {
             290..=294 if face != 0 && matches!(ground, 2 | 3) && self.block(above).0 == 0 => {
                 changes.push(Change::new(p, 60, 0))
             }
-            295 if face == 1 && ground == 60 && self.block(above).0 == 0 => {
-                changes.push(Change::new(above, 59, 0))
+            295 | 361 | 362 if face == 1 && ground == 60 && self.block(above).0 == 0 => {
+                let crop = match id {
+                    361 => 104,
+                    362 => 105,
+                    _ => 59,
+                };
+                changes.push(Change::new(above, crop, 0))
             }
             372 if face == 1 && ground == 88 && self.block(above).0 == 0 => {
                 changes.push(Change::new(above, 115, 0))
             }
             351 if item.damage == 15 && ground == 59 && stage < 7 => {
                 changes.push(Change::new(p, 59, 7))
+            }
+            351 if item.damage == 15 && matches!(ground, 104 | 105) => {
+                // A mature stem still consumes bone meal, without forcing fruit.
+                if stage != 7 {
+                    changes.push(Change::new(p, ground as u8, 7));
+                }
             }
             351 if item.damage == 15 && ground == 6 => {
                 self.grow_sapling(p, stage & 3, &mut draws()?, &mut changes)
@@ -98,7 +109,7 @@ impl World {
             })
         })
     }
-    fn growth_chance(&self, p: BlockPos) -> i32 {
+    fn growth_chance(&self, p: BlockPos, crop: u16) -> i32 {
         let mut fertility = 1.;
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -117,23 +128,44 @@ impl World {
                 }
             }
         }
-        let wheat = |dx, dz| {
+        let same_crop = |dx, dz| {
             self.block(BlockPos {
                 x: p.x + dx,
                 z: p.z + dz,
                 ..p
             })
-            .0 == 59
+            .0 == crop
         };
-        if (wheat(1, 0) || wheat(-1, 0)) && (wheat(0, 1) || wheat(0, -1))
+        if (same_crop(1, 0) || same_crop(-1, 0)) && (same_crop(0, 1) || same_crop(0, -1))
             || [-1, 1]
                 .iter()
-                .any(|&dx| [-1, 1].iter().any(|&dz| wheat(dx, dz)))
+                .any(|&dx| [-1, 1].iter().any(|&dz| same_crop(dx, dz)))
         {
             fertility *= 0.5;
         }
         (25. / fertility) as i32 + 1
     }
+    fn grow_fruit(&self, stem: BlockPos, fruit: u8, rng: &mut Draw, changes: &mut Vec<Change>) {
+        // Consider pending growth too. A neighboring stem may have filled
+        // the space earlier in the same tick batch across a chunk boundary.
+        if (2..=5)
+            .filter_map(|face| stem.adjacent(face))
+            .any(|p| self.planned(changes, p).0 == u16::from(fruit))
+        {
+            return;
+        }
+        if let Some(target) = stem.adjacent(2 + rng.next(4) as u8)
+            && let Some(soil) = target.adjacent(0)
+            && self.planned(changes, target).0 == 0
+            && matches!(self.planned(changes, soil).0, 2 | 3 | 60)
+        {
+            if self.planned(changes, soil).0 == 60 {
+                changes.push(Change::new(soil, 3, 0));
+            }
+            changes.push(Change::new(target, fruit, 0));
+        }
+    }
+
     pub(crate) fn plant_ticks(&mut self, elapsed: u32, day: i64, seed: u64) -> Result<Updates> {
         let mut rng = Draw(seed);
         let mut positions = BTreeSet::new();
@@ -206,17 +238,30 @@ impl World {
                         changes.push(Change::new(p, 60, 7));
                     } else if !wet && m > 0 {
                         changes.push(Change::new(p, 60, m - 1));
-                    } else if !wet && p.adjacent(1).is_none_or(|q| self.block(q).0 != 59) {
+                    } else if !wet
+                        && p.adjacent(1)
+                            .is_none_or(|q| !matches!(self.planned(&changes, q).0, 59 | 104 | 105))
+                    {
                         changes.push(Change::new(p, 3, 0));
                     }
                 }
-                59 if m < 7
-                    && p.y > 0
-                    && self.block(p.adjacent(0).unwrap()).0 == 60
-                    && self.columns[&p.column()].level.brightness(p, day) >= 9
-                    && rng.next(self.growth_chance(p)) == 0 =>
+                59 | 104 | 105
+                    if (m < 7 || id != 59)
+                        && p.y > 0
+                        && self.block(p.adjacent(0).unwrap()).0 == 60
+                        && self.columns[&p.column()].level.brightness(p, day) >= 9
+                        && rng.next(self.growth_chance(p, id)) == 0 =>
                 {
-                    changes.push(Change::new(p, 59, m + 1))
+                    if m < 7 {
+                        changes.push(Change::new(p, id as u8, m + 1));
+                    } else {
+                        self.grow_fruit(
+                            p,
+                            if id == 104 { 86 } else { 103 },
+                            &mut rng,
+                            &mut changes,
+                        );
+                    }
                 }
                 _ => (),
             }

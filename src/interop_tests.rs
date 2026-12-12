@@ -139,6 +139,7 @@ mod records;
 mod redstone;
 mod shearing;
 mod splash;
+mod stems;
 mod storm_damage;
 mod strikes;
 mod survival;

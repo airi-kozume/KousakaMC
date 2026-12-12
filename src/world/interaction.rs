@@ -358,7 +358,7 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 55 | 66 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 115
+                    27 | 28 | 55 | 66 | 69 | 70 | 72 | 75..=77 | 93 | 94 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
                     effects.drops.push((c.pos, item));
@@ -514,7 +514,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 59 | 115)
+                if face == 1 && matches!(id, 6 | 59 | 104 | 105 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                     || super::rail::track(id)
@@ -924,7 +924,10 @@ impl World {
             }
         }
         for (pos, item) in effects.drops.into_iter().flat_map(|(p, mut item)| {
-            let stacks = if matches!(item.id, 263 | 264 | 331 | 337 | 340 | 348 | 351 | 372) {
+            let stacks = if matches!(
+                item.id,
+                263 | 264 | 331 | 337 | 340 | 348 | 351 | 360..=362 | 372
+            ) {
                 let n = item.count;
                 item.count = 1;
                 n

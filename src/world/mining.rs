@@ -8,6 +8,7 @@ pub fn break_ticks(id: u16, held: Option<&Item>) -> Option<u32> {
 pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let tool = held.map_or(0, |i| i.id);
     let hardness: f64 = match id {
+        86 | 103 => 1.,
         2 => 0.6,
         3 | 12 | 88 | 92 => 0.5,
         13 | 60 | 82 | 110 => 0.6,
@@ -28,7 +29,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         117 => 0.5,
         54 | 58 => 2.5,
         29 | 33 | 34 | 69 | 77 | 70 | 72 => 0.5,
-        6 | 31 | 32 | 37..=40 | 46 | 50 | 55 | 59 | 75 | 76 | 93 | 94 | 115 => 0.,
+        6 | 31 | 32 | 37..=40 | 46 | 50 | 55 | 59 | 75 | 76 | 93 | 94 | 104 | 105 | 115 => 0.,
         _ => return None,
     };
     if !can_harvest(id, tool) {
@@ -39,7 +40,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let shovel = matches!(tool, 269 | 273 | 256 | 277 | 284);
     let rock = matches!(id,1|4|14..=16|21..=24|41..=44|48|49|52|56|57|61|62|67|70|73|74|79|98|108|109|112..=114|116|117|121);
     let effective = (rock || matches!(id, 27 | 28 | 66)) && pick
-        || axe && matches!(id, 5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 107)
+        || axe && matches!(id, 5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 86 | 107)
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110);
     let speed = if id == 18 && tool == 359 {
         15.
@@ -127,7 +128,7 @@ fn harvest_with(
     if silk
         && matches!(
             id,
-            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 80 | 82 | 89 | 110
+            1 | 2 | 13 | 16 | 18 | 20 | 21 | 47 | 56 | 73 | 74 | 80 | 82 | 89 | 103 | 110
         )
     {
         let block = if id == 74 { 73 } else { id };
@@ -166,6 +167,17 @@ fn harvest_with(
         };
         return Ok(Some(Item::new(drop, count as i8, damage)));
     }
+    if matches!(id, 104 | 105) {
+        let mut rng = super::plants::draws()?;
+        let n = (0..3).filter(|_| rng.next(15) <= i32::from(meta)).count();
+        let seed = if id == 104 { 361 } else { 362 };
+        return Ok((n > 0).then(|| Item::new(seed, n as i8, 0)));
+    }
+    if id == 103 {
+        let mut rng = super::plants::draws()?;
+        let slices = (3 + rng.next(5) + rng.next(fortune + 1)).min(9);
+        return Ok(Some(Item::new(360, slices as i8, 0)));
+    }
     if id == 115 {
         let n = if meta >= 3 {
             2 + super::plants::draws()?.next(3) as i8
@@ -194,7 +206,7 @@ fn harvest_with(
                 return Ok(None);
             }
         }
-        29 | 33 | 46 | 48 => (id, 0),
+        29 | 33 | 46 | 48 | 86 => (id, 0),
         2 | 60 | 110 => (3, 0),
         1 => (4, 0),
         62 => (61, 0),
