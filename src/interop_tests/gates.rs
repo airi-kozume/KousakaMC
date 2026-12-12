@@ -202,6 +202,9 @@ async fn hanging_vines_remember_their_wall_and_lose_only_unsupported_faces() -> 
                 (p(14, 4, 6), 106, 8),
             ])?;
         }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_VINES") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Builder").await?;
         let mut b = Peer::join(game.addr, "Helper").await?;

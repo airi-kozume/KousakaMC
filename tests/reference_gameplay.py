@@ -2136,6 +2136,8 @@ def main():
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--ladder-mount", action="store_true")
     mode.add_argument("--vines", action="store_true")
+    mode.add_argument("--vine-world", type=Path)
+    args.add_argument("--export-vines", type=Path)
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
     mode.add_argument("--food-effects",choices=("eyes","apples","full","flesh","chicken","pork","hunger"))
@@ -2417,6 +2419,8 @@ def main():
         args.error("--export-primed requires a TNT trial and a new destination")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
+    if options.export_vines and (not options.vine_world or options.export_vines.exists()):
+        args.error("--export-vines requires --vine-world and a new destination")
     if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
         args.error("--export-dispenser requires a dispenser trial and a new destination")
     if options.spider_day and not options.venom:
@@ -2564,6 +2568,9 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
+        if options.vine_world:
+            shutil.copytree(options.vine_world, world / "world")
+            stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
         if options.bench or options.cauldron or options.gates or options.slabs or options.clay or options.ladder_mount or options.vines:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
@@ -2885,6 +2892,9 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.vine_world:
+                        from reference_vines import imported
+                        imported(port, player, bool(options.export_vines))
                     elif options.vines:
                         from reference_vines import trial
                         trial(port, player, string)
@@ -3037,6 +3047,8 @@ def main():
                 shutil.copytree(world / "world", options.export_shearing)
             if options.export_pets:
                 shutil.copytree(world / "world", options.export_pets)
+            if options.export_vines:
+                shutil.copytree(world / "world", options.export_vines)
             if options.export_dispenser:
                 shutil.copytree(world/"world",options.export_dispenser)
             if options.export_boats:

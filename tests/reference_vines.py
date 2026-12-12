@@ -77,3 +77,33 @@ def trial(port, a, string):
                 peer.pump(0.2)
                 print(label, sorted(v[0] for v in peer.drops.values()), flush=True)
                 assert [v[0] for v in peer.drops.values() if v[0][0] == 106] == [(106, 1, 0)]
+
+
+def imported(port, a, prepare):
+    """Check a two-face strand across X=16 before and after a native save."""
+    lower = 16, 4, 6
+    upper = 16, 5, 6
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in a, b:
+            peer.wait(lambda: peer.position is not None)
+
+        def inspect(label, blocks):
+            for peer in a, b:
+                peer.pump(0.3)
+                observed = {p: peer.block(p) for p in blocks}
+                print(label, observed, flush=True)
+                assert observed == blocks
+
+        if prepare:
+            inspect("Imported", {lower: (106, 6), upper: (0, 0)})
+            a.select(106)
+            a.use((15, 5, 6), 5, 106)
+            inspect("Attached", {lower: (106, 6), upper: (106, 2)})
+            a.dig((15, 4, 6))
+            inspect("Hanging", {lower: (106, 6), (14, 4, 6): (0, 0)})
+        else:
+            inspect("Reloaded", {lower: (106, 6), upper: (106, 2)})
+            a.dig(upper)
+            inspect("One wall", {lower: (106, 4), upper: (0, 0)})
+            a.dig((16, 4, 5))
+            inspect("No walls", {lower: (0, 0)})
