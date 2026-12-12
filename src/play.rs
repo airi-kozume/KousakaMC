@@ -425,6 +425,9 @@ impl Game {
         }
         let pistons = world.piston_ticks(piston_ticks);
         publish("Piston", world.revision, pistons);
+        if let Err(e) = world.tick_paintings(ticks.max(0) as u32) {
+            eprintln!("Painting tick: {e}");
+        }
         let flames = world.crystal_fire();
         publish("End crystal", world.revision, flames);
         let fires = world.fire_ticks(ticks, self.fire_spread);
@@ -883,6 +886,7 @@ impl Game {
             {
                 update
             } else if bed
+                || world.place_painting(&action, &pose, &name, &mut inv, selected)?
                 || world.place_cart(&action, &pose, &name, &mut inv, selected)?
                 || world.spawn_egg(&action, &pose, &name, &mut inv, selected)?
             {
@@ -1738,6 +1742,9 @@ async fn play_loop(
                     let pos = from.pos;
                     tokio::task::spawn_blocking(move || {
                         let mut w = state.world.lock().unwrap();
+                        if w.hit_painting(target, pos)? {
+                            return Ok(());
+                        }
                         if let Some(events) = w.deflect_fireball(target, id, from) {
                             state.mob_events(&mut w, events);
                         } else if let Some(events) =

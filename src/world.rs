@@ -13,6 +13,7 @@ mod fishing;
 mod fluid;
 mod furnace;
 mod ground;
+mod painting;
 pub use furnace::{fuel, smelt};
 use ground::GroundItem;
 pub(crate) use ground::experience::Experience;
@@ -357,6 +358,7 @@ pub struct World {
     eyes: HashMap<i32, eye::Eye>,
     floats: HashMap<i32, fishing::Float>,
     crystals: HashMap<i32, crystal::Crystal>,
+    paintings: HashMap<i32, painting::Painting>,
     primed: HashMap<i32, tnt::Primed>,
     vehicles: HashMap<i32, vehicle::Vehicle>,
     moving_pistons: std::collections::BTreeSet<BlockPos>,
@@ -565,6 +567,7 @@ impl World {
             eyes: HashMap::new(),
             floats: HashMap::new(),
             crystals: HashMap::new(),
+            paintings: HashMap::new(),
             primed: HashMap::new(),
             vehicles: HashMap::new(),
             moving_pistons: Default::default(),
@@ -782,6 +785,8 @@ impl World {
             self.forget_eyes(old);
             self.forget_projectiles(old);
             self.forget_crystals(old);
+            self.paintings
+                .retain(|_, a| object::column(a.center()) != old);
             self.forget_tnt(old);
             self.forget_vehicles(old);
             self.moving_pistons.retain(|p| p.column() != old);
@@ -801,6 +806,7 @@ impl World {
         self.index_eyes(key, &chunk.level);
         self.index_projectiles(key, &mut chunk.level);
         self.index_crystals(key, &mut chunk.level);
+        self.index_paintings(key, &mut chunk.level);
         self.index_tnt(key, &mut chunk.level);
         self.index_vehicles(key, &mut chunk.level);
         self.index_pistons(&chunk.level);

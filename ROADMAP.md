@@ -36,8 +36,10 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
-| Thrown items | Player snowballs, eggs and Survival ender pearls | [Java trials and paired clients](tests/throw-evidence.md) cover egg broods, snowball restart and pearl destinations. Mounted travel remains open. |
-| Sapling crowns | Spruce tiers and giant jungle branches | [Spruce](tests/SPRUCE.md) and [jungle](tests/JUNGLE_TREES.md) comparisons measure shapes and clearance. Exact distributions remain open. |
+| Paintings | Crafting, hanging, removal, support checks and native saves | [Paired observers](tests/paintings.md) and original-server import. Large footprints and projectile hits remain open. |
+| Vehicle contact | Extending pistons move parked and occupied vehicles | [Four Java cases](tests/vehicle-pistons.md) and Rust late-observer checks. Track and cargo controls remain open. |
+| Thrown items | Player snowballs, eggs, experience bottles and Survival ender pearls | [Java trials and paired clients](tests/throw-evidence.md) cover egg broods, snowball restart and pearl destinations. Mounted travel remains open. |
+| Sapling crowns | Spruce tiers and giant jungle branches | [Spruce](tests/SPRUCE.md), [broadleaf](tests/BROADLEAF.md) and [jungle](tests/JUNGLE_TREES.md) comparisons measure shapes and clearance. Exact distributions remain open. |
 | Powered rails | Per-axis travel limits on bends | [Four original courses](tests/powered-grades.md) checked slopes, bends and late arrivals. Mixed trains remain open. |
 | Death loot | Independent launches, observer agreement and recovery across a seam | [Nine-stack test](tests/item-hazards.md) and three Java samples. Exact probability distribution remains open. |
 | Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |

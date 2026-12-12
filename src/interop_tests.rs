@@ -144,6 +144,7 @@ mod mushrooms;
 mod nether;
 mod notes;
 mod orchard;
+mod paintings;
 mod pantry;
 mod pearls;
 mod peer;

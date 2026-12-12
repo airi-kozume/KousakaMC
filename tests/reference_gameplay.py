@@ -2175,6 +2175,7 @@ def main():
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
+    mode.add_argument("--painting-import",type=Path)
     mode.add_argument("--paintings",choices=("faces","wall","support","save"))
     mode.add_argument("--pearl",choices=("creative","grace","survival","down","wall"))
     mode.add_argument("--eyes", type=Path, metavar="WORLD", help="observe three throws from a staged position in a disposable original world")
@@ -2544,6 +2545,9 @@ def main():
             shutil.copytree(options.shearing_world, world / "world")
             if options.shear_mooshroom == "resume":
                 stage_visitors(world / "world", (12,4,6), offsets=(.5,1.5))
+        if options.painting_import:
+            shutil.copytree(options.painting_import, world / "world")
+            stage_visitors(world / "world",(17,4,10),offsets=(.5,1.5))
         if options.breed_import:
             shutil.copytree(options.breed_import, world / "world")
             stage_visitors(world / "world", (16, 4, 6), offsets=(.5, 1.5))
@@ -3005,6 +3009,9 @@ def main():
                         experience_trial(port,player)
                     elif options.end:
                         end_trial(port,player,options.end_trial,tuple(options.cage))
+                    elif options.painting_import:
+                        from reference_paintings import resume
+                        resume(port,player)
                     elif options.paintings:
                         from reference_paintings import trial
                         trial(port,player,string,options.paintings)
