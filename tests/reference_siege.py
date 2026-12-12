@@ -70,7 +70,12 @@ def trial(actor, watcher, string, scene):
         watcher.pump(0.8)
         actor.select(1)
         actor.use((1031, 4, 1030), 1, 1)
-    watcher.pump(17 if scene.endswith("-player") else 10)
+    end = time.monotonic() + (17 if scene.endswith("-player") else 10)
+    while time.monotonic() < end:
+        seen = len(watcher.effects)
+        watcher.packet()
+        for event in watcher.effects[seen:]:
+            print("effect", round(time.monotonic() - start, 2), event, flush=True)
     actor.pump(0.2)
     print(
         "enemy path",

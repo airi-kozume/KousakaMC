@@ -24,3 +24,35 @@ no player credit. Existing golem defense, zombie pursuit and fleeing tests
 remain in the regression set. General village pathfinding, opening doors
 as a villager and exact crowd movement are still open. Native villagers
 sometimes ran past their attacker to escape the dead-end lane.
+
+## Closing a door during pursuit
+
+Run `--weather siege-shut-player --storm-difficulty 3` more than once.
+After the zombie starts toward a Survival player, a Creative peer shuts a
+wooden door across the lane. Initially shut wood and iron controls
+(`siege-wood-player` and `siege-iron-player`) did not attract attacks. With
+the door shut during pursuit the original server emitted irregular 1010
+effects at the upper half. Both Easy and Normal runs preserved both door
+halves through 17 seconds. Several Hard runs also stopped early. Two
+successful Hard runs recorded 18 and 11 knocks respectively, then 1012
+and 2001 with data 64 at the upper block 13.50 and 13.60 seconds after
+closure. Both peers saw both halves turn to air, one dropped wooden door
+(324) at the base, then the runner took 6 per hit one second apart.
+
+Rust keeps the prior target in memory only. A single intact closed wood
+door must interrupt the sight line while chasing a previously seen player
+or villager. The chase ends on target loss. Another visible target can
+supersede it. Opening the door or knocking the zombie back resets progress. Damage is
+limited to Hard. A continuous near-door attempt uses 240
+ticks and approximate knock frequency. Exact odds of abandoned attempts
+and path searches around obstacles remain unknown. A player standing
+very close to the opposite side occasionally took early melee damage on
+the original server. Rust does not grant melee through a closed door.
+
+Two Rust clients use a lever to open a door and close it during pursuit.
+They check the knocked-on but intact Normal wooden door, silent Hard iron
+door, and Hard wooden breach. Both see both halves go, one door drop, both
+upper-cell effects, the subsequent player hit and the removal and drop
+of an imported torch attached to the upper half. Fresh login after a
+restart verifies block state and relighting in each case. The imported
+torch tests attachment cleanup only.

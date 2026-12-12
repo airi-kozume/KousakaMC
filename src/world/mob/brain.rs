@@ -9,6 +9,7 @@ pub(super) enum Action {
     Shoot([f64; 3], u8),
     Swell,
     StrikeMob(i32, i16),
+    Besiege(BlockPos),
 }
 pub(super) struct Decision {
     pub pos: [f64; 3],
@@ -457,6 +458,14 @@ impl World {
         }
         if let Some(n) = quarry {
             target = Some((n.id, n.pos));
+        }
+        if m.kind == 54
+            && target.is_none()
+            && let Some((id, pos, door)) = self.interrupted_chase(m, players, mobs)
+        {
+            // Follow a previously sighted target. No melee through the door.
+            target = Some((id, pos));
+            result.action = Some(Action::Besiege(door));
         }
         let has_target = target.is_some();
         let t = if let Some((id, pos)) = target {

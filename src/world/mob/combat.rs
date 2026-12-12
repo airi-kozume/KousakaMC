@@ -25,7 +25,7 @@ pub(super) fn column(p: [f64; 3]) -> Coord {
         (p[2].floor() as i32).div_euclid(16),
     )
 }
-fn cell([x, y, z]: [f64; 3]) -> Option<BlockPos> {
+pub(super) fn cell([x, y, z]: [f64; 3]) -> Option<BlockPos> {
     (0.0..256.).contains(&y).then(|| BlockPos {
         x: x.floor() as i32,
         y: y.floor() as u8,

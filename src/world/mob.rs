@@ -16,6 +16,7 @@ mod pigmen;
 mod potion;
 mod reaction;
 mod shearing;
+mod siege;
 mod snow;
 pub(super) mod spawner;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
@@ -29,6 +30,7 @@ pub(super) use combat::Projectile;
 use fastnbt::Value;
 pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
+pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
 
 #[derive(Clone, Copy)]
@@ -855,6 +857,7 @@ impl World {
         use brain::Action;
         let mut out = MobEvents::default();
         if players.is_empty() {
+            self.zombie_chases.clear();
             return Ok(out);
         }
         self.grazing_since
@@ -1113,6 +1116,9 @@ impl World {
                 && let Some((id, _)) = decision.watch
             {
                 self.mob_targets.insert(mob.id, id);
+                if mob.kind == 54 {
+                    self.zombie_chase(&mob, id, &decision, ticks, &mut out)?;
+                }
                 if mob.kind == 97 {
                     let start = self
                         .snowman_approach
@@ -1344,6 +1350,8 @@ impl World {
                 strikes.push((mob.id, Strike::Damage(burning_damage.min(20) as i16)));
             }
         }
+        self.zombie_chases
+            .retain(|id, _| self.mob_targets.contains_key(id));
         self.snowman_approach = approaches;
         self.snow_trails(snowmen, &mut out)?;
         for (id, strike) in strikes {
