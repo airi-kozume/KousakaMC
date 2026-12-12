@@ -108,6 +108,7 @@ mod desert_crops;
 mod dimensions;
 mod dispensers;
 mod dragon;
+mod dyes;
 mod enchanted_bows;
 mod enchanted_melee;
 mod enchanted_tools;

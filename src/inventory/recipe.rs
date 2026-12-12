@@ -6,6 +6,9 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         .enumerate()
         .filter_map(|(i, v)| v.as_ref().map(|s| (i, s)))
         .collect();
+    if (2..=4).contains(&used.len()) && used.iter().any(|(_, i)| i.id == 351) {
+        return dye(&used);
+    }
     if let [(_, item)] = used.as_slice()
         && item.id == 17
     {
@@ -125,4 +128,34 @@ fn tool(material: i16, kind: usize) -> Option<i16> {
         _ => return None,
     };
     Some(ids[kind])
+}
+
+// The original accepts dyes on white wool only. Wool stores its colors in
+// reverse dye order. Each occupied dye cell contributes one item to a mix.
+fn dye(used: &[(usize, &Item)]) -> Option<Item> {
+    if let [(_, a), (_, b)] = used {
+        let (wool, color) = if a.id == 35 { (a, b) } else { (b, a) };
+        if wool.id == 35 && wool.damage == 0 && color.id == 351 && (0..=15).contains(&color.damage)
+        {
+            return Some(Item::new(35, 1, 15 - color.damage));
+        }
+    }
+    if used.iter().any(|(_, item)| item.id != 351) {
+        return None;
+    }
+    let mut colors: Vec<_> = used.iter().map(|(_, item)| item.damage).collect();
+    colors.sort_unstable();
+    let result = match colors.as_slice() {
+        [0, 15] => 8,
+        [8, 15] | [0, 15, 15] => 7,
+        [4, 15] => 12,
+        [2, 4] => 6,
+        [1, 4] => 5,
+        [1, 15] => 9,
+        [1, 11] => 14,
+        [2, 15] => 10,
+        [5, 9] | [1, 4, 9] | [1, 1, 4, 15] => 13,
+        _ => return None,
+    };
+    Some(Item::new(351, used.len() as i8, result))
 }

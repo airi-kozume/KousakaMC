@@ -2074,6 +2074,7 @@ def main():
     args.add_argument("--mushroom-tool", choices=("hand","axe","silk"), default="axe")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
+    mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--meadow",choices=("grow","flowers"))
     mode.add_argument("--mushroom-room", action="store_true")
     mode.add_argument("--garden", action="store_true")
@@ -2480,6 +2481,10 @@ def main():
                 from reference_mushrooms import stage
             stage(world/"world")
             stage_visitors(world/"world",(1064,4,1064),offsets=(.5,2.5))
+        if options.dyes:
+            from reference_dyes import kit
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=kit(options.dyes))
         if options.meadow or options.mushrooms:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(1,279,33,1)] if options.mushroom_tool=="silk" else ())
@@ -2768,6 +2773,9 @@ def main():
                     elif options.mushroom_spread:
                         from reference_mushrooms import spread
                         spread(port, player)
+                    elif options.dyes:
+                        from reference_dyes import trial
+                        trial(port, player, string, options.dyes)
                     elif options.meadow:
                         from reference_meadow import trial
                         trial(port, player, string, options.meadow)
