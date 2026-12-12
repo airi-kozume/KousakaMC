@@ -128,11 +128,14 @@ impl PlayerState {
         Effect::color(&self.effects)
     }
     pub(super) fn add_effect(&mut self, actor: i32, e: Effect) -> Vec<u8> {
-        if Effect::merge(&mut self.effects, e) {
-            e.packet(actor)
-        } else {
-            Vec::new()
-        }
+        // Every dose sends the recipient the effective amplifier and time,
+        // including a weaker or shorter dose that leaves both unchanged.
+        Effect::merge(&mut self.effects, e);
+        self.effects
+            .iter()
+            .find(|current| current.id == e.id)
+            .expect("merged effect must be present")
+            .packet(actor)
     }
     pub(super) fn drink(&mut self, actor: i32, slot: usize, item: Item) -> Vec<u8> {
         let mut out = Vec::new();

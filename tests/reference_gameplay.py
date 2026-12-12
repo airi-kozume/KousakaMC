@@ -2132,6 +2132,7 @@ def main():
                       help="open a Kousaka shorn adult and dyed lamb on a disposable copy")
     mode.add_argument("--milk-cow", type=int, choices=(92,96))
     mode.add_argument("--potion-course", choices=("milk", "poison", "regen", "poison-strong", "regen-strong", "weakness", "strength", "cancel", "lava"))
+    mode.add_argument("--repeat-doses",action="store_true")
     mode.add_argument("--drink", type=int)
     mode.add_argument("--splash", type=int)
     args.add_argument("--splash-pitch", type=float, default=65.)
@@ -2681,6 +2682,9 @@ def main():
                     elif options.milk_cow:
                         import reference_potions
                         reference_potions.milk_cow(port, player, string, options.milk_cow)
+                    elif options.repeat_doses:
+                        import reference_potions
+                        reference_potions.repeat_doses(port,player,string)
                     elif options.potion_course:
                         import reference_potions
                         reference_potions.course(port, player, string, options.potion_course)

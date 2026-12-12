@@ -54,3 +54,18 @@ Kousaka retains the saved time in both cases. Previous Kousaka saves and
 original stands use the same native fields. There is no reliable marker
 on a stand to distinguish their origin. Preserving existing worlds takes
 precedence over changing all mid-brew restarts.
+
+## Repeated potion doses
+
+`python3 tests/reference_gameplay.py "$JAR" --repeat-doses` compares six
+successive doses. In the original replay a regular Speed potion after an
+extended one reported the retained effect with 9,557 ticks left. Speed II
+replaced that effect with 1,800 ticks. Drinking ordinary Speed again
+reported Speed II with 1,747 ticks left. The second player received the
+same particle color and no private effect packets. Adding extended Slowness
+changed the mixed color to 7379119. Ordinary Slowness then reported the
+existing 4,752 ticks. Remaining durations depend on elapsed time.
+
+The Rust test `weaker_or_shorter_doses_resend_the_retained_effect` initially
+received no status for the second bottle. It checks each new status packet,
+the other player's particle colors and the retained effects after restart.

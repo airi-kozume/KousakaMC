@@ -273,3 +273,61 @@ async fn dairy_farmers_collect_milk_and_stew_from_the_same_observed_animals() ->
     })
     .await?
 }
+
+#[tokio::test]
+async fn weaker_or_shorter_doses_resend_the_retained_effect() -> Result<()> {
+    timeout(Duration::from_secs(32), async {
+        let dir = tempfile::tempdir()?;
+        let doses = [
+            (8258, 1, 0, 9600, 8171462),
+            (8194, 1, 0, 9600, 8171462),
+            (8226, 1, 1, 1800, 8171462),
+            (8194, 1, 1, 1800, 8171462),
+            (8266, 2, 0, 4800, 7379119),
+            (8202, 2, 0, 4800, 7379119),
+        ];
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(
+                &world,
+                "drinker",
+                [8.5, 4., 8.5],
+                &doses.map(|(damage, ..)| (373, 1, damage)),
+            )?;
+            environment::supplies(&world, "watcher", [8.5, 4., 10.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Drinker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for (i, (damage, status, amp, limit, color)) in doses.into_iter().enumerate() {
+            // The status packet precedes the empty-bottle inventory sync.
+            a.potions.remove(&(a.entity, status));
+            use_held(&mut a, i as u8, 373, damage).await?;
+            a.packet(0x68).await?;
+            let slots = a.contents(0).await?;
+            assert_eq!(slots[36 + i], Some((374, 1, 0)));
+            let &(level, duration) = a
+                .potions
+                .get(&(a.entity, status))
+                .expect("dose should refresh the displayed status");
+            assert_eq!(level, amp);
+            if i % 2 == 0 {
+                assert_eq!(duration, limit);
+            } else {
+                assert!(duration < limit && duration > limit - 200);
+            }
+            b.field(a.entity, 8, color).await?;
+            b.fence().await?;
+            assert!(b.potions.is_empty());
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Drinker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(a.active_potion(1).await?.0, 1);
+        assert_eq!(a.active_potion(2).await?.0, 0);
+        b.field(a.entity, 8, 7379119).await?;
+        game.stop().await
+    })
+    .await?
+}

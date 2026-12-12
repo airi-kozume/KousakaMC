@@ -399,3 +399,46 @@ def hunt(port, actor, string):
         )
     finally:
         viewer.close()
+
+
+def repeat_doses(port, actor, string):
+    """Observe a fresh status packet even when the new dose loses."""
+    from contextlib import closing
+
+    with closing(type(actor)(port, "Watcher")) as observer:
+        for p in actor, observer:
+            p.wait(lambda: p.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        observer.wait(lambda: len(observer.corrections) > 1)
+        x, z = actor.position
+        actor.move(x + 0.5, 4.0, z + 0.5)
+        observer.move(x + 0.5, 4.0, z + 1.5)
+        # damage, status, amplifier, max duration, observer particle color
+        doses = [
+            (8258, 1, 0, 9600, 8171462),
+            (8194, 1, 0, 9600, 8171462),
+            (8226, 1, 1, 1800, 8171462),
+            (8194, 1, 1, 1800, 8171462),
+            (8266, 2, 0, 4800, 7379119),
+            (8202, 2, 0, 4800, 7379119),
+        ]
+        for i, (d, *_) in enumerate(doses):
+            actor.select(373, slot=36 + i, damage=d)
+        actor.send(bytes([3]) + string("/gamemode QA 0"))
+        actor.wait(lambda: actor.mode == 0)
+        for i, (damage, status, amp, limit, color) in enumerate(doses):
+            actor.send(bytes([16]) + struct.pack(">h", i))
+            actor.use((-1, 255, -1), 255, 373, damage=damage)
+            actor.wait(lambda: actor.slots.get((0, 36 + i)) == (374, 1, 0))
+            actor.pump(0.2)
+            observer.pump(0.2)
+            print("Drink", damage, actor.potion_events, observer.potion_colors, flush=True)
+            (event,) = actor.potion_events
+            assert event[:3] == (actor.entity, status, amp)
+            if i % 2 == 0:
+                assert event[3] == limit
+            else:
+                assert limit - 200 < event[3] < limit
+            assert observer.potion_colors[actor.entity] == color
+            assert not observer.potion_events
+            actor.potion_events.clear()
