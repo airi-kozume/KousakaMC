@@ -751,10 +751,15 @@ async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> 
             eprintln!("Recover entity {id} at packed X {x}, Z {z}");
             walk_to(&mut w, f64::from(x) / 32., f64::from(z) / 32.).await?;
             for peer in [&mut w, &mut a] {
+                // Nearby stacks may already be in the collection queue. Keep
+                // reading both sockets even when collected() returns immediately.
+                peer.fence().await?;
                 peer.collected(id, peer_owner).await?;
             }
         }
         walk_to(&mut w, 24.5, 8.5).await?;
+        a.fence().await?;
+        w.fence().await?;
         walk_to(&mut a, 23.5, 8.5).await?;
         w.hotbar = 264;
         let (wa, _) = a.open_container(chest, 0, 27).await?;
