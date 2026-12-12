@@ -9,6 +9,9 @@ def run(port, player):
     with closing(type(player)(port, "Watcher")) as witness:
         witness.wait(lambda: witness.position is not None)
         witness.pump(0.6)
+        if witness.block((2, 4, 2))[0] == 92:
+            cake(player, witness)
+            return
         if witness.block((2, 4, 2))[0] in (64, 71):
             faces = {}
             for (kind, _, _), (x, y, z), _ in witness.drops.values():
@@ -193,3 +196,49 @@ def pair(a, b):
         (16.0, 15.5),
     ]:
         step(x, z, x == 15.4249)
+
+
+def cake(a, b):
+    heights = {}
+    for (kind, _, _), (x, y, _), _ in b.drops.values():
+        i = int((x + 0.5) // 2) - 1
+        heights.setdefault(i, {})[kind] = int(y * 32)
+    for i in range(6):
+        print(i, sorted(heights[i].items()), flush=True)
+        assert heights[i] == {
+            260: 132,
+            262: 146,
+            263: 132,
+            264: 146,
+            265: 132,
+            266: 146,
+            318: 132,
+            331: 146,
+        }
+
+    def walk(x, y, z, rejected=False):
+        count = len(a.corrections)
+        a.move(x, y, z)
+        a.pump(0.12)
+        b.pump(0.1)
+        print(
+            "foot",
+            x,
+            y,
+            z,
+            len(a.corrections) - count,
+            b.entity_positions[a.entity],
+            flush=True,
+        )
+        assert len(a.corrections) == count + int(rejected)
+
+    for i in range(6):
+        base = 2.0 + i * 2
+        x = base + i / 8.0 - 0.175
+        walk(x - 0.0001, 4.0, 2.5)
+        walk(x + 0.0001, 4.0, 2.5, True)
+        walk(base + 0.8125, 4.4375, 2.5)
+        assert b.entity_positions[a.entity] == (int((base + 0.8125) * 32), 142, 80)
+        walk(base + 0.8125, 4.3751, 2.5)
+        walk(base + 0.8125, 4.3749, 2.5, True)
+        walk(base + 0.8125, 4.0, 1.5)

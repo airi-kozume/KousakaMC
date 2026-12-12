@@ -21,10 +21,12 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
         return None;
     }
     let [x, y, z] = [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
-    let inset = if id == 81 { 1. / 16. } else { 0. };
+    let inset = if matches!(id, 81 | 92) { 1. / 16. } else { 0. };
     let mut low = [x + inset, y + bottom, z + inset];
     let mut high = [x + 1. - inset, y + top, z + 1. - inset];
     match id {
+        // The west edge retreats by 1/8 per bite until the last slice is gone.
+        92 => low[0] += f64::from(meta.min(5)) / 8.,
         107 => {
             let axis = if meta & 1 == 0 { 2 } else { 0 };
             low[axis] += 3. / 8.;
@@ -249,6 +251,7 @@ impl World {
                 | 67
                 | 71
                 | 85
+                | 92
                 | 96
                 | 101
                 | 102

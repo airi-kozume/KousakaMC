@@ -223,3 +223,113 @@ async fn cake_accepts_a_low_ceiling_and_glass_but_breaks_on_support_loss() -> Re
     })
     .await?
 }
+
+// Two drops per edge of the remaining slice. The first should land on
+// grass, the second should touch the cake by 0.0001 blocks.
+const MARKERS: [i16; 8] = [260, 262, 263, 264, 265, 266, 318, 331];
+fn cake_course(dir: &Path) -> Result<()> {
+    use fastnbt::Value;
+    let mut w = World::open(dir)?;
+    let mut terrain = vec![];
+    let mut items = vec![];
+    for bites in 0..6 {
+        let x = 2 + 2 * i32::from(bites);
+        for z in [2, 8] {
+            terrain.push((p(x, 4, z), 92, bites));
+        }
+        let left = f64::from(x) + f64::from(bites) / 8.;
+        for (index, kind) in MARKERS.into_iter().enumerate() {
+            let d = if index & 1 == 0 { 0.0626 } else { 0.0624 };
+            let center = f64::from(x) + 0.8125;
+            let pos = match index / 2 {
+                0 => [left - d, 7., 8.5],
+                1 => [f64::from(x) + 1. + d, 7., 8.5],
+                2 => [center, 7., 8. - d],
+                _ => [center, 7., 9. + d],
+            };
+            items.push(encounters::native_mob(
+                "Item",
+                pos,
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(kind, 1, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    environment::supplies(&w, "baker", [2.5, 4., 0.5], &[])?;
+    environment::supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, items)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+        export_region_fixture(dir, &Path::new(&out).join("92"))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn cake_boundaries_follow_each_of_the_six_servings() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        cake_course(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Baker").await?;
+        tokio::time::sleep(Duration::from_millis(1700)).await;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            for (edge, kind) in MARKERS.into_iter().enumerate() {
+                let mut heights = [0; 6];
+                for (id, _, _) in peer.observed_drops(kind).await? {
+                    let [x, y, _] = peer.movement[&id];
+                    heights[((x + 16) / 64 - 1) as usize] = y;
+                }
+                assert_eq!(
+                    heights,
+                    [if edge % 2 == 0 { 132 } else { 146 }; 6],
+                    "kind {kind}"
+                );
+            }
+        }
+        for bites in 0..6 {
+            let base = 2. + 2. * f64::from(bites);
+            let x = base + f64::from(bites) / 8. - 0.175;
+            for (pos, reject) in [
+                ([x - 0.0001, 4., 2.5], false),
+                ([x + 0.0001, 4., 2.5], true),
+                ([base + 0.8125, 4.4375, 2.5], false),
+                ([base + 0.8125, 4.3751, 2.5], false),
+                ([base + 0.8125, 4.3749, 2.5], true),
+                ([base + 0.8125, 4., 1.5], false),
+            ] {
+                let before = a.corrections;
+                a.step(pos, true).await?;
+                a.fence().await?;
+                assert_eq!(
+                    a.corrections,
+                    before + usize::from(reject),
+                    "bite {bites} at {pos:?}"
+                );
+                if !reject && pos[1] != 4.3751 {
+                    b.mob_position(a.entity, |p| p == pos.map(|v| (v * 32.).floor() as i32))
+                        .await?;
+                }
+            }
+        }
+        a.step([12.8125, 4.4375, 2.5], true).await?;
+        a.fence().await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Baker").await?;
+        assert_eq!(a.entry_y, 4.4375);
+        assert_eq!(a.at(12, 4, 2).meta, 5);
+        game.stop().await
+    })
+    .await?
+}

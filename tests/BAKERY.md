@@ -12,4 +12,18 @@ Run `python3 tests/reference_gameplay.py "$JAR" --bakery` followed by one of the
 
 Run `cargo test --locked interop_tests::bakery::`. Two clients check bucket returns, placement, shared slices and restored counts across restarts for both crafting paths. Both players take two bites before a restart and one each after rejoining. The cookie trial checks the invalid ingredient, eight cookies, nutrition and seven remaining after restart. The fourth scenario covers left-click consumption, cancellation, refusing a full player, a low roof, glass support and removal of the support.
 
-The reference did not cover a full inventory during bucket return, all possible support materials, entity collision against partly eaten cake or exact continuous mining behavior. Graphical client verification is pending.
+The reference did not cover a full inventory during bucket return, all possible support materials or exact continuous mining behavior. Graphical client verification is pending.
+
+## Cake surfaces
+
+Use a new temporary directory and an original 1.2.5 server jar to repeat the two-player course.
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_SHAPES="$OUT" cargo test --locked cake_boundaries
+python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/92"
+```
+
+Each of the six cakes has a different number of bites already taken. A late observer saw 48 drops bracket the four edges of the remaining pieces. The pairs landed at packed Y=132 on grass and 146 on cake, consistent with a 7/16 top above Y=4 after subtracting the 1/8 item radius. The cake starts 1/16 inside all four edges. Each bite advances the low-X boundary by another 1/8 until the last slice disappears.
+
+Both servers corrected a player entering the low-X edge, with the threshold bracketed to 0.0002 for every serving. Both observers saw a standing player at Y=4.4375. The original accepted Y=4.3751 but corrected Y=4.3749. Kousaka also restored the player at Y=4.4375 over the last slice after restarting. The course uses preplaced blocks with legal metadata. The separate Survival baking trials cover players actually eating the slices.
