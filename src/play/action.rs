@@ -22,7 +22,7 @@ pub(super) enum Action {
     Sign(BlockPos, [String; 4]),
     Respawn,
     LeaveBed,
-    Sprint(bool),
+    MovementFlag(u8, bool),
     Close(u8),
     Exit,
     Ignore,
@@ -107,9 +107,11 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
         0x13 => {
             let _entity = r.read_i32().await?;
             match r.read_u8().await? {
+                1 => Action::MovementFlag(2, true),
+                2 => Action::MovementFlag(2, false),
                 3 => Action::LeaveBed,
-                4 => Action::Sprint(true),
-                5 => Action::Sprint(false),
+                4 => Action::MovementFlag(8, true),
+                5 => Action::MovementFlag(8, false),
                 _ => Action::Ignore,
             }
         }

@@ -62,3 +62,37 @@ def self_respawn(port, a, string, mode):
             assert drops == ([(4, 3, 0)] if dead else [])
         assert a.health[0] == 20
         assert b.health[0] == (-980 if dead else 20)
+
+
+def sneak(port, actor):
+    import struct
+    actor.wait(lambda: actor.position is not None)
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        watcher.wait(lambda: watcher.players.get("QA") == actor.entity)
+        actor.wait(lambda: "Watcher" in actor.players)
+        for p in (actor, watcher):
+            p.pump(.2)
+            p.flag_events.clear()
+
+        def send(op):
+            actor.send(b"\x13" + struct.pack(">iB", actor.entity, op))
+
+        def trace(p):
+            return [flags for eid, flags in p.flag_events if eid == actor.entity]
+
+        for op, expected in ((1, 2), (1, 2), (4, 10), (2, 8), (1, 10), (5, 2)):
+            send(op)
+            for p in (actor, watcher):
+                p.wait(lambda: p.flags.get(actor.entity) == expected)
+                if op == 1:
+                    p.pump(.1)
+        with closing(type(actor)(port, "Bystander")) as late:
+            late.wait(lambda: "QA" in late.players)
+            late.pump(1)
+            print("Late observer initial flags", late.flags.get(actor.entity), flush=True)
+            send(2)
+            for p in (actor, watcher, late):
+                p.wait(lambda: p.flags.get(actor.entity) == 0)
+                print("Sneak and sprint", p.entity, trace(p), flush=True)
+            assert trace(actor) == trace(watcher) == [2, 10, 8, 10, 2, 0]
+            assert trace(late)[-1] == 0

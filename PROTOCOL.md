@@ -39,10 +39,19 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | 07, 09 | Entity-use carries a sender, target and action. A respawn request from a living Creative player receives a position correction. Survival attacks are resolved against nearby players and dead players can respawn. |
 | 0A–0D | Ground, position and look variants are consumed. Position and orientation update the session. A seated player can turn and send vehicle input with −999 for both Y and stance. The cart supplies the passenger position. |
 | 0E–10 | Creative digging, Survival mining, dropping, food use, face interactions and hotbar selection. Some items have dedicated placement rules. |
-| 12, 13 | Swing and entity-action fields are consumed. Entity action 3 leaves a bed. Entity actions 4 and 5 start and stop sprinting. |
+| 12, 13 | Swing and entity-action fields are consumed. Entity actions 1 and 2 begin and end sneaking. Entity action 3 leaves a bed. Entity actions 4 and 5 start and stop sprinting. |
 | 65, 66, 6A–6C | Container close, click, acknowledgment, Creative set-slot and window-button layouts. Creative slot updates work. Ordinary clicks and acknowledgments handle the player grid, table, chest and furnace. |
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
 | CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
+
+The paired `--sneaking` original trial sends 13 actions 1, 1, 4, 2, 1, 5 and 2.
+The sender and observer received metadata byte zero values 2, 10, 8, 10, 2 and 0.
+The repeated start caused no duplicate. In two runs a third player joining
+while the first crouched received only the final zero. Kousaka sends the
+current nonzero flags at spawn as well as subsequent transitions. The Rust
+`sneaking_survives` test verifies both transitions and that extra snapshot.
+These observations concern metadata. Movement speed and ledge handling were
+not examined.
 
 Serverbound decoding coverage does not imply all clientbound packets or behaviors are implemented. Current clientbound traffic includes 00, 01, 02, 03, 04, 05, 06, 08, 09, 0D, 11, 12, 14–18, 1C, 1D, 1F–23, 26–2B, 32, 33, 35, 36, 3C, 3D, 64–6A, 82, 84, CA and FF. Remaining families include additional entity types, vehicles, other block events, effects, statistics and other inventory and administration packets. [Reference splitter](https://github.com/ViaVersion/ViaLegacy/blob/61e8e58e09bce745be4d713374190a8c8c9546ae/src/main/java/net/raphimc/vialegacy/protocol/release/r1_2_4_5tor1_3_1_2/packet/ServerboundPackets1_2_4.java)
 

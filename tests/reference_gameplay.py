@@ -2260,6 +2260,7 @@ def main():
     mode.add_argument("--infested", choices=("creative","hand","pick","alarm","remote","ten","eleven","quiet","stone","cobble","brick","mossy","plank"))
     mode.add_argument("--outfit-shift", action="store_true")
     mode.add_argument("--chat-actions", action="store_true")
+    mode.add_argument("--sneaking", action="store_true")
     mode.add_argument("--self-respawn", choices=("creative", "survival", "early"))
     mode.add_argument("--ladder-mount", action="store_true")
     mode.add_argument("--vines", action="store_true")
@@ -2968,6 +2969,8 @@ def main():
         if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.self_respawn or options.chat_actions or options.outfit_shift or options.masonry is not None or options.infested or options.sandstone or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
+        if options.sneaking:
+            stage_visitors(world / "world", (1032,4,1032), offsets=(.5,2.5,4.5), names=("QA","Watcher","Bystander"), survival=True)
         if options.soil_spread or options.mushroom_spread:
             if options.soil_spread:
                 from reference_soil import stage
@@ -3381,6 +3384,9 @@ def main():
                     elif options.self_respawn:
                         from reference_messages import self_respawn
                         self_respawn(port, player, string, options.self_respawn)
+                    elif options.sneaking:
+                        from reference_messages import sneak
+                        sneak(port, player)
                     elif options.chat_actions:
                         from reference_messages import trial
                         trial(port, player, string)

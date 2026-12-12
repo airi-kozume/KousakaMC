@@ -1815,8 +1815,8 @@ async fn play_loop(
                     }
                 }
             }
-            Action::Sprint(on) => {
-                if let Some(flags) = game.set_flag(id, 8, on) {
+            Action::MovementFlag(mask, on) => {
+                if let Some(flags) = game.set_flag(id, mask, on) {
                     send(out, &flags).await?;
                 }
             }

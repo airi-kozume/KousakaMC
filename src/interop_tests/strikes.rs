@@ -348,3 +348,40 @@ async fn a_stronger_second_hit_adds_only_the_difference_without_another_impulse(
     })
     .await?
 }
+
+#[tokio::test]
+async fn sneaking_survives_a_sprint_toggle_and_a_late_observer() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        arena(dir.path(), 267, &[])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Partner").await?;
+        let id = a.entity;
+        let action = |op| {
+            let mut packet = vec![0x13];
+            packet.extend(id.to_be_bytes());
+            packet.push(op);
+            packet
+        };
+        for (op, flags) in [(1, 2), (4, 10), (2, 8), (1, 10), (5, 2)] {
+            a.socket.write_all(&action(op)).await?;
+            tokio::try_join!(a.field(id, 0, flags), b.field(id, 0, flags))?;
+        }
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        c.field(id, 0, 2).await?;
+        for p in [&mut a, &mut b, &mut c] {
+            p.fields.remove(&id);
+        }
+        a.socket.write_all(&action(1)).await?;
+        a.fence().await?;
+        for p in [&mut a, &mut b, &mut c] {
+            p.fence().await?;
+            assert!(p.fields.get(&id).is_none_or(|m| !m.contains_key(&0)));
+        }
+        a.socket.write_all(&action(2)).await?;
+        tokio::try_join!(a.field(id, 0, 0), b.field(id, 0, 0), c.field(id, 0, 0))?;
+        game.stop().await
+    })
+    .await?
+}

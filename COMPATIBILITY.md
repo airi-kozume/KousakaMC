@@ -4,6 +4,10 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Player posture | Independent sneaking and sprinting flags | [Three-player trace](PROTOCOL.md). Kousaka also sends current posture to a late arrival. |
+| Village life | Daytime flower displays and child approaches | [Paired daytime and nighttime checks](tests/settlement-evidence.md). Display frequency remains approximate. |
+| Lakes | Enclosed Overworld ponds in newly generated cells | [Bucket and native refill tests](tests/PONDS.md). Placement frequency and shape still differ. |
+| Vehicle contact | Carts and hulls meet livestock | [Paired courses](tests/animal-traffic.md). Exact animal recoil remains open. |
 | Fences | Walkers avoid isolated fence posts and pass through open gates | [Two 196-mob trials](tests/settlement-evidence.md). Nether fence jump attempts remain open. |
 | Shelter | Villagers seek covered wooden entrances at dusk and in rain | [Dusk, desert and iron controls](tests/settlement-evidence.md) and eight connected spectators. Routes through complex buildings remain limited. |
 | Marsh | Shallow-water oaks and clay over dirt in new wetlands | [Native samples, two-player harvesting and chunk order](tests/MARSH.md). Sand-rooted trees and population rates remain open. |
