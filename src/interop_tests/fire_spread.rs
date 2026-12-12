@@ -281,3 +281,49 @@ async fn flame_ages_arrive_in_late_snapshots_and_native_saves_without_live_age_p
     })
     .await?
 }
+
+#[tokio::test]
+async fn charges_spend_on_occupied_faces_and_light_the_adjacent_space() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(15, 4, 8), 87, 0), (p(17, 4, 8), 46, 0)])?;
+            supplies(&w, "tender", [15.5, 4., 10.5], &[(385, 5, 0)])?;
+            supplies(&w, "watcher", [16.5, 4., 10.5], &[])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        held(&mut a, 0, 385, 0).await?;
+        for (x, y, face, left, lit) in [
+            (15, 4, 1, 4, Some([15, 5, 8])),
+            (15, 4, 1, 3, None),
+            (15, 3, 1, 2, None),
+            (15, 4, 3, 1, Some([15, 4, 9])),
+            (17, 4, 1, 0, Some([17, 5, 8])),
+        ] {
+            a.use_face(x, y, 8, face).await?;
+            a.packet(0x67).await?;
+            assert_eq!(a.socket.read_u8().await?, 0);
+            assert_eq!(a.socket.read_i16().await?, 36);
+            assert_eq!(
+                read_stack(&mut a.socket).await?,
+                (left > 0).then_some((385, left, 0))
+            );
+            if let Some(pos) = lit {
+                b.expect_change(pos, 51, 0).await?;
+            }
+        }
+        a.fence().await?;
+        assert_eq!(a.at(17, 4, 8).id, 46);
+        assert_eq!(a.at(17, 5, 8).id, 51);
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let a = Peer::join(game.addr, "Tender").await?;
+        assert_eq!(a.hotbar, -1);
+        assert_eq!(a.at(15, 5, 8).id, 51);
+        game.stop().await
+    })
+    .await?
+}

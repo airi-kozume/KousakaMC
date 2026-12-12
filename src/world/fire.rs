@@ -58,7 +58,12 @@ impl World {
         inv: &mut PlayerState,
         slot: usize,
     ) -> Result<Option<Updates>> {
-        if inv.slots[slot].as_ref().is_none_or(|i| i.id != 259) || !action.in_reach {
+        let charge = match inv.slots[slot].as_ref().map(|item| item.id) {
+            Some(385) => true,
+            Some(259) => false,
+            _ => return Ok(None),
+        };
+        if !action.in_reach {
             return Ok(None);
         }
         let Some(p) = action.face.and_then(|f| action.target.adjacent(f)) else {
@@ -72,7 +77,7 @@ impl World {
         {
             return Ok(None);
         }
-        if self.block(action.target).0 == 46 {
+        if !charge && self.block(action.target).0 == 46 {
             let mut changes = vec![Change::new(action.target, 0, 0)];
             let mut effects = Effects::default();
             effects.primed.push((action.target, 80));
@@ -80,17 +85,31 @@ impl World {
             self.update_power(&mut changes, &mut effects)?;
             return Ok(Some(self.commit_blocks(&changes, effects)?));
         }
-        if self.block(p).0 != 0 || !self.supported_flame(p) {
-            return Ok(Some(Updates::default()));
-        }
+        let lights = self.block(p).0 == 0 && self.supported_flame(p);
+        // Java spends a charge even against an occupied face. Flint
+        // and steel only takes wear when this action lights a flame.
         let mut effects = Effects::default();
-        if !self.creative {
-            let tool = inv.slots[slot].as_mut().unwrap();
-            tool.damage = tool.damage.saturating_add(1);
-            if tool.damage > 64 {
-                inv.slots[slot] = None;
+        if !self.creative && (charge || lights) {
+            let item = inv.slots[slot].as_mut().unwrap();
+            if charge {
+                item.count -= 1;
+                if item.count == 0 {
+                    inv.slots[slot] = None;
+                }
+            } else {
+                item.damage = item.damage.saturating_add(1);
+                if item.damage > 64 {
+                    inv.slots[slot] = None;
+                }
             }
-            effects.player = Some((name, Self::player_bytes(pose, inv)?));
+            if !lights {
+                self.save_player(name, pose, inv)?;
+            } else {
+                effects.player = Some((name, Self::player_bytes(pose, inv)?));
+            }
+        }
+        if !lights {
+            return Ok(Some(Updates::default()));
         }
         let changes = if let Some(frame) = self.ignite_frame(p)? {
             frame.interior().map(|q| Change::new(q, 90, 0)).collect()

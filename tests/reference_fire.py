@@ -13,6 +13,8 @@ def trial(port, actor, string, mode):
         actor.send(b"\x03" + string("/tp Watcher QA"))
         watcher.wait(lambda: len(watcher.corrections) >= 2)
         x, z = actor.position
+        if mode == "charge":
+            return charge(peers, x, z, string)
         if mode == "ages":
             return ages(peers, x, z, port, string)
         if mode == "music":
@@ -276,3 +278,32 @@ def ages(peers, x, z, port, string):
             ],
             flush=True,
         )
+
+
+def charge(peers, x, z, string):
+    actor, _ = peers
+    base = x + 3, 4, z
+    top = x + 3, 5, z
+    other = x - 3, 4, z
+    for pos, block in [(base, 87), (other, 46)]:
+        actor.select(block)
+        actor.use((pos[0], 3, z), 1, block)
+        for peer in peers:
+            peer.expect({pos: (block, 0)})
+    actor.select(385, count=8)
+    actor.send(b"\x03" + string("/gamemode QA 0"))
+    actor.wait(lambda: actor.mode == 0)
+    for n, (pos, face) in enumerate([
+        (base, 1), (base, 1), ((x + 3, 3, z), 1), (base, 3), (other, 1)
+    ], 1):
+        actor.use(pos, face, 385)
+        actor.wait(lambda: actor.slots.get((0, 36)) == (385, 8 - n, 0))
+        expected = {top: (51, 0), base: (87, 0)}
+        if n >= 4:
+            expected[x + 3, 4, z + 1] = (51, 0)
+        if n == 5:
+            expected[x - 3, 5, z] = (51, 0)
+            expected[other] = (46, 0)
+        for peer in peers:
+            peer.expect(expected)
+        print("Charge", pos, face, 8 - n, flush=True)

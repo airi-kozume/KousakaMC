@@ -2400,7 +2400,7 @@ def main():
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--spruce", action="store_true")
     mode.add_argument("--broadleaf", type=int, choices=(0, 2, 3))
-    mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music", "ages"))
+    mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music", "ages", "charge"))
     mode.add_argument("--lava-ignition", choices=("edge", "height", "cap", "furniture", "storage"))
     mode.add_argument("--furnace-burn", type=Path)
     mode.add_argument("--furnace-stacks", type=Path)
