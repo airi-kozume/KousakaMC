@@ -140,6 +140,7 @@ mod mushrooms;
 mod nether;
 mod notes;
 mod orchard;
+mod pantry;
 mod peer;
 mod pets;
 mod pistons;

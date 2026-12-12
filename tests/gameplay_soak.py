@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SCENARIOS = (
     "interop_tests::courtyard::seeded_multiplayer_courtyard_mutations",
     "interop_tests::house::build_visit_and_resume_house_seed_12529",
+    "interop_tests::pantry::seeded_food_stand_across_three_service_days",
 )
 
 
@@ -65,7 +66,7 @@ def main():
                 print(f"Failure in {name} with seed {seed}. Trace in {path}", file=sys.stderr)
                 print(f"Replay with python tests/gameplay_soak.py --seed {seed} --rounds 1", file=sys.stderr)
                 return 1
-        print(f"Seed {seed} passed both scenarios", flush=True)
+        print(f"Seed {seed} passed all {len(SCENARIOS)} scenarios", flush=True)
         seed = (1664525 * seed + 1013904223) & 0xffffffff
     print(f"{args.rounds * len(SCENARIOS)} multiplayer scenarios passed", flush=True)
     return 0
