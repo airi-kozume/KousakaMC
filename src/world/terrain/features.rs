@@ -29,7 +29,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaCanopies")]
     pub(super) canopies: i8,
     #[serde(skip)]
-    pub(super) prior_canopies: [u16; 6],
+    pub(super) prior_canopies: [u16; 7],
     #[serde(skip)]
     pub(super) legacy_neighbors: u16,
     #[serde(default, rename = "KousakaFortresses")]
@@ -39,8 +39,8 @@ pub(in crate::world) struct Features {
 impl Features {
     pub(super) const CURRENT: Self = Self {
         winter: 1,
-        canopies: 6,
-        prior_canopies: [0; 6],
+        canopies: 7,
+        prior_canopies: [0; 7],
         legacy_neighbors: 0,
         ravines: 1,
         mines: 1,
@@ -53,7 +53,7 @@ impl Features {
     pub(super) const LEGACY: Self = Self {
         winter: 0,
         canopies: 0,
-        prior_canopies: [0; 6],
+        prior_canopies: [0; 7],
         legacy_neighbors: 0,
         ravines: 0,
         mines: 0,
@@ -102,6 +102,22 @@ impl Features {
     pub(super) fn beach_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.canopies >= 6
             && Self::clear_of_legacy(key, x, z, self.prior_canopies[5], super::CROWN_REACH)
+    }
+    pub(super) fn river_weight(self, key: Coord, x: i32, z: i32) -> f64 {
+        if self.canopies < 7 {
+            return 0.;
+        }
+        let mask = self.prior_canopies[6];
+        if mask == 0 {
+            return 1.;
+        }
+        // Fade the cut to ground level before a pre-river coastline.
+        for distance in 0..=16 {
+            if !Self::clear_of_legacy(key, x, z, mask, super::jungle::REACH + distance) {
+                return super::smooth(f64::from(distance) / 16.);
+            }
+        }
+        1.
     }
     fn clear_of_legacy(key: Coord, x: i32, z: i32, mask: u16, pad: i32) -> bool {
         if mask == 0 {

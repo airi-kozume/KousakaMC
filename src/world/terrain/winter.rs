@@ -58,7 +58,7 @@ pub(super) fn cover(c: &mut Column) {
         .map_or(0, |s| (i32::from(s.y) + 1) * 16 - 1);
     for z in 0..16 {
         for x in 0..16 {
-            if !matches!(c.biomes[(z * 16 + x) as usize], 5 | 12 | 13 | 19) {
+            if !matches!(c.biomes[(z * 16 + x) as usize], 5 | 10..=13 | 19) {
                 continue;
             }
             let wx = c.x * 16 + x;

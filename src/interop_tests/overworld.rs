@@ -2795,3 +2795,119 @@ async fn shaft_delvers_find_a_webbed_cave_spider_cage_and_disable_it() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn river_scouts_place_a_pad_and_cross_an_icy_channel_on_generation_boundaries() -> Result<()>
+{
+    timeout(Duration::from_secs(85), async {
+        for (x, z, biome) in [(-128, -312, 7), (-384, 128, 11)] {
+            let dir = tempfile::tempdir()?;
+            let cold = biome == 11;
+            let item = if cold { 4 } else { 111 };
+            {
+                let w = World::open_generated(
+                    dir.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(SEED),
+                )?;
+                environment::supplies(
+                    &w,
+                    "scout",
+                    [x as f64 - 2.5, if cold { 64. } else { 63. }, z as f64 + 0.5],
+                    &[(item, 1, 0)],
+                )?;
+                environment::supplies(
+                    &w,
+                    "guide",
+                    [x as f64 - 3.5, if cold { 66. } else { 64. }, z as f64 + 0.5],
+                    &[],
+                )?;
+            }
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Scout").await?;
+            let mut b = join(&game, "Guide").await?;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                for dx in -1..=1 {
+                    assert_eq!(p.biome(x + dx, z), biome);
+                    assert_eq!(p.at(x + dx, 62, z).id, if cold { 79 } else { 9 });
+                    assert_eq!(p.at(x + dx, 61, z).id, 9);
+                }
+                let y = if cold { 56 } else { 59 };
+                assert!(matches!(p.at(x, y, z).id, 3 | 12 | 82));
+                assert_eq!(p.at(x, y + 1, z).id, 9);
+            }
+            if cold {
+                hike(&mut a, (x + 1, z)).await?;
+            }
+            environment::held(&mut a, 0, item, 0).await?;
+            a.use_face(x, 62, z, 1).await?;
+            for p in [&mut a, &mut b] {
+                p.expect_change([x, 63, z], item as u8, 0).await?;
+            }
+            game.stop().await?;
+            let game = start(dir.path()).await?;
+            let mut reader = join(&game, "Guide").await?;
+            reader.fence().await?;
+            assert_eq!(reader.biome(x, z), biome);
+            assert_eq!(reader.at(x, 63, z).id, item as u16);
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn frozen_ocean_walkers_open_a_hole_and_mark_it_on_the_far_side_of_a_region() -> Result<()> {
+    timeout(Duration::from_secs(65), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "walker", [-642.5, 63., -247.5], &[(278, 1, 0)])?;
+            environment::supplies(&w, "guide", [-641.5, 63., -247.5], &[(4, 1, 0)])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Walker").await?;
+        let mut b = join(&game, "Guide").await?;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            for x in -643..=-638 {
+                assert_eq!(p.biome(x, -248), 10);
+                assert_eq!(p.at(x, 62, -248).id, 79);
+                assert_eq!(p.at(x, 63, -248).id, 0);
+                for y in 46..62 {
+                    assert_eq!(p.at(x, y, -248).id, 9);
+                }
+                assert!(matches!(p.at(x, 45, -248).id, 3 | 12 | 82));
+            }
+        }
+        hike(&mut a, (-638, -248)).await?;
+        environment::held(&mut a, 0, 278, 0).await?;
+        enchanted_tools::mine(&mut a, [-639, 62, -248]).await?;
+        for p in [&mut a, &mut b] {
+            p.change_at([-639, 62, -248], 8).await?;
+            assert!(p.observed_drops(79).await?.is_empty());
+        }
+        environment::held(&mut b, 0, 4, 0).await?;
+        b.use_face(-640, 62, -248, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([-640, 63, -248], 4, 0).await?;
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut back = join(&game, "Walker").await?;
+        back.fence().await?;
+        assert_eq!(back.biome(-640, -248), 10);
+        assert_eq!(back.at(-640, 63, -248).id, 4);
+        assert_eq!(back.at(-640, 62, -248).id, 79);
+        game.stop().await
+    })
+    .await?
+}

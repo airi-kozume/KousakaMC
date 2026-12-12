@@ -18,12 +18,9 @@ impl Terrain {
             if self.noise(x, z, 360, 132) <= WARM {
                 return None;
             }
-            let (y, base) = self.surface(x, z);
+            let (y, biome) = self.land_surface(key, features, x, z, villages);
             if y <= SEA + 1
-                || !matches!(
-                    self.land_biome(key, features, (x, z), (y, base), villages),
-                    21 | 22
-                )
+                || !matches!(biome, 21 | 22)
                 || self.gallery_mouth(x, z, y)
                 || self
                     .ravine((x.div_euclid(16), z.div_euclid(16)))
@@ -131,7 +128,7 @@ impl Terrain {
             }
             let p = BlockPos {
                 x,
-                y: (self.surface(x, z).0 + 1) as u8,
+                y: c.height_map[i] as u8,
                 z,
             };
             if c.read(p).0 == 0 && c.read(p.adjacent(0).unwrap()).0 == 2 {

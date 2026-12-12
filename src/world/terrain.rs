@@ -14,6 +14,7 @@ pub(super) use stronghold::frame;
 mod ravine;
 mod repair;
 mod ridges;
+mod river;
 mod structures;
 mod winter;
 use super::{BlockPos, Column, Coord, Section, Tags, array};
@@ -149,11 +150,7 @@ impl Terrain {
                 {
                     land
                 } else {
-                    let base = self.surface(x, z);
-                    (
-                        base.0,
-                        self.land_biome(key, features, (x, z), base, &villages),
-                    )
+                    self.land_surface(key, features, x, z, &villages)
                 };
                 let mushroom = matches!(biome, 14 | 15);
                 for village in &villages {
@@ -182,7 +179,8 @@ impl Terrain {
                     c.sections.push(Section::empty(c.sections.len() as i8));
                 }
                 let grain = self.hash(x, z, 7);
-                let sand = if mushroom {
+                let channel = matches!(biome, 7 | 10 | 11);
+                let sand = if mushroom || channel {
                     h < SEA && self.noise(x, z, 11, 0x53414e44) > 0.
                 } else {
                     matches!(biome, 2 | 16 | 17) || h <= SEA + 1
@@ -226,6 +224,8 @@ impl Terrain {
                     } else if y == h {
                         if sand {
                             12
+                        } else if channel && h < SEA {
+                            3
                         } else if mushroom {
                             if h >= SEA { 110 } else { 3 }
                         } else {
@@ -456,13 +456,15 @@ impl Terrain {
 
     fn lily_pads(self, c: &mut Column) {
         for i in 0..256 {
-            if c.biomes[i] != 6 {
-                continue;
-            }
             let x = c.x * 16 + i as i32 % 16;
             let z = c.z * 16 + i as i32 / 16;
+            let odds = match c.biomes[i] {
+                6 => 28,
+                7 if self.noise(x, z, 112, 0x5357414d50) > 0.39 => 140,
+                _ => continue,
+            };
             let p = BlockPos { x, y: SEA as u8, z };
-            if Draw(self.hash(x, z, 0x4c494c59)).next(28) == 0
+            if Draw(self.hash(x, z, 0x4c494c59)).next(odds) == 0
                 && c.read(p) == (9, 0)
                 && c.read(p.adjacent(1).unwrap()).0 == 0
             {
@@ -519,7 +521,7 @@ impl Terrain {
             let z = c.z * 16 + i as i32 / 16;
             let desert =
                 matches!(c.biomes[i], 2 | 17) || (c.biomes[i] == 16 && self.surface(x, z).1 == 2);
-            if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 5 | 12 | 13 | 19) {
+            if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 5 | 10..=13 | 19) {
                 continue;
             }
             let mut rng = Draw(self.hash(x, z, 0x5354414c4b));
@@ -611,8 +613,7 @@ impl Terrain {
             for gx in (ox - reach).div_euclid(5)..=(ox + 15 + reach).div_euclid(5) {
                 let mut r = Draw(self.hash(gx, gz, 52));
                 let (x, z) = (gx * 5 + r.next(5), gz * 5 + r.next(5));
-                let (h, base_biome) = self.surface(x, z);
-                let b = self.land_biome((c.x, c.z), features, (x, z), (h, base_biome), villages);
+                let (h, b) = self.land_surface((c.x, c.z), features, x, z, villages);
                 if h <= SEA + 1
                     || matches!(b, 2 | 16 | 21 | 22)
                     || villages.iter().any(|v| v.distance(x, z) <= 32)
