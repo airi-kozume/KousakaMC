@@ -87,16 +87,7 @@ async fn multiplayer_combat_drops_loot_and_respawns_with_the_reference_vitals() 
         for peer in [&mut a, &mut w] {
             peer.collected(loot.0, owner).await?;
         }
-        let mut packet = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
-        utf(&mut packet, "flat");
-        b.socket.write_all(&packet).await?;
-        b.packet(9).await?;
-        assert_eq!(b.socket.read_i32().await?, 0);
-        assert_eq!(b.socket.read_u8().await?, 1);
-        assert_eq!(b.socket.read_u8().await?, 0);
-        assert_eq!(b.socket.read_u16().await?, 256);
-        assert_eq!(text(&mut b.socket).await?, "flat");
-        assert_eq!(b.health().await?, (20, 20, 5.0));
+        respawn_flat(&mut b).await?;
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Fighter").await?;
@@ -797,5 +788,56 @@ async fn walk_to(peer: &mut Peer, x: f64, z: f64) -> Result<()> {
             .await?;
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn self_respawn_obeys_protection_and_drops_one_stack_before_a_clean_return() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let mut inv = PlayerState::empty();
+        inv.slots[36] = Some(Item::new(4, 3, 0));
+        fixture(dir.path(), vec![("watcher", inv)])?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        b.chat("/kill").await?;
+        b.fence().await?;
+        assert_eq!(b.vitals.unwrap().0, 20);
+        let mut a = Peer::join(game.addr, "QA").await?;
+        b.travel([14.5, 4., 8.5], false).await?;
+        b.fence().await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        b.chat("/kill").await?;
+        b.status(b.entity, 2).await?;
+        assert_eq!(b.health().await?, (-980, 20, 5.0));
+        a.status(b.entity, 2).await?;
+        for peer in [&mut a, &mut b] {
+            peer.packet(3).await?;
+            assert_eq!(text(&mut peer.socket).await?, "Watcher died");
+        }
+        let item = (4, 3, 0);
+        assert_eq!(a.spawned_item(item).await?, b.spawned_item(item).await?);
+        respawn_flat(&mut b).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!(b.vitals.unwrap().0, 20);
+        assert_eq!(b.hotbar, -1);
+        game.stop().await
+    })
+    .await?
+}
+
+async fn respawn_flat(b: &mut Peer) -> Result<()> {
+    let mut packet = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
+    utf(&mut packet, "flat");
+    b.socket.write_all(&packet).await?;
+    b.packet(9).await?;
+    assert_eq!(b.socket.read_i32().await?, 0);
+    assert_eq!(b.socket.read_u8().await?, 1);
+    assert_eq!(b.socket.read_u8().await?, 0);
+    assert_eq!(b.socket.read_u16().await?, 256);
+    assert_eq!(text(&mut b.socket).await?, "flat");
+    assert_eq!(b.health().await?, (20, 20, 5.0));
     Ok(())
 }

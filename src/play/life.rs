@@ -190,6 +190,7 @@ pub(crate) enum Cause {
     Burning,
     Drowning,
     Starvation,
+    Command,
     Fall,
     Magic,
     Void,
@@ -597,7 +598,7 @@ impl Survival {
         } else {
             raw
         };
-        if amount <= 0 || matches!(cause, Cause::Void | Cause::Starvation) {
+        if amount <= 0 || matches!(cause, Cause::Void | Cause::Starvation | Cause::Command) {
             return Ok(amount);
         }
         let special: &[i16] = match cause {
@@ -672,7 +673,8 @@ impl Survival {
                 ));
             }
         }
-        next.life.health = next.life.health.saturating_sub(amount).max(0);
+        let remaining = next.life.health.saturating_sub(amount);
+        next.life.health = remaining.max(0);
         // Save venom with a successful, nonlethal hit. Rejected attacks
         // during login protection or the hurt interval never reach this point.
         let poisoned = hit.poison_ticks > 0 && next.life.health > 0;
@@ -725,14 +727,20 @@ impl Survival {
         status.extend(actor.to_be_bytes());
         // Both original observers saw hurt, even when starvation was lethal.
         status.push(
-            if state.life.health == 0 && hit.cause != Cause::Starvation {
+            if state.life.health == 0 && !matches!(hit.cause, Cause::Starvation | Cause::Command) {
                 3
             } else {
                 2
             },
         );
         game.player_event(actor, status.clone());
-        status.extend(state.life.packet());
+        // The command sends the signed result of the hit. Keep the
+        // persisted death sentinel at zero for the respawn handshake.
+        let mut vitals = state.life;
+        if hit.cause == Cause::Command {
+            vitals.health = remaining;
+        }
+        status.extend(vitals.packet());
         status.extend(updates);
         if state.life.health == 0 {
             if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {

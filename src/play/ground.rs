@@ -57,11 +57,14 @@ impl GroundView {
         view: &View,
         inventory: &mut PlayerState,
     ) -> Result<Option<(Vec<u8>, bool)>> {
+        // A dead player still sees the launch of the dropped inventory.
+        // Neither items, loose XP nor arrows can be reclaimed until respawn.
+        let alive = inventory.life.health > 0;
         if self.seen.is_empty()
             && let Ok(world) = game.world.try_lock()
             && !world.has_drop_launches(actor)
             && !world.has_visible_drops(view)
-            && !world.has_lodged_arrow(&pose)
+            && (!alive || !world.has_lodged_arrow(&pose))
         {
             return Ok(None);
         }
@@ -76,22 +79,25 @@ impl GroundView {
             let mut packet = Vec::new();
             let mut changed = false;
             let mut seen = HashMap::new();
-            for (col, data) in w.collect_arrows(actor, &key, &pose, &mut inv)? {
-                changed = true;
-                w.revision += 1;
-                let _ = events.send(Event {
-                    exclude: Some(actor),
-                    only: None,
-                    column: Some((col, w.revision)),
-                    data: data.clone().into(),
-                });
-                packet.extend(data);
+            if alive {
+                for (col, data) in w.collect_arrows(actor, &key, &pose, &mut inv)? {
+                    changed = true;
+                    w.revision += 1;
+                    let _ = events.send(Event {
+                        exclude: Some(actor),
+                        only: None,
+                        column: Some((col, w.revision)),
+                        data: data.clone().into(),
+                    });
+                    packet.extend(data);
+                }
             }
             let launches = w.take_drop_launches(actor);
             let mut collected_xp = false;
             for item in w.visible_drops(&view) {
                 let old = previous.get(&item.id);
-                if old.is_some()
+                if alive
+                    && old.is_some()
                     && (!item.is_orb() || !collected_xp)
                     && w.pickup(&item, &pose, &key, &mut inv)?
                 {

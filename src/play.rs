@@ -1548,7 +1548,6 @@ async fn play_loop(
                             survival.apply_damage(game,id,name,*pose,inventory,Cause::Void.hit(4)).await?
                         } else {survival.tick(game,inventory,selected,id,name,*pose).await?};
                         if !packet.is_empty(){send(out,&packet).await?;game.equip(id, inventory, selected);}
-                        if inventory.life.health==0 {continue;}
                     }
                     if let Some((mut packet, changed))=ground.update(game, name, id, *pose, view, inventory).await? {
                         if changed {
@@ -1660,6 +1659,26 @@ async fn play_loop(
             Action::Echo(v) => {
                 ensure!(keepalive.pending == Some(v), "Unexpected keepalive");
                 keepalive.pending = None;
+            }
+            Action::Chat(s) if s.eq_ignore_ascii_case("/kill") => {
+                if !credits && survival.can_take_damage(game, inventory) {
+                    if sleeping && let Some((next, anchor, packet)) = game.wake(id, true).await? {
+                        *pose = next;
+                        inventory.bed_spawn = anchor;
+                        sleeping = false;
+                        send(out, &packet).await?;
+                    }
+                    let packet = survival
+                        .damage(game, id, name, *pose, inventory, Cause::Command.hit(1000))
+                        .await?;
+                    if !packet.is_empty() {
+                        send(out, &packet).await?;
+                        game.equip(id, inventory, selected);
+                        if inventory.life.health == 0 {
+                            game.announce(message(3, &format!("{name} died")));
+                        }
+                    }
+                }
             }
             Action::Chat(s) => {
                 if !s.is_empty() && !s.chars().any(char::is_control) {
