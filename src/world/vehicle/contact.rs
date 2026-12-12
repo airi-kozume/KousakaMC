@@ -73,10 +73,12 @@ impl Neighborhood {
     }
 }
 
+const HEIGHT: f64 = 0.7_f32 as f64;
+
 fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
     let dx = b.pos[0] - a.pos[0];
     let dz = b.pos[2] - a.pos[2];
-    if dx.abs() >= REACH || dz.abs() >= REACH || (a.pos[1] - b.pos[1]).abs() >= 0.7 {
+    if dx.abs() >= REACH || dz.abs() >= REACH || (a.pos[1] - b.pos[1]).abs() >= HEIGHT - 1e-9 {
         return;
     }
     let distance = dx.hypot(dz);
@@ -109,15 +111,16 @@ fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
     }
 }
 
-// On straight tracks, touching faces stop movement before the usual
+// Touching faces stop movement before the usual
 // separation impulse. Carts that already overlap can still move apart.
 pub(super) fn clip_carts(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) -> f64 {
     let width = f64::from(0.98f32);
+    let size = [width, HEIGHT, width];
     for other in others {
-        if (pos[2 - axis] - other[2 - axis]).abs() >= width || (pos[1] - other[1]).abs() >= 0.7 {
+        if (0..3).any(|k| k != axis && (pos[k] - other[k]).abs() >= size[k] - 1e-9) {
             continue;
         }
-        let gap = (other[axis] - pos[axis]) * travel.signum() - width;
+        let gap = (other[axis] - pos[axis]) * travel.signum() - size[axis];
         if gap >= -1e-9 && gap < travel.abs() {
             travel = gap.max(0.).copysign(travel);
         }

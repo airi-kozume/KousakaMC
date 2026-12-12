@@ -128,6 +128,7 @@ impl Vehicle {
             for axis in [1, 0, 2] {
                 let delta = displacement[axis];
                 let step = world.clip_entity(self.pos, [0.49, 0.35, 0.49], axis, delta)?;
+                let step = super::contact::clip_carts(self.pos, others, axis, step);
                 self.pos[axis] += step;
                 if step != delta {
                     self.motion[axis] = 0.;

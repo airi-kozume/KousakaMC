@@ -42,3 +42,24 @@ Two Java players tracked the approach. A fresh observer joined at about 4.2 seco
 | 0.28 and 0.35, engine at high end | 146, 254 | 146, 266 | 365, 245 |
 
 The high engine in the final east-rising trial stopped at X=8.327833 in the original save, a cart width from the ascending cart at contact. Using the upper support height during movement on a grade reproduced the paired X and Y observations. The visible center continues to follow the slope. Vehicle faces can stop travel before the existing separation impulse is applied. Kousaka also checks both observers, a late viewer and a returning player after shutdown. These launches do not cover approaching pairs on curves or unrailed carts.
+
+### Off-track contact and landings
+
+Set `KOUSAKA_QA_OFFRAIL` to a fresh directory for
+`cargo test --locked derailed_carts`. For each of `free` and `stacked` run
+`python3 tests/reference_gameplay.py <jar> --rails <case> --rail-world <directory>/<case>`.
+Two players watched the same 16 carts per run and a third read their settled
+coordinates on joining. Rust also reopened both saves after stopping cleanly.
+
+* On flat grass the original stopped all eight pairs at the same packed positions
+  as Rust, including an empty cargo pair and two orders of an idle engine meeting
+  a passenger cart. Closing motion stops at cart faces before separation.
+* A falling cart landed on another with a 0.975 horizontal offset but missed at
+  0.99. Overlapping pairs stopped at packed Y 139 and 161. A driver removed
+  the support under their own centered cart, rode onto a lower one and then
+  dismounted normally. The original corrected the dismounted player to Y 5.4.
+* An additional original-only experiment moving the upper cart a quarter block
+  sideways while occupied caused the lower cart to roll clear. Removing the
+  rider kept the carts stacked. This special case remains outside these assertions.
+
+These are protocol and native-save observations, pending a human client check.

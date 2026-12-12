@@ -79,3 +79,81 @@ def compare(port, driver):
                     assert y == 144
                 elif i != 13:
                     assert y == 176
+
+
+def off_track(port, driver, stack):
+    import struct
+
+    with closing(type(driver)(port, "Watcher")) as witness, ThreadPoolExecutor(
+        2
+    ) as pool:
+        for peer in driver, witness:
+            peer.wait(lambda: len(peer.objects) == 16 and peer.position is not None)
+        if stack:
+            upper = next(
+                k for k, v in driver.objects.items() if v[2][2] == 208 and v[2][1] > 180
+            )
+            toggle = bytes([7]) + struct.pack(">iiB", driver.entity, upper, 0)
+            driver.send(toggle)
+            driver.wait(lambda: (driver.entity, upper) in driver.mounts)
+            driver.dig((7, 7, 6))
+        list(pool.map(lambda p: p.pump(2.0), (driver, witness)))
+        for peer in driver, witness:
+            assert not peer.destroyed.keys() & driver.objects.keys()
+            if stack:
+                assert peer.entity_positions[upper][1] in range(158, 165)
+        with closing(type(driver)(port, "Chief")) as late:
+            late.wait(lambda: len(late.objects) == 16)
+            assert (
+                late.objects.keys() == driver.objects.keys() == witness.objects.keys()
+            )
+            points = sorted((z, x, y) for _, _, (x, y, z), _ in late.objects.values())
+            xs = (
+                [
+                    224,
+                    224,
+                    224,
+                    224,
+                    224,
+                    224,
+                    224,
+                    224,
+                    224,
+                    255,
+                    221,
+                    261,
+                    224,
+                    224,
+                    224,
+                    224,
+                ]
+                if stack
+                else [
+                    220,
+                    260,
+                    223,
+                    263,
+                    233,
+                    273,
+                    244,
+                    287,
+                    239,
+                    279,
+                    233,
+                    274,
+                    234,
+                    273,
+                    222,
+                    261,
+                ]
+            )
+            print("Off-track", points, flush=True)
+            for i, (z, x, y) in enumerate(points):
+                assert z == 16 + 64 * (i // 2)
+                assert x == xs[i]
+                assert y == (161 if stack and i % 2 == 1 and i != 11 else 139)
+        if stack:
+            driver.send(toggle)
+            driver.wait(lambda: (driver.entity, -1) in driver.mounts)
+            driver.pump(0.2)
+            assert abs(driver.corrections[-1][2] - 5.4) < 1e-5

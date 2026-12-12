@@ -4,6 +4,10 @@ from itertools import combinations
 
 
 def run(port, builder, trial, origin):
+    if trial in ("free","stacked"):
+        from reference_cart_meeting import off_track
+
+        return off_track(port,builder,trial=="stacked")
     if trial == "meet":
         from reference_cart_meeting import compare
 

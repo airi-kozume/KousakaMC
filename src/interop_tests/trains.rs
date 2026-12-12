@@ -390,6 +390,25 @@ async fn two_porters_unload_a_saved_engine_driven_freight_train_at_its_stop() ->
     .await?
 }
 
+fn cart_marker(pos: [f64; 3], speed: f64, kind: i32) -> Value {
+    encounters::native_mob(
+        "Minecart",
+        pos,
+        &[
+            ("Type", Value::Int(kind)),
+            (
+                "Motion",
+                Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+            ),
+            ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+            ("Items", Value::List(vec![])),
+            ("Fuel", Value::Short(0)),
+            ("PushX", Value::Double(0.)),
+            ("PushZ", Value::Double(0.)),
+        ],
+    )
+}
+
 fn meet_on_grade(dir: &Path, grade: i32) -> Result<()> {
     let mut world = World::open(dir)?;
     let mut rails = vec![];
@@ -434,22 +453,7 @@ fn meet_on_grade(dir: &Path, grade: i32) -> Result<()> {
                 x = 16. - x;
                 speed = -speed;
             }
-            fleet.push(encounters::native_mob(
-                "Minecart",
-                [x, y, f64::from(z) + 0.5],
-                &[
-                    ("Type", Value::Int(kind)),
-                    (
-                        "Motion",
-                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
-                    ),
-                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
-                    ("Items", Value::List(vec![])),
-                    ("Fuel", Value::Short(0)),
-                    ("PushX", Value::Double(0.)),
-                    ("PushZ", Value::Double(0.)),
-                ],
-            ));
+            fleet.push(cart_marker([x, y, f64::from(z) + 0.5], speed, kind));
         }
     }
     world.fixture_blocks(&rails)?;
@@ -472,10 +476,17 @@ async fn meeting_ids(peer: &mut Peer, grade: i32) -> Result<Vec<i32>> {
     let mut ids = peer
         .objects
         .iter()
-        .map(|o| (o.pos[2], if grade < 0 { -o.pos[0] } else { o.pos[0] }, o.id))
+        .map(|o| {
+            (
+                o.pos[2],
+                if grade < 0 { -o.pos[0] } else { o.pos[0] },
+                o.pos[1],
+                o.id,
+            )
+        })
         .collect::<Vec<_>>();
     ids.sort_unstable();
-    Ok(ids.into_iter().map(|(_, _, id)| id).collect())
+    Ok(ids.into_iter().map(|(_, _, _, id)| id).collect())
 }
 
 async fn check_meeting(peer: &mut Peer, grade: i32, ids: &[i32]) -> Result<()> {
@@ -544,6 +555,128 @@ async fn paired_carts_clip_on_level_track_and_both_ends_of_a_grade() -> Result<(
             let mut returning = Peer::join(game.addr, "Driver").await?;
             let ids = meeting_ids(&mut returning, grade).await?;
             check_meeting(&mut returning, grade, &ids).await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+fn off_track(dir: &Path, stack: bool) -> Result<()> {
+    let mut world = World::open(dir)?;
+    let mut fleet = vec![];
+    let offsets = [0., 0.005, 0.01, 0., 0.975, 0.99, 0., 0.];
+    let pairs = [
+        (1.2, 0.35, 0.35),
+        (1.3, 0.35, 0.35),
+        (1.4, 0.4, 0.4),
+        (1.5, 0.4, 0.),
+        (1.7, 0.4, 0.4),
+        (1.9, 0.4, 0.4),
+        (1.3, 0.4, 0.2),
+        (1.3, 0.2, 0.4),
+    ];
+    for (row, (gap, left, right)) in pairs.into_iter().enumerate() {
+        let z = 2. * row as f64 + 0.5;
+        let (a, b) = match row {
+            5 => (1, 1),
+            6 => (2, 0),
+            7 => (0, 2),
+            _ => (0, 0),
+        };
+        fleet.push(cart_marker(
+            [7., 4.351, z],
+            if stack { 0. } else { left },
+            a,
+        ));
+        let y = if row == 3 { 8.351 } else { 8.5 };
+        fleet.push(if stack {
+            cart_marker([7. + offsets[row], y, z], 0., b)
+        } else {
+            cart_marker([7. + gap, 4.351, z], -right, b)
+        });
+    }
+    let pads = [7, 9, 11, 13].map(|x| (p(x, 7, 6), 1, 0));
+    world.fixture_blocks(if stack { &pads } else { &pads[1..] })?;
+    for (name, x) in [("driver", 9.5), ("guard", 11.5), ("chief", 13.5)] {
+        supplies(
+            &world,
+            name,
+            if stack { [x, 8., 6.5] } else { [x, 4., -8.5] },
+            &[],
+        )?;
+    }
+    drop(world);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_OFFRAIL") {
+        export_region_fixture(
+            dir,
+            &Path::new(&out).join(if stack { "stacked" } else { "free" }),
+        )?;
+    }
+    Ok(())
+}
+
+async fn off_positions(peer: &mut Peer, ids: &[i32], stack: bool) -> Result<()> {
+    peer.fence().await?;
+    let xs = if stack {
+        [
+            224, 224, 224, 224, 224, 224, 224, 224, 224, 255, 221, 261, 224, 224, 224, 224,
+        ]
+    } else {
+        [
+            220, 260, 223, 263, 233, 273, 244, 287, 239, 279, 233, 274, 234, 273, 222, 261,
+        ]
+    };
+    for (i, &id) in ids.iter().enumerate() {
+        assert!(!peer.removed.contains(&id));
+        let y = if stack && i % 2 == 1 && i != 11 {
+            161
+        } else {
+            139
+        };
+        assert_eq!(
+            peer.movement[&id],
+            [xs[i], y, 16 + 64 * (i / 2) as i32],
+            "cart {i}, stack={stack}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<()> {
+    timeout(Duration::from_secs(32), async {
+        for stack in [false, true] {
+            let dir = tempfile::tempdir()?;
+            off_track(dir.path(), stack)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Guard").await?;
+            let ids = meeting_ids(&mut a, 0).await?;
+            assert_eq!(ids, meeting_ids(&mut b, 0).await?);
+            if stack {
+                a.use_entity(ids[7]).await?;
+                a.mounted(ids[7]).await?;
+                b.field(a.entity, 0, 4).await?;
+                a.dig(7, 7, 6).await?;
+            }
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let mut late = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(ids, meeting_ids(&mut late, 0).await?);
+            for peer in [&mut a, &mut b, &mut late] {
+                off_positions(peer, &ids, stack).await?;
+            }
+            if stack {
+                late.field(a.entity, 0, 4).await?;
+                a.use_entity(ids[7]).await?;
+                a.mounted(-1).await?;
+            }
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut returning = Peer::join(game.addr, "Driver").await?;
+            let ids = meeting_ids(&mut returning, 0).await?;
+            off_positions(&mut returning, &ids, stack).await?;
             game.stop().await?;
         }
         Ok(())
