@@ -2697,7 +2697,7 @@ def main():
                     elif options.ladder_world:
                         import reference_ladder
                         reference_ladder.run(port, player, string)
-                    elif options.shape_world or options.ladder_world:
+                    elif options.shape_world:
                         import reference_shapes
                         reference_shapes.run(port, player)
                     elif options.boats:

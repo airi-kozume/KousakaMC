@@ -34,12 +34,13 @@
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. [Floor and rim](tests/hinge-collision-evidence.md) verified. Check overflow. |
 | Panes and iron bars | Connected collision and harvesting | [Java measurements](tests/PANES.md) and Rust network checks cover cross-chunk changes, Silk Touch and restart. More neighbors need study. |
 | Vines | Wall faces, hanging support, shearing | [Paired tests](tests/vines.md) cover item cost, wear, support loss and restart. Natural growth remains open. |
-| Ladders | Wall attachment, fallback faces, mining and support drops | [Two-player courses](tests/ladder-mounts.md) pass on Java and Rust. Collision and descent under test. |
+| Ladders | Wall attachment, fallback faces, mining and support drops | [Two-player courses](tests/ladder-mounts.md) pass on Java and Rust. [Climbing and descent](tests/hinge-collision-evidence.md) compared against Java. |
 | Hinges | Manual and powered gates and trapdoors | [Four rotations and four attachments](tests/GATES.md) compared. Shared lever and powered restart passed. [Hinge shapes](tests/hinge-collision-evidence.md) verified. Check special supports. |
 | Repair | Combining matching equipment in either grid | [Original trials](tests/REPAIRS.md) and three multiplayer replays cover durability, tags and restart. Check genuine client. |
 | Brewing | Splash recipes, inventory transfers and imported timers | [Two-player comparisons](tests/stand-evidence.md) verified recipes and transfers. An imported partly brewed batch resumes differently. |
 | Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Imported totals checked for saved fuels and an empty slot. |
 | Fishing | Rod crafting, casting and reeling | [Two observers](tests/FISHING.md) verify motion, snag wear, cleanup and dimension changes. Timed catches, a missed bite and pickup after reeling passed. Creature hooks and player passthrough passed. Current handling remains open. |
+| Small fireballs | Fire Resistance and difficulty-adjusted blaze impacts | [Paired dispenser and blaze checks](tests/fireball-evidence.md) cover damage and fire. Enchantment interactions under review. |
 | Cave spiders | Difficulty-dependent poison after an accepted bite | [First-bite comparisons](tests/spider-venom.md) cover three difficulties, ordinary spider controls and login protection. Daylight neutrality verified before provocation and dusk. |
 | Food effects | Golden apple regeneration, spider eye poison, raw meat and Hunger | [Two-player meals](tests/food-evidence.md) check duration, saturation, persistence and milk. Exact probabilities remain estimates. |
 
