@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, pet teleportation and defense against arrows are live
+
+Build `62d5f61` includes `b87adc5`. Standing wolves and cats can leave an enclosure when the owner gets far enough away. Wolves defend their owner against player arrows. To check with a genuine client, stand a tame pet inside a two-high pen. Walk twelve blocks away on level ground with open space nearby. Check for arrival near you, then repeat with the pet seated.
+
+Linux and Windows each passed 321 tests with four optional saves skipped. Eight multiplayer scenarios passed across four seeds starting at 121158. All three services were empty. Stopped worlds matched the [backup](/home/peridot/kousaka-backups/pet-follow-20261212-001813-nfb_nf4t), and all three running binaries matched the [verified build](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/follow-release). From Windows, generated Survival answered both **127.0.0.1:25567** and **192.168.68.71:25567** and rejected unverified sessions through Ely.by. A separate LAN device and genuine login remain unchecked.
+
+Wall detours in `7d6bc46` and local spawn protection in `56f6801` passed focused tests separately and are awaiting combined release testing.
+
 ## December 12, wolf defense against mobs and assisted hunting are live
 
 Release `f2a9b58` includes `dc84fa2`. Wolves can now defend their owner against zombies, spiders and skeletons. A standing wolf also joins a melee hunt. For a genuine-client check on generated Survival, sit your wolf before a zombie approaches. Watch whether the wolf stands when the zombie hits you and sits again when the fight ends. The correction distinguishing player arrows from melee is in a later build.
