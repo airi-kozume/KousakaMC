@@ -2136,6 +2136,7 @@ def main():
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--ladder-mount", action="store_true")
     mode.add_argument("--vines", action="store_true")
+    mode.add_argument("--pumpkins", action="store_true")
     mode.add_argument("--vine-world", type=Path)
     args.add_argument("--export-vines", type=Path)
     mode.add_argument("--soil-spread", action="store_true")
@@ -2571,7 +2572,7 @@ def main():
         if options.vine_world:
             shutil.copytree(options.vine_world, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
-        if options.bench or options.cauldron or options.gates or options.slabs or options.clay or options.ladder_mount or options.vines:
+        if options.bench or options.cauldron or options.gates or options.slabs or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -2895,6 +2896,9 @@ def main():
                     elif options.vine_world:
                         from reference_vines import imported
                         imported(port, player, bool(options.export_vines))
+                    elif options.pumpkins:
+                        from reference_pumpkins import trial
+                        trial(port, player, string)
                     elif options.vines:
                         from reference_vines import trial
                         trial(port, player, string)

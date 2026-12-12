@@ -18,6 +18,8 @@
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
 | Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Deployed in a0dd37c. Genuine-client checks remain. |
+| Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Wild patches under study. |
+| Fences | Wood and nether brick connections, gates and landing heights | [Java probes and Rust players](tests/FENCES.md) cover posts, corners and standing after restart. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
 | Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Spread is off on the live servers. |
 | Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Spawn permission integration passed. Check genuine sound playback. |

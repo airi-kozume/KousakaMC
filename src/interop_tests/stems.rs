@@ -255,3 +255,78 @@ async fn gardeners_collect_seeds_and_dig_away_the_last_stems_support() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn harvest_lanterns_face_the_builder_and_light_the_far_bank_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(14, 4, 11), 20, 0),
+                (p(16, 4, 11), 44, 0),
+                (p(13, 5, 9), 1, 0),
+            ])?;
+            supplies(&w, "tender", [14.5, 4., 9.5], &[(86, 4, 0), (91, 4, 0)])?;
+            supplies(&w, "helper", [16.5, 4., 9.5], &[(279, 1, 0)])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 86, 0).await?;
+        for x in [14, 16] {
+            a.use_face(x, 4, 11, 1).await?;
+        }
+        held(&mut a, 1, 91, 0).await?;
+        a.use_face(13, 5, 9, 5).await?;
+        for i in 0..4u8 {
+            redstone::face(&mut a, f32::from(i) * 90.).await?;
+            for (x, slot, id) in [(13, 0, 86), (15, 1, 91)] {
+                held(&mut a, slot, id, 0).await?;
+                let z = 5 + i32::from(i);
+                a.use_face(x, 3, z, 1).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([x, 4, z], id as u8, i ^ 2).await?;
+                }
+            }
+        }
+        b.dig(15, 3, 8).await?;
+        tokio::time::sleep(Duration::from_millis(1000)).await;
+        b.dig_status(15, 3, 8, 2).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 3, 8], 0, 0).await?;
+        }
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        assert_eq!(&a.initial_inventory[36..38], &[None, None]);
+        for peer in [&a, &b] {
+            for (x, z) in [(14, 11), (16, 11), (14, 9)] {
+                assert_eq!(peer.at(x, 5, z).id, 0);
+            }
+            for i in 0..4u8 {
+                let z = 5 + i32::from(i);
+                for (x, id) in [(13, 86), (15, 91)] {
+                    let v = peer.at(x, 4, z);
+                    assert_eq!((v.id, v.meta), (id, i ^ 2));
+                }
+                assert_eq!(peer.at(16, 4, z).light, 14);
+            }
+        }
+        for (x, id) in [(13, 86), (15, 91)] {
+            b.dig(x, 4, 6).await?;
+            tokio::time::sleep(Duration::from_millis(350)).await;
+            b.dig_status(x, 4, 6, 2).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 6], 0, 0).await?;
+            }
+            assert_eq!(
+                a.spawned_item((id, 1, 0)).await?,
+                b.spawned_item((id, 1, 0)).await?
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}

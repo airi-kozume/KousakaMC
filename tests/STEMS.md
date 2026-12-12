@@ -21,3 +21,9 @@ The soil, light and crowding model extends the existing wheat random ticks. Exac
 ## Fire cross-check
 
 Run the reference player with `--stem-fire`. Two clients watched 14 netherrack flames spread beside two rows of crops. After 65 seconds, all eight mature stems and four fruit blocks retained their original block IDs. Both wool controls disappeared. In the combined KousakaMC implementation, `flames_consume_wool_but_leave_the_crop_row_intact` compares two Survival observers of a seeded fire tick with each fruit and both mature stems next to a hearth. A wool control in the neighboring chunk catches fire.
+
+## Placed fruit and jack o’lanterns
+
+Use `--pumpkins` on the original server. Two clients saw pumpkin and lantern metadata 2, 3, 0 and 1 at yaw 0, 90, 180 and 270. Placement beside a floating block, on glass and on a bottom slab failed. Removing the floor under an existing lantern left it in place. Mining with a diamond axe yielded one item of the original block type and damage zero in about 0.2 seconds. The existing stem trial still produces metadata zero.
+
+Rust builders spend four of each in Survival, undercut one lantern, restart and check all eight faces and light 14 on the next column. They also compare both drops. Exact support rules on other partial blocks remain open.

@@ -8,7 +8,7 @@ pub fn break_ticks(id: u16, held: Option<&Item>) -> Option<u32> {
 pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
     let tool = held.map_or(0, |i| i.id);
     let hardness: f64 = match id {
-        86 | 103 => 1.,
+        86 | 91 | 103 => 1.,
         2 => 0.6,
         3 | 12 | 88 | 92 => 0.5,
         13 | 60 | 82 | 110 => 0.6,
@@ -46,7 +46,7 @@ pub fn mining_ticks(id: u16, held: Option<&Item>, penalty: u32) -> Option<u32> {
         || axe
             && matches!(
                 id,
-                5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 86 | 96 | 99 | 100 | 107
+                5 | 17 | 25 | 47 | 53 | 54 | 58 | 64 | 84 | 85 | 86 | 91 | 96 | 99 | 100 | 107
             )
         || shovel && matches!(id, 2 | 3 | 12 | 13 | 60 | 78 | 80 | 82 | 88 | 110);
     let speed = if id == 18 && tool == 359 {
@@ -239,7 +239,7 @@ fn harvest_with(
         }
         106 if tool == 359 => (106, 0),
         83 => (338, 0),
-        29 | 33 | 46 | 48 | 81 | 86 => (id, 0),
+        29 | 33 | 46 | 48 | 81 | 86 | 91 => (id, 0),
         2 | 60 | 110 => (3, 0),
         1 => (4, 0),
         62 => (61, 0),

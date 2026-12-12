@@ -281,6 +281,15 @@ impl World {
                                 facing | if side == 0 { 4 } else { 0 },
                             ));
                         }
+                    } else if matches!(id, 86 | 91) {
+                        if clicked != 0
+                            && matches!(self.block(target).0, 0 | 8..=11)
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|p| supports_door(self.block(p).0))
+                        {
+                            changes.push(Change::new(target, id, direction ^ 2));
+                        }
                     } else if id == 106 {
                         if vine_support(clicked)
                             && matches!(self.block(target).0, 0 | 8..=11 | 106)
