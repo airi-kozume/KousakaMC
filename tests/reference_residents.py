@@ -166,3 +166,66 @@ def library(a, b, string, imported):
         peer.wait(lambda: peer.block(pos) == (0, 0) and len(books(peer)) == 3)
     assert books(a) == books(b)
     print("Shared three individual book pickups", books(a), flush=True)
+
+
+def walk(port, reader, string):
+    """Visit an imported library and wheat plot in Survival, with a late third peer."""
+    from contextlib import closing
+    import time
+
+    def villagers(peer):
+        return {eid: meta[16][0] for eid, (kind, _, meta) in peer.mobs.items()
+                if kind == 120 and 16 in meta}
+
+    def see(peer, pos, expected):
+        peer.wait(lambda: peer.block(pos) == expected, seconds=12)
+
+    door = (109, 93, 162)
+    wheat = (111, 94, 180)
+    with closing(type(reader)(port, "Watcher")) as grower:
+        peers = reader, grower
+        for p in peers:
+            p.wait(lambda: p.position and len(villagers(p)) >= 7, seconds=20)
+            assert p.mode == 0
+            see(p, door, (64, 1))
+        roles = villagers(reader)
+        assert roles == villagers(grower)
+        assert sorted(roles.values()) == [0, 0, 0, 1, 2, 3, 4]
+        print("Shared residents", roles, flush=True)
+        reader.use(door, 1, -1)
+        for p in peers:
+            see(p, door, (64, 5))
+        reader.move(109.5, 93, 162.5)
+        time.sleep(.2)
+        reader.move(109.5, 93, 163.5)
+        grower.use((109, 94, 162), 1, 295)
+        for p in peers:
+            see(p, door, (64, 1))
+        grower.move(109.5, 93, 163.5)
+        route = ([(x, 163) for x in range(108, 100, -1)]
+                 + [(101, z) for z in range(164, 175)]
+                 + [(x, 174) for x in range(102, 112)]
+                 + [(111, z) for z in range(175, 179)])
+        for x, z in route:
+            for p in peers:
+                p.move(x + .5, 93, z + .5)
+            time.sleep(.15)
+        grower.move(112.5, 93, 178.5)
+        for p in peers:
+            see(p, wheat, (59, 7))
+            see(p, (105, 93, 178), (9, 0))
+            see(p, (114, 93, 180), (9, 0))
+        reader.dig(wheat)
+        for p in peers:
+            see(p, wheat, (0, 0))
+            p.wait(lambda: any(stack[0] == 296 for stack, _, _ in p.drops.values()))
+        grower.use((111, 93, 180), 1, 295)
+        for p in peers:
+            see(p, wheat, (59, 0))
+        reader.send(b"\x03" + string("/time set 12700"))
+        with closing(type(reader)(port, "Visitor")) as visitor:
+            visitor.wait(lambda: visitor.position and len(villagers(visitor)) >= 7, seconds=20)
+            assert villagers(visitor) == roles
+            visitor.wait(lambda: visitor.block(wheat) is not None, seconds=15)
+            assert visitor.block(wheat)[0] == 59
+            print("Late visitor saw all residents and new wheat", visitor.block(wheat), flush=True)

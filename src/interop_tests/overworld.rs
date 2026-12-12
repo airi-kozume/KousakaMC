@@ -7,6 +7,7 @@ use crate::{
     world::{BlockPos, World},
 };
 
+mod settlement;
 const SEED: i64 = 12613;
 async fn start(dir: &Path) -> Result<Running> {
     let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;

@@ -356,3 +356,30 @@ the loaded zombie population with saved positions using fresh runtime
 IDs. Other plots exercise the default, Peaceful, disabled monster
 spawning, nineteen residents and nine doors. A configuration without
 the key is also checked. No graphical client verification was made.
+
+## A walk from the library to the village wheat plot
+
+A fresh seed 12 settlement contains three farmers and one resident each
+from professions 1 through 4. Two unarmored Survival clients start on
+opposite sides of a library door. One opens the bottom, walks through,
+and the other closes the top. Both check the lower metadata as it moves
+from 1 to 5 to 1. The road crosses a chunk boundary on the way to the
+irrigated field. They check the well and irrigation channel, reap mature
+wheat at (111,94,180), see wheat drop, and the second player replants.
+A late visitor sees the new crop and the same seven residents.
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_VILLAGE_WALK="$OUT/village" cargo test --locked two_neighbors_leave
+python3 tests/reference_gameplay.py "$JAR" --village-walk "$OUT/village"
+```
+
+The original reads a copy of the newly generated Rust terrain, before
+the walk. The original peers need to wait for the adjacent irrigation
+column separately from the wheat column. Both servers completed the walk
+through the late arrival. Rust also checks the time change to dusk, matching
+wheat entity IDs and a restart with two returning clients. They recheck
+crop age, the door halves, time and the shared population by profession.
+This exercises one layout. It does not establish population frequency,
+natural home-seeking success or the quality of other sites. The time
+change is an operator action on the disposable test server.

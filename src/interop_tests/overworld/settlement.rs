@@ -1,0 +1,135 @@
+//! A library visit, a walk to the fields and a later visit in one generated village.
+use super::*;
+use std::collections::BTreeMap;
+
+async fn residents(p: &mut Peer) -> Result<BTreeMap<i32, i32>> {
+    let mut residents = BTreeMap::new();
+    for _ in 0..7 {
+        let m = p.mob().await?;
+        assert_eq!((m.kind, m.meta[&12]), (120, 0));
+        residents.insert(m.id, m.meta[&16]);
+    }
+    let mut jobs: Vec<_> = residents.values().copied().collect();
+    jobs.sort_unstable();
+    assert_eq!(jobs, [0, 0, 0, 1, 2, 3, 4]);
+    Ok(residents)
+}
+
+async fn follow_road(p: &mut Peer, x: i32, z: i32) -> Result<()> {
+    let mut xx = p.pos[0].floor() as i32;
+    let mut zz = p.pos[2].floor() as i32;
+    assert!(xx == x || zz == z);
+    while (xx, zz) != (x, z) {
+        xx += (x - xx).signum();
+        zz += (z - zz).signum();
+        assert!(
+            matches!(p.at(xx, 92, zz).id, 2 | 4 | 13),
+            "no road support at {xx} {zz}"
+        );
+        for y in [93, 94] {
+            let b = p.at(xx, y, zz);
+            assert!(
+                matches!(b.id, 0 | 31) || (b.id == 64 && p.at(xx, 93, zz).meta & 4 != 0),
+                "blocked route at {xx} {y} {zz} by {}",
+                b.id
+            );
+        }
+        p.step([xx as f64 + 0.5, 93., zz as f64 + 0.5], true)
+            .await?;
+        tokio::time::sleep(Duration::from_millis(130)).await;
+    }
+    p.fence().await
+}
+
+#[tokio::test]
+async fn two_neighbors_leave_the_library_harvest_and_revisit_all_five_professions() -> Result<()> {
+    timeout(Duration::from_secs(75), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(12),
+            )?;
+            environment::supplies(&w, "reader", [109.5, 93., 161.5], &[])?;
+            environment::supplies(&w, "grower", [109.5, 93., 164.5], &[(295, 2, 0)])?;
+            environment::supplies(&w, "visitor", [112.5, 93., 178.5], &[])?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_VILLAGE_WALK") {
+            let mut w = World::open(dir.path())?;
+            w.view(1, (6, 10), 3, &Default::default())?;
+            drop(w);
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../../server.overworld.toml"))?;
+        cfg.world = dir.path().to_owned();
+        cfg.view_distance = 3;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = false;
+        cfg.operators = vec!["Reader".into()];
+        let game = Running::listen(cfg).await?;
+        let mut a = join(&game, "Reader").await?;
+        let mut b = join(&game, "Grower").await?;
+        let first = residents(&mut a).await?;
+        assert_eq!(first, residents(&mut b).await?);
+        a.use_face(109, 93, 162, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([109, 93, 162], 64, 5).await?;
+        }
+        follow_road(&mut a, 109, 163).await?;
+        b.use_face(109, 94, 162, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([109, 93, 162], 64, 1).await?;
+        }
+        follow_road(&mut a, 107, 163).await?;
+        follow_road(&mut b, 109, 163).await?;
+        for (x, z) in [(101, 163), (101, 174), (111, 174), (111, 178)] {
+            tokio::try_join!(follow_road(&mut a, x, z), follow_road(&mut b, x, z))?;
+        }
+        follow_road(&mut b, 112, 178).await?;
+        for p in [&a, &b] {
+            assert_eq!(p.at(105, 93, 178).id, 9);
+            assert_eq!(p.at(114, 93, 180).id, 9);
+            assert_eq!(p.at(111, 93, 179).id, 17);
+            assert_eq!((p.at(111, 94, 180).id, p.at(111, 94, 180).meta), (59, 7));
+        }
+        a.dig(111, 94, 180).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([111, 94, 180], 0, 0).await?;
+        }
+        assert_eq!(
+            a.spawned_item((296, 1, 0)).await?.0,
+            b.spawned_item((296, 1, 0)).await?.0
+        );
+        environment::held(&mut b, 0, 295, 0).await?;
+        b.use_face(111, 93, 180, 1).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([111, 94, 180], 59, 0).await?;
+        }
+        a.chat("/time set 12700").await?;
+        a.fence().await?;
+        let mut c = join(&game, "Visitor").await?;
+        assert!(
+            (12700..13500).contains(&c.initial_time.rem_euclid(24000)),
+            "dusk {}",
+            c.initial_time
+        );
+        assert_eq!(first, residents(&mut c).await?);
+        assert_eq!(c.at(111, 94, 180).id, 59);
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Reader").await?;
+        let mut b = join(&game, "Grower").await?;
+        assert_eq!(residents(&mut a).await?, residents(&mut b).await?);
+        for p in [&a, &b] {
+            assert!((12700..13500).contains(&p.initial_time.rem_euclid(24000)));
+            assert_eq!(p.at(111, 94, 180).id, 59);
+            assert!(p.at(111, 94, 180).meta < 7);
+            assert_eq!(p.at(109, 94, 162).id, 64);
+            assert_eq!(p.at(109, 93, 162).id, 64);
+        }
+        game.stop().await
+    })
+    .await?
+}
