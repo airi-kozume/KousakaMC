@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 11, wolf defense in player fights is live
+
+Release `1939ac8` lets tame wolves defend their owner in player melee and restores their previous posture when the opponent leaves. A standing wolf also helps if the owner attacks first. Stronger melee blows during the hurt interval apply only the additional damage. [Comparison details](COMPATIBILITY.md#wolves-in-player-fights)
+
+Linux and Windows each passed 311 regular tests with four optional fixtures skipped. Eight multiplayer scenarios passed from seed 121156. All three servers were empty before shutdown, the stopped worlds matched their [backups](/home/peridot/kousaka-backups/wolf-guard-20261211-235626-bxc2zhjj), and all running executable hashes matched the release. Windows reached **127.0.0.1:25567** and **192.168.68.71:25567** and received the expected Ely.by rejection on an unjoined session. There was no separate physical LAN or authenticated client check. [Release evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/guard-release)
+
+For a genuine client test with a second player, sit a tamed wolf, let the other player punch you once, then have them disconnect. Check that the wolf stands, pursues and sits again. Mob defense and assisted hunting are in later builds.
+
 ## December 11, wild ocelot approaches are live
 
 Build `4d7111a` includes bystander selection in `cdd9feb` and close movement sensitivity. Keep raw fish selected and stand still as a wild ocelot approaches. A small step or turn can scare it away. For a genuine 1.2.5 check, try moving while the cat is distant, then again within five blocks. Turn back toward your previous facing and wait for the cat to return. [Reference comparisons](COMPATIBILITY.md#ocelot-taming-and-cat-commands)
