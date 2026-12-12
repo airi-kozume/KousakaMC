@@ -1351,3 +1351,60 @@ async fn two_foragers_harvest_wild_cane_and_cactus_then_revisit_the_shore() -> R
     })
     .await?
 }
+
+#[tokio::test]
+async fn cavers_harvest_dim_brown_and_unlit_red_mushrooms_in_generated_galleries() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        for (id, x, y, z, wx, wy, wz) in [
+            (39, -42, 23, 120, -41, 23, 121),
+            (40, 79, 27, -53, 80, 28, -50),
+        ] {
+            let dir = tempfile::tempdir()?;
+            {
+                let w = World::open_generated(
+                    dir.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(SEED),
+                )?;
+                for (name, px, py, pz) in [("miner", x, y, z), ("scout", wx, wy, wz)] {
+                    environment::supplies(
+                        &w,
+                        name,
+                        [f64::from(px) + 0.5, f64::from(py), f64::from(pz) + 0.5],
+                        &[],
+                    )?;
+                }
+            }
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Miner").await?;
+            let mut b = join(&game, "Scout").await?;
+            for peer in [&a, &b] {
+                let found = peer.at(x, y, z);
+                assert_eq!(
+                    (found.id, found.sky, found.light),
+                    (id, 0, u8::from(id == 39))
+                );
+                assert!(matches!(peer.at(x, y - 1, z).id, 1 | 3));
+                assert_eq!(peer.at(wx, wy, wz).id, id);
+            }
+            a.dig(x, y, z).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, i32::from(y), z], 0, 0).await?;
+            }
+            assert_eq!(
+                a.spawned_item((id as i16, 1, 0)).await?,
+                b.spawned_item((id as i16, 1, 0)).await?
+            );
+            game.stop().await?;
+            let game = start(dir.path()).await?;
+            let late = join(&game, "Scout").await?;
+            let cleared = late.at(x, y, z);
+            assert_eq!((cleared.id, cleared.light), (0, 0));
+            assert_eq!(late.at(wx, wy, wz).id, id);
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

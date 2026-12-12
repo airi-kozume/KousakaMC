@@ -197,6 +197,7 @@ impl Terrain {
         self.veins(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
+        self.cave_mushrooms(&mut c);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
         for village in villages {
@@ -279,6 +280,41 @@ impl Terrain {
             }
         }
     }
+
+    fn cave_mushrooms(self, c: &mut Column) {
+        // Replay each patch's draws in all intersecting chunks. Only consider
+        // sheltered floors above the lava layer, before structures carve rooms.
+        for gz in c.z * 2 - 1..=c.z * 2 + 2 {
+            for gx in c.x * 2 - 1..=c.x * 2 + 2 {
+                let mut rng = Draw(self.hash(gx, gz, 0x46554e47));
+                if rng.next(22) != 0 {
+                    continue;
+                }
+                let kind = 39 + rng.next(2) as u8;
+                let (cx, cz) = (gx * 8 + rng.next(8), gz * 8 + rng.next(8));
+                let center = 14 + rng.next(36);
+                for _ in 0..12 {
+                    let x = cx + rng.next(7) - 3;
+                    let z = cz + rng.next(7) - 3;
+                    if !inside(c, x, z) {
+                        continue;
+                    }
+                    let block = |y: i32| c.read(BlockPos { x, y: y as u8, z }).0;
+                    for y in (center - 5).max(13)..=center + 5 {
+                        if block(y) == 0
+                            && matches!(block(y - 1), 1 | 3)
+                            && block(y + 1) == 0
+                            && (2..=12).any(|dy| block(y + dy) == 1)
+                        {
+                            put(c, x, y, z, kind, 0);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     fn stalks(self, c: &mut Column, villages: &[structures::Village]) {
         // Independent draws keep decoration stable across exploration order.
         // Sample the actual sand and water after caves and trees are present.

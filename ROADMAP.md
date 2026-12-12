@@ -21,9 +21,9 @@
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
 | Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Spread is off on the live servers. |
 | Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Spawn permission integration passed. Check genuine sound playback. |
-| Boat collisions | Paired hull separation and breakage | Original comparisons and multiplayer checks passed. Check continuous turns and currents. |
-| Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Check exact ignition rates. |
-| Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. Mushroom farming is next. |
+| Boat collisions | Paired hull separation and breakage | Original comparisons and multiplayer checks passed. [Turns and buoyancy](tests/boat-turn-evidence.md) and [lily pad impacts](tests/boat-landing-evidence.md) checked. Currents remain open. |
+| Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Silent fire aging and ignition above work surfaces checked. Exact rates remain open. |
+| Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. [Mushroom plots](tests/MUSHROOMS.md) cover shade, spread, giant growth, drops and stew. Check spread probabilities. |
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).

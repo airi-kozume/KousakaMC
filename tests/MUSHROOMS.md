@@ -13,3 +13,9 @@ Reproduce in disposable saves with `python3 tests/reference_gameplay.py "$JAR"` 
 * `--mushroom-spread` staged 225 small mushrooms on mycelium in 25 native columns and pumped both clients for two minutes. Both observers recorded 11 new mushrooms in one 124-second sample.
 
 These observations constrain shape and outcomes. They do not determine the exact clearance volume, height distribution, opaque support list, drop probabilities, spreading odds, crowding and random-walk rules. Those remain approximations. The field test uses fixed terrain and does not check natural mushroom biome generation. Genuine graphical client verification is outstanding.
+
+## Foraging in caves
+
+Run `python3 tests/reference_gameplay.py "$JAR" --wild-stalks 512 256`. The counts for mushrooms use block ID, supporting block and vertical section index. Lighting counts use block ID, block light and sky light. On seed 12529 both original clients saw 76 common columns including underground red and brown patches on stone and red mushrooms on dirt and gravel. Five brown mushrooms had zero sky and block light in the original snapshots. One exposed brown mushroom had block light one. Kousaka recomputes light from all sources and always gives a brown mushroom at least one level. Exact generation-time lighting remains open.
+
+The independent generator picks patch centers in world coordinates and replays the same offsets across column boundaries. It samples sheltered stone and dirt floors away from the lava layer. Surface swamp patches, gravel, ore, exact vertical distribution and density remain open. The cavers_harvest scenario uses unedited caves on seed 12613 near (-42,23,120) and (79,27,-53). Both observers inspect each patch and the dropped mushroom. The scout returns to check the cleared spot and neighboring mushroom after restart.
