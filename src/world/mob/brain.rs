@@ -141,7 +141,7 @@ impl World {
         // A pumpkin build spawns 0.05 above the base. Allow its first
         // supported step down to the ground after the launch packet.
         let mut pos = pos;
-        if m.kind == 97
+        if matches!(m.kind, 97 | 99)
             && (pos[1].fract() - 0.05).abs() < 1e-9
             && self.can_stand(m, pos[0], pos[1].floor(), pos[2])
         {
@@ -346,14 +346,11 @@ impl World {
                 }
             }
             97 | 99 => {
-                quarry = nearby_mob(16., &|k| {
-                    if m.kind == 97 {
-                        matches!(k, 51 | 52 | 54 | 57..=61)
-                    } else {
-                        matches!(k, 51 | 52 | 54 | 55 | 59 | 60 | 62)
-                    }
-                });
-                damage = if m.kind == 99 { 10 } else { 0 };
+                quarry = nearby_mob(16., &|k| matches!(k, 51 | 52 | 54 | 57..=61));
+                if m.kind == 99 {
+                    damage = 7;
+                    reach = 2.;
+                }
                 if m.kind == 97 {
                     // In an open field the golem advances for about a second
                     // before standing still and continuing to throw.
@@ -435,10 +432,10 @@ impl World {
         if self.creative {
             enemy = None;
         }
-        if let Some(id) = self.snowball_targets.get(&m.id)
-            && let Some(defender) = mobs
-                .iter()
-                .find(|n| n.id == *id && n.kind == 97 && n.health > 0 && self.sees(m, n.pos))
+        if let Some(id) = self.golem_targets.get(&m.id)
+            && let Some(defender) = mobs.iter().find(|n| {
+                n.id == *id && matches!(n.kind, 97 | 99) && n.health > 0 && self.sees(m, n.pos)
+            })
         {
             // A successful golem hit diverts even a skeleton already shooting a player.
             enemy = None;

@@ -133,7 +133,12 @@ impl World {
                 .unwrap_or(0.);
             let mut yaw = mob.yaw;
             let leap = t.get("KousakaSpiderLeap").and_then(Value::as_i64) == Some(1);
-            let countering = !leap && self.snowball_targets.contains_key(&id);
+            let mut lift = t
+                .get("KousakaLiftPeak")
+                .and_then(Value::as_f64)
+                .filter(|y| y.is_finite());
+            let mut fall = 0;
+            let countering = !leap && lift.is_none() && self.golem_targets.contains_key(&id);
             let victim = if leap && !self.creative {
                 self.mob_targets
                     .get(&id)
@@ -200,9 +205,29 @@ impl World {
                 if blocked && panic > 0 {
                     angle += std::f64::consts::FRAC_PI_2;
                 }
+                let first_lift = t.remove("KousakaLiftStart").is_some();
+                if let Some(peak) = lift {
+                    let feet = center[1] - half[1];
+                    let at = super::BlockPos {
+                        x: center[0].floor() as i32,
+                        y: feet.floor() as u8,
+                        z: center[2].floor() as i32,
+                    };
+                    let water = matches!(self.block(at).0, 8 | 9);
+                    if grounded || water {
+                        if !water && !matches!(mob.kind, 61 | 62) {
+                            fall = (peak - feet - 3.).ceil() as i16;
+                        }
+                        lift = None;
+                        t.remove("KousakaLiftPeak");
+                    } else {
+                        lift = Some(peak.max(feet));
+                        t.insert("KousakaLiftPeak".into(), Value::Double(peak.max(feet)));
+                    }
+                }
                 // A mob pursuing a snow golem slows its backward slide in the
                 // air. In the flat-field duel it lands about 1.2 blocks back.
-                let drag = if grounded || countering && v[1] > 0.32 {
+                let drag = if grounded || first_lift || countering && v[1] > 0.32 {
                     0.546
                 } else {
                     0.91
@@ -215,6 +240,9 @@ impl World {
                     v[2] *= braking;
                 }
                 v[1] = (v[1] - 0.08) * 0.98;
+                if first_lift {
+                    events.packets.push((key, crate::protocol::velocity(id, v)));
+                }
                 panic = (panic - 1).max(0);
                 active = center[1] > -64. && (panic > 0 || !grounded || v[0].hypot(v[2]) > 0.02);
                 if !active {
@@ -264,6 +292,16 @@ impl World {
                 (pos[2].floor() as i32).div_euclid(16),
             );
             self.store_moved_mob(key, index, dest, t)?;
+            if fall > 0
+                && let Some((key, index, current)) = self.locate_mob(id)
+                && let Some(packet) =
+                    self.damage_mob(key, index, &current, fall, None, Default::default())?
+            {
+                events.packets.push(packet);
+                if current.health <= i32::from(fall) {
+                    active = false;
+                }
+            }
             if active {
                 self.reacting_mobs.insert(id, dest);
             } else {

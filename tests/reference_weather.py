@@ -106,13 +106,17 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             return
         if scenario == "golem-duel":
             import reference_snowman
-            target, distance, seconds, survival_observer = golem_trial
+            target, distance, seconds, survival_observer, defender = golem_trial
+            if defender == "iron-damage":
+                import reference_iron
+                reference_iron.trial(directory, console, actor, watcher)
+                return
             if survival_observer:
                 watcher.move(1026.5, 4, 1034.5)
                 actor.send(bytes([3]) + string("/gamemode Watcher 0"))
                 watcher.pump(.4)
                 assert (3, 0) in watcher.reasons
-            reference_snowman.duel(actor, watcher, target, distance, seconds)
+            reference_snowman.duel(actor, watcher, target, distance, seconds, defender)
             return
         if scenario == "golem-trail":
             import reference_snowman

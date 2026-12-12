@@ -159,7 +159,7 @@ def offset_trial(actor, watcher):
                 assert all(peer.block(c) == (expected, 0) for c in cells)
 
 
-def stage_duel(world, target, distance, open_field=False):
+def stage_duel(world, target, distance, open_field=False, defender="snow"):
     from reference_plots import write_fields
 
     blocks = bytearray(4096)
@@ -167,7 +167,9 @@ def stage_duel(world, target, distance, open_field=False):
         blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
     # Window at head height. Shade the target from daylight.
     for z, forward in (
-        ((13, -1), (13 - distance, 1)) if not open_field and target in (51, 54, 57, 61) else ()
+        ((13, -1), (13 - distance, 1))
+        if not open_field and target in (51, 54, 57, 61)
+        else ()
     ):
         for dz in range(-1, 2):
             for dx in range(-1, 2):
@@ -180,27 +182,49 @@ def stage_duel(world, target, distance, open_field=False):
     write_fields(
         world,
         [(64, 64, blocks, bytes(2048), [4] * 256)],
-        {(64, 64): [creature(1031.5, 1037.5)]},
+        {
+            (64, 64): [
+                (
+                    creature(1031.5, 1037.5, b"VillagerGolem", 100)
+                    if defender == "iron"
+                    else creature(1031.5, 1037.5)
+                )
+            ]
+        },
     )
 
 
-def duel(actor, watcher, target, distance, seconds):
+def duel(actor, watcher, target, distance, seconds, defender="snow"):
     import time
+
+    species = 99 if defender == "iron" else 97
 
     for p in (actor, watcher):
         p.status_events = []
-        p.wait(lambda: any(k == 97 for k, _ in p.births.values()))
+        p.wait(lambda: any(k == species for k, _ in p.births.values()))
     actor.select(383, damage=target)
     start = time.monotonic()
     actor.use((1031, 3, 1037 - distance), 1, 383, target)
     watcher.wait(lambda: any(k == target for k, _ in watcher.births.values()))
     mob = next(i for i, (k, _) in watcher.births.items() if k == target)
     actor.trace_entity = mob
-    watcher.trace_entity = next(i for i, (k, _) in watcher.births.items() if k == 97)
+    watcher.trace_entity = next(
+        i for i, (k, _) in watcher.births.items() if k == species
+    )
     watcher.pump(seconds or (7 if target in (51, 54, 57, 61) else 3.1))
     actor.pump(0.15)
-    print("Defender motion", [(round(t - start, 3), pos) for t, _, pos in watcher.movement_samples], flush=True)
+    print(
+        "Defender motion",
+        [(round(t - start, 3), pos) for t, _, pos in watcher.movement_samples],
+        flush=True,
+    )
     print("Target path", [pos for _, _, pos in actor.movement_samples], flush=True)
+    if species == 99:
+        print(
+            "Velocity",
+            [v for kind, v in actor.hurt_motion if kind == "velocity"],
+            flush=True,
+        )
     for p in (actor, watcher):
         print(
             "Duel",
@@ -227,7 +251,7 @@ def duel(actor, watcher, target, distance, seconds):
         )
 
         shots = [(eid, data) for eid, data in p.objects.items() if data[0] == 61]
-        if distance != 6:
+        if species == 99 or distance != 6:
             continue
         if target in (51, 52, 54, 57, 58, 59, 60, 61):
             assert shots and all(data[1] == 0 and data[3] is None for _, data in shots)

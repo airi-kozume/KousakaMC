@@ -1659,3 +1659,148 @@ async fn a_skeleton_switches_from_a_survival_player_to_the_thrower_then_back() -
     })
     .await?
 }
+
+#[tokio::test]
+async fn iron_golem_swing_lifts_a_skeleton_and_preserves_the_fall_across_restart() -> Result<()> {
+    for (seed, lethal) in [(31, false), (34, true)] {
+        timeout(Duration::from_secs(20), async {
+            let dir = tempfile::tempdir()?;
+            {
+                let mut w = crate::world::World::open_mode(
+                    dir.path(),
+                    Some(crate::config::Mode::Creative),
+                )?;
+                w.save_time(16000)?;
+                environment::supplies(&w, "keeper", [10.5, 4., 9.5], &[])?;
+                environment::supplies(&w, "visitor", [4.5, 4., 9.5], &[])?;
+            }
+            let game = Running::start(dir.path()).await?;
+            let mut keeper = Peer::join(game.addr, "Keeper").await?;
+            let mut visitor = Peer::join(game.addr, "Visitor").await?;
+            keeper.select(42, 0).await?;
+            for (y, face, x, placed_y) in [(3, 1, 7, 4), (4, 1, 7, 5), (5, 4, 6, 5), (5, 5, 8, 5)] {
+                keeper.use_face(7, y, 11, face).await?;
+                keeper.expect_change([x, placed_y, 11], 42, 0).await?;
+            }
+            keeper.select(86, 0).await?;
+            keeper.use_face(7, 5, 11, 1).await?;
+            let defender = keeper.mob().await?;
+            assert_eq!((defender.kind, defender.id), (99, visitor.mob().await?.id));
+            game.state.upgrade().unwrap().seed_pasture(seed);
+            keeper.select(383, 51).await?;
+            keeper.use_face(7, 3, 7, 1).await?;
+            let skeleton = keeper.mob().await?;
+            assert_eq!((skeleton.kind, skeleton.id), (51, visitor.mob().await?.id));
+            for p in [&mut keeper, &mut visitor] {
+                p.status(defender.id, 4).await?;
+                p.status(skeleton.id, 2).await?;
+                if lethal {
+                    p.status(skeleton.id, 3).await?;
+                }
+                let v = p.velocity(skeleton.id).await?;
+                assert_eq!(v[1], 5337);
+                p.mob_position(skeleton.id, |pos| pos[1] >= 160).await?;
+                assert!(p.movement[&defender.id][2] < 11 * 32);
+            }
+            if lethal {
+                tokio::time::sleep(Duration::from_millis(1200)).await;
+                for p in [&mut keeper, &mut visitor] {
+                    p.fence().await?;
+                    assert!(p.orbs.is_empty());
+                }
+            } else {
+                assert_eq!(
+                    keeper.object(60, skeleton.id).await?,
+                    visitor.object(60, skeleton.id).await?
+                );
+            }
+            game.stop().await?;
+            let saved = splash::saved_creatures(dir.path(), (0, 0))?;
+            if lethal {
+                assert!(!saved.contains_key("Skeleton"));
+            } else {
+                assert_eq!(saved["Skeleton"].0, 13);
+                let game = Running::start(dir.path()).await?;
+                let mut a = Peer::join(game.addr, "Keeper").await?;
+                let mut b = Peer::join(game.addr, "Visitor").await?;
+                for p in [&mut a, &mut b] {
+                    let first = p.mob().await?;
+                    let second = p.mob().await?;
+                    let target = if first.kind == 51 { first } else { second };
+                    assert_eq!(target.kind, 51);
+                    p.status(target.id, 2).await?;
+                    p.mob_position(target.id, |pos| pos[1] == 128).await?;
+                }
+                game.stop().await?;
+                assert_eq!(
+                    splash::saved_creatures(dir.path(), (0, 0))?["Skeleton"].0,
+                    12
+                );
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_low_roof_limits_the_iron_golems_throw_and_a_creeper_is_ignored() -> Result<()> {
+    for (kind, name, hp) in [
+        (57, "PigZombie", 14),
+        (58, "Enderman", 33),
+        (61, "Blaze", 13),
+    ] {
+        timeout(Duration::from_secs(12), async {
+            let dir = tempfile::tempdir()?;
+            seed_entities(
+                dir.path(),
+                vec![native_mob("VillagerGolem", [7.5, 4., 10.5], &[])],
+            )?;
+            {
+                let mut w = crate::world::World::open(dir.path())?;
+                w.save_time(16000)?;
+                let roof = (4..=10)
+                    .flat_map(|x| (2..=13).map(move |z| (environment::p(x, 7, z), 1, 0)))
+                    .collect::<Vec<_>>();
+                w.fixture_blocks(&roof)?;
+                environment::supplies(&w, "keeper", [10.5, 4., 9.5], &[])?;
+                environment::supplies(&w, "visitor", [4.5, 4., 9.5], &[])?;
+            }
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Keeper").await?;
+            let mut b = Peer::join(game.addr, "Visitor").await?;
+            let guardian = a.mob().await?;
+            assert_eq!((guardian.kind, guardian.id), (99, b.mob().await?.id));
+            a.select(383, 50).await?;
+            a.use_face(9, 3, 10, 1).await?;
+            let creeper = a.mob().await?;
+            assert_eq!(creeper.id, b.mob().await?.id);
+            tokio::time::sleep(Duration::from_millis(800)).await;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert!(!p.statuses.contains(&(guardian.id, 4)));
+            }
+            game.state.upgrade().unwrap().seed_pasture(31);
+            a.select(383, kind).await?;
+            a.use_face(7, 3, 7, 1).await?;
+            let target = a.mob().await?;
+            assert_eq!((target.kind, target.id), (kind as u8, b.mob().await?.id));
+            for p in [&mut a, &mut b] {
+                p.status(guardian.id, 4).await?;
+                p.status(target.id, 2).await?;
+                assert!(!p.statuses.contains(&(creeper.id, 2)));
+            }
+            tokio::time::sleep(Duration::from_millis(450)).await;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert!(p.movement[&target.id][1] <= 167);
+            }
+            game.stop().await?;
+            assert_eq!(splash::saved_creatures(dir.path(), (0, 0))?[name].0, hp);
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+    }
+    Ok(())
+}

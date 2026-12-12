@@ -478,7 +478,7 @@ impl World {
                             61 if m.kind == 61 => 3,
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
-                            60 if shot.skeleton_arrow && m.kind == 97 => {
+                            60 if shot.skeleton_arrow && matches!(m.kind, 97 | 99) => {
                                 (2. * distance(shot.velocity, [0.; 3])).ceil() as i16
                             }
                             60 => 3,
@@ -504,7 +504,7 @@ impl World {
                             pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
                             look: [0.; 2],
                         };
-                        let returned = m.kind == 97
+                        let returned = matches!(m.kind, 97 | 99)
                             && (shot.skeleton_arrow || shot.kind == 64 && shot.owner != 0);
                         let attacker = if (thrown || returned) && shooter.is_none() {
                             Some(super::MobAttacker::Entity(shot.owner, origin))
@@ -531,7 +531,7 @@ impl World {
                                 && shooter.is_none()
                                 && matches!(current.kind, 51 | 52 | 57 | 59..=61)
                             {
-                                self.snowball_targets.insert(current.id, shot.owner);
+                                self.golem_targets.insert(current.id, shot.owner);
                             }
                             if (current.kind == 56 && reflector.is_some())
                                 || ((thrown || returned) && current.health <= i32::from(amount))

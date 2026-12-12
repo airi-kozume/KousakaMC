@@ -33,6 +33,7 @@ use std::collections::{BTreeMap, HashMap};
 enum MobAttacker<'a> {
     Player(Pose, &'a str),
     Entity(i32, Pose),
+    IronGolem(i32, Pose),
 }
 
 pub(crate) struct MobPlayer {
@@ -153,7 +154,9 @@ impl Mob {
             pos: [*x, *y, *z],
             yaw,
             head_yaw: yaw,
-            tracked_motion: (matches!(kind, 52 | 59) && num("KousakaRecoil") != 0)
+            tracked_motion: ((matches!(kind, 52 | 59) || tag.contains_key("KousakaLiftPeak"))
+                && num("KousakaRecoil") != 0
+                && num("KousakaLiftStart") == 0)
                 .then(|| reaction::motion(tag)),
             pitch: rotation(1),
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
@@ -695,16 +698,26 @@ impl World {
         let mut drops = Vec::new();
         let mut packet = vec![0x26];
         packet.extend(id.to_be_bytes());
+        // Both a lethal and a nonlethal swing launch the target.
+        let lifted = if let Some(MobAttacker::IronGolem(_, pose)) = attacker {
+            reaction::hit(tag, mob, pose, [0., 0.4, 0.]);
+            tag.insert("KousakaLiftPeak".into(), Value::Double(mob.pos[1]));
+            tag.insert("KousakaLiftStart".into(), Value::Byte(1));
+            true
+        } else {
+            false
+        };
         let status = if hp > 0 {
             packet.push(2);
             if mob.kind == 95 {
                 tag.insert("Sitting".into(), Value::Byte(0));
             }
             if let Some(source) = attacker
+                && !lifted
                 && mob.kind != 63
             {
                 let pose = match source {
-                    MobAttacker::Player(pose, _) => pose,
+                    MobAttacker::Player(pose, _) | MobAttacker::IronGolem(_, pose) => pose,
                     MobAttacker::Entity(id, fallback) => {
                         self.locate_mob(id).map_or(fallback, |(_, _, source)| Pose {
                             pos: source.pos,
@@ -729,10 +742,16 @@ impl World {
             tag.insert("HurtTime".into(), Value::Short(10));
             2
         } else {
+            if lifted {
+                packet.extend([2, 0x26]);
+                packet.extend(id.to_be_bytes());
+            }
             packet.push(3);
             tag.insert("Health".into(), Value::Short(0));
             tag.insert("DeathTime".into(), Value::Short(1));
-            tag.remove("KousakaRecoil");
+            if !lifted {
+                tag.remove("KousakaRecoil");
+            }
             let mut pos = mob.pos;
             pos[1] += 0.25;
             if credited {
@@ -768,12 +787,21 @@ impl World {
             self.columns.insert(key, chunk);
         }
         if player.is_some() || status == 3 {
-            self.snowball_targets.remove(&id);
+            self.golem_targets.remove(&id);
         }
-        if status == 2 && attacker.is_some() && mob.kind != 63 {
+        if status == 2
+            && let Some(MobAttacker::IronGolem(owner, _)) = attacker
+            && matches!(mob.kind, 51 | 52 | 57..=61)
+        {
+            self.golem_targets.insert(id, owner);
+        }
+        if lifted || status == 2 && attacker.is_some() && mob.kind != 63 {
             self.reacting_mobs.insert(id, key);
-        } else if status == 3 {
-            self.reacting_mobs.remove(&id);
+        }
+        if status == 3 {
+            if !lifted {
+                self.reacting_mobs.remove(&id);
+            }
             for (i, pos, item, velocity) in drops {
                 self.register_drop(key, i, pos, item, 10, velocity);
             }
@@ -809,13 +837,13 @@ impl World {
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
         // Like other AI targets, retaliation belongs only to these live entity IDs.
-        self.snowball_targets.retain(|id, target| {
+        self.golem_targets.retain(|id, target| {
             mobs.iter().any(|m| {
                 m.id == *id
                     && m.health > 0
                     && mobs.iter().any(|n| {
                         n.id == *target
-                            && n.kind == 97
+                            && matches!(n.kind, 97 | 99)
                             && n.health > 0
                             && combat::distance(m.pos, n.pos) < 16.
                     })
@@ -853,6 +881,7 @@ impl World {
         enum Strike {
             Damage(i16),
             Retaliation(i16, i32, Pose),
+            Swing(i16, i32, Pose),
             Exposure,
         }
         let mut strikes = Vec::new();
@@ -1050,7 +1079,7 @@ impl World {
             }
             let retaliating = decision
                 .watch
-                .is_some_and(|(id, _)| self.snowball_targets.get(&mob.id) == Some(&id));
+                .is_some_and(|(id, _)| self.golem_targets.get(&mob.id) == Some(&id));
             // Ranged replies can begin in mid-recoil. Motion already advanced the timers.
             if !reacting || retaliating && matches!(mob.kind, 51 | 61) {
                 let impulse = match mob.kind {
@@ -1197,15 +1226,22 @@ impl World {
                             };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
-                            let strike = if retaliating {
-                                Strike::Retaliation(
-                                    damage,
+                            let source = Pose {
+                                pos: decision.pos,
+                                look: [decision.yaw, 0.],
+                            };
+                            let strike = if mob.kind == 99 {
+                                let mut swing = vec![0x26];
+                                swing.extend(mob.id.to_be_bytes());
+                                swing.push(4);
+                                out.packets.push((dest, swing));
+                                Strike::Swing(
+                                    damage + self.pasture_rng.next(15) as i16,
                                     mob.id,
-                                    Pose {
-                                        pos: decision.pos,
-                                        look: [decision.yaw, 0.],
-                                    },
+                                    source,
                                 )
+                            } else if retaliating {
+                                Strike::Retaliation(damage, mob.id, source)
                             } else {
                                 Strike::Damage(damage)
                             };
@@ -1263,12 +1299,24 @@ impl World {
                 Strike::Exposure => (1, None),
                 Strike::Damage(n) => (n, None),
                 Strike::Retaliation(n, id, pose) => (n, Some(MobAttacker::Entity(id, pose))),
+                Strike::Swing(n, id, pose) => (n, Some(MobAttacker::IronGolem(id, pose))),
             };
             if let Some((k, i, m)) = self.locate_mob(id)
-                && let Some(packet) =
-                    self.damage_mob(k, i, &m, amount, attacker, Default::default())?
+                && let Some(packet) = self.damage_mob(
+                    k,
+                    i,
+                    &m,
+                    amount,
+                    attacker,
+                    crate::play::WeaponImpact {
+                        physical: matches!(strike, Strike::Swing(..)),
+                        ..Default::default()
+                    },
+                )?
             {
-                if !matches!(strike, Strike::Damage(_)) && m.health <= i32::from(amount) {
+                if matches!(strike, Strike::Exposure | Strike::Retaliation(..))
+                    && m.health <= i32::from(amount)
+                {
                     let mut hurt = vec![0x26];
                     hurt.extend(id.to_be_bytes());
                     hurt.push(2);
