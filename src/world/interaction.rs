@@ -141,6 +141,7 @@ impl World {
                 ..Default::default()
             });
         }
+        let direction = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8) & 3;
         let mut placed = false;
         let mut correct = vec![p];
         let mut changes = Vec::new();
@@ -205,6 +206,16 @@ impl World {
             Some(_) if clicked == 69 => {
                 changes.push(Change::new(p, 69, meta ^ 8));
             }
+            Some(_) if matches!(clicked, 96 | 107) => {
+                // Opening a gate from behind reverses its facing. Closing
+                // retains the last direction. A trapdoor keeps its hinge.
+                let facing = if clicked == 107 && meta == (direction ^ 2) {
+                    direction
+                } else {
+                    meta
+                };
+                changes.push(Change::new(p, clicked as u8, facing ^ 4));
+            }
             Some(_) if door(clicked) => {
                 let bottom = if meta & 8 == 0 {
                     Some(p)
@@ -243,7 +254,24 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if id == 92 {
+                    if id == 96 {
+                        if (2..=5).contains(&side)
+                            && supports_door(clicked)
+                            && self.block(target).0 == 0
+                        {
+                            changes.push(Change::new(target, 96, side - 2));
+                        }
+                    } else if id == 107 {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && target.adjacent(0).is_some_and(|q| {
+                                let (base, m) = self.block(q);
+                                super::ground::motion::extent(base, m).is_some()
+                            })
+                        {
+                            changes.push(Change::new(target, 107, direction));
+                        }
+                    } else if id == 92 {
                         if clicked != 0
                             && self.block(target).0 == 0
                             && target.adjacent(0).is_some_and(|below| {
@@ -443,7 +471,7 @@ impl World {
                 if matches!(
                     id,
                     27 | 28 | 31 | 37..=40 | 55 | 66 | 69 | 70 | 72 | 75
-                        ..=77 | 93 | 94 | 104 | 105 | 115
+                        ..=77 | 93 | 94 | 96 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
                     effects.drops.push((c.pos, item));
@@ -601,6 +629,7 @@ impl World {
                 };
                 let (id, meta) = self.planned(changes, q);
                 if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
+                    || id == 96 && (meta & 3) + 2 == face
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                     || super::rail::track(id)
@@ -739,6 +768,13 @@ impl World {
         }
         for p in candidates {
             let (id, meta) = self.planned(changes, p);
+            if matches!(id, 96 | 107) {
+                let power = super::wire::receives_signal(&|q| self.planned(changes, q), p);
+                if (meta & 4 != 0) != power {
+                    changes.push(Change::new(p, id as u8, meta ^ 4));
+                }
+                continue;
+            }
             if !door(id) {
                 continue;
             }

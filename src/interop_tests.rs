@@ -124,6 +124,7 @@ mod fleece;
 mod following;
 mod freight;
 mod fuel;
+mod gates;
 mod items;
 mod lava;
 mod lightning;

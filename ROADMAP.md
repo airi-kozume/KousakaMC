@@ -31,6 +31,9 @@
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Natural placement and client targeting need verification. |
 | Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. Partial cake collision and overflow need checks. |
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. Shape and full inventory behavior need checks. |
+| Hinges | Manual and powered gates and trapdoors | [Four rotations and four attachments](tests/GATES.md) compared. Shared lever and powered restart passed. Check special supports and shapes. |
+| Repair | Combining matching equipment in either grid | [Original trials](tests/REPAIRS.md) and three multiplayer replays cover durability, tags and restart. Check genuine client. |
+| Brewing | Splash recipes, inventory transfers and imported timers | [Two-player comparisons](tests/stand-evidence.md) verified recipes and transfers. An imported partly brewed batch resumes differently. |
 | Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Imported totals checked for saved fuels and an empty slot. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).

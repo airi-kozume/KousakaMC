@@ -2074,6 +2074,7 @@ def main():
     args.add_argument("--mushroom-tool", choices=("hand","axe","silk"), default="axe")
     mode.add_argument("--bench", action="store_true")
     mode.add_argument("--cauldron", action="store_true")
+    mode.add_argument("--gates", action="store_true")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
     mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
@@ -2481,7 +2482,7 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
-        if options.bench or options.cauldron:
+        if options.bench or options.cauldron or options.gates:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -2787,6 +2788,9 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.gates:
+                        from reference_gates import trial
+                        trial(port, player, string)
                     elif options.cauldron:
                         from reference_cauldron import trial
                         trial(port, player, string)
