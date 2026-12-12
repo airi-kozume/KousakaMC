@@ -27,6 +27,7 @@ pub(in crate::world) fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
         | 8..=11
         | 27
         | 28
+        | 30
         | 31
         | 32
         | 37..=40
@@ -189,8 +190,17 @@ impl World {
                 }
                 next.motion[1] =
                     (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
+                // A web affects the next movement after contact, including
+                // for a stack first loaded inside it. Momentum does not carry
+                // beyond that damped displacement.
+                let displacement = if next.webbed {
+                    let [x, y, z] = std::mem::take(&mut next.motion);
+                    [x / 4., y / 20., z / 4.]
+                } else {
+                    next.motion
+                };
                 for axis in [1, 0, 2] {
-                    let v = next.motion[axis];
+                    let v = displacement[axis];
                     let mut center = next.pos;
                     if next.is_orb() {
                         // A mob releases experience at its feet. Keep the lower face at that height.
@@ -211,6 +221,7 @@ impl World {
                     }
                 }
                 if !next.is_orb() {
+                    next.webbed = self.item_contact(next.pos, 30);
                     if self.item_contact(next.pos, 81) {
                         next.health -= 1;
                     }
@@ -246,6 +257,7 @@ impl World {
             if original.pos == next.pos
                 && original.motion == next.motion
                 && original.grounded == next.grounded
+                && original.webbed == next.webbed
                 && original.health == next.health
             {
                 continue;

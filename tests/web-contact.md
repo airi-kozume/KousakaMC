@@ -1,0 +1,25 @@
+# Cobweb contact for loose item stacks
+
+Use the operator's original 1.2.5 Java server and a fresh temporary directory.
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_SHAPES="$OUT" cargo test --locked loose_stacks_enter_webs
+python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/30"
+```
+
+The course contains eight stacks. A late viewer joins several times to see the original server's absolute spawn positions. These are the packed Y values from one Java run. Two stacks travel horizontally toward the web. Two begin inside a web. Two graze the same face at X=15 on separate webs. The builder removes only the web that caught the center diamond after the second reading.
+
+| Item | Initial condition | Tick 41 | Tick 129 | Tick 171 |
+| --- | --- | ---: | ---: | ---: |
+| Diamond | Falling from Y=7 | 155 | 149 | 132 |
+| Iron and gold ingots | Entering along X and Z | 148 | 142 | 140 |
+| Coal | Falling outside the web | 132 | 132 | 132 |
+| Flint | X=14.8755 | 132 | 132 | 132 |
+| Redstone | X=14.8765 | 155 | 149 | 146 |
+| Apple | Loaded inside with horizontal speed 0.125 | 149 | 144 | 141 |
+| String | Loaded inside with vertical speed -0.15 | 144 | 139 | 136 |
+
+The ingots stopped at packed X=161 and Z=129. The apple reached packed X=84 from X=2.5. The first movement is free even for a stack loaded inside a web. After contact, quarter horizontal displacement and one-twentieth vertical displacement with no retained momentum reproduce these positions. A longer Java trial measured Y=4.84375 at tick 41 and 4.125 on the floor at tick 403.
+
+Two Kousaka players check the moving drops and restart while the stacks are still suspended. They remove one web, see the diamond settle and confirm the redstone continues to drift down. The repeated Java snapshots use a continuous session. No equivalent movement comparisons for living entities, vehicles, projectiles or experience orbs were performed here.

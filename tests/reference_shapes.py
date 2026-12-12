@@ -6,6 +6,9 @@ from contextlib import closing
 def run(port, player):
     player.wait(lambda: player.position is not None)
     player.pump(1.8)
+    if player.block((2, 4, 4))[0] == 30:
+        webs(port, player)
+        return
     with closing(type(player)(port, "Watcher")) as witness:
         witness.wait(lambda: witness.position is not None)
         witness.pump(0.6)
@@ -281,3 +284,36 @@ def cake(a, b):
         walk(base + 0.8125, 4.3751, 2.5)
         walk(base + 0.8125, 4.3749, 2.5, True)
         walk(base + 0.8125, 4.0, 1.5)
+
+
+def webs(port, a):
+    def snapshot(cut=False):
+        with closing(type(a)(port, "Watcher")) as b:
+            b.wait(lambda: b.position is not None)
+            b.pump(0.35)
+            pos = {
+                item[0]: tuple(round(q * 32) for q in loc)
+                for item, loc, _ in b.drops.values()
+            }
+            print("tick", b.time, "web drops", pos, flush=True)
+            if cut:
+                a.dig((2, 4, 4))
+                for peer in a, b:
+                    peer.expect({(2, 4, 4): (0, 0)})
+            return pos
+
+    first = snapshot()
+    assert first[263][1] == first[318][1] == 132
+    assert first[264][1] == first[331][1]
+    assert 151 <= first[264][1] <= 157
+    assert first[265][0] == 161 and first[266][2] == 129
+    assert first[260][0] == 84
+    assert first[265][1] == first[266][1]
+    assert 6 <= first[264][1] - first[265][1] <= 7
+    a.pump(3.7)
+    second = snapshot(cut=True)
+    for kind in (260, 264, 265, 266, 287, 331):
+        assert first[kind][1] - second[kind][1] in range(4, 10)
+    a.pump(1.4)
+    released = snapshot()
+    assert released[264][1] == 132 < released[331][1] < second[331][1]

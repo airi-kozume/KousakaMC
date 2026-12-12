@@ -1064,3 +1064,102 @@ async fn walk_grid(a: &mut Peer, b: &mut Peer, heights: &[i32]) -> Result<()> {
     }
     Ok(())
 }
+
+fn web_course(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let blocks = [(2, 4), (5, 4), (8, 4), (15, 4), (15, 8), (2, 8), (5, 8)]
+        .map(|(x, z)| (p(x, 4, z), 30, 0));
+    w.fixture_blocks(&blocks)?;
+    supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+    supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+    drop(w);
+    let mut items = vec![];
+    for (kind, pos, motion) in [
+        (264, [2.5, 7., 4.5], [0.; 3]),
+        (265, [4.5, 4.84, 4.5], [0.25, 0., 0.]),
+        (266, [8.5, 4.84, 3.5], [0., 0., 0.25]),
+        (263, [11.5, 7., 4.5], [0.; 3]),
+        (318, [14.8755, 7., 4.5], [0.; 3]),
+        (331, [14.8765, 7., 8.5], [0.; 3]),
+        (260, [2.5, 4.8, 8.5], [0.125, 0., 0.]),
+        (287, [5.5, 4.8, 8.5], [0., -0.15, 0.]),
+    ] {
+        items.push(encounters::native_mob(
+            "Item",
+            pos,
+            &[
+                ("Motion", Value::List(motion.map(Value::Double).to_vec())),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                (
+                    "Item",
+                    Value::Compound(Item::new(kind, 1, 0).native_stack()?),
+                ),
+                ("Health", Value::Short(5)),
+                ("Age", Value::Short(30)),
+            ],
+        ));
+    }
+    encounters::seed_entities(dir, items)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+        export_region_fixture(dir, &Path::new(&out).join("30"))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn loose_stacks_enter_webs_at_the_edge_slow_down_and_resume_after_web_removal() -> Result<()>
+{
+    timeout(Duration::from_secs(23), async {
+        let dir = tempfile::tempdir()?;
+        web_course(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        tokio::time::sleep(Duration::from_millis(1800)).await;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        // Use the late viewer's absolute spawn positions at a single instant.
+        let mut first = std::collections::HashMap::new();
+        for kind in [260, 263, 264, 265, 266, 287, 318, 331] {
+            let drops = b.expect_drops(kind, 1).await?;
+            first.insert(kind, drops[0].2);
+        }
+        let y = first[&264][1];
+        assert!((151..=157).contains(&y), "{first:?}");
+        assert_eq!(first[&263][1], 132);
+        assert_eq!(first[&318][1], 132);
+        assert_eq!(first[&331][1], y);
+        assert_eq!(first[&265][0], 161);
+        assert_eq!(first[&266][2], 129);
+        assert_eq!(first[&260][0], 84);
+        assert_eq!(first[&265][1], first[&266][1]);
+        assert!((6..=7).contains(&(y - first[&265][1])));
+        for peer in [&mut a, &mut b] {
+            let id = peer.expect_drops(264, 1).await?[0].0;
+            peer.mob_position(id, |pos| pos[1] <= y - 4).await?;
+            peer.fence().await?;
+            for kind in [260, 264, 265, 266, 287, 331] {
+                let id = peer.expect_drops(kind, 1).await?[0].0;
+                let now = peer.movement[&id][1];
+                assert!(
+                    132 < now && now < first[&kind][1],
+                    "kind {kind} height {now}"
+                );
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let held = a.expect_drops(264, 1).await?[0].2[1];
+        assert!(132 < held && held <= y - 4);
+        a.dig(2, 4, 4).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([2, 4, 4], 0, 0).await?;
+            let id = peer.expect_drops(264, 1).await?[0].0;
+            peer.mob_position(id, |p| p[1] == 132).await?;
+            let other = peer.expect_drops(331, 1).await?[0].0;
+            assert!(peer.movement[&other][1] > 132);
+        }
+        game.stop().await
+    })
+    .await?
+}

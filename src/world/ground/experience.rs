@@ -95,6 +95,7 @@ impl World {
                 age: 0,
                 health: 5,
                 delay: 0,
+                webbed: false,
                 grounded: false,
             });
     }
