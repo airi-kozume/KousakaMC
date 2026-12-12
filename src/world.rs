@@ -92,10 +92,20 @@ fn array(len: usize, b: i8) -> ByteArray {
 fn random_tick_block(id: u8) -> bool {
     matches!(
         id,
-        6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104 | 105 | 115
+        2 | 6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104 | 105 | 110 | 115
     )
 }
 impl Section {
+    // Bulk terrain writers bypass Column::set. Count their tickable cells
+    // before any decorator can replace a block and decrement the count.
+    fn recount_ticks(&mut self) {
+        self.random_tick_blocks = self
+            .blocks
+            .iter()
+            .filter(|&&id| random_tick_block(id as u8))
+            .count() as u16;
+    }
+
     fn block_id(&self, index: usize) -> u16 {
         let upper = self.add.as_ref().map_or(0, |add| nibble(add, index));
         u16::from(self.blocks[index] as u8) | (u16::from(upper) << 8)
@@ -142,6 +152,7 @@ impl Column {
         section.blocks[..256].fill(7);
         section.blocks[256..768].fill(3);
         section.blocks[768..1024].fill(2);
+        section.recount_ticks();
         section.sky_light[..512].fill(0);
         Self {
             x: 0,
@@ -169,11 +180,7 @@ impl Column {
             "invalid column arrays"
         );
         for s in &mut self.sections {
-            s.random_tick_blocks = s
-                .blocks
-                .iter()
-                .filter(|&&id| random_tick_block(id as u8))
-                .count() as u16;
+            s.recount_ticks();
             ensure!(
                 (0..16).contains(&s.y)
                     && s.blocks.len() == 4096

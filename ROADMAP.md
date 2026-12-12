@@ -25,6 +25,7 @@
 | Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Silent fire aging and ignition above work surfaces checked. Exact rates remain open. |
 | Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. [Mushroom plots](tests/MUSHROOMS.md) cover shade, spread, giant growth, drops and stew. Check spread probabilities. |
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
+| Meadows | Bone meal, flowers, tall grass, grass and mycelium spread | [Original plots and multiplayer replays](tests/MEADOW.md) cover harvesting, glass, stone, cross-chunk growth and restart. Measure exact light thresholds. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 

@@ -15,12 +15,16 @@ def write_fields(world, plots):
     region = bytearray(8192)
     for cx, cz, blocks, meta, heights in plots:
         assert cx // 32 == 2 and cz // 32 == 2
+        sky = bytearray(512) + bytearray([255]) * 1536
+        for i in range(256):
+            if blocks[1024 + i] == 1:
+                sky[512 + i // 2] &= 15 if i % 2 else 240
         section = (
             tag(1, "Y", bytes(1))
             + array("Blocks", blocks)
             + array("Data", meta)
             + array("BlockLight", bytes(2048))
-            + array("SkyLight", bytes(512) + bytes([255]) * 1536)
+            + array("SkyLight", sky)
             + bytes(1)
         )
         level = (

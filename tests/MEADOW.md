@@ -13,3 +13,11 @@ Use two wired clients with fresh flat land via `python3 tests/reference_gameplay
 Run `cargo test --locked interop_tests::meadow::`. One pair of Survival players fertilizes a field at (15,3,15), compares each resulting plot, keeps stone and dirt controls clear, shears the nearest grass, and checks durability and plant persistence after restart. Another pair plants across the six soil types, shears a fern and a flower, crafts each dye and checks retained equipment and inventory after restart.
 
 Plant distribution is a statistical approximation. Uneven terrain, low light, additional dyes and exact flower selection probabilities remain outside the comparison. Graphical client confirmation is outstanding.
+
+## Soil under cover
+
+Run `python3 tests/reference_gameplay.py "$JAR" --soil-spread`. On the original dedicated server two observers visited 25 fresh native plots for 45 seconds. The clients agreed on 137 grass and 126 mycelium blocks reverting to dirt under stone. Dirt under glass gained 35 grass and 33 mycelium blocks. Uncovered dirt gained 76 grass and 77 mycelium blocks. These are sample counts, not guaranteed rates.
+
+Run `cargo test --locked -- gardeners_watch_both`. Two Survival peers watch exposed and glass-covered dirt across X=16. Random tick seeds 12529 through 12568 drive the shared field. The peers check both kinds of soil spreading and dying under stone, protected dirt staying bare and the saved field on return. Generation now counts tickable blocks before structure edits in both the Overworld and Nether. This ensures raw terrain writes and native column reloads use the same eligibility test.
+
+The soil model samples four candidates, up one to down three with one block of lateral reach. Source light nine and destination light four are working thresholds. Exact light cutoffs, vertical reach and rates still need dedicated comparisons. A genuine client has not checked these transitions.

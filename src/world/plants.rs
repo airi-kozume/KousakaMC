@@ -219,6 +219,39 @@ impl World {
         }
     }
 
+    fn tick_soil(
+        &self,
+        p: BlockPos,
+        kind: u8,
+        day: i64,
+        rng: &mut Draw,
+        changes: &mut Vec<Change>,
+    ) {
+        let Some(above) = p.adjacent(1) else { return };
+        let light = self.columns[&p.column()].level.brightness(above, day);
+        if light < 4 && super::light::opacity(self.planned(changes, above).0) > 2 {
+            changes.push(Change::new(p, 3, 0));
+        } else if light >= 9 {
+            for _ in 0..4 {
+                let Some(y) = p.y.checked_add_signed((rng.next(5) - 3) as i8) else {
+                    continue;
+                };
+                let q = BlockPos {
+                    x: p.x + rng.next(3) - 1,
+                    y,
+                    z: p.z + rng.next(3) - 1,
+                };
+                if self.planned(changes, q).0 == 3
+                    && let Some(cover) = q.adjacent(1)
+                    && super::light::opacity(self.planned(changes, cover).0) <= 2
+                    && self.columns[&q.column()].level.brightness(cover, day) >= 4
+                {
+                    changes.push(Change::new(q, kind, 0));
+                }
+            }
+        }
+    }
+
     pub(crate) fn plant_ticks(
         &mut self,
         elapsed: u32,
@@ -227,6 +260,7 @@ impl World {
         fire_spread: bool,
     ) -> Result<Updates> {
         let mut rng = Draw(seed);
+        let mut soil_rng = Draw(super::random::mix(seed ^ 0x534f494c));
         let mut positions = BTreeSet::new();
         for (&(cx, cz), chunk) in &self.columns {
             if !self
@@ -262,6 +296,7 @@ impl World {
         for p in positions {
             let (id, m) = self.planned(&changes, p);
             match id {
+                2 | 110 => self.tick_soil(p, id as u8, day, &mut soil_rng, &mut changes),
                 6 if p
                     .adjacent(1)
                     .is_some_and(|q| self.columns[&q.column()].level.brightness(q, day) >= 9)

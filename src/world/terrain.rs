@@ -194,6 +194,9 @@ impl Terrain {
                 }
             }
         }
+        for section in &mut c.sections {
+            section.recount_ticks();
+        }
         self.veins(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);

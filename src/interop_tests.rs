@@ -143,6 +143,7 @@ mod record_hunt;
 mod records;
 mod redstone;
 mod shearing;
+mod soil;
 mod splash;
 mod stems;
 mod storm_damage;

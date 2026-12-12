@@ -55,6 +55,9 @@ impl Terrain {
                 }
             }
         }
+        for section in &mut sections {
+            section.recount_ticks();
+        }
         let mut column = Column {
             x: key.0,
             z: key.1,
