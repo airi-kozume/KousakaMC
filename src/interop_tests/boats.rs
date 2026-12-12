@@ -189,7 +189,9 @@ async fn a_sailor_crosses_a_chunk_and_wrecks_on_shore_in_front_of_two_observers(
                 assert!(ids.insert(id));
             }
         }
-        a.mounted(-1).await?;
+        a.fence().await?;
+        b.field_matches(a.entity, 0, |f| f & 4 == 0).await?;
+        assert!(!a.mounts.contains(&(a.entity, -1)));
         game.stop().await?;
         let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
         let mut b = Peer::join(game.addr, "Mate").await?;
@@ -873,7 +875,9 @@ async fn ride_off_bank(course: &str) -> Result<()> {
             assert_eq!(peer.at(14, 4, 9).id, 111);
             assert!(!peer.saw_drop(111));
         }
-        a.mounted(-1).await?;
+        a.fence().await?;
+        b.field_matches(a.entity, 0, |f| f & 4 == 0).await?;
+        assert!(!a.mounts.contains(&(a.entity, -1)));
     } else {
         for peer in [&mut a, &mut b] {
             peer.mob_position(boat.id, |p| p[0] > 12 * 32 && p[1] < 5 * 32)
@@ -1167,6 +1171,100 @@ async fn diagonal_launches_keep_independent_speed_limits_until_wall_impact() -> 
             assert_eq!(sampled, 15);
         }
         game.stop().await
+    })
+    .await?
+}
+
+async fn glance(thrust: f64, wreck: bool) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    harbor(dir.path())?;
+    let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Sailor").await?;
+    let mut b = Peer::join(game.addr, "Mate").await?;
+    b.mob_position(a.entity, |p| p == [400, 128, 304]).await?;
+    paddle(&mut a, 0.1, 0.03).await?;
+    a.fence().await?;
+    b.fence().await?;
+    assert_eq!(a.corrections, 0);
+    assert_eq!(b.movement[&a.entity], [400, 128, 304]);
+    aim_bucket(&mut a, 28., 333).await?;
+    let boat = b.object(1, 0).await?;
+    a.use_entity(boat.id).await?;
+    a.mounted(boat.id).await?;
+    b.field(a.entity, 0, 4).await?;
+    a.fence().await?;
+    let before = a.corrections;
+    let mut cadence = tokio::time::interval(Duration::from_millis(50));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        for _ in 0..4 {
+            cadence.tick().await;
+            paddle(&mut a, thrust, thrust / 2.).await?;
+        }
+        b.fence().await?;
+        if b.removed.contains(&boat.id) || b.movement[&boat.id][0] > 29 * 32 {
+            break;
+        }
+    }
+    assert_eq!(b.removed.contains(&boat.id), wreck);
+    if !wreck {
+        assert_eq!(b.movement[&boat.id][2], 488);
+        assert!(!b.saw_drop(5));
+        a.use_entity(boat.id).await?;
+        a.mounted(-1).await?;
+        b.field(a.entity, 0, 0).await?;
+        return game.stop().await;
+    }
+    for peer in [&mut a, &mut b] {
+        peer.wait_destroyed(boat.id).await?;
+        for (kind, count) in [(5, 3), (280, 2)] {
+            for (_, _, [x, _, z]) in peer.expect_drops(kind, count).await? {
+                assert_eq!(z, 488);
+                assert!((864..=877).contains(&x), "wreck at {x}");
+            }
+        }
+    }
+    a.fence().await?;
+    b.field(a.entity, 0, 0).await?;
+    assert_eq!(a.mounts, [(a.entity, boat.id)]);
+    assert_eq!(a.corrections, before);
+    let mut late = Peer::join(game.addr, "Dockhand").await?;
+    let seat = late.mob_position(a.entity, |_| true).await?;
+    assert!(
+        (838..=867).contains(&seat[0])
+            && (98..=115).contains(&seat[1])
+            && (472..=487).contains(&seat[2]),
+        "{seat:?}"
+    );
+    assert!(!late.objects.iter().any(|o| o.id == boat.id));
+
+    // A stale use and paddle must not interfere with ordinary movement.
+    a.use_entity(boat.id).await?;
+    paddle(&mut a, 0.1, 0.).await?;
+    a.step([27.5, 4., 13.5], false).await?;
+    for peer in [&mut b, &mut late] {
+        peer.mob_position(a.entity, |p| p == [880, 128, 432])
+            .await?;
+    }
+    a.step([27.5, 4., 17.5], true).await?;
+    a.fence().await?;
+    assert_eq!(a.corrections, before);
+    assert_eq!(a.mounts, [(a.entity, boat.id)]);
+    game.stop().await?;
+    let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+    let mut returned = Peer::join(game.addr, "Sailor").await?;
+    returned.fence().await?;
+    assert_eq!(returned.pos, [27.5, 4., 17.5]);
+    assert!(returned.mounts.is_empty());
+    assert!(returned.objects.iter().all(|o| o.kind != 1));
+    game.stop().await
+}
+
+#[tokio::test]
+async fn glancing_crash_releases_the_previous_seat_without_a_dismount_correction() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        glance(0.04, true).await?;
+        glance(0.01, false).await
     })
     .await?
 }

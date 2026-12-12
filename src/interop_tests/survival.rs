@@ -405,6 +405,7 @@ async fn distant_respawn_has_a_floor_before_the_camera_and_ignores_inflight_move
         utf(&mut request, "flat");
         a.socket.write_all(&request).await?;
         a.step(death_site, true).await?;
+        boats::paddle(&mut a, 0.1, 0.03).await?;
         a.step([8.5, 1., 8.5], false).await?;
         a.socket.write_all(&request).await?;
         a.packet(9).await?;

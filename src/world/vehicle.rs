@@ -17,12 +17,15 @@ use engine::Engine;
 use fastnbt::Value;
 use std::collections::{BTreeSet, HashMap};
 
+pub(crate) enum VehicleExit {
+    Dismount([f64; 3]),
+    HullImpact([f64; 3]),
+}
+
 #[derive(Default)]
 pub(crate) struct VehicleUpdate {
     pub events: MobEvents,
-    // A destroyed vehicle is gone by the time riders advance. Preserve its
-    // exact final center so the correction matches an ordinary dismount.
-    pub exits: HashMap<i32, [f64; 3]>,
+    pub exits: HashMap<i32, VehicleExit>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -355,7 +358,17 @@ impl World {
                         continue;
                     }
                     let others = nearby.hulls(&active, i);
+                    let seat = Self::passenger_position(&active[i]);
                     active[i].float_tick(self, &others, players)?;
+                    // Keep the seat immediately before impact, including
+                    // when several motion ticks share one server update.
+                    if let Some(seat) = seat
+                        && matches!(active[i].body, VehicleBody::Boat(h) if h.broken)
+                    {
+                        update
+                            .exits
+                            .insert(active[i].id, VehicleExit::HullImpact(seat));
+                    }
                 } else {
                     active[i].move_tick(self, players)?;
                 }
@@ -461,7 +474,10 @@ impl World {
     ) -> Result<()> {
         self.dismantle_vehicle(vehicle, key)?;
         if vehicle.rider.is_some() {
-            update.exits.insert(vehicle.id, vehicle.exit());
+            update
+                .exits
+                .entry(vehicle.id)
+                .or_insert_with(|| VehicleExit::Dismount(vehicle.exit()));
         }
         vehicle.sync(self, &mut update.events, true);
         self.vehicles.remove(&vehicle.id);

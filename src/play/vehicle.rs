@@ -1,7 +1,7 @@
 //! The seated client follows its vehicle locally. Other clients track the rider as a player.
 use super::{Event, Game, Pose};
 use crate::inventory::PlayerState;
-use crate::world::World;
+use crate::world::{VehicleExit, World};
 use anyhow::Result;
 
 fn attach(player: i32, vehicle: Option<i32>) -> Vec<u8> {
@@ -80,7 +80,7 @@ impl Game {
     pub(super) fn advance_riders(
         &self,
         world: &mut World,
-        mut exits: std::collections::HashMap<i32, [f64; 3]>,
+        mut exits: std::collections::HashMap<i32, VehicleExit>,
     ) {
         let mut detached = Vec::new();
         let mut avatars = self.avatars.lock().unwrap();
@@ -99,28 +99,35 @@ impl Game {
             } else {
                 let exit = exits
                     .remove(&vehicle)
-                    .or_else(|| world.leave_vehicle(vehicle, id));
+                    .or_else(|| world.leave_vehicle(vehicle, id).map(VehicleExit::Dismount));
                 av.riding = None;
+                let impact = matches!(exit, Some(VehicleExit::HullImpact(_)));
                 if av.alive {
-                    if let Some(pos) = exit {
-                        av.pose.pos = pos;
-                    } else {
-                        av.pose.pos[1] += 1.15;
+                    match exit {
+                        Some(VehicleExit::Dismount(pos) | VehicleExit::HullImpact(pos)) => {
+                            av.pose.pos = pos
+                        }
+                        None => av.pose.pos[1] += 1.15,
                     }
                     av.moved = true;
                     av.shifted.send_replace(());
                 }
-                detached.push((id, av.pose, av.alive));
+                detached.push((id, av.pose, av.alive, impact));
             }
         }
         drop(avatars);
-        for (id, pose, alive) in detached {
-            let mut data = attach(id, None);
+        for (id, pose, alive, impact) in detached {
+            // In a crash the client leaves the seat when the hull disappears.
+            // Explicit dismount and correction packets accompany other exits.
+            let mut data = if impact { Vec::new() } else { attach(id, None) };
             if let Some(flags) = self.set_flag(id, 4, false) {
                 data.extend(flags);
             }
-            if alive {
+            if alive && !impact {
                 data.extend(pose.correction());
+            }
+            if data.is_empty() {
+                continue;
             }
             let _ = self.events.send(Event {
                 exclude: None,

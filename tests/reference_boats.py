@@ -398,6 +398,67 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
         if trial == "float":
             witness.pump(8.0)
             print("idle boat samples", witness.movement_samples, flush=True)
+        if trial in ("glance", "impact-exit"):
+            from contextlib import closing
+
+            witness.wait(lambda: driver.entity in witness.entity_positions)
+            start = witness.entity_positions[driver.entity]
+            driver.packet_trace = []
+            driver.send(bytes([11]) + struct.pack(">ddddB", .1, -999., -999., .03, 0))
+            driver.pump(.25)
+            witness.pump(.2)
+            assert witness.entity_positions[driver.entity] == start
+            assert 13 not in driver.packet_trace
+            board()
+            driver.wait(lambda: (driver.entity, boat) in driver.mounts)
+            driver.pump(.25)
+            witness.wait(lambda: witness.flags.get(driver.entity, 0) & 4)
+            driver.packet_trace = []
+            oblique = trial == "glance"
+            slow = oblique and thrust == .01
+            driver.vehicle_input = (thrust, thrust / 2 if oblique else 0.)
+            try:
+                witness.wait(
+                    lambda: boat in witness.destroyed
+                    or (slow and witness.entity_positions[boat][0] > 29 * 32),
+                    seconds=15,
+                )
+            finally:
+                driver.vehicle_input = False
+            driver.pump(.7)
+            witness.pump(.3)
+            if slow:
+                assert boat not in witness.destroyed
+                assert abs(witness.entity_positions[boat][2] - 488) <= 4
+                assert witness.flags[driver.entity] & 4
+                board()
+                driver.wait(lambda: (driver.entity, -1) in driver.mounts)
+                print("Survived glance and dismounted",driver.mounts)
+                return
+            witness.wait(salvage)
+            assert boat in driver.destroyed
+            assert driver.mounts == [(driver.entity, boat)]
+            assert 39 not in driver.packet_trace and 13 not in driver.packet_trace
+            assert not witness.flags.get(driver.entity, 0) & 4
+            print("Crash",driver.mounts,witness.drops)
+            with closing(type(driver)(port,"Chief")) as late:
+                late.wait(lambda: driver.entity in late.entity_positions)
+                seat = late.entity_positions[driver.entity]
+                print("Former seat",seat)
+                assert 98 <= seat[1] <= 115
+                if oblique:
+                    assert 472 <= seat[2] <= 487
+                    assert all(pos[2] == 15.25 for _,pos,_ in witness.drops.values())
+                    dest=(27.5,4.,13.5)
+                else:
+                    assert 1258 <= seat[0] <= 1277
+                    assert all(pos[0] == 40.25 for _,pos,_ in witness.drops.values())
+                    dest=(38.5,4.,9.5)
+                driver.move(*dest)
+                for viewer in late,witness:
+                    viewer.wait(lambda: all(abs(q/32-r)<.25 for q,r in zip(viewer.entity_positions[driver.entity],dest)))
+                assert boat not in late.objects
+            return
         if trial == "turn":
             board()
             driver.wait(lambda: (driver.entity, boat) in driver.mounts)

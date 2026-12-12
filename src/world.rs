@@ -5,6 +5,7 @@ mod chest;
 mod dispenser;
 mod vehicle;
 pub use chest::Container;
+pub(crate) use vehicle::VehicleExit;
 mod crystal;
 mod end;
 mod eye;

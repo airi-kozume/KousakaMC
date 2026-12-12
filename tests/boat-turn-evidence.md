@@ -55,3 +55,20 @@ python3 tests/reference_gameplay.py "$JAR" --boats components --boat-world "$OUT
 Two new Java runs using the recorded forward input of 0.01568 reached the bank after 8.022 and 7.936 seconds. Kousaka's rider observed the wreck at 7.952 seconds. Rust checks for removal every four packets, so these timings are approximate. The seven-hull Java and Rust courses again yielded nine planks, six sticks and four intact boats. A finer Java wall probe left 0.2 intact and broke 0.200000001. Oblique approaches with components (0.12, 0.16) and (0.12, 0.161) straddled the same threshold.
 
 A new square pond compares four diagonal launches. Java limited horizontal velocity independently to ±0.4 on each axis. The old Rust calculation reduced both components whenever the combined speed exceeded 0.4. At three ticks it reported packed (876, −2978) after a (0.25, −0.85) launch. The independent cap gives (1940, −3104), also seen on Java. Both players check velocities during the approach, destruction of all four boats and twelve separate planks plus eight sticks. The correction leaves ordinary forward acceleration, drag, buoyancy, yaw and the collision threshold unchanged. No ice speedup is involved. These runs used protocol players.
+
+## Rider release on wall impact
+
+Use the pond export above for all three runs.
+
+```sh
+cargo test --locked -- glancing_crash a_sailor_crosses_a_chunk lily_pad_side_impact vehicle_exits distant_respawn
+for input in .01 .04
+do
+    python3 tests/reference_gameplay.py "$JAR" --boats glance --boat-world "$OUT/pond" --at 12 4 9 --boat-input "$input"
+done
+python3 tests/reference_gameplay.py "$JAR" --boats impact-exit --boat-world "$OUT/pond" --at 12 4 9 --boat-input .04
+```
+
+A Java rider and observer first confirmed that sending horizontal input with both height fields at −999 while unmounted caused no movement or camera correction. The glancing trial then applied eastward input with half as much southward input. At (0.01, 0.005) the occupied boat slid along Z=15.25, remained intact past X=29 and could be dismounted. At (0.04, 0.02) both players saw a wreck there even though the speed perpendicular to the wall remained below 0.2. The rider's last seat was at packed (849, 108, 480) on a third client's fresh view. The salvage appeared at X=27.25 and Z=15.25. On the straight run, the fresh view showed the player at (1263, 107, 304) and the drops at X=40.25.
+
+On a hard impact the original server cleared the seated flag and destroyed the hull without sending the rider another 0x27 attachment or 0x0D correction. This differs from [attacks and hazards](vehicle-exit-evidence.md), which center the departing player explicitly. Kousaka now preserves the pre-impact seat, drops late steering input and resumes ordinary movement. Both observers verify movement after a crash. The Rust run also reopens the saved world with the former rider standing on the bank. The distant respawn test sends stale steering before acknowledging the new position. These are packet checks. A genuine client still needs to verify camera behavior.

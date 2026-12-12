@@ -1650,6 +1650,8 @@ async fn play_loop(
         }
         match incoming {
             Action::Steer([dx, dz], look) => {
+                // Steering can still arrive after a crash or during respawn.
+                // With no active seat this has no position to correct.
                 if !awaiting_respawn_position
                     && let Some((seated, vehicle)) = game.rider_look(id, look)
                 {
@@ -1657,8 +1659,6 @@ async fn play_loop(
                     survival.fall = 0.;
                     survival.grounded = false;
                     game.world.lock().unwrap().steer_boat(vehicle, id, dx, dz);
-                } else {
-                    send(out, &pose.correction()).await?;
                 }
             }
             // The client echoes the new feet in a position/look packet. Movement
