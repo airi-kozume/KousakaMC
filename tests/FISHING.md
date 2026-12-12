@@ -12,7 +12,7 @@ Run `python3 tests/reference_gameplay.py "$JAR" --fishing cast` or `--fishing wa
 
 Run `cargo test --locked interop_tests::fishing::`. Anglers exercise both recipes, air and snagged casts, observer equipment, rod switching, disconnect, late arrival, restart and a Nether transition. Two concurrent casts enter a pond from different angles. Switching items cancels only the corresponding float. The test uncovered a bug where the boundary between two water blocks counted as another surface. Fully submerged floats now rise through it.
 
-Tracked motion uses absolute corrections on the five-tick cadence. The original can also emit relative movement. Scatter, obstruction checks, currents, tracking range and expiry remain approximate. Entity hooking, weather-dependent biting and graphical client behavior remain unverified.
+Tracked motion uses absolute corrections on the five-tick cadence. The original can also emit relative movement. Scatter, obstruction checks, currents, tracking range and expiry remain approximate. Weather-dependent biting and graphical client behavior remain unverified.
 
 ## Raw fish
 
@@ -21,3 +21,12 @@ Use `--fishing catch` to observe up to four casts in the two-deep pool. The prot
 The two-player Rust regression `a_visible_dip_yields_one_raw_fish_only_if_reeled_in_time` seeds the fishing draws with 12836. The fortieth submerged draw starts a bite lasting 24 ticks. One deliberate delay forfeits a bite. Reeling the next dip launches the raw fish, the observer sees the rod wear, and both see the same entity spawn and collection. Restart checks the rod and fish. The simultaneous-cast trial uses seed 12529 to exclude bites during its surface checks.
 
 Bite onset, duration, weather influence, submersion and launch direction use estimated distributions or trajectories. The observations establish successful catch behavior and the absence of XP in these samples. They do not establish exact wait probabilities.
+
+
+## Living targets
+
+Use `--difficulty 2 --fishing player` and `--difficulty 2 --fishing pig` for two Survival players. The first trial sends a line through the watcher at three blocks. Neither player saw a hurt animation or impulse, and the hook stopped in the ground beyond them. Reeling cost two durability. Immediately afterward the caster landed a melee attack on the watcher for one health point. Additional casts at five blocks on Easy and Normal likewise passed through.
+
+The second trial adds an imported pig with one health point in a three-sided pen one block behind the watcher. At pitch 10° both clients recorded status 2 and knockback on the pig. It remained alive. Both watched the float follow it and saw motion back toward the caster on reel, with three durability charged. Three separate egg-spawned pigs on open ground showed the same reaction and wear. An animal can wander out of the open pen during setup. Check the printed starting location before interpreting a miss.
+
+The Rust test `the_line_passes_through_a_player_then_tugs_a_one_hp_pig` checks both players' status and motion observations, float removal, equipment wear and survival of the animal and rod after restart. The server uses existing creature reactions, with zero health damage, and persists the pull and wear together. The attachment point, impact volume and pull impulse are approximate. Other living species use the same rule except Endermen and dragons, which are excluded pending evidence. Hooking vehicles or other nonliving entities, special creature reactions, and graphical client behavior remain unverified.

@@ -6,6 +6,7 @@ pub(super) mod dragon;
 mod ecology;
 mod fleece;
 mod following;
+mod hook;
 mod lightning;
 mod loot;
 mod pets;

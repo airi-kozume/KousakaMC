@@ -2115,7 +2115,7 @@ def main():
     mode.add_argument("--food-effects",choices=("eyes","apples","full","flesh","chicken","pork","hunger"))
     mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
     mode.add_argument("--repairs", choices=("tools", "armor", "bench"))
-    mode.add_argument("--fishing", choices=("cast","water","catch"))
+    mode.add_argument("--fishing", choices=("cast","water","catch","player","pig"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--meadow",choices=("grow","flowers"))
     mode.add_argument("--mushroom-room", action="store_true")

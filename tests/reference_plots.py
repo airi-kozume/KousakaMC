@@ -3,7 +3,7 @@
 import struct
 
 
-def write_fields(world, plots):
+def write_fields(world, plots, entities=None):
     import zlib
 
     def tag(kind, key, value):
@@ -27,6 +27,7 @@ def write_fields(world, plots):
             + array("SkyLight", sky)
             + bytes(1)
         )
+        placed = (entities or {}).get((cx, cz), ())
         level = (
             tag(3, "xPos", struct.pack(">i", cx))
             + tag(3, "zPos", struct.pack(">i", cz))
@@ -36,7 +37,7 @@ def write_fields(world, plots):
             + tag(11, "HeightMap", struct.pack(">i", 256) + struct.pack(">256i", *heights))
             + tag(9, "Sections", struct.pack(">Bi", 10, 1) + section)
             + tag(9, "TileEntities", struct.pack(">Bi", 10, 0))
-            + tag(9, "Entities", struct.pack(">Bi", 10, 0))
+            + tag(9, "Entities", struct.pack(">Bi", 10, len(placed)) + b"".join(placed))
             + bytes(1)
         )
         payload = bytes([2]) + zlib.compress(tag(10, "", tag(10, "Level", level) + bytes(1)))

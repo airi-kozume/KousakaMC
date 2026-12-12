@@ -14,6 +14,7 @@ pub(super) struct Float {
     velocity: [f64; 3],
     last_sent: [f64; 3],
     lodged: Option<BlockPos>,
+    hooked: Option<i32>,
     age: u32,
     bite: u8,
     viewers: HashSet<i32>,
@@ -43,6 +44,7 @@ impl Float {
             velocity,
             last_sent: pos,
             lodged: None,
+            hooked: None,
             age: 0,
             bite: 0,
             viewers: HashSet::new(),
@@ -93,14 +95,30 @@ impl Float {
         }
     }
 
-    fn advance(&mut self, world: &mut World) {
+    fn advance(
+        &mut self,
+        world: &mut World,
+        owner: &MobPlayer,
+        events: &mut MobEvents,
+    ) -> Result<()> {
         self.age += 1;
         if let Some(p) = self.lodged {
             if world.block(p).0 != 0 {
-                return;
+                return Ok(());
             }
             self.lodged = None;
         }
+        if let Some(id) = self.hooked {
+            if let Some(target) = world.line_targets(self.pos).find(|m| m.id == id) {
+                self.pos = target.hook_point();
+                return Ok(());
+            }
+            self.hooked = None;
+        }
+        let mut targets: Vec<_> = world
+            .line_targets(self.pos)
+            .filter(|m| (m.pos[0] - self.pos[0]).abs() < 4. && (m.pos[2] - self.pos[2]).abs() < 4.)
+            .collect();
         // The tracked float stops at the last free flight step on solid contact.
         for i in 1..=16 {
             let at: [f64; 3] = std::array::from_fn(|axis| {
@@ -112,7 +130,20 @@ impl Float {
             {
                 self.velocity = [0.; 3];
                 self.lodged = Some(p);
-                return;
+                return Ok(());
+            }
+            if let Some(m) = targets.iter().find(|m| m.catches_line(at)) {
+                if world.snag_mob(m.id, owner, events)? {
+                    self.hooked = Some(m.id);
+                    self.velocity = [0.; 3];
+                    self.pos = m.hook_point();
+                    self.bite = 0;
+                    return Ok(());
+                }
+                // An invulnerable creature may reject impact. Still test the
+                // remaining part of this step against walls behind it.
+                let id = m.id;
+                targets.retain(|other| other.id != id);
             }
         }
         for (n, v) in self.pos.iter_mut().zip(self.velocity) {
@@ -158,7 +189,16 @@ impl Float {
                 self.velocity[1] -= 0.18;
             }
         }
+        Ok(())
     }
+}
+
+fn reel_velocity(from: [f64; 3], to: [f64; 3]) -> [f64; 3] {
+    let delta: [f64; 3] = std::array::from_fn(|n| to[n] - from[n]);
+    let distance = delta[0].hypot(delta[1]).hypot(delta[2]);
+    let mut velocity = delta.map(|d| d * 0.1);
+    velocity[1] += distance.sqrt() * 0.08;
+    velocity
 }
 
 fn cell(pos: [f64; 3]) -> Option<BlockPos> {
@@ -180,7 +220,12 @@ impl World {
     ) -> Result<MobEvents> {
         let mut events = MobEvents::default();
         if let Some(cast) = self.floats.get(&owner) {
-            let wear = if cast.lodged.is_some() {
+            let target = cast
+                .hooked
+                .filter(|id| self.line_targets(cast.pos).any(|m| m.id == *id));
+            let wear = if target.is_some() {
+                3
+            } else if cast.lodged.is_some() {
                 2
             } else if cast.bite > 0 {
                 1
@@ -196,7 +241,14 @@ impl World {
                     inv.slots[slot] = None;
                 }
             }
-            if wear == 1 {
+            if let Some(id) = target {
+                let player = if self.creative {
+                    None
+                } else {
+                    Some((name, Self::player_bytes(&pose, inv)?))
+                };
+                self.reel_mob(id, reel_velocity(cast.pos, pose.pos), player, &mut events)?;
+            } else if wear == 1 {
                 self.land_fish(cast.pos, pose, name, inv)?;
             } else if wear != 0 && !self.creative {
                 self.save_player(name, &pose, inv)?;
@@ -229,10 +281,7 @@ impl World {
     ) -> Result<()> {
         let key = column(pos);
         ensure!(self.load(key)?, "missing fishing column");
-        let delta: [f64; 3] = std::array::from_fn(|n| pose.pos[n] - pos[n]);
-        let distance = delta[0].hypot(delta[1]).hypot(delta[2]);
-        let mut velocity = delta.map(|d| d * 0.1);
-        velocity[1] += distance.sqrt() * 0.08;
+        let velocity = reel_velocity(pos, pose.pos);
         let fish = Item::new(349, 1, 0);
         let mut chunk = self.columns[&key].clone();
         let index = chunk.level.append_drop(pos, &fish, 0, velocity)?;
@@ -262,7 +311,7 @@ impl World {
         owners.sort_unstable();
         for owner in owners {
             let mut cast = self.floats.remove(&owner).unwrap();
-            let active = players.iter().any(|p| {
+            let active = players.iter().find(|p| {
                 p.id == owner
                     && p.held == 346
                     && p.pos
@@ -273,12 +322,16 @@ impl World {
                         <= 32. * 32.
             });
             let before = cast.age / 5;
-            if active {
+            if let Some(angler) = active {
                 for _ in 0..ticks.min(200) {
-                    cast.advance(self);
+                    if let Err(e) = cast.advance(self, angler, &mut events) {
+                        eprintln!("Fishing impact: {e}");
+                        break;
+                    }
                 }
             }
-            let end = !active || cast.pos[1] < -64. || cast.lodged.is_some() && cast.age >= 1200;
+            let end =
+                active.is_none() || cast.pos[1] < -64. || cast.lodged.is_some() && cast.age >= 1200;
             let moved = before != cast.age / 5
                 && cast
                     .last_sent

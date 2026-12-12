@@ -284,3 +284,63 @@ async fn a_visible_dip_yields_one_raw_fish_only_if_reeled_in_time() -> Result<()
     })
     .await?
 }
+
+#[tokio::test]
+async fn the_line_passes_through_a_player_then_tugs_a_one_hp_pig() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(18), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        encounters::seed_entities(
+            dir,
+            vec![encounters::native_mob(
+                "Pig",
+                [8.5, 4., 12.5],
+                &[("Health", Value::Short(1)), ("OnGround", Value::Byte(1))],
+            )],
+        )?;
+        {
+            let mut world = World::open_mode(dir, Some(Mode::Survival))?;
+            let mut pen = vec![];
+            for y in [4, 5] {
+                for (x, z) in [(7, 12), (9, 12), (8, 13)] {
+                    pen.push((p(x, y, z), 1, 0));
+                }
+            }
+            world.fixture_blocks(&pen)?;
+            supplies(&world, "angler", [8.5, 4., 8.5], &[(346, 1, 0)])?;
+            supplies(&world, "watcher", [8.5, 4., 11.5], &[])?;
+        }
+        let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Angler").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let pig = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, pig);
+        held(&mut a, 0, 346, 0).await?;
+        let id = cast(&mut a, &mut b, 10.).await?;
+        for peer in [&mut a, &mut b] {
+            peer.status(pig, 2).await?;
+            let push = peer.velocity(pig).await?;
+            assert!(push[1] > 0 && push[2] > 0, "{push:?}");
+            let point = peer.mob_position(id, |pos| pos[2] >= 395).await?;
+            assert!((144..=184).contains(&point[1]), "{point:?}");
+        }
+        eprintln!("Hooked pig {pig} behind player {}", b.entity);
+        reel(&mut a, &mut b, id).await?;
+        b.equipped(a.entity, 0, (346, 3)).await?;
+        let player = b.entity;
+        for peer in [&mut a, &mut b] {
+            assert!(!peer.statuses.contains(&(player, 2)));
+            assert!(!peer.statuses.contains(&(pig, 3)));
+            let pull = peer.mob_position(pig, |pos| pos[2] < 395).await?;
+            eprintln!("Observer {} saw pig at {pull:?}", peer.entity);
+        }
+        game.stop().await?;
+        let game = Running::start(dir).await?;
+        let mut a = Peer::join(game.addr, "Angler").await?;
+        assert_eq!(a.initial_inventory[36], Some((346, 1, 3)));
+        assert_eq!(a.mob().await?.kind, 90);
+        game.stop().await
+    })
+    .await?
+}

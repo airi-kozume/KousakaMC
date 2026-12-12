@@ -23,6 +23,33 @@ def stage(world, visitors, mode):
                             blocks[256 * y + 16 * z + x] = 9
             plots.append((64, cz, blocks, bytes(2048), [4] * 256))
         write_fields(world, plots)
+    if mode == "pig":
+        from reference_plots import write_fields
+
+        def tag(kind, name, payload):
+            return struct.pack(">BH", kind, len(name)) + name.encode() + payload
+
+        pig = (
+            tag(8, "id", b"\0\3Pig")
+            + tag(9, "Pos", struct.pack(">Biddd", 6, 3, 1032.5, 4., 1036.5))
+            + tag(9, "Motion", struct.pack(">Biddd", 6, 3, 0., 0., 0.))
+            + tag(9, "Rotation", struct.pack(">Biff", 5, 2, 0., 0.))
+            + tag(2, "Health", struct.pack(">h", 1))
+            + tag(2, "Fire", struct.pack(">h", -1))
+            + tag(2, "Air", struct.pack(">h", 300))
+            + tag(1, "OnGround", bytes([1]))
+            + bytes(1)
+        )
+        blocks = bytearray(4096)
+        for y, bid in enumerate((7, 3, 3, 2)):
+            blocks[256 * y : 256 * y + 256] = bytes([bid]) * 256
+        heights = [4] * 256
+        for dx, dz in ((7, 12), (9, 12), (8, 13)):
+            for y in (4, 5):
+                blocks[256 * y + 16 * dz + dx] = 1
+            heights[16 * dz + dx] = 6
+        write_fields(world, [(64, 64, blocks, bytes(2048), heights)], {(64, 64): [pig]})
+
     gear = [(i, item, 0, 0) for i, item in enumerate([280, 280, 280, 287, 287] * 2, 9)]
     visitors(world, (1032, 4, 1032), offsets=(0.5, 2.5), equipment=gear)
 
@@ -76,6 +103,44 @@ def trial(port, a, string, mode):
         def use():
             a.use((-1, 255, -1), 255, 346)
 
+        if mode in ("pig", "player"):
+            a.send(b"\x03" + string("/gamemode Watcher 0"))
+            b.wait(lambda: b.mode == 0)
+            b.move(x + 0.5, 4, z + 3.5)
+            both(3)
+            target = b.entity
+            if mode == "pig":
+                target = next(i for i, m in b.mobs.items() if m[0] == 90)
+                print("Pig at", b.mobs[target][1], flush=True)
+            for peer in peers:
+                peer.trace_entity = target
+                peer.hurt_motion = []
+                peer.status_events = []
+            a.send(b"\x0c" + struct.pack(">ffB", 0., 10., 1))
+            use()
+            a.wait(lambda: any(o[0] == 90 for o in a.objects.values()))
+            eid = next(i for i, o in a.objects.items() if o[0] == 90)
+            b.wait(lambda: eid in b.objects)
+            both(0.65)
+            for peer in peers:
+                print("Contact", peer.entity_positions.get(eid), peer.hurt_motion, flush=True)
+                assert not any(i == b.entity for _, i, _ in peer.status_events)
+                if mode == "pig":
+                    assert ("status", 2) in peer.hurt_motion
+                    assert ("status", 3) not in peer.hurt_motion
+                peer.hurt_motion = []
+            use()
+            both(0.65)
+            for peer in peers:
+                assert eid in peer.destroyed
+                print("Reel", peer.hurt_motion, flush=True)
+            print("Wear", a.slots.get((0, 44)), flush=True)
+            assert a.slots.get((0, 44)) == (346, 1, 3 if mode == "pig" else 2)
+            if mode == "player":
+                a.send(bytes([7]) + struct.pack(">iiB", a.entity, b.entity, 1))
+                b.wait(lambda: b.health[0] < 20)
+                print("Melee control", b.health, b.hurt_motion)
+            return
         casts = (
             [(0, 0, 2, "reel"), (90, 30, 0.5, "reel"), (-90, 80, 0.7, "switch"), (180, -50, 0.18, "reel")]
             if mode == "cast"
