@@ -1,5 +1,6 @@
 //! Kousaka terrain revision 1. Every feature has a world-space origin. A
 //! column evaluates just the origins whose footprints could intersect it.
+mod coast;
 mod dungeon;
 mod end;
 mod features;
@@ -183,9 +184,9 @@ impl Terrain {
                 let sand = if mushroom {
                     h < SEA && self.noise(x, z, 11, 0x53414e44) > 0.
                 } else {
-                    matches!(biome, 2 | 17) || h <= SEA + 1
+                    matches!(biome, 2 | 16 | 17) || h <= SEA + 1
                 };
-                let (soil, sandstone) = if biome == 17 {
+                let (soil, sandstone) = if matches!(biome, 16 | 17) {
                     self.dune_layers(x, z, grain)
                 } else {
                     (4, 2)
@@ -513,12 +514,13 @@ impl Terrain {
         // Sample the actual sand and water after caves and trees are present.
         for i in 0..256 {
             let y = c.height_map[i] - 1;
-            let desert = matches!(c.biomes[i], 2 | 17);
+            let x = c.x * 16 + i as i32 % 16;
+            let z = c.z * 16 + i as i32 / 16;
+            let desert =
+                matches!(c.biomes[i], 2 | 17) || (c.biomes[i] == 16 && self.surface(x, z).1 == 2);
             if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 5 | 12 | 13 | 19) {
                 continue;
             }
-            let x = c.x * 16 + i as i32 % 16;
-            let z = c.z * 16 + i as i32 / 16;
             let mut rng = Draw(self.hash(x, z, 0x5354414c4b));
             let cane = y == SEA && rng.next(if desert { 20 } else { 65 }) == 0;
             let cactus = desert && rng.next(320) == 0;
@@ -611,7 +613,7 @@ impl Terrain {
                 let (h, base_biome) = self.surface(x, z);
                 let b = self.land_biome((c.x, c.z), features, (x, z), (h, base_biome), villages);
                 if h <= SEA + 1
-                    || matches!(b, 2 | 21 | 22)
+                    || matches!(b, 2 | 16 | 21 | 22)
                     || villages.iter().any(|v| v.distance(x, z) <= 32)
                 {
                     continue;

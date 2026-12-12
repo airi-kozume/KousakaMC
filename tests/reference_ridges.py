@@ -1,10 +1,10 @@
-"""Observe 1.2.5 hill surfaces and boundaries through two protocol clients."""
+"""Observe 1.2.5 hill and coastal surfaces and boundaries through two protocol clients."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 
-def survey(a, b):
+def survey(a, b, coast=False):
     def arrive(p):
         p.wait(lambda: p.position and len(p.columns) >= 70, seconds=25)
         p.pump(3)
@@ -20,13 +20,15 @@ def survey(a, b):
         for i, biome in enumerate(data):
             biomes[cx * 16 + i % 16, cz * 16 + i // 16] = biome
     print("shared", len(shared), "biomes", Counter(biomes.values()))
-    for target in (2, 17, 3, 20, 4, 18):
+    for target in ((16, 7, 11, 10) if coast else (2, 17, 3, 20, 4, 18)):
         sites = [p for p, biome in biomes.items() if biome == target]
         if not sites:
             continue
         boundary = Counter()
         top = Counter()
         plants = Counter()
+        surface = Counter()
+        bed = Counter()
         depths = Counter()
         heights = []
         updates = Counter()
@@ -49,6 +51,12 @@ def survey(a, b):
                     continue
                 top[block] += 1
                 heights.append(y)
+                surface[y, block] += 1
+                if block in (8, 9, 79):
+                    depth = 1
+                    while a.block((x, y - depth, z))[0] in (8, 9):
+                        depth += 1
+                    bed[depth, a.block((x, y - depth, z))[0]] += 1
                 if block == 12:
                     d = 1
                     while a.block((x, y - d, z))[0] == 12:
@@ -75,3 +83,8 @@ def survey(a, b):
             "sand depth and substrate",
             depths.most_common(8),
         )
+
+        if coast:
+            print(
+                target, "ground", surface.most_common(16), "beds", bed.most_common(12)
+            )

@@ -2623,3 +2623,60 @@ async fn ridge_explorers_dig_at_desert_hills_and_extreme_hills_edges_across_chun
     })
     .await?
 }
+
+#[tokio::test]
+async fn beach_farmers_plant_cane_using_water_in_the_next_chunk_then_harvest_it_after_restart()
+-> Result<()> {
+    timeout(Duration::from_secs(70), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "grower", [61.5, 64., 134.5], &[(338, 2, 0)])?;
+            environment::supplies(&w, "helper", [62.5, 63., 134.5], &[])?;
+        }
+        for harvest in [false, true] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Grower").await?;
+            let mut b = join(&game, "Helper").await?;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert_eq!(p.biome(63, 134), 16);
+                assert_eq!(p.biome(64, 134), 16);
+                assert_eq!(p.at(63, 62, 134).id, 12);
+                assert_eq!(p.at(64, 62, 134).id, 9);
+                assert_eq!(p.at(64, 61, 134).id, 12);
+                for y in [63, 64] {
+                    assert_eq!(p.at(63, y, 134).id, if harvest { 83 } else { 0 });
+                }
+            }
+            if !harvest {
+                environment::held(&mut a, 0, 338, 0).await?;
+                for y in [63, 64] {
+                    a.use_face(63, y - 1, 134, 1).await?;
+                    for p in [&mut a, &mut b] {
+                        p.expect_change([63, y.into(), 134], 83, 0).await?;
+                    }
+                }
+            } else {
+                assert!(a.initial_inventory[36].is_none());
+                b.dig(63, 64, 134).await?;
+                for p in [&mut a, &mut b] {
+                    p.expect_change([63, 64, 134], 0, 0).await?;
+                    assert_eq!(p.at(63, 63, 134).id, 83);
+                }
+                assert_eq!(
+                    a.spawned_item((338, 1, 0)).await?,
+                    b.spawned_item((338, 1, 0)).await?
+                );
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

@@ -2430,6 +2430,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--coast", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--ridges", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island-pasture", choices=("14", "15", "14-mycelium", "14-night", "1"))
@@ -2481,6 +2482,8 @@ def main():
     options = args.parse_args()
     if options.no_herds and not options.island:
         args.error("--no-herds requires --island")
+    if options.coast:
+        options.ridges = options.coast
     if options.ridges:
         options.forest = options.ridges[1:]
     if options.island:
@@ -3378,7 +3381,7 @@ def main():
                     elif options.ridges:
                         from reference_ridges import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
-                            survey(player, watcher)
+                            survey(player, watcher, coast=bool(options.coast))
                     elif options.island_pasture:
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             reference_islands.observe(player, watcher)

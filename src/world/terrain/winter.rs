@@ -14,7 +14,6 @@ impl Terrain {
     ) -> i8 {
         let climate = self.noise(x, z, 360, 132);
         if height < SEA - 14
-            || base == 2
             || !features.winter_at(key, x, z)
             || villages.iter().any(|s| s.distance(x, z) <= 32)
         {
@@ -27,7 +26,14 @@ impl Terrain {
                 21
             };
         }
-        if climate > -0.34 {
+        if climate > -0.34 || base == 2 {
+            if (SEA - 12..=SEA + 10).contains(&height)
+                && features.beach_at(key, x, z)
+                && !self.wetland(x, z, height, base)
+                && self.sandy_shore(x, z, height)
+            {
+                return 16;
+            }
             return base;
         }
         // Cold forest interiors include ridges that dip to icy shores.
