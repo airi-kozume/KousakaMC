@@ -144,6 +144,12 @@ def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
                 actor.use(lever,1,280)
                 both({(x+1,y,z):(0,0)})
             both({pos:(0,0)})
+            if load_id==78:
+                for peer in actor,other:
+                    peer.pump(.25)
+                    assert not peer.drops
+                print("Snow disappeared without drops",flush=True)
+                return
             for peer in actor,other:
                 peer.wait(lambda:any(d[0]==(load_id,1,0) for d in peer.drops.values()))
             assert actor.drops==other.drops and len(actor.drops)==1

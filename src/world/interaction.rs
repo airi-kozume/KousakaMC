@@ -249,23 +249,48 @@ impl World {
                 }
             }
             Some(side) => {
-                if let Some(target) = p.adjacent(side)
+                let (id, damage) = held;
+                // A block item placed on snow replaces that layer with a
+                // floor click. Doors, beds and signs use the actual face.
+                let on_snow = clicked == 78 && !matches!(id, 26 | 63 | 64 | 68 | 71);
+                let dest = if on_snow { Some(p) } else { p.adjacent(side) };
+                if let Some(target) = dest
                     && self.load(target.column())?
                 {
-                    correct.push(target);
-                    let (id, damage) = held;
-                    if id == 44 && clicked != 0 {
+                    let (clicked, side) = if on_snow {
+                        (p.adjacent(0).map_or(0, |q| self.block(q).0), 1)
+                    } else {
+                        correct.push(target);
+                        (clicked, side)
+                    };
+                    let (old, data) = self.block(target);
+                    // Dust replaces a directly clicked layer only. A bed
+                    // requires empty space even above a solid base.
+                    let occupant = if old == 78 && !matches!(id, 26 | 78) && (id != 55 || on_snow) {
+                        0
+                    } else {
+                        old
+                    };
+                    if id == 78 {
+                        if clicked != 0
+                            && occupant == 0
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|q| snow_support(self.block(q).0))
+                        {
+                            changes.push(Change::new(target, 78, 0));
+                        }
+                    } else if id == 44 && clicked != 0 {
                         let variant = damage & 7;
-                        let (neighbor, data) = self.block(target);
                         // A click on the exposed horizontal face fills the
                         // existing slab first. A side click can join a slab
                         // in the neighboring cell without touching its support.
                         let exposed = (meta & 8 == 0 && side == 1) || (meta & 8 != 0 && side == 0);
                         if clicked == 44 && meta & 7 == variant && exposed {
                             changes.push(Change::new(p, 43, variant));
-                        } else if neighbor == 44 && data & 7 == variant {
+                        } else if occupant == 44 && data & 7 == variant {
                             changes.push(Change::new(target, 43, variant));
-                        } else if matches!(neighbor, 0 | 8..=11) {
+                        } else if matches!(occupant, 0 | 8..=11) {
                             changes.push(Change::new(
                                 target,
                                 44,
@@ -273,7 +298,7 @@ impl World {
                             ));
                         }
                     } else if matches!(id, 53 | 67 | 108 | 109 | 114) {
-                        if clicked != 0 && matches!(self.block(target).0, 0 | 8..=11) {
+                        if clicked != 0 && matches!(occupant, 0 | 8..=11) {
                             let facing = [2, 1, 3, 0][usize::from(direction)];
                             changes.push(Change::new(
                                 target,
@@ -283,7 +308,7 @@ impl World {
                         }
                     } else if matches!(id, 86 | 91) {
                         if clicked != 0
-                            && matches!(self.block(target).0, 0 | 8..=11)
+                            && matches!(occupant, 0 | 8..=11)
                             && target
                                 .adjacent(0)
                                 .is_some_and(|p| supports_door(self.block(p).0))
@@ -292,7 +317,7 @@ impl World {
                         }
                     } else if id == 106 {
                         if vine_support(clicked)
-                            && matches!(self.block(target).0, 0 | 8..=11 | 106)
+                            && matches!(occupant, 0 | 8..=11 | 106)
                             && let Some((_, mask)) =
                                 VINE_WALLS.into_iter().find(|(face, _)| *face == side)
                         {
@@ -304,7 +329,7 @@ impl World {
                             .filter(|f| (2..=5).contains(f))
                             .chain(2..=5);
                         if clicked != 0
-                            && matches!(self.block(target).0, 0 | 8..=11)
+                            && matches!(occupant, 0 | 8..=11)
                             && let Some(facing) = faces.find(|f| {
                                 target
                                     .adjacent(*f ^ 1)
@@ -314,15 +339,12 @@ impl World {
                             changes.push(Change::new(target, 65, facing));
                         }
                     } else if id == 96 {
-                        if (2..=5).contains(&side)
-                            && supports_door(clicked)
-                            && self.block(target).0 == 0
-                        {
+                        if (2..=5).contains(&side) && supports_door(clicked) && occupant == 0 {
                             changes.push(Change::new(target, 96, side - 2));
                         }
                     } else if id == 107 {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && target.adjacent(0).is_some_and(|q| {
                                 let (base, m) = self.block(q);
                                 super::ground::motion::extent(base, m).is_some()
@@ -332,7 +354,7 @@ impl World {
                         }
                     } else if id == 92 {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && target.adjacent(0).is_some_and(|below| {
                                 let (base, m) = self.block(below);
                                 super::ground::motion::extent(base, m).is_some()
@@ -342,7 +364,7 @@ impl World {
                         }
                     } else if matches!(id, 31 | 37 | 38) {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && target
                                 .adjacent(0)
                                 .is_some_and(|below| matches!(self.block(below).0, 2 | 3 | 60))
@@ -354,26 +376,26 @@ impl World {
                             ));
                         }
                     } else if matches!(id, 39 | 40) {
-                        if clicked != 0 && self.block(target).0 == 0 && self.mushroom_site(target) {
+                        if clicked != 0 && occupant == 0 && self.mushroom_site(target) {
                             changes.push(Change::new(target, id, 0));
                         }
                     } else if id == 111 {
                         // Direct block clicks check the settled water ID. A
                         // later neighbor change rechecks the water level.
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && target.adjacent(0).is_some_and(|q| self.block(q).0 == 9)
                         {
                             changes.push(Change::new(target, id, 0));
                         }
                     } else if matches!(id, 81 | 83) {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && self.stalk_supported(target, id.into(), &[])
                         {
                             changes.push(Change::new(target, id, 0));
                         }
-                    } else if id == 54 && clicked != 0 && self.block(target).0 == 0 {
+                    } else if id == 54 && clicked != 0 && occupant == 0 {
                         let neighbors: Vec<_> = (2..6)
                             .filter_map(|f| target.adjacent(f))
                             .filter(|&q| self.block(q).0 == 54)
@@ -391,7 +413,7 @@ impl World {
                         }
                     } else if matches!(id, 27 | 28 | 55 | 66 | 70 | 72) {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && target.adjacent(0).is_some_and(|q| {
                                 let below = self.block(q).0;
                                 super::rail::support(below)
@@ -400,12 +422,12 @@ impl World {
                         {
                             changes.push(Change::new(target, id, 0));
                         }
-                    } else if matches!(id, 23 | 61) && clicked != 0 && self.block(target).0 == 0 {
+                    } else if matches!(id, 23 | 61) && clicked != 0 && occupant == 0 {
                         let facing =
                             [2, 5, 3, 4][((yaw.rem_euclid(360.) / 90. + 0.5).floor() as usize) % 4];
                         changes.push(Change::new(target, id, facing));
                     } else if matches!(id, 63 | 68) {
-                        if side != 0 && super::sign::support(clicked) && self.block(target).0 == 0 {
+                        if side != 0 && super::sign::support(clicked) && occupant == 0 {
                             let (id, meta) = if side == 1 {
                                 (63, ((yaw.rem_euclid(360.) / 22.5 + 8.5).floor() as u8) % 16)
                             } else {
@@ -413,11 +435,11 @@ impl World {
                             };
                             changes.push(Change::new(target, id, meta));
                         }
-                    } else if id == 120 && clicked != 0 && self.block(target).0 == 0 {
+                    } else if id == 120 && clicked != 0 && occupant == 0 {
                         let facing = ((yaw.rem_euclid(360.) / 90. + 0.5).floor() as u8 + 2) & 3;
                         changes.push(Change::new(target, 120, facing));
                     } else if id == 6 {
-                        if self.block(target).0 == 0
+                        if occupant == 0
                             && target
                                 .adjacent(0)
                                 .is_some_and(|q| matches!(self.block(q).0, 2 | 3 | 60))
@@ -431,7 +453,7 @@ impl World {
                         if side == 1
                             && supports_door(clicked)
                             && self.contains(head)
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && self.block(head).0 == 0
                             && head
                                 .adjacent(0)
@@ -443,7 +465,7 @@ impl World {
                             ]);
                         }
                     } else if matches!(id, 29 | 33) {
-                        if clicked != 0 && self.block(target).0 == 0 {
+                        if clicked != 0 && occupant == 0 {
                             changes.push(Change::new(
                                 target,
                                 id,
@@ -454,14 +476,14 @@ impl World {
                         if target
                             .adjacent(0)
                             .is_some_and(|q| super::rail::support(self.block(q).0))
-                            && self.block(target).0 == 0
+                            && occupant == 0
                         {
                             let facing = ((yaw.rem_euclid(360.) / 90. + 2.5).floor() as u8) % 4;
                             changes.push(Change::new(target, 93, facing));
                         }
                     } else if matches!(id, 50 | 75 | 76) {
                         if clicked != 0
-                            && self.block(target).0 == 0
+                            && occupant == 0
                             && let Some(mount) = self.torch_mount(target, side)
                         {
                             changes.push(Change::new(target, id, mount));
@@ -470,7 +492,7 @@ impl World {
                         if side != 0
                             && (id != 77 || side != 1)
                             && super::rail::support(clicked)
-                            && self.block(target).0 == 0
+                            && occupant == 0
                         {
                             let mut mount = [0, 5, 4, 3, 2, 1][side as usize];
                             if side == 1 && id == 69 {
@@ -485,7 +507,7 @@ impl World {
                             correct.push(top);
                             if side == 1
                                 && supports_door(clicked)
-                                && self.block(target).0 == 0
+                                && occupant == 0
                                 && self.block(top).0 == 0
                             {
                                 let facing = ((yaw.rem_euclid(360.) / 90. + 1.5).floor() as u8) % 4;
@@ -496,8 +518,7 @@ impl World {
                                 ]);
                             }
                         }
-                    } else if clicked != 0 && id != 0 && matches!(self.block(target).0, 0 | 8..=11)
-                    {
+                    } else if clicked != 0 && id != 0 && matches!(occupant, 0 | 8..=11) {
                         changes.push(Change::new(target, id, damage));
                     }
                 }
@@ -737,7 +758,7 @@ impl World {
                 } else if id == 65 && meta == face
                     || id == 96 && (meta & 3) + 2 == face
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
-                    || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
+                    || matches!(id, 55 | 70 | 72 | 78 | 93 | 94) && face == 1
                 {
                     changes.push(Change::new(q, 0, 0));
                 } else if piston {
@@ -1284,6 +1305,10 @@ pub(super) fn switch_active(id: u16, meta: u8) -> bool {
 
 pub(super) fn supports_door(id: u16) -> bool {
     opacity(id) == 15 && !matches!(id, 44 | 53 | 60 | 67 | 85 | 108 | 109 | 114)
+}
+
+pub(super) fn snow_support(id: u16) -> bool {
+    id == 18 || supports_door(id)
 }
 
 pub(super) fn mount_face(meta: u8) -> Option<u8> {

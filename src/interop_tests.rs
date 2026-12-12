@@ -160,6 +160,7 @@ mod repairs;
 mod shearing;
 mod signs;
 mod slabs;
+mod snow_edits;
 mod soil;
 mod splash;
 mod stems;

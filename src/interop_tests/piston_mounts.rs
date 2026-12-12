@@ -108,6 +108,7 @@ async fn a_sign_blocks_the_rod_but_a_side_sign_survives_on_its_head_until_retrac
 async fn a_wool_press_drops_wall_fittings_and_circuits_for_both_operators() -> Result<()> {
     for (mounted, top, pull) in [
         (77, 50, false),
+        (77, 78, false),
         (65, 331, false),
         (69, 356, false),
         (96, 69, false),
@@ -154,6 +155,13 @@ async fn a_wool_press_drops_wall_fittings_and_circuits_for_both_operators() -> R
                 peer.expect_change(upright, 0, 0).await?;
             }
             for id in [mounted, top] {
+                if id == 78 {
+                    for peer in [&mut a, &mut b] {
+                        assert!(peer.observed_drops(332).await?.is_empty());
+                        assert!(!peer.saw_drop(78));
+                    }
+                    continue;
+                }
                 let stack = (id, 1, 0);
                 let drop = a.spawned_item(stack).await?;
                 assert_eq!(drop, b.spawned_item(stack).await?);
