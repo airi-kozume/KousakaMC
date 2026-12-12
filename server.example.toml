@@ -10,7 +10,7 @@ world = "world"
 # world_seed = 12613
 spawn_animals = true
 spawn_monsters = true
-# Permit fire to spread, consume nearby fuel and ignite TNT.
+# Permit lava ignition, fire spread, consumption of nearby fuel and ignition of TNT.
 # Omitting the setting or starting without a file disables these effects.
 fire_spread = true
 # Names are compared without ASCII case after Ely.by verifies the session.

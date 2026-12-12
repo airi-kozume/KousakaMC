@@ -5,8 +5,7 @@ use super::{
 };
 use crate::{inventory::PlayerState, play::Pose};
 use anyhow::Result;
-
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 // Relative odds estimated from reference trials. A fuel's chance of being
 // consumed differs from its ability to sustain flames in neighboring air.
@@ -23,6 +22,12 @@ fn combustion(id: u16) -> Option<(i32, i32)> {
 
 fn neighbors(p: BlockPos) -> impl Iterator<Item = BlockPos> {
     (0..6).filter_map(move |face| p.adjacent(face))
+}
+
+fn supported(p: BlockPos, block: impl Fn(BlockPos) -> u16) -> bool {
+    p.adjacent(0)
+        .is_some_and(|q| super::interaction::supports_door(block(q)))
+        || neighbors(p).any(|q| combustion(block(q)).is_some())
 }
 
 impl World {
@@ -43,9 +48,7 @@ impl World {
     }
 
     fn supported_flame(&self, p: BlockPos) -> bool {
-        p.adjacent(0)
-            .is_some_and(|q| super::interaction::supports_door(self.block(q).0))
-            || neighbors(p).any(|q| combustion(self.block(q).0).is_some())
+        supported(p, |q| self.block(q).0)
     }
     pub(crate) fn ignite(
         &mut self,
@@ -109,6 +112,40 @@ impl World {
             .changes
             .push((base.column(), base.packet(id as u8, m)));
         Ok(Some(updates))
+    }
+
+    /// A random tick on settled lava can start a fire in air one or two
+    /// blocks above the pool. Sample a short rising path, stopping at a lid
+    /// or an unloaded boundary. Let the flame consume the fuel on later ticks.
+    pub(super) fn lava_ignition(
+        &self,
+        p: BlockPos,
+        rng: &mut super::random::Draw,
+        changes: &mut Vec<Change>,
+    ) {
+        let mut cell = p;
+        for step in 0..2 {
+            let Some(x) = cell.x.checked_add(rng.next(3) - 1) else {
+                return;
+            };
+            let Some(z) = cell.z.checked_add(rng.next(3) - 1) else {
+                return;
+            };
+            let Some(y) = cell.y.checked_add(1) else {
+                return;
+            };
+            cell = BlockPos { x, y, z };
+            if !self.contains(cell) || self.planned(changes, cell).0 != 0 {
+                return;
+            }
+            if neighbors(cell).any(|q| combustion(self.planned(changes, q).0).is_some()) {
+                changes.push(Change::new(cell, 51, 0));
+                return;
+            }
+            if step == 0 && rng.next(3) != 0 {
+                return;
+            }
+        }
     }
 
     fn rain_reaches_fire(&self, p: BlockPos) -> bool {
@@ -209,16 +246,34 @@ impl World {
                 self.dirty_timers.insert(p.column());
             }
         }
-        // Treat a consumed support as removed even when fire replaces it.
-        // Adjacent torches, beds, plates and wire must lose their support.
-        let first = changes.len();
-        for &q in burned.keys() {
-            changes.push(Change::new(q, 0, 0));
-            if self.block(q).0 == 46 {
-                effects.primed.push((q, 80));
-            }
-        }
         if !burned.is_empty() {
+            // When a plank under the flame or wool over it burns, both
+            // disappear together unless another block supports the fire.
+            let remains = |p| {
+                if burned.contains_key(&p) {
+                    0
+                } else {
+                    self.block(p).0
+                }
+            };
+            let detached: BTreeSet<_> = burned
+                .keys()
+                .copied()
+                .flat_map(neighbors)
+                .filter(|&p| self.block(p).0 == 51 && !supported(p, remains))
+                .collect();
+            changes.retain(|c| !detached.contains(&c.pos));
+            changes.extend(detached.into_iter().map(|p| Change::new(p, 0, 0)));
+
+            // Treat a consumed support as removed even when fire replaces it.
+            // Adjacent torches, beds, plates and wire must lose their support.
+            let first = changes.len();
+            for &q in burned.keys() {
+                changes.push(Change::new(q, 0, 0));
+                if self.block(q).0 == 46 {
+                    effects.primed.push((q, 80));
+                }
+            }
             self.update_attachments(&mut changes);
             for (c, age) in changes[first..].iter_mut().zip(burned.values()) {
                 if let Some(age) = age {

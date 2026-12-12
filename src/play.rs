@@ -583,7 +583,10 @@ impl Game {
         }
     }
     fn advance_plants(&self, world: &mut World, ticks: u32, day: i64, seed: u64) -> Result<()> {
-        for (key, packet) in world.plant_ticks(ticks, day, seed)?.changes {
+        for (key, packet) in world
+            .plant_ticks(ticks, day, seed, self.fire_spread)?
+            .changes
+        {
             let _ = self.events.send(Event {
                 exclude: None,
                 only: None,

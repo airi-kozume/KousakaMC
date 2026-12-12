@@ -1,4 +1,4 @@
-//! Vegetation and frozen blocks share the random ticks of active chunk sections.
+//! Vegetation, lava and frozen blocks share the random ticks of active chunk sections.
 use super::{
     BlockPos, Interaction, World,
     interaction::{Change, Effects, Updates},
@@ -166,7 +166,13 @@ impl World {
         }
     }
 
-    pub(crate) fn plant_ticks(&mut self, elapsed: u32, day: i64, seed: u64) -> Result<Updates> {
+    pub(crate) fn plant_ticks(
+        &mut self,
+        elapsed: u32,
+        day: i64,
+        seed: u64,
+        fire_spread: bool,
+    ) -> Result<Updates> {
         let mut rng = Draw(seed);
         let mut positions = BTreeSet::new();
         for (&(cx, cz), chunk) in &self.columns {
@@ -214,6 +220,7 @@ impl World {
                         self.grow_sapling(p, m & 3, &mut rng, &mut changes);
                     }
                 }
+                11 if fire_spread => self.lava_ignition(p, &mut rng, &mut changes),
                 18 if m & 4 == 0 && !self.supported_leaf(p) => {
                     changes.push(Change::new(p, 0, 0));
                     if let Some(stack) = super::mining::harvest(id, m, 0)? {

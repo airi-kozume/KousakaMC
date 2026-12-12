@@ -118,6 +118,7 @@ mod fleece;
 mod following;
 mod freight;
 mod items;
+mod lava;
 mod lightning;
 mod locomotives;
 mod loot;

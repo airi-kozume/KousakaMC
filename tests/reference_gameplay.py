@@ -2221,6 +2221,7 @@ def main():
     mode.add_argument("--fluids", action="store_true")
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music"))
+    mode.add_argument("--lava-ignition", choices=("edge", "height", "cap"))
     mode.add_argument("--fire", action="store_true")
     mode.add_argument("--heat", action="store_true")
     mode.add_argument("--water", action="store_true")
@@ -2728,6 +2729,9 @@ def main():
                     elif options.fire_spread:
                         from reference_fire import trial
                         trial(port, player, string, options.fire_spread)
+                    elif options.lava_ignition:
+                        from reference_lava import trial
+                        trial(port, player, string, options.lava_ignition)
                     elif options.fire:
                         fire_trial(port, player)
                     elif options.heat:
