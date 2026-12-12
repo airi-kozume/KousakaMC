@@ -3,6 +3,10 @@ import struct
 import time
 
 def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
+    if trial in ("freight","pull-freight"):
+        from reference_actuator import freight
+        freight(port, actor, cage, load_id, trial == "pull-freight")
+        return
     if trial == "vehicles":
         from reference_actuator import survey
         survey(port, actor)

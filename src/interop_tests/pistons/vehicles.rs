@@ -146,3 +146,101 @@ async fn check_parked(mut peer: Peer, rest: &[(u8, [i32; 3])]) -> Result<()> {
     assert_eq!(found, rest);
     Ok(())
 }
+
+#[tokio::test]
+async fn a_loaded_cart_follows_a_pushed_track_and_keeps_cargo_when_the_rail_is_pulled_back()
+-> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        for (rail, sticky) in [(66, true), (66, false), (27, true), (28, true)] {
+            let dir = tempfile::tempdir()?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Builder").await?;
+            let mut b = Peer::join(game.addr, "Clerk").await?;
+            a.travel([14.5, 4., 5.5], false).await?;
+            b.travel([15.5, 4., 10.5], false).await?;
+            face(&mut a, 90.).await?;
+            place(&mut a, if sticky { 29 } else { 33 }, [14, 3, 8], 1).await?;
+            place(&mut a, rail, [15, 3, 8], 1).await?;
+            place(&mut a, 69, [14, 3, 9], 1).await?;
+            b.change_at([14, 4, 9], 69).await?;
+            a.select(342, 0).await?;
+            a.use_face(15, 4, 8, 1).await?;
+            let cart = a.object(11, 0).await?;
+            b.mob_position(cart.id, |p| p == [496, 144, 272]).await?;
+            let goods = (35, 45, 11);
+            a.set_stack(37, goods.0, goods.1, goods.2).await?;
+            let (wa, _) = freight::open(&mut a, cart.id).await?;
+            let (wb, _) = freight::open(&mut b, cart.id).await?;
+            assert!(a.click(wa, 55, 1, Some(goods), false).await?.0);
+            assert!(a.click(wa, 26, 2, None, false).await?.0);
+            loop {
+                b.packet(0x68).await?;
+                if b.contents(wb).await?[26] == Some(goods) {
+                    break;
+                }
+            }
+            a.socket.write_all(&[0x65, wa]).await?;
+            a.select(280, 0).await?;
+            for n in [0, 1] {
+                let returned = n == 1 && sticky;
+                let stop = [528, if returned { 139 } else { 144 }, 272];
+                let expected = if n == 0 {
+                    [
+                        (if sticky { 29 } else { 33 }, 13),
+                        (34, if sticky { 13 } else { 5 }),
+                        (rail as u16, if rail == 28 { 8 } else { 0 }),
+                    ]
+                } else if returned {
+                    [(29, 5), (rail as u16, 0), (0, 0)]
+                } else {
+                    [(33, 5), (0, 0), (rail as u16, 0)]
+                };
+                a.use_face(14, 4, 9, 1).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.block_action([14, 4, 8], n, 5).await?;
+                    peer.mob_position(cart.id, |p| p == stop).await?;
+                    // The chassis can settle before the last block update.
+                    // Check the current column after each matching packet,
+                    // including the returned detector's delayed recheck.
+                    for (x, (id, meta)) in (14..=16).zip(expected) {
+                        loop {
+                            let cell = peer.at(x, 4, 8);
+                            if (cell.id, cell.meta) == (id, meta) {
+                                break;
+                            }
+                            peer.change_at([x, 4, 8], id as u8).await?;
+                        }
+                    }
+                }
+                let track = |peer: &Peer| {
+                    [14, 15, 16].map(|x| {
+                        let cell = peer.at(x, 4, 8);
+                        (cell.id, cell.meta)
+                    })
+                };
+                for peer in [&mut a, &mut b] {
+                    peer.fence().await?;
+                    assert_eq!(track(peer), expected);
+                }
+                let mut c = Peer::join(game.addr, if n == 0 { "Chief" } else { "Foreman" }).await?;
+                let seen = c.object(11, 0).await?;
+                assert_eq!(track(&c), expected);
+                assert_eq!(seen.pos, stop);
+                c.travel([16.5, 4., 5.5], false).await?;
+                assert_eq!(freight::open(&mut c, seen.id).await?.1[26], Some(goods));
+            }
+            assert!(b.click(wb, 26, 1, Some(goods), false).await?.0);
+            assert!(b.click(wb, 26, 2, None, false).await?.0);
+            b.socket.write_all(&[0x65, wb]).await?;
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut c = Peer::join(game.addr, "Builder").await?;
+            let seen = c.object(11, 0).await?;
+            assert_eq!(seen.pos, [528, if sticky { 139 } else { 144 }, 272]);
+            assert_eq!(freight::open(&mut c, seen.id).await?.1[26], Some(goods));
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
