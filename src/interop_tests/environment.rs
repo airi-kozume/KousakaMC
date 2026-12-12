@@ -214,7 +214,7 @@ async fn daylight_cave_spawns_use_the_light_at_each_birth() -> Result<()> {
         while checked.len() < 4 {
             let m = a.mob().await?;
             let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
-            assert!(matches!(m.kind, 50..=52 | 54));
+            assert!(matches!(m.kind, 50..=52 | 54 | 58));
             let seen = a.at(x, y as u8, z);
             assert!(
                 seen.sky.max(seen.light) <= 7,
@@ -666,6 +666,59 @@ async fn a_netherrack_hearth_burns_a_player_while_a_stone_hearth_goes_out() -> R
             w.player("tender")?.unwrap().1.slots[36],
             Some(Item::new(259, 1, 2))
         );
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn night_census_includes_endermen_only_with_headroom() -> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        for ceiling in [6, 7] {
+            let dir = tempfile::tempdir()?;
+            {
+                let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+                // Seed 121248 tries this cave column second.
+                w.fixture_blocks(&[(p(-24, ceiling, -38), 1, 0)])?;
+                w.save_time(15500)?;
+                for name in ["ranger", "watcher"] {
+                    supplies(&w, name, [8.5, 4., 8.5], &[])?;
+                }
+            }
+            let game = Running::settings(dir.path(), &[], None, 4, false).await?;
+            let mut a = Peer::join(game.addr, "Ranger").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            game.state
+                .upgrade()
+                .unwrap()
+                .replay_hostile_spawns(121248)?;
+            let mut ids = vec![];
+            for peer in [&mut a, &mut b] {
+                let mut group = vec![];
+                for _ in 0..4 {
+                    let m = peer.mob().await?;
+                    assert_eq!(m.kind, 58);
+                    let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+                    assert_eq!(y, 4);
+                    group.push((m.id, x, z));
+                }
+                assert_eq!(
+                    group.iter().any(|&(_, x, z)| (x, z) == (-24, -38)),
+                    ceiling == 7,
+                    "{group:?}"
+                );
+                group.sort();
+                ids.push(group);
+            }
+            assert_eq!(ids[0], ids[1]);
+            game.stop().await?;
+            let game = Running::settings(dir.path(), &[], None, 4, false).await?;
+            let mut late = Peer::join(game.addr, "Visitor").await?;
+            for _ in 0..4 {
+                assert_eq!(late.mob().await?.kind, 58);
+            }
+            game.stop().await?;
+        }
         Ok(())
     })
     .await?

@@ -14,6 +14,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
 | Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. The target set, firing interval and launch packets have paired checks. Follow-up impacts remain open. |
+| Overworld night spawning | Rare enderman groups with three blocks of clearance | [Six original censuses](tests/night-census.md) and seeded two-player cave controls. Population weights remain estimates. Natural slime spawning is open. |
 | Plants on sand | Dead bush shearing and direct replacement | [Java inventory checks](tests/MEADOW.md) include shears wear and player reconnect. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Linked signs | Break a fence and remove dependent signs across a chunk boundary. | [Original server read Rust text and removal results](tests/SIGNS.md). Two synthetic players checked retained text. |

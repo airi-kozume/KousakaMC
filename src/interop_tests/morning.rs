@@ -129,7 +129,7 @@ async fn wide_horizon_streams_and_spawns_natural_animals_and_night_monsters() ->
                 break m;
             }
         };
-        assert!(matches!(monster.kind, 50 | 51 | 52 | 54));
+        assert!(matches!(monster.kind, 50 | 51 | 52 | 54 | 58));
         a.travel([20.5, 4., 8.5], false).await?;
         a.fence().await?;
         assert!(a.loaded((16, 0)) && !a.loaded((-15, 0)));

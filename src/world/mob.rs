@@ -1320,10 +1320,14 @@ impl World {
             *b = rng.next(256) as u8;
         }
         let anchor = players[usize::from(random[0]) % players.len()].pos;
-        let species = SPECIES
-            .iter()
-            .find(|s| s.0 == pool[usize::from(random[1]) % pool.len()])
-            .unwrap();
+        // Shared nighttime censuses found occasional endermen among the
+        // four common Overworld species. The frequency is an estimate.
+        let kind = if !end && !nether && hostile && random[1] < 6 {
+            58
+        } else {
+            pool[usize::from(random[1]) % pool.len()]
+        };
+        let species = SPECIES.iter().find(|s| s.0 == kind).unwrap();
         let mut staged = BTreeMap::new();
         let mut births = Vec::new();
         for (trial, pair) in random[2..].as_chunks::<2>().0.iter().enumerate() {
@@ -1379,9 +1383,15 @@ impl World {
             }
             let feet = BlockPos { x, y: y as u8, z };
             let floor = self.block(feet.adjacent(0).unwrap()).0;
-            if (end
-                && (floor != 121
-                    || self.block(feet.adjacent(1).unwrap().adjacent(1).unwrap()).0 != 0))
+            if (end && floor != 121)
+                || (kind == 58
+                    && self
+                        .block(BlockPos {
+                            y: feet.y + 2,
+                            ..feet
+                        })
+                        .0
+                        != 0)
                 || self.block(feet).0 != 0
                 || self.block(feet.adjacent(1).unwrap()).0 != 0
                 || if hostile {
