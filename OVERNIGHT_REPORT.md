@@ -1,5 +1,14 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 03:24 Eastern · maps, falling blocks and new jungles
+
+Build `50f39d9` is running on all three services. Linux and Windows each passed **544 tests** with zero skips. Formatting and strict Clippy passed. All 16 extended game scenarios passed with seeds 121242, 960781361, 1651255260 and 944415115. The empty services were stopped for verified backups in `/home/peridot/kousaka-backups/atlas-20261212-032410-tkfzlpdo`.
+
+Windows reached Survival at **127.0.0.1:25567** and **192.168.68.71:25567**. Both attempts rejected unverified sessions through Ely.by. A second LAN device and a genuine 1.2.5 client have yet to verify this build.
+
+Try crafting a map, walking with it equipped, returning after reconnect, and watching sand fall onto a torch. New chunks may contain taiga or jungle terrain. Existing builds and world seeds are preserved. Iron and snow golems have new combat behavior. Enderman block edits remain disabled on these worlds. Maps still need work on water shading and other dimensions. [Falling-block comparisons](tests/falling-blocks.md) show a difference when loading an in-flight block in Java.
+
+
 ## December 12, 03:06 Eastern · paintings, throws, forests and transport
 
 Build `8572faf` is running on all three servers. Windows and Linux each passed **523 tests** with no skips. Formatting, strict Clippy and 16 multiplayer scenarios passed. The first seed was 4268906880, which had previously exposed a client keepalive timeout. The [offline backup](/home/peridot/kousaka-backups/gallery-20261212-030641-z3_8smq_) preserves all three worlds and previous builds. No terrain reset or authentication changes were made.

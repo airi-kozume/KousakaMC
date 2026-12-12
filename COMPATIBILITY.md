@@ -4,10 +4,13 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Self-respawn | Survival `/kill`, signed health, death message and visible drops | Java `--self-respawn` and Rust paired players cover Creative, spawn protection and Survival. Rust checks respawn and restart. A genuine client retest is pending. |
+| Rider exits | Broken boats and carts detach before removal | [Eight paired courses](tests/vehicle-exit-evidence.md) cover ordinary exits, hazards and attacks. Mounted travel through portals is under review. |
+| Village defense | Zombies damage villagers and cause recoil | [Java encounter trials](tests/zombie-siege-evidence.md) and Rust checks cover pursuit and damage. Door breaking is under review. |
 | Chat | Public actions and recipient-only whispers | Three connections on Java and Rust check case, offline and self targets, and silence on the other connections. Replay with `--chat-actions`. Cross-dimension delivery still needs a trial. |
 | Construction and inventory | Sandstone recipes and drops, fire charges and armor transfers | [Paired workbench and field trials](tests/mason-evidence.md) cover two sandstone variants, five uses and manual equipment. Mixed recipes remain open. |
-| Vehicle hazards | Cart destruction and boat burning, extinguishing and salvage | [Carts](tests/washed-carts.md) and [boats](tests/boat-landing-evidence.md) compared on Java. Occupied exits under review. |
-| Wild wolves | Health changes before taming | [Egg and injury checks](tests/WILD_WOLVES.md) on both servers. Natural packs under review. |
+| Vehicle hazards | Cart destruction and boat burning, extinguishing and salvage | [Carts](tests/washed-carts.md) and [boats](tests/boat-landing-evidence.md) compared on Java. Mixed hazard boundaries remain open. |
+| Wild wolves | Natural forest and taiga packs, health changes before taming | [Egg and injury checks](tests/WILD_WOLVES.md) on both servers. Pack response under review. |
 | Wild cats | Jungle spawning and occasional litters | [Paired census and restart](tests/WILD_CATS.md). Grass confirmed. Spawn rates and population cap are estimates. |
 | Group retaliation | Nearby pigmen respond even across walls and retain native anger | [Original pen trials](tests/pigmen-evidence.md) cover lethal hits and three difficulties. Exact random distribution remains open. |
 | Iron golem combat | Hostile targets and wild golem defense | [Original duels and player-built controls](tests/wet-mob-evidence.md). Wider village behavior remains open. |

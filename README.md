@@ -100,7 +100,7 @@ The sample configuration explicitly enables `fire_spread`. A flame can burn a ne
 
 ## Local console and operators
 
-Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `toggledownfall`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list`, `/help`, `/me <action>` and `/tell <player> <message>`. Use `op <player>` and `deop <player>` to change operator privileges during play. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.
+Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `toggledownfall`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list`, `/help`, `/me <action>` and `/tell <player> <message>`. In Survival, `/kill` ends your own life and drops your inventory after login protection expires. Use `op <player>` and `deop <player>` to change operator privileges during play. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.
 
 Set `spawn_protection = 16` in the server TOML to reserve the 33 by 33 square centered on Overworld spawn for operators. Ordinary players can still click a block outside the boundary to place into the edge. Operators can build anywhere. The example uses 16. A value of zero or an omitted setting keeps building unrestricted. If there are no operators, use `op <player>` from the local console to authorize a builder. Restart after changing the radius.
 

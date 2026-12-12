@@ -841,3 +841,22 @@ async fn respawn_flat(b: &mut Peer) -> Result<()> {
     assert_eq!(b.health().await?, (20, 20, 5.0));
     Ok(())
 }
+
+#[tokio::test]
+async fn creative_self_respawn_does_not_remove_a_builders_inventory() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Watcher").await?;
+        let mut b = Peer::join(game.addr, "Builder").await?;
+        b.set_stack(36, 4, 3, 0).await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        b.chat("/kill").await?;
+        b.fence().await?;
+        assert!(b.vitals.is_none_or(|v| v.0 == 20));
+        b.use_face(10, 3, 8, 1).await?;
+        a.expect_change([10, 4, 8], 4, 0).await?;
+        game.stop().await
+    })
+    .await?
+}
