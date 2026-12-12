@@ -36,7 +36,7 @@ impl Projectile {
     pub(super) fn persistent(&self) -> bool {
         self.arrow.is_some()
             || self.splash.is_some()
-            || self.hand_thrower.is_some()
+            || (self.kind == 61 && self.hand_thrower.is_some())
             || (self.owner == 0 && matches!(self.kind, 61 | 64 | 75))
     }
     fn write_record(&self, tag: &mut Tags) {

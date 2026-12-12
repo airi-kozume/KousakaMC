@@ -86,8 +86,8 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        // Snowball shooter identity stays server-side.
-        let data = if self.kind == 61 {
+        // Egg and snowball shooter identities stay server-side.
+        let data = if matches!(self.kind, 61 | 62) {
             0
         } else {
             self.splash.map_or(self.owner, i32::from)
@@ -459,7 +459,9 @@ impl World {
                                 .map(|part| (m, part));
                         }
                         let [w, h, _] = m.half_size();
-                        let pad = if shot.splash.is_some() || shot.kind == 61 && shot.owner != 0 {
+                        let pad = if shot.splash.is_some()
+                            || matches!(shot.kind, 61 | 62) && shot.owner != 0
+                        {
                             0.3
                         } else {
                             0.1
@@ -492,21 +494,22 @@ impl World {
                             .filter(|s| !s.is_empty())
                             .or(shot.hand_thrower.as_deref())
                             .or_else(|| reflector.map(|p| p.name.as_str()));
-                        let snowball = shot.kind == 61 && shot.owner != 0 && m.kind != 63;
+                        let thrown =
+                            matches!(shot.kind, 61 | 62) && shot.owner != 0 && m.kind != 63;
                         let origin = crate::play::Pose {
                             pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
                             look: [0.; 2],
                         };
-                        let attacker = if snowball && shooter.is_none() {
+                        let attacker = if thrown && shooter.is_none() {
                             Some(super::MobAttacker::Entity(shot.owner, origin))
                         } else {
                             shooter.map(|name| super::MobAttacker::Player(origin, name))
                         };
-                        if snowball && m.kind == 58 && self.dodge_snowball(m.id)? {
+                        if thrown && m.kind == 58 && self.dodge_throw(m.id)? {
                             ended = true;
                             break;
                         }
-                        if (amount > 0 || snowball)
+                        if (amount > 0 || thrown)
                             && let Some((k, i, current)) = self.locate_mob(m.id)
                             && let Some(packet) = self.damage_mob(
                                 k,
@@ -518,7 +521,7 @@ impl World {
                             )?
                         {
                             if (current.kind == 56 && reflector.is_some())
-                                || (snowball && current.health <= i32::from(amount))
+                                || (thrown && current.health <= i32::from(amount))
                             {
                                 let mut hurt = vec![0x26];
                                 hurt.extend(current.id.to_be_bytes());
@@ -535,8 +538,7 @@ impl World {
                 }
                 shot.age += 1;
                 if ended {
-                    if shot.owner == 0
-                        && matches!(shot.kind, 62 | 64 | 75)
+                    if (shot.kind == 62 || shot.owner == 0 && matches!(shot.kind, 64 | 75))
                         && cell(tick_origin).is_some_and(|p| self.contains(p))
                     {
                         removed_at_impact = self.dispenser_impact(
@@ -584,8 +586,7 @@ impl World {
                 if matches!(shot.kind, 60..=62 | 73 | 75) {
                     shot.velocity = shot.velocity.map(|v| v * 0.99);
                     shot.velocity[1] -= match shot.kind {
-                        61 => 0.03,
-                        62 if shot.owner == 0 => 0.03,
+                        61 | 62 => 0.03,
                         75 => 0.07,
                         _ => 0.05,
                     };

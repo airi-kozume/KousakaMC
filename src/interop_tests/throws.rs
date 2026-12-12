@@ -1,4 +1,4 @@
-//! Hand-thrown snowballs across two sockets, including an in-flight restart.
+//! Hand-thrown snowballs and eggs across two sockets, including an in-flight restart.
 use super::*;
 use crate::{config::Mode, world::World};
 
@@ -11,10 +11,15 @@ async fn throw(a: &mut Peer, b: &mut Peer, pitch: f32, remaining: i8) -> Result<
     a.use_face(-1, 255, -1, 255).await?;
     a.packet(0x68).await?;
     let contents = a.contents(0).await?;
-    assert_eq!(contents[36], (remaining > 0).then_some((332, remaining, 0)));
-    let shot = a.object(61, 0).await?;
-    assert_eq!(b.object(61, 0).await?, shot);
-    assert_eq!(shot.pos, [298, 176, 272]);
+    let item = a.hotbar;
+    let kind = if item == 344 { 62 } else { 61 };
+    assert_eq!(
+        contents[36],
+        (remaining > 0).then_some((item, remaining, 0))
+    );
+    let shot = a.object(kind, 0).await?;
+    assert_eq!(b.object(kind, 0).await?, shot);
+    assert_eq!(shot.pos, [298, 176, (a.pos[2] * 32.) as i32]);
     assert!(shot.motion.is_none());
     let velocity = b.velocity(shot.id).await?;
     assert_eq!(velocity, a.velocity(shot.id).await?);
@@ -28,8 +33,9 @@ async fn throw(a: &mut Peer, b: &mut Peer, pitch: f32, remaining: i8) -> Result<
 }
 
 #[tokio::test]
-async fn a_cow_recoils_from_snowballs_in_both_modes_and_both_players_see_the_hit() -> Result<()> {
-    for creative in [true, false] {
+async fn a_cow_recoils_from_snowballs_and_eggs_in_both_modes_and_both_players_see_the_hit()
+-> Result<()> {
+    for (creative, item) in [(true, 332), (false, 332), (true, 344), (false, 344)] {
         timeout(Duration::from_secs(12), async {
             let dir = tempfile::tempdir()?;
             {
@@ -46,7 +52,7 @@ async fn a_cow_recoils_from_snowballs_in_both_modes_and_both_players_see_the_hit
                     }
                 }
                 w.fixture_blocks(&walls)?;
-                environment::supplies(&w, "pitcher", [9.5, 4., 8.5], &[(332, 16, 0)])?;
+                environment::supplies(&w, "pitcher", [9.5, 4., 8.5], &[(item, 16, 0)])?;
                 environment::supplies(&w, "observer", [6.5, 4., 8.5], &[])?;
             }
             encounters::seed_entities(
@@ -58,7 +64,8 @@ async fn a_cow_recoils_from_snowballs_in_both_modes_and_both_players_see_the_hit
             let mut b = Peer::join(g.addr, "Observer").await?;
             let cow = a.mob().await?;
             assert_eq!((cow.kind, cow.id), (92, b.mob().await?.id));
-            environment::held(&mut a, 0, 332, 0).await?;
+            environment::held(&mut a, 0, item, 0).await?;
+            g.state.upgrade().unwrap().seed_pasture(0);
             let shot = throw(&mut a, &mut b, 10., if creative { 16 } else { 15 }).await?;
             for p in [&mut a, &mut b] {
                 p.status(cow.id, 2).await?;
@@ -116,6 +123,70 @@ async fn target_takes_no_damage_and_the_two_players_resume_the_last_throw_mid_fl
         let mut a = Peer::join(g.addr, "Pitcher").await?;
         a.fence().await?;
         assert!(a.objects.iter().all(|o| o.kind != 61));
+        g.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_keepers_hatch_single_and_quadruple_chicks_and_restart_during_the_last_egg()
+-> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(&w, "pitcher", [9.5, 4., 8.5], &[(344, 4, 0)])?;
+            environment::supplies(&w, "observer", [6.5, 4., 8.5], &[])?;
+        }
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Pitcher").await?;
+        let mut b = Peer::join(g.addr, "Observer").await?;
+        environment::held(&mut a, 0, 344, 0).await?;
+        let mut chicks = std::collections::BTreeSet::new();
+        for (seed, count, remaining) in [(0, 0, 3), (6, 1, 2), (370, 4, 1)] {
+            g.state.upgrade().unwrap().seed_pasture(seed);
+            let egg = throw(&mut a, &mut b, 65., remaining).await?;
+            for p in [&mut a, &mut b] {
+                p.wait_destroyed(egg).await?;
+            }
+            for _ in 0..count {
+                let chick = a.mob().await?;
+                assert_eq!((chick.kind, chick.id), (93, b.mob().await?.id));
+                assert!(chicks.insert(chick.id));
+                assert!((-24000..-23800).contains(&chick.meta[&12]));
+            }
+        }
+        assert_eq!(chicks.len(), 5);
+        // Throw clear of the new chicks and allow several ticks in the air.
+        a.travel([9.5, 4., 7.5], false).await?;
+        a.travel([9.5, 4., 6.5], false).await?;
+        let flying = throw(&mut a, &mut b, -78., 0).await?;
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(!p.removed.contains(&flying));
+        }
+        g.stop().await?;
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Pitcher").await?;
+        let mut c = Peer::join(g.addr, "Visitor").await?;
+        assert_eq!(a.hotbar, -1);
+        for _ in 0..5 {
+            let young = a.mob().await?;
+            assert_eq!((young.kind, young.id), (93, c.mob().await?.id));
+            assert!(young.meta[&12] < 0);
+        }
+        for p in [&mut a, &mut c] {
+            p.fence().await?;
+            assert!(p.objects.iter().all(|o| o.kind != 62));
+            assert_eq!(
+                p.fields
+                    .values()
+                    .filter(|m| m.get(&12).is_some_and(|age| *age < 0))
+                    .count(),
+                5
+            );
+        }
         g.stop().await
     })
     .await?

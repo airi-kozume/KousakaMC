@@ -17,7 +17,7 @@ pub(super) fn scatter(seed: i64, id: i32, velocity: &mut [f64; 3]) {
 }
 
 impl World {
-    pub(super) fn dodge_snowball(&mut self, id: i32) -> anyhow::Result<bool> {
+    pub(super) fn dodge_throw(&mut self, id: i32) -> anyhow::Result<bool> {
         use fastnbt::Value;
         let Some((key, index, mob)) = self.locate_mob(id) else {
             return Ok(false);

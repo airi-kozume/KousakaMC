@@ -54,6 +54,7 @@ impl Item {
     pub(crate) fn throw_kind(&self) -> Option<u8> {
         match self.id {
             332 => Some(61),
+            344 => Some(62),
             373 if self.damage & 0x4000 != 0 => Some(73),
             _ => None,
         }
@@ -79,7 +80,7 @@ impl World {
         if self.projectiles.len() >= 1024 {
             return Ok(events);
         }
-        let snowball = kind == 61;
+        let potion = kind == 73;
         let mut next = inv.clone();
         if !self.creative {
             let held = next.slots[slot].as_mut().unwrap();
@@ -94,7 +95,7 @@ impl World {
             pose.pos[1] + 1.52,
             pose.pos[2] - yaw.sin() * 0.16,
         ];
-        let (speed, lift) = if snowball {
+        let (speed, lift) = if !potion {
             (1.5, 0.)
         } else {
             (0.5, 20f64.to_radians())
@@ -119,16 +120,21 @@ impl World {
             velocity,
             age: 0,
             lodged: None,
-            hand_thrower: snowball.then(|| name.to_owned()),
+            hand_thrower: (!potion).then(|| name.to_owned()),
             skeleton_arrow: false,
             arrow: None,
-            splash: (!snowball).then_some(damage),
+            splash: potion.then_some(damage),
             acceleration: [0.; 3],
             viewers: HashSet::new(),
         };
         let key = column(pos);
         ensure!(self.load(key)?, "missing throw column");
-        self.save_launch(&shot, key, &pose, name, &next)?;
+        if shot.persistent() {
+            self.save_launch(&shot, key, &pose, name, &next)?;
+        } else {
+            // An egg vanishes on shutdown but the consumed item stays spent.
+            self.save_player(name, &pose, &next)?;
+        }
         *inv = next;
         shot.update_viewers(&self.subscriptions, &mut events);
         self.projectiles.push(shot);

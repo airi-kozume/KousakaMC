@@ -130,9 +130,8 @@ impl World {
         };
         let key = super::column(pos);
         if shot.kind == 62 {
-            let mut draw = Draw(crate::world::random::seed()?);
-            if draw.next(8) == 0 {
-                let count = if draw.next(32) == 0 { 4 } else { 1 };
+            if self.pasture_rng.next(8) == 0 {
+                let count = if self.pasture_rng.next(32) == 0 { 4 } else { 1 };
                 let mut chunk = self.columns[&key].clone();
                 let mut chicks = Vec::new();
                 for _ in 0..count {
