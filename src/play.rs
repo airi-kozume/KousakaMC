@@ -629,6 +629,10 @@ impl Game {
     }
 
     #[cfg(test)]
+    pub(crate) fn seed_food(&self, seed: u64) {
+        self.world.lock().unwrap().food_rng = crate::world::random::Draw(seed);
+    }
+    #[cfg(test)]
     pub(crate) fn seed_equipment_loot(&self, seed: u64) {
         self.world.lock().unwrap().equipment_loot_rng = crate::world::random::Draw(seed);
     }

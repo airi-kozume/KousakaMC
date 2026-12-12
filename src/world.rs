@@ -337,6 +337,7 @@ impl BlockPos {
 pub struct World {
     pub(crate) weather: weather::Weather,
     pub(crate) equipment_loot_rng: random::Draw,
+    pub(crate) food_rng: random::Draw,
     pub(crate) pasture_rng: random::Draw,
     pub(crate) pet_rng: random::Draw,
     pub(crate) fire_rng: random::Draw,
@@ -542,6 +543,7 @@ impl World {
         let mut world = Self {
             weather: weather::Weather::load(data)?,
             equipment_loot_rng: random::Draw(random::seed()?),
+            food_rng: random::Draw(random::seed()?),
             pasture_rng: random::Draw(random::seed()?),
             pet_rng: random::Draw(random::seed()?),
             fire_rng: random::Draw(random::seed()?),

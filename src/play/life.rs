@@ -1,5 +1,5 @@
 //! Persistent Survival vitals and session-local damage and item-use timers.
-use super::{Event, Game, PlayerState, Pose};
+use super::{Effect, Event, Game, PlayerState, Pose};
 use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -297,7 +297,8 @@ impl Default for Survival {
 }
 fn food(id: i16) -> Option<(i32, f32)> {
     Some(match id {
-        260 | 319 => (4, 0.3),
+        260 => (4, 0.3),
+        322 => (4, 1.2),
         282 | 366 => (6, 0.6),
         297 | 350 => (5, 0.6),
         320 | 364 => (8, 0.8),
@@ -305,9 +306,30 @@ fn food(id: i16) -> Option<(i32, f32)> {
         354 => return None,
         357 => (1, 0.1),
         360 => (2, 0.3),
-        363 => (3, 0.3),
+        319 | 363 => (3, 0.3),
         365 => (2, 0.3),
+        367 => (4, 0.1),
+        375 => (2, 0.8),
         _ => return None,
+    })
+}
+fn food_effect(game: &Game, item: i16) -> Option<Effect> {
+    let (id, duration) = match item {
+        322 => (10, 100),
+        375 => (19, 100),
+        365 | 367 => {
+            let chance = if item == 365 { 30 } else { 80 };
+            if game.world.lock().unwrap().food_rng.next(100) >= chance {
+                return None;
+            }
+            (17, 600)
+        }
+        _ => return None,
+    };
+    Some(Effect {
+        id,
+        amplifier: 0,
+        duration,
     })
 }
 impl Survival {
@@ -324,7 +346,9 @@ impl Survival {
             return false;
         };
         let drink = item.id == 335 || (item.id == 373 && item.damage & 0x4000 == 0);
-        if !drink && (creative || state.life.food >= 20 || food(item.id).is_none()) {
+        if !drink
+            && (creative || (state.life.food >= 20 && item.id != 322) || food(item.id).is_none())
+        {
             return false;
         }
         self.meal = Some((Instant::now(), selected, item.clone()));
@@ -467,6 +491,9 @@ impl Survival {
                 }
             } else if now - *since >= Duration::from_millis(1600) {
                 if let Some((n, sat)) = food(item.id) {
+                    // At full hunger a golden apple still adds saturation.
+                    // The original sends no vitals just for a positive-to-positive change.
+                    changed |= state.life.food < 20 || state.life.saturation == 0.;
                     state.life.food = (state.life.food + n).min(20);
                     state.life.saturation =
                         (state.life.saturation + n as f32 * sat * 2.).min(state.life.food as f32);
@@ -475,7 +502,10 @@ impl Survival {
                     if held.count == 0 {
                         state.slots[slot] = (item.id == 282).then(|| super::Item::new(281, 1, 0));
                     }
-                    changed = true;
+                    if let Some(effect) = food_effect(game, item.id) {
+                        out.extend(state.add_effect(actor, effect));
+                        out.extend(game.update_color(actor, state.potion_color()));
+                    }
                 } else {
                     out.extend(state.drink(actor, slot, item.clone()));
                     out.extend(game.update_color(actor, state.potion_color()));

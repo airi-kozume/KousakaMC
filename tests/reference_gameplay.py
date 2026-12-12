@@ -2078,6 +2078,7 @@ def main():
     mode.add_argument("--slabs", action="store_true")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
+    mode.add_argument("--food-effects",choices=("eyes","apples","full","flesh","chicken","pork","hunger"))
     mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
     mode.add_argument("--repairs", choices=("tools", "armor", "bench"))
     mode.add_argument("--fishing", choices=("cast","water"))
@@ -2499,6 +2500,9 @@ def main():
                 from reference_mushrooms import stage
             stage(world/"world")
             stage_visitors(world/"world",(1064,4,1064),offsets=(.5,2.5))
+        if options.food_effects:
+            from reference_food_effects import stage
+            stage(world/"world",stage_visitors,options.food_effects)
         if options.bakery:
             from reference_bakery import stage
             stage(world/"world", stage_visitors, options.bakery)
@@ -2822,6 +2826,9 @@ def main():
                     elif options.mushroom_spread:
                         from reference_mushrooms import spread
                         spread(port, player)
+                    elif options.food_effects:
+                        from reference_food_effects import trial
+                        trial(port,player,string,options.food_effects)
                     elif options.bakery:
                         from reference_bakery import trial
                         trial(port, player, string, options.bakery)
@@ -2930,6 +2937,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.food_effects in ("full","hunger"):
+                from reference_food_effects import saved
+                saved(world/"world", options.food_effects)
             if options.desert_crops=="growth":
                 from reference_desert_crops import read_stalks
                 read_stalks(world/"world")

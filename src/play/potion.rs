@@ -68,6 +68,7 @@ impl Effect {
             5 => 9643043,
             10 => 13458603,
             12 => 14981690,
+            17 => 5797459,
             18 => 4738376,
             19 => 5149489,
             _ => return None,
@@ -252,6 +253,12 @@ impl Survival {
                 6 => heal += 6 * intensity,
                 7 => harm += 6 * intensity,
                 10 => heal += effect.pulses(ticks, 25),
+                17 if !game.creative => {
+                    let active = ticks.min(effect.duration).max(0);
+                    state
+                        .life
+                        .exert(0.025 * (1. + f32::from(effect.amplifier)) * active as f32);
+                }
                 19 => poison += effect.pulses(ticks, 25),
                 _ => (),
             }

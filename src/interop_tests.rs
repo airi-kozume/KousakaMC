@@ -124,6 +124,7 @@ mod fire_spread;
 mod fishing;
 mod fleece;
 mod following;
+mod food_effects;
 mod freight;
 mod fuel;
 mod gates;
