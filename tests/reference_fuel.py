@@ -1,0 +1,55 @@
+"""Check what two clients can burn in an original 1.2.5 furnace."""
+
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+
+
+def trial(port, actor, string):
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = actor, watcher
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(b"\x03" + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) > 1)
+        x, z = actor.position
+        wood = (5, 17, 25, 47, 53, 54, 58, 63, 64, 68, 72, 84, 85, 96, 107)
+        controls = (26, 35, 43, 44, 50, 65, 69, 268, 269, 270, 271, 290, 323, 324, 333)
+        durations = {6: 100, 280: 100, 263: 1600, 369: 2400, 327: 20000}
+        items = wood + controls + tuple(durations)
+        for i, item in enumerate(items):
+            damage = 2 if item == 44 else 0
+            bx, bz = x - 3 + i % 7, z + (-2, 2, -3, 3, 1)[i // 7]
+            at = (bx, 4, bz)
+            actor.select(61)
+            actor.use((bx, 3, bz), 1, 61)
+            watcher.wait(lambda: watcher.block(at) and watcher.block(at)[0] == 61)
+            actor.select(12)
+            actor.select(item, slot=37, damage=damage)
+            actor.use(at, 2, 12)
+            watcher.use(at, 2, -1)
+            for peer in peers:
+                peer.wait(lambda: peer.window is not None)
+                w, kind, _, size = peer.window
+                assert (kind, size) == (2, 3)
+                peer.wait(lambda: (w, 1) in peer.slots)
+            w = actor.window[0]
+            fuel = (item, 1, damage)
+            actor.wait(lambda: actor.slots.get((w, 31)) == fuel)
+            for seq, (slot, expected) in enumerate(
+                [(30, (12, 1, 0)), (0, None), (31, fuel), (1, None)], 1
+            ):
+                if slot == 1:  # Accepted clicks do not echo predicted slot contents.
+                    actor.slots[w, 1] = fuel
+                actor.click(w, slot, seq, expected)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(0.4), peers))
+            values = []
+            for peer in peers:
+                w = peer.window[0]
+                values.append((peer.block(at)[0], peer.properties.get((w, 2), 0), peer.slots[w, 1]))
+                peer.send(bytes([101, w]))
+                peer.window = None
+            print("Fuel", fuel, values, flush=True)
+            total = durations.get(item, 300 if item in wood else 0)
+            expected = (62, total, None) if total else (61, 0, fuel)
+            assert values == [expected, expected], (at, fuel, expected, values)

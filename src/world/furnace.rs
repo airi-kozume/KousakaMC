@@ -28,7 +28,9 @@ pub fn smelt(input: i16) -> Option<Item> {
 pub fn fuel(id: i16) -> i16 {
     match id {
         263 => 1600,
-        5 | 17 | 47 | 53 | 54 | 58 | 85 | 96 | 107 => 300,
+        // The original burns wooden block IDs, including signs and doors
+        // supplied as blocks. Their ordinary inventory items do not burn.
+        5 | 17 | 25 | 47 | 53 | 54 | 58 | 63 | 64 | 68 | 72 | 84 | 85 | 96 | 107 => 300,
         6 | 280 => 100,
         369 => 2400,
         327 => 20000,
@@ -112,13 +114,10 @@ impl World {
             {
                 let duration = fuel(item.id);
                 if duration > 0 {
-                    let bucket = item.id == 327;
                     total = duration;
                     burn = duration;
+                    // The 1.2.5 furnace consumes the lava bucket itself.
                     consume(&mut slots[1]);
-                    if bucket && slots[1].is_none() {
-                        slots[1] = Some(Item::new(325, 1, 0));
-                    }
                     changed_items = true;
                 }
             }

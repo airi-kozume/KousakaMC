@@ -118,6 +118,7 @@ mod fire_spread;
 mod fleece;
 mod following;
 mod freight;
+mod fuel;
 mod items;
 mod lava;
 mod lightning;
