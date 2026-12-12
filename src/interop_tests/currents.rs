@@ -47,6 +47,28 @@ fn course(dir: &Path, shape: &str) -> Result<()> {
             } else {
                 (4.5, f64::from(lane) + 0.5)
             };
+            if shape == "diamonds" {
+                // A stack on the channel bed and two falling stacks either
+                // side of the measured item/water contact boundary.
+                for (item, height, offset) in
+                    [(264, 3.125, 0.), (265, 4.1249, -1.), (266, 4.1251, 1.)]
+                {
+                    let stack = crate::inventory::Item::new(item, 1, 0);
+                    let mut drop = stationary.to_vec();
+                    drop.extend([
+                        ("Item", Value::Compound(stack.native_stack()?)),
+                        ("Health", Value::Short(5)),
+                        ("Age", Value::Short(30)),
+                        ("OnGround", Value::Byte(i8::from(offset == 0.))),
+                    ]);
+                    fleet.push(encounters::native_mob(
+                        "Item",
+                        [x, height, z + offset],
+                        &drop,
+                    ));
+                }
+                continue;
+            }
             let pos = if shape == "shallow" {
                 [if lane == 2 { 6.8 } else { 2.2 }, 3.88, z]
             } else {
@@ -56,8 +78,9 @@ fn course(dir: &Path, shape: &str) -> Result<()> {
         }
     }
     w.fixture_blocks(&terrain)?;
-    supplies(&w, "sailor", [4.5, 4., 12.5], &[])?;
-    supplies(&w, "mate", [2.5, 4., 12.5], &[])?;
+    let bank = if shape == "diamonds" { 10. } else { 0. };
+    supplies(&w, "sailor", [bank + 4.5, 4., 12.5], &[])?;
+    supplies(&w, "mate", [bank + 2.5, 4., 12.5], &[])?;
     drop(w);
     encounters::seed_entities(dir, fleet)?;
     if let Some(out) = std::env::var_os("KOUSAKA_QA_CURRENTS") {
@@ -210,6 +233,64 @@ async fn shallow_channels_start_pushing_before_the_hull_gets_any_lift() -> Resul
             assert_eq!(lanes, 7);
         }
         game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn observers_follow_loose_items_along_the_channel_bed_and_resume_the_drift() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        course(dir.path(), "diamonds")?;
+        for run in 0..2 {
+            let game = Running::start(dir.path()).await?;
+            let (mut a, mut b) = tokio::try_join!(
+                Peer::join(game.addr, "Sailor"),
+                Peer::join(game.addr, "Mate")
+            )?;
+            tokio::time::sleep(Duration::from_millis(if run == 0 { 2100 } else { 700 })).await;
+            for peer in [&mut a, &mut b] {
+                let mut metals = [[0; 2]; 2];
+                for item in 264..=266 {
+                    let records = peer.observed_drops(item).await?;
+                    assert_eq!(records.len(), 3, "run {run} item {item} {records:?}");
+                    let mut lanes = 0;
+                    for (id, count, start) in records {
+                        let [x, _, z] = peer.movement[&id];
+                        assert_eq!(z, start[2]);
+                        assert_eq!(count, 1);
+                        let lane = z / 128;
+                        lanes |= 1 << lane;
+                        let direction = [1, -1, 0][lane as usize];
+                        if direction == 0 {
+                            assert_eq!(x, 144);
+                            continue;
+                        }
+                        let drift = direction * (x - 144);
+                        if item != 264 {
+                            metals[lane as usize][(item - 265) as usize] = id;
+                        }
+                        if run == 0 {
+                            assert!(
+                                (24..=80).contains(&drift),
+                                "lane {lane} item {item} drift {drift}"
+                            );
+                        } else {
+                            assert!(direction * (start[0] - 144) >= 24);
+                            assert!(direction * (x - start[0]) > 0);
+                        }
+                    }
+                    assert_eq!(lanes, 7);
+                }
+                peer.fence().await?;
+                for ([iron, gold], sign) in metals.into_iter().zip([1, -1]) {
+                    let lead = sign * (peer.movement[&iron][0] - peer.movement[&gold][0]);
+                    assert!((1..=8).contains(&lead), "item contact lead {lead}");
+                }
+            }
+            game.stop().await?;
+        }
+        Ok(())
     })
     .await?
 }

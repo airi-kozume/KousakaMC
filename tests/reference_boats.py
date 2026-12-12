@@ -42,6 +42,31 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
     try:
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
+        if trial == "item-flow":
+            witness.move(12.5, 4., 12.5)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(2.1), (driver, witness)))
+            for peer in driver, witness:
+                lanes = {}
+                for i, ((item, count, _), _, speed) in peer.drops.items():
+                    xx, _, zz = peer.entity_positions[i]
+                    assert count == 1
+                    lane = zz // 128
+                    lanes[lane, item] = (xx, speed[0])
+                print("stack drift", lanes, flush=True)
+                assert len(lanes) == 9
+                for lane, direction in enumerate((1, -1, 0)):
+                    for item in range(264, 267):
+                        xx, vx = lanes[lane, item]
+                        if direction:
+                            assert 24 <= direction*(xx-144) <= 80
+                        else:
+                            assert (xx, vx) == (144, 0)
+                    if direction:
+                        iron, gold = lanes[lane,265], lanes[lane,266]
+                        assert 1 <= direction*(iron[0]-gold[0]) <= 8
+                        assert direction*(iron[1]-gold[1]) > 0
+            return
         if trial == "currents":
             witness.move(2.5, 4., 12.5)
             driver.wait(lambda: driver.block((4, 3, 14)) is not None)

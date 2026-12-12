@@ -148,6 +148,13 @@ impl World {
                             *v += delta * force;
                         }
                     }
+                } else {
+                    // The original first accelerates a dropped stack when its
+                    // lower face enters the water block, even on the channel bed.
+                    let [x, y, z] = next.pos;
+                    let [east, south] = self.channel_current([x, y - HALF, z], HALF);
+                    next.motion[0] += east;
+                    next.motion[2] += south;
                 }
                 next.motion[1] =
                     (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
