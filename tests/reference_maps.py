@@ -67,6 +67,8 @@ def trial(port, a, string):
         first = len(a.maps)
         a.send(b"\x03" + string("/tp Watcher QA"))
         b.wait(lambda: len(b.corrections) > 1)
+        if x < 0:
+            x, z = 0, 0
         b.move(x + 4, 4, z + 4)
         b.pump(.4)
         b.select(1)
@@ -83,6 +85,16 @@ def trial(port, a, string):
         assert sum(b.block(p) == v for p, v in surface.items()) > 32
         assert not b.maps
         print("Updated pixel", changed.hex(), flush=True)
+        if bench[0] < 0:
+            return
+        a.move(x + 0.5, 4, z - 1.5)
+        a.pump(0.4)
+        a.move(x - 2.5, 4, z - 1.5)
+        a.pump(0.4)
+        a.move(x - 5.5, 4, z - 1.5)
+        a.pump(0.4)
+        b.pump(0.3)
+        assert b.entity_positions[a.entity] == (33616, 128, 32976)
         a.send(bytes([16, 0, 7]))
         a.window = None
         a.use(bench, 1, -1)
@@ -104,6 +116,7 @@ def trial(port, a, string):
         )
         assert a.slots[0, 43] == (358, 1, 1)
         assert any(i == 358 and d == 1 for i, d, p in a.maps)
+        a.pump(2.0)
 
 
 MATERIALS = [
@@ -204,9 +217,21 @@ def pads(world):
     write_fields(world, plots)
 
 
-def colors(world):
+def colors(world, negative=False):
     import gzip
 
+    centers = [(-2, -2)] if negative else [(1056, 1032), (1050, 1030)]
+    for k, center in enumerate(centers):
+        sample = gzip.decompress((world / f"data/map_{k}.dat").read_bytes())
+        for name, expected in zip((b"xCenter", b"zCenter"), center):
+            assert struct.unpack_from(">i", sample, sample.index(name) + 7)[0] == expected
+        start = sample.index(b"colors") + 10
+        # The stone patch stays on a whole eight-block grid. The second
+        # map is one pixel northwest of the first along both axes.
+        assert sample[start + (64 + k) * 129] == 45
+        print("Center", center, "stone at", 64 + k, flush=True)
+    if negative:
+        return
     data = gzip.decompress((world / "data/map_0.dat").read_bytes())
     i = data.index(b"colors") + 10
     for row, expected in [

@@ -231,6 +231,13 @@ async fn two_surveyors_read_water_depth_and_stone_relief_at_both_pixel_parities(
 #[tokio::test]
 async fn a_builder_recolors_one_pixel_for_the_carrier_and_a_late_viewer_gets_the_whole_column()
 -> Result<()> {
+    for center in [0.5, 6.5, -1.5] {
+        recolor(center).await?;
+    }
+    Ok(())
+}
+
+async fn recolor(center: f64) -> Result<()> {
     timeout(Duration::from_secs(30), async {
         let dir = tempfile::tempdir()?;
         {
@@ -242,20 +249,27 @@ async fn a_builder_recolors_one_pixel_for_the_carrier_and_a_late_viewer_gets_the
             let before = crate::inventory::PlayerState::empty();
             let mut after = before.clone();
             after.slots[36] = Some(crate::inventory::Item::new(358, 1, 0));
-            w.number_maps(&before, &mut after, pose)?;
+            w.number_maps(
+                &before,
+                &mut after,
+                crate::play::Pose {
+                    pos: [center, 4., center],
+                    ..pose
+                },
+            )?;
             w.save_player("north", &pose, &after)?;
             w.save_player("south", &pose, &after)?;
         }
         let g = Running::start(dir.path()).await?;
         let mut a = Peer::join(g.addr, "North").await?;
         let mut b = Peer::join(g.addr, "Builder").await?;
-        b.travel([12., 4., 12.], false).await?;
+        b.travel([4., 4., 4.], false).await?;
         a.await_map(|id, v| id == 0 && v.len() == 131 && v[1] == 64 && v[67] == 5)
             .await?;
         b.select(1, 0).await?;
-        for x in 8..16 {
-            for z in 9..15 {
-                if (11..=12).contains(&x) && (11..=12).contains(&z) {
+        for x in 0..8 {
+            for z in 1..7 {
+                if (3..=4).contains(&x) && (3..=4).contains(&z) {
                     continue;
                 }
                 b.use_face(x, 3, z, 1).await?;

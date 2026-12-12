@@ -70,3 +70,14 @@ exploration, mixed coastlines and dimensions.
 Separate
 saved IDs and shared copies are different cases. No genuine-client map
 check has been recorded.
+
+## Terrain alignment
+
+The positive `--map-craft` case moves QA around the table before making
+the second map. Watcher verifies the final position. Java saved centers
+(1056, 1032) and (1050, 1030) and showed the same stone patch at pixels
+(64, 64) and (65, 65). With `--map-craft --map-negative`, a map centered at
+(−2, −2) showed the stone patch beginning at (0, 0) at pixel (64, 64).
+This matches integer division toward zero on an eight-block grid.
+The Rust three-client test repeats a surface edit with centers 0, 6 and
+−2 on both axes. The saved center itself remains unchanged.

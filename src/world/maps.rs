@@ -297,6 +297,9 @@ impl MapView {
             let dz = (pose.pos[2] - f64::from(cz)) / f64::from(size);
             let local = c.dimension == w.dimension as i32;
             if held && local && w.dimension == Dimension::Overworld && c.scale == 3 {
+                // Terrain aligns to the pixel grid toward zero. Carrier
+                // icons and the saved center retain the exact block position.
+                let [grid_x, grid_z] = c.center.map(|v| v / size * size);
                 let mut updates = vec![];
                 let px = 64 + dx.floor() as i32;
                 let pz = 64 + dz.floor() as i32;
@@ -307,7 +310,7 @@ impl MapView {
                     let mut prev = None;
                     for z in (pz - 16).max(0)..=(pz + 15).min(127) {
                         let Some((base, h, depth)) =
-                            sample(w, cx + (x - 64) * size, cz + (z - 64) * size, size)
+                            sample(w, grid_x + (x - 64) * size, grid_z + (z - 64) * size, size)
                         else {
                             prev = None;
                             continue;

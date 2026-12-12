@@ -2185,6 +2185,7 @@ def main():
     mode.add_argument("--carried-block",choices=("death","lift","place","palette","plants"))
     mode.add_argument("--map-import",type=Path)
     mode.add_argument("--map-craft",action="store_true")
+    args.add_argument("--map-negative", action="store_true")
     mode.add_argument("--painting-import",type=Path)
     mode.add_argument("--paintings",choices=("faces","wall","support","save"))
     mode.add_argument("--pearl",choices=("creative","grace","survival","down","wall"))
@@ -2597,7 +2598,8 @@ def main():
             import reference_maps
             reference_maps.pads(world / "world")
             gear = [(i, 345 if i in (13,22) else 339, 0, 0) for i in range(9,27)]
-            stage_visitors(world / "world", (1032,4,1032), offsets=(.5,2.5), equipment=gear)
+            center = (-26,4,-2) if options.map_negative else (1032,4,1032)
+            stage_visitors(world / "world", center, offsets=(.5,2.5), equipment=gear)
         if options.painting_import:
             shutil.copytree(options.painting_import, world / "world")
             stage_visitors(world / "world",(17,4,10),offsets=(.5,1.5))
@@ -3384,7 +3386,7 @@ def main():
                 from reference_desert_crops import read_stalks
                 read_stalks(world/"world")
             if options.map_craft:
-                reference_maps.colors(world / "world")
+                reference_maps.colors(world / "world", options.map_negative)
             if options.export_weather:
                 shutil.copytree(world / "world", options.export_weather)
             if options.export_breeding:
