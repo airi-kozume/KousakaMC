@@ -66,3 +66,27 @@ coordinates on joining. Rust also reopened both saves after stopping cleanly.
   as on tracks. Both controls include observation and restart checks.
 
 These are protocol and native-save observations, pending a human client check.
+
+### Boat and cart contact
+
+Set `KOUSAKA_QA_MIXED` for `cargo test --locked opposing_hulls`. Compare both
+`cart-first` and `boat-first` with the same `--rails` and `--rail-world`
+command above. Use `deck` from the `KOUSAKA_QA_OFFRAIL` export for the rider
+comparison. No live saves are required.
+
+* Two original clients and a late viewer observed eight opposing pairs on
+  grass in each order. Where they started clear, a hull and a cart contacted
+  at a center spacing of 1.24. An already overlapping pair could continue
+  through. They did not share an engine impulse. The boat moving at 0.2
+  survived, while faster hulls striking carts broke. Five boats broke in
+  one order and six in the other, yielding three individual planks and two
+  individual sticks apiece. All carts survived.
+* On Java the positions of the four carts still moving near newly scattered
+  planks and sticks varied across repeats. The comparison bounds those stops
+  by one 0.4-block step. Rust checks exact stops without loose-stack collision.
+  Both independently observed the same contacts, survivors and part counts.
+* On Java and Rust a stationary hull supported a falling cart even at a
+  0.99-block offset. Removing the support under a mounted passenger left
+  them seated, with the hull at packed Y 137 and the cart at 158. A subsequent
+  normal dismount corrected the original player to Y 5.3. Both Rust courses
+  include clean restart and fresh viewers. Genuine-client visuals are unverified.

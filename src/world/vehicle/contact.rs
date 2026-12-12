@@ -23,22 +23,16 @@ impl Neighborhood {
         })
     }
 
-    pub fn hulls(&self, vehicles: &[Vehicle], i: usize) -> Vec<[f64; 3]> {
-        // Two half-widths plus the maximum horizontal displacement in a tick.
+    pub fn obstacles(&self, vehicles: &[Vehicle], i: usize) -> Vec<Obstacle> {
+        // Two hull half-widths plus the largest horizontal step this tick.
+        let half = half_size(vehicles[i].body);
         self.within(vehicles[i].pos, 1.9)
             .filter_map(|j| {
                 let v = &vehicles[j];
-                (j != i && v.damage <= 40 && matches!(v.body, VehicleBody::Boat(h) if !h.broken))
-                    .then_some(v.pos)
-            })
-            .collect()
-    }
-
-    pub fn carts(&self, vehicles: &[Vehicle], i: usize) -> Vec<[f64; 3]> {
-        self.within(vehicles[i].pos, 1.4)
-            .filter_map(|j| {
-                let v = &vehicles[j];
-                (j != i && v.damage <= 40 && !v.body.is_boat()).then_some(v.pos)
+                if j == i || v.damage > 40 || matches!(v.body, VehicleBody::Boat(h) if h.broken) {
+                    return None;
+                }
+                Some(Obstacle::new(v.pos, half, half_size(v.body)))
             })
             .collect()
     }
@@ -111,19 +105,45 @@ fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
     }
 }
 
-// Touching faces stop movement before the usual
-// separation impulse. Carts that already overlap can still move apart.
-pub(super) fn clip_carts(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) -> f64 {
-    let width = f64::from(0.98f32);
-    let size = [width, HEIGHT, width];
-    for other in others {
-        if (0..3).any(|k| k != axis && (pos[k] - other[k]).abs() >= size[k] - 1e-9) {
-            continue;
-        }
-        let gap = (other[axis] - pos[axis]) * travel.signum() - size[axis];
-        if gap >= -1e-9 && gap < travel.abs() {
-            travel = gap.max(0.).copysign(travel);
+fn half_size(body: VehicleBody) -> [f64; 3] {
+    let width = f64::from(0.49f32);
+    if body.is_boat() {
+        boat::HALF
+    } else {
+        [width, HEIGHT * 0.5, width]
+    }
+}
+
+pub(super) struct Obstacle {
+    pos: [f64; 3],
+    size: [f64; 3],
+}
+
+impl Obstacle {
+    pub(super) fn new(pos: [f64; 3], a: [f64; 3], b: [f64; 3]) -> Self {
+        Self {
+            pos,
+            size: std::array::from_fn(|k| a[k] + b[k]),
         }
     }
-    travel
+
+    // Touching faces stop incoming movement. Bodies already overlapping
+    // are free to move apart. Allow for rounding at the contact plane.
+    pub(super) fn clip(&self, pos: [f64; 3], axis: usize, travel: f64) -> f64 {
+        if (0..3).any(|k| k != axis && (pos[k] - self.pos[k]).abs() >= self.size[k] - 1e-9) {
+            return travel;
+        }
+        let gap = (self.pos[axis] - pos[axis]) * travel.signum() - self.size[axis];
+        if gap >= -1e-9 && gap < travel.abs() {
+            gap.max(0.).copysign(travel)
+        } else {
+            travel
+        }
+    }
+}
+
+pub(super) fn clip(pos: [f64; 3], others: &[Obstacle], axis: usize, travel: f64) -> f64 {
+    others
+        .iter()
+        .fold(travel, |step, v| v.clip(pos, axis, step))
 }

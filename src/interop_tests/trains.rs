@@ -562,6 +562,17 @@ async fn paired_carts_clip_on_level_track_and_both_ends_of_a_grade() -> Result<(
     .await?
 }
 
+const APPROACHES: [(f64, f64, f64); 8] = [
+    (1.2, 0.35, 0.35),
+    (1.3, 0.35, 0.35),
+    (1.4, 0.4, 0.4),
+    (1.5, 0.4, 0.),
+    (1.7, 0.4, 0.4),
+    (1.9, 0.4, 0.4),
+    (1.3, 0.4, 0.2),
+    (1.3, 0.2, 0.4),
+];
+
 fn off_track(dir: &Path, course: &str) -> Result<()> {
     let stack = course != "free";
     let mut world = World::open(dir)?;
@@ -572,17 +583,7 @@ fn off_track(dir: &Path, course: &str) -> Result<()> {
         0.
     };
     let offsets = [0., 0.005, 0.01, offset, 0.975, 0.99, 0., 0.];
-    let pairs = [
-        (1.2, 0.35, 0.35),
-        (1.3, 0.35, 0.35),
-        (1.4, 0.4, 0.4),
-        (1.5, 0.4, 0.),
-        (1.7, 0.4, 0.4),
-        (1.9, 0.4, 0.4),
-        (1.3, 0.4, 0.2),
-        (1.3, 0.2, 0.4),
-    ];
-    for (row, (gap, left, right)) in pairs.into_iter().enumerate() {
+    for (row, (gap, left, right)) in APPROACHES.into_iter().enumerate() {
         let z = 2. * row as f64 + 0.5;
         let (a, b) = match row {
             5 => (1, 1),
@@ -590,11 +591,11 @@ fn off_track(dir: &Path, course: &str) -> Result<()> {
             7 => (0, 2),
             _ => (0, 0),
         };
-        fleet.push(cart_marker(
-            [7., 4.351, z],
-            if stack { 0. } else { left },
-            a,
-        ));
+        fleet.push(if course == "deck" {
+            boat_marker(7., z, 0.)
+        } else {
+            cart_marker([7., 4.351, z], if stack { 0. } else { left }, a)
+        });
         let y = if row == 3 { 8.351 } else { 8.5 };
         fleet.push(if stack {
             cart_marker([7. + offsets[row], y, z], 0., b)
@@ -633,7 +634,10 @@ async fn off_positions(peer: &mut Peer, ids: &[i32], course: &str) -> Result<()>
             220, 260, 223, 263, 233, 273, 244, 287, 239, 279, 233, 274, 234, 273, 222, 261,
         ]
     };
-    if course == "offset" {
+    if course == "deck" {
+        xs[10] = 224;
+        xs[11] = 255;
+    } else if course == "offset" {
         xs[6] = 195;
         xs[7] = 243;
     } else if course == "offset-empty" {
@@ -641,7 +645,9 @@ async fn off_positions(peer: &mut Peer, ids: &[i32], course: &str) -> Result<()>
     }
     for (i, &id) in ids.iter().enumerate() {
         assert!(!peer.removed.contains(&id));
-        let y = if stack && i % 2 == 1 && i != 11 && !(course == "offset" && i == 7) {
+        let y = if course == "deck" {
+            if i % 2 == 0 { 137 } else { 158 }
+        } else if stack && i % 2 == 1 && i != 11 && !(course == "offset" && i == 7) {
             161
         } else {
             139
@@ -658,8 +664,8 @@ async fn off_positions(peer: &mut Peer, ids: &[i32], course: &str) -> Result<()>
 #[tokio::test]
 async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<()> {
     timeout(Duration::from_secs(32), async {
-        for course in ["offset", "offset-empty", "free", "stacked"] {
-            let ridden = matches!(course, "stacked" | "offset");
+        for course in ["offset", "offset-empty", "free", "stacked", "deck"] {
+            let ridden = matches!(course, "stacked" | "offset" | "deck");
             let dir = tempfile::tempdir()?;
             off_track(dir.path(), course)?;
             let game = Running::start(dir.path()).await?;
@@ -691,6 +697,121 @@ async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<
             let mut returning = Peer::join(game.addr, "Driver").await?;
             let ids = meeting_ids(&mut returning, 0).await?;
             off_positions(&mut returning, &ids, course).await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+fn boat_marker(x: f64, z: f64, speed: f64) -> Value {
+    encounters::native_mob(
+        "Boat",
+        [x, 4.301, z],
+        &[
+            (
+                "Motion",
+                Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+            ),
+            ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+        ],
+    )
+}
+
+fn mixed_traffic(dir: &Path, boat_first: bool) -> Result<()> {
+    let mut world = World::open(dir)?;
+    world.fixture_blocks(&[(p(2, 4, 0), 1, 0)])?;
+    let mut fleet = vec![];
+    for (row, (gap, left, right)) in APPROACHES.into_iter().enumerate() {
+        let z = row as f64 * 2. + 0.5;
+        for (x, speed, boat) in [(7., left, boat_first), (7. + gap, -right, !boat_first)] {
+            fleet.push(if boat {
+                boat_marker(x, z, speed)
+            } else {
+                cart_marker([x, 4.351, z], speed, 0)
+            });
+        }
+    }
+    for (name, x) in [("driver", 2.5), ("guard", 5.5), ("chief", 7.5)] {
+        supplies(&world, name, [x, 4., -8.5], &[])?;
+    }
+    drop(world);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_MIXED") {
+        std::fs::create_dir_all(&out)?;
+        export_region_fixture(
+            dir,
+            &Path::new(&out).join(if boat_first {
+                "boat-first"
+            } else {
+                "cart-first"
+            }),
+        )?;
+    }
+    Ok(())
+}
+
+async fn mixed_observation(peer: &mut Peer, boat_first: bool) -> Result<Vec<i32>> {
+    let carts = if boat_first {
+        [240, 243, 243, 272, 276, 276, 252, 265]
+    } else {
+        [246, 225, 229, 232, 249, 249, 225, 225]
+    };
+    let boats = if boat_first {
+        [246, 0, 0, 0, 0, 0, 0, 225]
+    } else {
+        [240, 0, 0, 272, 0, 0, 265, 0]
+    };
+    let broken = boats.iter().filter(|&&x| x == 0).count();
+    while peer.objects.len() < 16 - broken {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    for (item, count) in [(5, 3), (280, 2)] {
+        let drops = peer.expect_drops(item, count * broken).await?;
+        assert!(drops.iter().all(|(_, size, _)| *size == 1));
+    }
+    let mut survivors = peer
+        .objects
+        .iter()
+        .filter(|o| !peer.removed.contains(&o.id))
+        .map(|o| (o.kind, peer.movement[&o.id], o.id))
+        .collect::<Vec<_>>();
+    survivors.sort_unstable_by_key(|(kind, xyz, _)| (xyz[2], *kind));
+    assert_eq!(survivors.len(), 16 - broken, "{survivors:?}");
+    for &(kind, [x, y, z], _) in &survivors {
+        let row = ((z - 16) / 64) as usize;
+        assert_eq!(z, 16 + 64 * row as i32);
+        match kind {
+            1 => assert_eq!([x, y], [boats[row], 137]),
+            10 => {
+                assert_eq!(y, 139);
+                assert_eq!(x, carts[row], "{survivors:?}");
+            }
+            _ => panic!("unexpected vehicle {kind}"),
+        }
+    }
+    Ok(survivors.into_iter().map(|(_, _, id)| id).collect())
+}
+
+#[tokio::test]
+async fn opposing_hulls_and_carts_stop_at_contact_and_only_fast_boats_break() -> Result<()> {
+    timeout(Duration::from_secs(28), async {
+        for boat_first in [false, true] {
+            let dir = tempfile::tempdir()?;
+            mixed_traffic(dir.path(), boat_first)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Guard").await?;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            let ids = mixed_observation(&mut a, boat_first).await?;
+            assert_eq!(ids, mixed_observation(&mut b, boat_first).await?);
+            assert_eq!(ids, mixed_observation(&mut c, boat_first).await?);
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut returning = Peer::join(game.addr, "Driver").await?;
+            mixed_observation(&mut returning, boat_first).await?;
             game.stop().await?;
         }
         Ok(())

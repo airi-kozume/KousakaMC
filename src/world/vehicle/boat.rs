@@ -154,27 +154,10 @@ impl World {
             .values()
             .filter(|v| v.body.is_boat())
             .map(|v| v.pos);
-        clip_hulls(pos, [half; 3], hulls, axis, travel)
+        hulls.fold(travel, |step, hull| {
+            super::contact::Obstacle::new(hull, [half; 3], HALF).clip(pos, axis, step)
+        })
     }
-}
-
-fn clip_hulls(
-    pos: [f64; 3],
-    half: [f64; 3],
-    others: impl Iterator<Item = [f64; 3]>,
-    axis: usize,
-    mut travel: f64,
-) -> f64 {
-    for other in others {
-        if (0..3).any(|i| i != axis && (other[i] - pos[i]).abs() >= half[i] + HALF[i]) {
-            continue;
-        }
-        let distance = (other[axis] - pos[axis]) * travel.signum() - (half[axis] + HALF[axis]);
-        if distance >= -1e-9 && distance < travel.abs() {
-            travel = distance.max(0.).copysign(travel);
-        }
-    }
-    travel
 }
 
 impl Vehicle {
@@ -214,7 +197,7 @@ impl Vehicle {
     pub(super) fn float_tick(
         &mut self,
         world: &mut World,
-        others: &[[f64; 3]],
+        others: &[super::contact::Obstacle],
         players: &[MobPlayer],
     ) -> Result<()> {
         let VehicleBody::Boat(hull) = &mut self.body else {
@@ -269,7 +252,7 @@ impl Vehicle {
         for axis in [1, 0, 2] {
             let delta = displacement[axis];
             let travel = world.clip_entity(self.pos, HALF, axis, delta)?;
-            let travel = clip_hulls(self.pos, HALF, others.iter().copied(), axis, travel);
+            let travel = super::contact::clip(self.pos, others, axis, travel);
             self.pos[axis] += travel;
             let hit = (travel - delta).abs() > 1e-9;
             if axis == 1 {

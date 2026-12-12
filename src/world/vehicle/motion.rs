@@ -111,7 +111,7 @@ impl Vehicle {
         &mut self,
         world: &mut World,
         players: &[MobPlayer],
-        others: &[[f64; 3]],
+        others: &[super::contact::Obstacle],
     ) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {
             self.motion[1] = (self.motion[1] - 0.04).max(-3.9);
@@ -128,7 +128,7 @@ impl Vehicle {
             for axis in [1, 0, 2] {
                 let delta = displacement[axis];
                 let step = world.clip_entity(self.pos, [0.49, 0.35, 0.49], axis, delta)?;
-                let step = super::contact::clip_carts(self.pos, others, axis, step);
+                let step = super::contact::clip(self.pos, others, axis, step);
                 self.pos[axis] += step;
                 if step != delta {
                     self.motion[axis] = 0.;
@@ -180,8 +180,7 @@ impl Vehicle {
             center[1] = f64::from(track.cell.y) + track.span[1].abs() + 0.35;
             let axis = if dx == 0. { 2 } else { 0 };
             let direction = dx + dz;
-            let step =
-                super::contact::clip_carts(center, others, axis, distance * direction) * direction;
+            let step = super::contact::clip(center, others, axis, distance * direction) * direction;
             if step != distance {
                 distance = step;
                 speed = 0.;

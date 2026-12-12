@@ -85,7 +85,8 @@ def off_track(port, driver, course):
     import struct
 
     stack = course != "free"
-    riding = course in ("offset", "stacked")
+    riding = course in ("offset", "stacked", "deck")
+    deck = course == "deck"
     offset = course == "offset"
 
     with closing(type(driver)(port, "Watcher")) as witness, ThreadPoolExecutor(
@@ -107,7 +108,9 @@ def off_track(port, driver, course):
             assert not peer.destroyed.keys() & driver.objects.keys()
             if stack:
                 assert peer.entity_positions[upper][1] in (
-                    range(136, 143) if offset else range(158, 165)
+                    range(136, 143)
+                    if offset
+                    else range(155, 162) if deck else range(158, 165)
                 )
         with closing(type(driver)(port, "Chief")) as late:
             late.wait(lambda: len(late.objects) == 16)
@@ -154,6 +157,8 @@ def off_track(port, driver, course):
                     261,
                 ]
             )
+            if deck:
+                xs[10:12] = [224, 255]
             if offset:
                 xs[6:8] = [195, 243]
             if course == "offset-empty":
@@ -162,6 +167,9 @@ def off_track(port, driver, course):
             for i, (z, x, y) in enumerate(points):
                 assert z == 16 + 64 * (i // 2)
                 assert x == xs[i]
+                if deck:
+                    assert y == (158 if i % 2 else 137)
+                    continue
                 assert y == (
                     161
                     if stack and i % 2 == 1 and i != 11 and not (offset and i == 7)
@@ -171,4 +179,58 @@ def off_track(port, driver, course):
             driver.send(toggle)
             driver.wait(lambda: (driver.entity, -1) in driver.mounts)
             driver.pump(0.2)
-            assert abs(driver.corrections[-1][2] - (4.7 if offset else 5.4)) < 1e-5
+            assert (
+                abs(
+                    driver.corrections[-1][2]
+                    - (4.7 if offset else 5.3 if deck else 5.4)
+                )
+                < 1e-5
+            )
+
+
+def mixed(port, driver, boat_first):
+    from collections import Counter
+
+    carts = (
+        [240, 243, 243, 272, 276, 276, 252, 265]
+        if boat_first
+        else [246, 225, 229, 232, 249, 249, 225, 225]
+    )
+    boats = (
+        [246, 0, 0, 0, 0, 0, 0, 225] if boat_first else [240, 0, 0, 272, 0, 0, 265, 0]
+    )
+    broken = boats.count(0)
+
+    def survivors(peer):
+        peer.wait(lambda: len(peer.drops) >= 5 * broken)
+        counts = Counter(drop[0] for drop in peer.drops.values())
+        assert counts == {(5, 1, 0): 3 * broken, (280, 1, 0): 2 * broken}, counts
+        return peer.objects.keys() - peer.destroyed.keys()
+
+    with closing(type(driver)(port, "Watcher")) as witness, ThreadPoolExecutor(
+        2
+    ) as pool:
+        list(pool.map(lambda p: p.pump(2.0), (driver, witness)))
+        ids = survivors(driver)
+        assert len(ids) == 16 - broken and ids == survivors(witness)
+        with closing(type(driver)(port, "Chief")) as late:
+            late.pump(0.7)
+            assert ids == survivors(late)
+            observed = sorted(
+                (kind, z, x, y) for kind, _, (x, y, z), _ in late.objects.values()
+            )
+            print("Mixed pairs", observed, flush=True)
+            for kind, z, x, y in observed:
+                row = (z - 16) // 64
+                assert z == 16 + 64 * row
+                if kind == 1:
+                    assert (x, y) == (boats[row], 137)
+                else:
+                    assert kind == 10 and y == 139
+                    # The original moving carts sometimes stop early among fresh debris.
+                    if boat_first and row in (1, 2):
+                        assert carts[row] <= x <= carts[row] + 13
+                    elif not boat_first and row in (4, 5):
+                        assert carts[row] - 13 <= x <= carts[row]
+                    else:
+                        assert x == carts[row]

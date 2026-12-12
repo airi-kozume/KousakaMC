@@ -4,7 +4,11 @@ from itertools import combinations
 
 
 def run(port, builder, trial, origin):
-    if trial in ("free","stacked","offset","offset-empty"):
+    if trial in ("cart-first","boat-first"):
+        from reference_cart_meeting import mixed
+
+        return mixed(port,builder,trial=="boat-first")
+    if trial in ("free","stacked","deck","offset","offset-empty"):
         from reference_cart_meeting import off_track
 
         return off_track(port,builder,trial)

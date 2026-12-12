@@ -357,7 +357,7 @@ impl World {
                     if active[i].damage > 40 {
                         continue;
                     }
-                    let others = nearby.hulls(&active, i);
+                    let others = nearby.obstacles(&active, i);
                     let seat = Self::passenger_position(&active[i]);
                     active[i].float_tick(self, &others, players)?;
                     // Keep the seat immediately before impact, including
@@ -370,7 +370,7 @@ impl World {
                             .insert(active[i].id, VehicleExit::HullImpact(seat));
                     }
                 } else {
-                    let others = nearby.carts(&active, i);
+                    let others = nearby.obstacles(&active, i);
                     active[i].move_tick(self, players, &others)?;
                 }
                 let c = &mut active[i];
