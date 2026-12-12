@@ -25,7 +25,7 @@ The network tests in [fire_spread.rs](../src/interop_tests/fire_spread.rs) use d
 
 The implementation processes at most 256 due sources per pass. A source spreads only within a subscribed chunk and examines already loaded terrain. Changes share the ordinary lighting, block persistence and TNT update paths. Secondary fires get independent native scheduled ticks.
 
-The weighting of material consumption, spread and inherited ages remains an estimate. Exact random sequences, humidity, rain at roof edges, the full combustible material list and attachment drops need further work. Isolated flame aging still uses the earlier fixed schedule. No graphical client or production world was used in these trials.
+The weighting of material consumption, spread and inherited ages remains an estimate. Exact random sequences, humidity, rain at roof edges, the full combustible material list and attachment drops need further work. Servers that keep spread disabled retain the earlier fixed schedule. No graphical client or production world was used in these trials.
 
 ## Instrument and fire cross-check
 
@@ -43,4 +43,12 @@ On an isolated 1.2.5 Easy server, two peers built two matching lava channels and
 
 Run `cargo test --locked interop_tests::lava::`. The first Rust regression failed waiting for the initial flame on the earlier build. After the correction, two Survival clients can pour a bucket, restart with the pool still settling, see flame and light cross a chunk boundary, and watch the bank give way to flowing lava. The same pour with spread disabled leaves planks intact. Another pair checks suspended wool above three pools and mines a hole in a protective stone lid. The tests replay recorded random block tick seeds 12562, 13919, 12551 and 13093, with fire draw seed 54 for the bank.
 
-A settled lava block can light air in a short rising path using the existing random block tick system. Flame removal after the last supporting fuel burns now occurs in the same edit. Exact odds, ignition of materials outside the fire fuel list, biome effects and other difficulty settings remain unverified. No genuine client has verified these changes.
+A settled lava block can light air in a short rising path using the existing random block tick system. Flame removal after the last supporting fuel burns now occurs in the same edit. Exact odds, the remaining material list, biome effects and other difficulty settings remain unverified. No genuine client has verified these changes.
+
+## Fire ages and wooden work surfaces
+
+Run `--fire-spread ages` on the original server. Two players watched 14 stone fires and 14 netherrack fires. Sixteen visitors joined over 48 seconds. In the first run the stone fires expired after 9.62 to 37.28 seconds. Two stone fires survived the full second run. The highest observed isolated stone age was four. Netherrack fires remained and reached ages up to 15. In both trials, fresh chunk snapshots included age changes while connected observers received only extinction packets.
+
+With spread enabled, Kousaka advances age on a sampled one in three ticks and schedules repeat checks 30 to 39 ticks apart. The initial delay remains 35 ticks. Isolated stone flames expire on the check following age four. These rates are estimates from the samples. A regression confirmed the previous implementation leaked age updates to connected clients. Two peers now see no age-only packets, a third reads the aged flame and a saved world reopens at the same age. Run `cargo test --locked flame_ages_arrive`.
+
+In `--lava-ignition furniture` and `--lava-ignition storage`, lava ignited air above note blocks, crafting tables and jukeboxes. The blocks survived. Two 120-second runs showed no fire above the chests sampled. This negative observation alone cannot establish immunity. The Rust test `lava_lights_wooden` uses two players to tune a note and insert a disc. They observe the flames over all three work surfaces, restart, put out each flame and verify the saved pitch and recovered disc.

@@ -14,23 +14,28 @@ def trial(port, actor, string, mode):
         watcher.wait(lambda: len(watcher.corrections) >= 2)
         x, z = actor.position
         wall = {}
+        banks = {"edge": (1, 5), "furniture": (58, 25), "storage": (54, 84)}.get(mode, (1, 1))
         lava = []
         for sign in [-1, 1]:
             for dx in range(-3, 4):
                 wall[(x + dx, 4, z + sign)] = 1
-                wall[(x + dx, 4, z + 3 * sign)] = 5 if mode == "edge" and sign == 1 else 1
+                wall[(x + dx, 4, z + 3 * sign)] = banks[int(sign > 0)]
                 if abs(dx) == 3:
                     wall[(x + dx, 4, z + 2 * sign)] = 1
                 else:
                     lava.append((x + dx, 4, z + 2 * sign))
-        for block in (1, 5):
+                if wall[x + dx, 4, z + 3 * sign] == 54 and dx % 2:
+                    wall[x + dx, 4, z + 3 * sign] = 1
+        for block in sorted(set(wall.values())):
             actor.select(block)
             for p, bid in wall.items():
                 if block == bid:
                     actor.use((p[0], 3, p[2]), 1, block)
-        watcher.expect({p: (bid, 0) for p, bid in wall.items()})
-        targets = {p for p, bid in wall.items() if bid == 5}
-        if mode != "edge":
+        watcher.wait(
+            lambda: all(watcher.block(p) and watcher.block(p)[0] == bid for p, bid in wall.items())
+        )
+        targets = {p for p, bid in wall.items() if bid != 1}
+        if mode in ("height", "cap"):
             for bx, _, bz in lava:
                 y = 6 if mode == "cap" else 7 if bz > z else 8
                 actor.select(1)
@@ -76,6 +81,8 @@ def trial(port, actor, string, mode):
                 [(a - x, b, c - z, peer.block((a, b, c))) for a, b, c in sorted(targets)],
                 flush=True,
             )
+            if mode in ("furniture", "storage"):
+                assert all(peer.block(p)[0] == wall[p] for p in targets)
             if mode == "edge":
                 assert all(peer.block(p)[0] == 1 for p, bid in wall.items() if bid == 1)
             elif mode == "cap":

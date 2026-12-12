@@ -138,7 +138,14 @@ impl World {
             if !self.contains(cell) || self.planned(changes, cell).0 != 0 {
                 return;
             }
-            if neighbors(cell).any(|q| combustion(self.planned(changes, q).0).is_some()) {
+            // Lava can light the air on a wooden work surface even though
+            // ordinary flame never consumes these blocks.
+            let wooden_top = cell
+                .adjacent(0)
+                .is_some_and(|q| matches!(self.planned(changes, q).0, 25 | 58 | 84));
+            if wooden_top
+                || neighbors(cell).any(|q| combustion(self.planned(changes, q).0).is_some())
+            {
                 changes.push(Change::new(cell, 51, 0));
                 return;
             }
@@ -223,11 +230,14 @@ impl World {
                     .values()
                     .any(|&((x, z), r)| (x - cx).abs() <= r && (z - cz).abs() <= r);
             let fueled = neighbors(p).any(|q| combustion(self.block(q).0).is_some());
+            let expired = if spread {
+                age >= 4 && !fueled
+            } else {
+                age >= 12
+            };
             if id == 51
                 && !eternal
-                && (!self.supported_flame(p)
-                    || self.rain_reaches_fire(p)
-                    || age >= 12 && (!active || !fueled))
+                && (!self.supported_flame(p) || self.rain_reaches_fire(p) || expired)
             {
                 changes.push(Change::new(p, 0, 0));
                 continue;
@@ -235,16 +245,23 @@ impl World {
             if id == 51 && active {
                 self.spread_flame(p, age, &mut burned, &mut sparks);
             }
-            if id == 51 && !eternal && age < 15 {
+            if !spread && id == 51 && !eternal {
+                // Keep the original fixed lifetime for existing installations.
                 changes.push(Change::new(p, 51, age + 1));
-            } else {
-                self.columns.get_mut(&p.column()).unwrap().level.set_tick(
-                    p,
-                    (id == 51).then_some((51, 35)),
-                    |i| i == 51,
-                );
-                self.dirty_timers.insert(p.column());
+                continue;
             }
+            let level = &mut self.columns.get_mut(&p.column()).unwrap().level;
+            let mut delay = 35;
+            if spread && id == 51 {
+                // Fresh column snapshots and saves expose the age. Observers
+                // already in range receive no metadata-only block updates.
+                if age < 15 && self.fire_rng.next(3) == 0 {
+                    level.set(p, 51, age + 1);
+                }
+                delay = 30 + self.fire_rng.next(10);
+            }
+            level.set_tick(p, (id == 51).then_some((51, delay)), |i| i == 51);
+            self.dirty_timers.insert(p.column());
         }
         if !burned.is_empty() {
             // When a plank under the flame or wool over it burns, both

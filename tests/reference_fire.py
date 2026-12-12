@@ -13,6 +13,8 @@ def trial(port, actor, string, mode):
         actor.send(b"\x03" + string("/tp Watcher QA"))
         watcher.wait(lambda: len(watcher.corrections) >= 2)
         x, z = actor.position
+        if mode == "ages":
+            return ages(peers, x, z, port, string)
         if mode == "music":
             return music(peers, x, z + 1)
         if mode == "height":
@@ -207,3 +209,70 @@ def music(peers, x, z):
     for switch, n in [(east, 2), (west, 2), (east, 2), (west, 3)]:
         actor.use(switch, 1, 280)
         check(n)
+
+
+def ages(peers, x, z, port, string):
+    """Collect the live packets and the independently transmitted fresh column snapshots."""
+    actor, watcher = peers
+    floors = {
+        bid: [(x + dx, 4, z + dz * sign) for dx in range(-3, 4) for dz in (2, 3)]
+        for bid, sign in ((1, -1), (87, 1))
+    }
+    for bid, row in floors.items():
+        actor.select(bid)
+        for bx, _, bz in row:
+            actor.use((bx, 3, bz), 1, bid)
+        watcher.expect({p: (bid, 0) for p in row})
+    flames = {bid: [(bx, 5, bz) for bx, _, bz in row] for bid, row in floors.items()}
+    for peer in peers:
+        peer.watch_fires = True
+    actor.select(259)
+    for row in floors.values():
+        for base in row:
+            actor.use(base, 1, 259)
+    for peer in peers:
+        peer.expect({p: (51, 0) for row in flames.values() for p in row})
+    start = time.monotonic()
+
+    def sample(peer):
+        def age(p):
+            bid, m = peer.block(p)
+            return m if bid == 51 else -1
+
+        return [[age(p) for p in row] for row in flames.values()]
+
+    snapshots = []
+    for i in range(1, 17):
+        delay = max(0.1, start + 3 * i - time.monotonic())
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda p: p.pump(delay), peers))
+        with closing(type(actor)(port, f"Visitor{i}")) as late:
+            late.wait(lambda: late.position is not None)
+            actor.send(b"\x03" + string(f"/tp Visitor{i} QA"))
+            late.wait(lambda: len(late.corrections) >= 2)
+            late.wait(lambda: all(late.block(p) is not None for row in flames.values() for p in row))
+            snapshots.append(sample(late))
+            print(
+                "Ages",
+                round(time.monotonic() - start, 2),
+                sample(late),
+                "live",
+                sample(watcher),
+                flush=True,
+            )
+    assert any(age > 0 for stone, _ in snapshots for age in stone)
+    assert all(age >= 0 for _, rack in snapshots for age in rack)
+    assert any(age > 4 for age in snapshots[-1][1])
+    assert -1 in snapshots[-1][0]
+    for peer in peers:
+        assert all(bid == 0 for t, _, (bid, _) in peer.block_events if t > start)
+        print(
+            "Changes",
+            peer.entity,
+            [
+                (round(t - start, 2), (a - x, b, c - z), bid, m)
+                for t, (a, b, c), (bid, m) in peer.block_events
+                if t > start
+            ],
+            flush=True,
+        )

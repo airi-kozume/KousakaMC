@@ -221,3 +221,63 @@ async fn flames_consume_wool_but_leave_the_crop_row_intact() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn flame_ages_arrive_in_late_snapshots_and_native_saves_without_live_age_packets()
+-> Result<()> {
+    timeout(Duration::from_secs(17), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        {
+            let mut w = World::open_mode(dir, Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(10, 4, 8), 87, 0), (p(12, 4, 8), 1, 0)])?;
+            supplies(&w, "tender", [10.5, 4., 10.5], &[(259, 1, 0)])?;
+            supplies(&w, "watcher", [12.5, 4., 10.5], &[])?;
+        }
+        let game = Running::start(dir).await?;
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        held(&mut a, 0, 259, 0).await?;
+        game.state.upgrade().unwrap().seed_fire(12);
+        for x in [10, 12] {
+            a.use_face(x, 4, 8, 1).await?;
+            a.hotbar_damage += 1;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 5, 8], 51, 0).await?;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(2170)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for x in [10, 12] {
+                assert!(!peer.queued_change([x, 5, 8], 51));
+                assert_eq!(peer.at(x, 5, 8).meta, 0);
+            }
+        }
+        let late = Peer::join(game.addr, "Visitor").await?;
+        for (x, age) in [(10, 1), (12, 0)] {
+            let flame = late.at(x, 5, 8);
+            assert_eq!((flame.id, flame.meta, flame.light), (51, age, 15));
+        }
+        game.stop().await?;
+        {
+            let mut w = World::open(dir)?;
+            w.load((0, 0))?;
+            assert_eq!(w.block(p(10, 5, 8)), (51, 1));
+            assert_eq!(w.block(p(12, 5, 8)), (51, 0));
+        }
+        let game = Running::start(dir).await?;
+        game.state.upgrade().unwrap().seed_fire(3691);
+        let mut a = Peer::join(game.addr, "Tender").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            assert_eq!(peer.at(10, 5, 8).meta, 1);
+            peer.expect_change([12, 5, 8], 0, 0).await?;
+            peer.fence().await?;
+            assert_eq!(peer.at(10, 5, 8).id, 51);
+            assert!(!peer.queued_change([10, 5, 8], 51));
+        }
+        game.stop().await
+    })
+    .await?
+}

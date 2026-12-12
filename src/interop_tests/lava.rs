@@ -152,3 +152,82 @@ async fn two_miners_open_a_stone_lid_and_watch_the_wool_above_the_lava_catch() -
     })
     .await?
 }
+
+#[tokio::test]
+async fn lava_lights_wooden_workstations_without_consuming_the_saved_pitch_or_record() -> Result<()>
+{
+    timeout(Duration::from_secs(18), async {
+        let dir = tempfile::tempdir()?;
+        let bank = [(8, 25), (12, 58), (16, 84)];
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = Vec::new();
+            for (x, block) in bank {
+                blocks.extend([
+                    (p(x, 4, 8), block, 0),
+                    (p(x - 1, 4, 8), 10, 0),
+                    (p(x - 2, 4, 8), 1, 0),
+                    (p(x - 1, 4, 7), 1, 0),
+                    (p(x - 1, 4, 9), 1, 0),
+                ]);
+            }
+            world.fixture_blocks(&blocks)?;
+            supplies(&world, "tuner", [9.5, 4., 10.5], &[])?;
+            supplies(&world, "listener", [16.5, 4., 10.5], &[(2256, 1, 0)])?;
+        }
+        let game = Running::listen(settings(dir.path(), true)?).await?;
+        let mut a = Peer::join(game.addr, "Tuner").await?;
+        let mut b = Peer::join(game.addr, "Listener").await?;
+        a.use_face(8, 4, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.block_action([8, 4, 8], 0, 1).await?;
+        }
+        b.use_face(16, 4, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([16, 4, 8], 84, 1).await?;
+            for (x, _) in bank {
+                if peer.at(x - 1, 4, 8).id != 11 {
+                    peer.expect_change([x - 1, 4, 8], 11, 0).await?;
+                }
+            }
+        }
+        for seed in [12540, 12983, 12568] {
+            game.state.upgrade().unwrap().replay_plant_ticks(seed)?;
+        }
+        for peer in [&mut a, &mut b] {
+            for (x, _) in bank {
+                peer.expect_change([x, 5, 8], 51, 0).await?;
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(2200)).await;
+        game.stop().await?;
+        let game = Running::listen(settings(dir.path(), true)?).await?;
+        let mut a = Peer::join(game.addr, "Tuner").await?;
+        let mut b = Peer::join(game.addr, "Listener").await?;
+        for (x, block) in bank {
+            for peer in [&mut a, &mut b] {
+                assert_eq!(peer.at(x, 4, 8).id, u16::from(block));
+                assert_eq!(peer.at(x, 5, 8).id, 51);
+            }
+            let player = if x == 16 { &mut b } else { &mut a };
+            player.dig(x, 4, 8).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 5, 8], 0, 0).await?;
+                // Digging the flame also resends its support, including the disc flag.
+                peer.expect_change([x, 4, 8], block, u8::from(block == 84))
+                    .await?;
+            }
+        }
+        a.use_face(8, 4, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.block_action([8, 4, 8], 0, 2).await?;
+        }
+        b.use_face(16, 4, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([16, 4, 8], 84, 0).await?;
+            peer.spawned_item((2256, 1, 0)).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

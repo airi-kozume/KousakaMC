@@ -601,6 +601,8 @@ async fn a_netherrack_hearth_burns_a_player_while_a_stone_hearth_goes_out() -> R
             supplies(&w, "spotter", [10.5, 4., 11.5], &[])?;
         }
         let game = Running::start(dir.path()).await?;
+        // Hold the stone fire through the afterburn trial.
+        game.state.upgrade().unwrap().seed_fire(341);
         let mut a = Peer::join(game.addr, "Tender").await?;
         let mut b = Peer::join(game.addr, "Spotter").await?;
         for (seq, (slot, predicted)) in [
@@ -637,6 +639,8 @@ async fn a_netherrack_hearth_burns_a_player_while_a_stone_hearth_goes_out() -> R
         assert!((7.3..9.2).contains(&start.elapsed().as_secs_f64()));
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
+        // Advance both ages on each of the next four scheduled passes.
+        game.state.upgrade().unwrap().seed_fire(3691);
         let mut a = Peer::join(game.addr, "Tender").await?;
         let mut b = Peer::join(game.addr, "Spotter").await?;
         for peer in [&mut a, &mut b] {
