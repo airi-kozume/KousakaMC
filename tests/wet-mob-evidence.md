@@ -1,0 +1,7 @@
+# Rain, water and hostile creatures
+
+Run `python3 tests/reference_gameplay.py /path/to/server.jar --weather wet-rain --wet-species 61` with the original 1.2.5 server (SHA-1 `d8321edc9470e56b8ad5c67bbd16beba25843336`). Repeat with `wet-water` and species 58, 92 and 97. Each trial uses a disposable flat world and two synthetic clients, with the default Easy weather difficulty.
+
+Both clients saw rain. An uncovered blaze sent 20 hurt statuses, at approximately half-second intervals, and death immediately after the final hurt. A pumpkin-built snow golem sent four hurt statuses followed by death. The glass roof kept them unharmed for the 1.4-second control before the keeper flooded the pen. The water trials produced the same totals. A cow remained unharmed with either exposure. An enderman took damage and escaped the pen in both cases, sometimes teleporting and taking more damage afterward. The witness reads continuously for timing, while the keeper drains its socket afterward.
+
+Rust TCP tests compare both peers during the first two damage events, check the saved blaze or snow golem health, then resume after restart with a returning and a new observer through death. Separate checks cover enderman hurt and displacement in both trials. Existing cow trials cover fire and rain. Enderman escape distance, destination selection, water movement and exact timing after teleport remain approximate. No genuine client verification.

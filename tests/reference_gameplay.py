@@ -2251,8 +2251,9 @@ def main():
     args.add_argument("--storm-iron", action="store_true")
     args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
+    args.add_argument("--wet-species", type=int, choices=(58, 61, 92, 97), default=61)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2756,7 +2757,7 @@ def main():
                         trial(port, player, string, world, options.local_admin)
                     elif options.weather:
                         import reference_weather
-                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy)
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy, options.wet_species)
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)

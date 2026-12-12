@@ -804,6 +804,10 @@ impl World {
             mobs.iter()
                 .any(|m| m.id == *id && m.age < 0 && m.health > 0)
         });
+        enum Strike {
+            Damage(i16),
+            Wet,
+        }
         let mut strikes = Vec::new();
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);
@@ -916,7 +920,7 @@ impl World {
             if !mob.effects.is_empty() {
                 let amount = mob.tick_effects(&mut t, ticks);
                 if amount > 0 {
-                    strikes.push((mob.id, amount));
+                    strikes.push((mob.id, Strike::Damage(amount)));
                 }
                 changed = true;
             }
@@ -1014,12 +1018,11 @@ impl World {
                     changed = true;
                 }
                 if mob.kind == 58
-                    && in_water
+                    && wet
                     && let Some(safe) = self.escape_water(&mob)
                 {
                     decision.pos = safe;
                     decision.action = None;
-                    strikes.push((mob.id, 1));
                 }
                 if mob.kind == 58
                     && let Some(name) = decision.gaze
@@ -1126,7 +1129,7 @@ impl World {
                             cooldown = if kind == 60 { 60 } else { 50 };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
-                            strikes.push((id, damage));
+                            strikes.push((id, Strike::Damage(damage)));
                             cooldown = 20;
                         }
                         _ => {}
@@ -1159,14 +1162,29 @@ impl World {
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
             }
+            // Even an enderman with no valid escape takes the initial hit.
+            if wet && matches!(mob.kind, 58 | 61 | 97) && hurt <= timer_ticks {
+                strikes.push((mob.id, Strike::Wet));
+            }
             if burning_damage > 0 && vulnerable_to_fire {
-                strikes.push((mob.id, burning_damage.min(20) as i16));
+                strikes.push((mob.id, Strike::Damage(burning_damage.min(20) as i16)));
             }
         }
-        for (id, amount) in strikes {
+        for (id, strike) in strikes {
+            let amount = match strike {
+                Strike::Wet => 1,
+                Strike::Damage(n) => n,
+            };
             if let Some((k, i, m)) = self.locate_mob(id)
                 && let Some(packet) = self.damage_mob(k, i, &m, amount, None, Default::default())?
             {
+                // Both peers see hurt, then death, on the last wet tick.
+                if matches!(strike, Strike::Wet) && m.health == 1 {
+                    let mut hurt = vec![0x26];
+                    hurt.extend(id.to_be_bytes());
+                    hurt.push(2);
+                    out.packets.push((k, hurt));
+                }
                 out.packets.push(packet);
             }
         }

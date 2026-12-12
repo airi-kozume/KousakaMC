@@ -136,3 +136,110 @@ async fn keepers_recover_cooked_beef_from_a_native_burning_cow() -> Result<()> {
     })
     .await?
 }
+
+async fn wet_pen(kind: i16, roof: bool) -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let tmp = tempfile::tempdir()?;
+        weather::prepare(tmp.path(), false, 12000)?;
+        {
+            let mut w = crate::world::World::open(tmp.path())?;
+            let mut walls = Vec::new();
+            for (x, z) in [(10, 8), (12, 8), (11, 7), (11, 9)] {
+                for y in 4..=6 {
+                    walls.push((environment::p(x, y, z), 20, 0));
+                }
+            }
+            if roof {
+                walls.push((environment::p(11, 7, 8), 20, 0));
+            }
+            w.fixture_blocks(&walls)?;
+            environment::supplies(&w, "keeper", [9.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "witness", [7.5, 4., 8.5], &[])?;
+        }
+        let g = Running::start(tmp.path()).await?;
+        let mut a = Peer::join(g.addr, "Keeper").await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        if kind == 97 {
+            a.select(80, 0).await?;
+            for y in [3, 4] {
+                a.use_face(11, y, 8, 1).await?;
+                a.expect_change([11, i32::from(y) + 1, 8], 80, 0).await?;
+            }
+            a.select(86, 0).await?;
+            a.use_face(11, 5, 8, 1).await?;
+        } else {
+            a.select(383, kind).await?;
+            a.use_face(11, 3, 8, 1).await?;
+        }
+        let mob = b.mob().await?;
+        assert_eq!(kind, i16::from(mob.kind));
+        let id = mob.id;
+        assert_eq!(id, a.mob().await?.id);
+        if roof {
+            tokio::time::sleep(Duration::from_millis(1100)).await;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert!(!p.statuses.contains(&(id, 2)));
+            }
+            a.select(9, 0).await?;
+            a.use_face(11, 3, 8, 1).await?;
+            for p in [&mut a, &mut b] {
+                p.expect_change([11, 4, 8], 9, 0).await?;
+            }
+        }
+
+        if kind == 58 {
+            for p in [&mut a, &mut b] {
+                p.status(id, 2).await?;
+                p.mob_position(id, |pos| pos[0].abs_diff(368) + pos[2].abs_diff(272) > 80)
+                    .await?;
+            }
+            return g.stop().await;
+        }
+
+        let hp = if kind == 61 { 20 } else { 4 };
+        for p in [&mut a, &mut b] {
+            for _ in 0..2 {
+                p.status(id, 2).await?;
+            }
+        }
+        g.stop().await?;
+        let species = if kind == 61 { "Blaze" } else { "SnowMan" };
+        let saved = splash::saved_creatures(tmp.path(), (0, 0))?;
+        assert_eq!(saved[species].0, hp - 2);
+
+        let g = Running::start(tmp.path()).await?;
+        let mut b = Peer::join(g.addr, "Witness").await?;
+        let mut c = Peer::join(g.addr, "Visitor").await?;
+        let id = b.mob().await?.id;
+        assert_eq!(id, c.mob().await?.id);
+        let start = std::time::Instant::now();
+        for p in [&mut b, &mut c] {
+            for _ in 0..hp - 2 {
+                p.status(id, 2).await?;
+            }
+            p.status(id, 3).await?;
+        }
+        if kind == 61 {
+            assert!(start.elapsed() >= Duration::from_secs(7));
+        }
+        g.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn rain_hurts_blazes_and_snow_golems_and_chases_endermen_out_of_the_pen() -> Result<()> {
+    for kind in [58, 97, 61] {
+        wet_pen(kind, false).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_glass_roof_keeps_mobs_dry_until_the_keeper_floods_the_pen() -> Result<()> {
+    for kind in [58, 97, 61] {
+        wet_pen(kind, true).await?;
+    }
+    Ok(())
+}
