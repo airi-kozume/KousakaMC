@@ -184,6 +184,7 @@ mod vehicle_exits;
 mod weather;
 mod winter;
 mod wolf_breeding;
+mod wolf_response;
 use peer::*;
 
 #[tokio::test]

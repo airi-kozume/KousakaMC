@@ -110,3 +110,52 @@ impl World {
         Ok(true)
     }
 }
+
+// Paired Java grids place the horizontal edges at -16 and +17 for
+// block-centered adults. Alerts reach across walls, independent of sight.
+fn within_howl(from: &Mob, other: &Mob) -> bool {
+    let [dx, dy, dz] = std::array::from_fn(|i| other.pos[i] - from.pos[i]);
+    let [x, y, z] = other.half_size();
+    dx > -16. - x && dx < 17. + x && dz > -16. - z && dz < 17. + z && dy > -4. - 2. * y && dy < 5.
+}
+
+impl World {
+    pub(super) fn save_wolf_hit(
+        &mut self,
+        key: super::Coord,
+        hit: Chunk,
+        victim: &Mob,
+        attacker: &str,
+    ) -> Result<()> {
+        let mut staged = BTreeMap::from([(key, hit)]);
+        for &other in &self.mob_columns {
+            if other.0.abs_diff(key.0) > 2 || other.1.abs_diff(key.1) > 2 {
+                continue;
+            }
+            let original = &self.columns[&other];
+            for (index, _, member) in super::mob_list(&original.level) {
+                if member.kind != 95
+                    || member.id == victim.id
+                    || member.health <= 0
+                    || member.aggro
+                    || self.wolf_orders.contains_key(&member.id)
+                    || !within_howl(victim, &member)
+                {
+                    continue;
+                }
+                let chunk = staged.entry(other).or_insert_with(|| original.clone());
+                let Value::Compound(t) = &mut chunk.level.entities()?[index] else {
+                    unreachable!()
+                };
+                // Sitting remains set on an alerted neighbor. Only the wolf
+                // that was actually struck stands and receives damage.
+                t.insert("Angry".into(), Value::Byte(1));
+                t.insert("Anger".into(), Value::Short(600));
+                t.insert("KousakaOpponent".into(), Value::String(attacker.to_owned()));
+            }
+        }
+        self.save_batch(staged.values())?;
+        self.columns.extend(staged);
+        Ok(())
+    }
+}

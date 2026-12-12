@@ -616,7 +616,7 @@ impl World {
         if damage == 0 {
             return Ok(None);
         }
-        let result = self.damage_mob(
+        let mut result = self.damage_mob(
             key,
             index,
             &mob,
@@ -624,6 +624,17 @@ impl World {
             Some(MobAttacker::Player(pose, name)),
             strike.impact_against(mob.kind),
         )?;
+        // Both witnesses saw Hurt before Death on a lethal wolf punch.
+        if mob.kind == 95
+            && i32::from(damage) >= mob.health
+            && let Some((_, packet)) = &mut result
+        {
+            let mut hurt = vec![0x26];
+            hurt.extend(id.to_be_bytes());
+            hurt.push(2);
+            hurt.append(packet);
+            *packet = hurt;
+        }
         // Only a direct hit calls the owner's wolves. Arrow damage also
         // carries a player name for loot credit, but does not start a hunt.
         if result.is_some()
@@ -783,6 +794,12 @@ impl World {
             && let Some(name) = player
         {
             self.save_pigman_hit(key, chunk, mob, name)?;
+        } else if status == 2
+            && mob.kind == 95
+            && let Some(name) = player
+            && !mob.owner.eq_ignore_ascii_case(name)
+        {
+            self.save_wolf_hit(key, chunk, mob, name)?;
         } else {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);

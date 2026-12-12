@@ -2422,6 +2422,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--wolf-response", choices=("wild", "owned", "lethal", "pursuit"))
     args.add_argument("--wolf-census", type=int, metavar="SEED")
     args.add_argument("--cat-census", choices=("both", "animals", "monsters"))
     mode.add_argument("--forest", type=int, nargs=2, metavar=("X", "Z"))
@@ -2612,6 +2613,10 @@ def main():
         if options.winter_shore:
             shutil.copytree(options.winter_shore, world / "world")
             stage_visitors(world / "world", (-233,63,72), offsets=(.5,-.5))
+        if options.wolf_response:
+            import reference_wolves
+            reference_wolves.stage(world / "world", options.wolf_response)
+            stage_visitors(world / "world", (1051,4,1051), offsets=(-1.5,-2.5))
         if options.cat_grounds:
             shutil.copytree(options.cat_grounds, world / "world")
             stage_visitors(world / "world", (8,65,8), offsets=(.5,1.5))
@@ -3280,6 +3285,9 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.wolf_response:
+                        with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
+                            reference_wolves.response(player, watcher, string, options.wolf_response)
                     elif options.wolf_census is not None:
                         from reference_wolves import census
                         with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
