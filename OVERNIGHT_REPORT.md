@@ -1,5 +1,16 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, fishing, wetlands and creature encounters
+
+At 02:06 Eastern the three empty servers moved to `8a8f234`. Survival uses the existing generated world at **127.0.0.1:25567** from Windows and **192.168.68.71:25567** on the host's LAN interface. Creative remains on 25565 and Survival QA on 25566. All three stopped worlds matched the [backup](/home/peridot/kousaka-backups/ember-20261212-020620-lm_5mmb5). Running binaries matched SHA-256 `42908014b9aedac30cb00779b0907491f6e62d32b7e6089927422d488768ff08`. Windows reached both Survival addresses and Ely.by refused an unverified session on each. A genuine authenticated client and a separate LAN machine have not tested this build.
+
+* New terrain can contain swamp lowlands, lilies, hanging vines, clay deposits and pumpkins. Old chunks were preserved. Check fishing, creature hooks, ladder and vine climbing, tool drops and torch, button and lever supports.
+* Stair, door, cake, fence, pane and workstation collision changed. A pig can walk out when a closing plate door overlaps it. Try walking through a plate door beside an animal.
+* Cave spider venom, daylight behavior, blaze volleys, ghast charge and reflected kills have reference and protocol evidence. Check ghast timing in a genuine client. Linked sign text survives reload and unsupported chains detach. Death inventory scatters. Loose stacks react to fire, lava and cactus.
+* Linux and Windows passed **467 tests each** including all four original animal saves. Clippy and formatting passed. Four seeds starting at 121177 passed 12 multiplayer scenarios. Earlier failed candidates exposed a closing-door collision, environmental changes to ice, leaf and farmland test fixtures and an early spectator snapshot on Windows. All reproductions passed in this build.
+
+See [compatibility evidence](COMPATIBILITY.md) and [remaining work](ROADMAP.md). The later commits for pressure plates, webs, surface drag, wet mobs, ghast direct damage, planted giant vines and seeded loot recovery are separate from this deployment.
+
 ## December 12, crafting, brewing and construction are live
 
 Build `0918644` adds 43 workbench cases checked on Java, inventory repairs, furnace fuel totals, brewing transfers and splash recipes, cake sharing, milk returns, cauldrons, food effects, gates, trapdoors, slab joins, stair orientations and horizontal water currents. Rods can be cast and reeled on this build. Timed catches, mob hooks, clay beds and later collision work are in the next integration batch.
