@@ -15,3 +15,17 @@ Run `--mob-encounter blaze --blaze-impact control --difficulty 2` with the same 
 The Rust server previously dealt four damage without ignition. The TCP tests now check all three difficulty settings, burning metadata, a potion consumed in Survival, the observer's potion color and protected health after projectile removal. Test worlds keep the same target and shooter positions across runs.
 
 This change does not establish exact vanilla aiming or volley cadence. Large ghast fireballs remain separate. Original ghast probes produced explosions without a clear direct hit. Blaze melee and mob targets need separate comparisons.
+
+## Armor against a small fireball
+
+Use the dispenser target command with item 385 and add `--armor-piece 298 1 4 --armor-piece 301 4 4` to put Fire Protection IV on a leather cap and Projectile Protection IV on leather boots. Replace the last two arguments of each piece to reproduce the other rows. These are first-hit observations on separate original worlds, before later fire ticks.
+
+| Cap and boots | First-hit damage samples |
+| --- | --- |
+| Both plain (0 0) | 4 |
+| Both Blast Protection IV (3 4) | 4 |
+| Both Fire Protection IV (1 4) | 1, 1, 2 |
+| Both Projectile Protection IV (4 4) | 1, 2, 2 |
+| Fire Protection IV and Projectile Protection IV | 1, 2, 1 |
+
+The six-player Rust test fires the same dispenser at each target, checks matching object packets, the operator's hurt and fire observations, first-hit health and wear on both pieces. Before correction the Fire Protection pair took four. With both protection types participating in the existing shared capped roll, this equipment gives one or two damage in the Rust model. The observed samples support that model. They do not establish the original distribution or bounds.

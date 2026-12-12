@@ -1,7 +1,7 @@
 """Load and operate a nine-slot dispenser while another original client watches its stock."""
 import struct
 
-def run(port, actor, string, trial, item, data, origin):
+def run(port, actor, string, trial, item, data, origin, armor=()):
     if trial=="recipe":
         from reference_enchanting import recipes
         recipes(port,actor,[((23,1,0),[(4,[1,2,3,4,6,7,9]),(261,[5]),(331,[8])])])
@@ -99,6 +99,8 @@ def run(port, actor, string, trial, item, data, origin):
                     if item==385 and resistant:
                         assert b.health[0]==20 and b.entity not in actor.status
                         assert not actor.flags.get(b.entity,0)&1
+                    elif armor:
+                        print("Armor",armor,"health samples",b.health_events,flush=True)
                     else:
                         assert b.health[0]<20 and actor.status.get(b.entity)==2
                         if item==385:

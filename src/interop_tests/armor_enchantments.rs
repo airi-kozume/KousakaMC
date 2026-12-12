@@ -356,3 +356,79 @@ async fn fire_protection_reduces_a_swords_afterburn_while_both_players_keep_burn
     })
     .await?
 }
+
+#[tokio::test]
+async fn both_fire_and_projectile_protection_reduce_a_dispenser_fireball() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        let targets = [
+            ("Plain", vec![], vec![], 16..=16),
+            ("Blast", vec![(3, 4)], vec![(3, 4)], 16..=16),
+            ("Ember", vec![(1, 4)], vec![(1, 4)], 18..=19),
+            ("Arrow", vec![(4, 4)], vec![(4, 4)], 18..=19),
+            ("Mixed", vec![(1, 4)], vec![(4, 4)], 18..=19),
+        ];
+        let count = targets.len() as i8;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(
+                &w,
+                "setter",
+                [8.5, 4., 7.5],
+                &[(23, 1, 0), (69, 1, 0), (385, count, 0)],
+            )?;
+            for (i, (name, cap, boots, _)) in targets.iter().enumerate() {
+                stage(
+                    &w,
+                    name,
+                    [12.5, 4., 8.5 - i as f64],
+                    vec![(5, tool(298, cap)?), (8, tool(301, boots)?)],
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Setter").await?;
+        let mut players = vec![];
+        for (name, ..) in &targets {
+            players.push(Peer::join(game.addr, name).await?);
+        }
+        redstone::face(&mut a, 90.).await?;
+        a.use_face(9, 3, 9, 1).await?;
+        a.expect_change([9, 4, 9], 23, 5).await?;
+        environment::held(&mut a, 1, 69, 0).await?;
+        a.use_face(9, 3, 10, 1).await?;
+        let initial = a.change_at([9, 4, 10], 69).await?;
+        a.hotbar = -1;
+        let (window, _) = a.open_container([9, 4, 9], 3, 9).await?;
+        assert!(
+            a.click(window, 38, 1, Some((385, count, 0)), false)
+                .await?
+                .0
+        );
+        assert!(a.click(window, 4, 2, None, false).await?.0);
+        a.socket.write_all(&[101, window]).await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        for ((name, _, _, expected), b) in targets.iter().zip(players.iter_mut()) {
+            b.travel([12.5, 4., 9.5], false).await?;
+            b.fence().await?;
+            a.use_face(9, 4, 10, 1).await?;
+            a.expect_change([9, 4, 10], 69, initial | 8).await?;
+            let shot = a.object_at(64, [332, 144, 304]).await?;
+            assert_eq!(b.object_at(64, [332, 144, 304]).await?, shot);
+            let hp = b.health().await?.0;
+            assert!(expected.contains(&hp), "{name} at {hp}");
+            a.status(b.entity, 2).await?;
+            a.field_matches(b.entity, 0, |v| v & 1 != 0).await?;
+            let (_, bag, _) = b.click(0, 9, 1, None, false).await?;
+            for slot in [5, 8] {
+                assert_eq!(bag[slot].unwrap().2, 1);
+            }
+            b.travel([12.5, 4., 12.5], false).await?;
+            b.fence().await?;
+            a.use_face(9, 4, 10, 1).await?;
+            a.expect_change([9, 4, 10], 69, initial).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

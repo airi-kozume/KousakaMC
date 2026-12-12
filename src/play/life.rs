@@ -618,12 +618,14 @@ impl Survival {
             hit.amount
         };
         let amount = if amount > 0 && !matches!(hit.cause, Cause::Void | Cause::Starvation) {
-            let special = match hit.cause {
-                Cause::FireContact | Cause::Burning => Some(1),
-                Cause::Fall => Some(2),
-                Cause::Blast => Some(3),
-                Cause::Projectile | Cause::SmallFireball => Some(4),
-                _ => None,
+            let special: &[i16] = match hit.cause {
+                Cause::FireContact | Cause::Burning => &[1],
+                Cause::Fall => &[2],
+                Cause::Blast => &[3],
+                Cause::Projectile => &[4],
+                // Both kinds of protection count toward the same capped roll.
+                Cause::SmallFireball => &[1, 4],
+                _ => &[],
             };
             let ward = crate::inventory::armor::ward(&next.slots[5..9], special)?;
             if ward > 0 {

@@ -2523,7 +2523,8 @@ def main():
         if options.dispenser:
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
-            stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof)
+            armor=[(103-(item-298)%4,item,effect,level) for item,effect,level in options.armor_piece]
+            stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof,target_equipment=armor)
         if options.shape_world or options.ladder_world:
             shutil.copytree(options.shape_world or options.ladder_world,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
@@ -2693,7 +2694,7 @@ def main():
                         reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy)
                     elif options.dispenser:
                         import reference_dispenser
-                        reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin)
+                        reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)
                     elif options.ladder_world:
                         import reference_ladder
                         reference_ladder.run(port, player, string)

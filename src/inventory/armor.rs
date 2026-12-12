@@ -74,7 +74,7 @@ pub(crate) fn reduce(amount: i16, points: i16, remainder: &mut i16) -> i16 {
     (scaled / 25) as i16
 }
 
-pub(crate) fn ward(slots: &[Option<Item>], special: Option<i16>) -> anyhow::Result<i16> {
+pub(crate) fn ward(slots: &[Option<Item>], special: &[i16]) -> anyhow::Result<i16> {
     let points = |level: i16| {
         if level == 0 {
             0
@@ -84,10 +84,11 @@ pub(crate) fn ward(slots: &[Option<Item>], special: Option<i16>) -> anyhow::Resu
     };
     let mut total = 0;
     for item in slots.iter().flatten() {
-        let [general, matched] = item.enchantment_levels([0, special.unwrap_or(-1)]);
-        total += points(general);
-        if special.is_some() {
-            total += points(matched) * if special == Some(2) { 2 } else { 1 };
+        let ids = [0, 1, 2, 3, 4];
+        for (id, level) in ids.into_iter().zip(item.enchantment_levels(ids)) {
+            if id == 0 || special.contains(&id) {
+                total += points(level) * if id == 2 { 2 } else { 1 };
+            }
         }
     }
     if total == 0 {
