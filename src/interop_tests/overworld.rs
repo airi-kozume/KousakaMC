@@ -3036,3 +3036,83 @@ async fn marsh_potters_recover_clay_above_dirt_and_revisit_the_submerged_site() 
     })
     .await?
 }
+
+async fn gather_spring(lava: bool) -> Result<()> {
+    timeout(Duration::from_secs(85), async {
+        let (x, y, z, floor, pitch, id, depth, filled) = if lava {
+            (-8, 15, 98, 14., 0f32, 11, 2, 327)
+        } else {
+            (249, 20, 58, 17., -25., 9, 1, 326)
+        };
+        let dir = tempfile::tempdir()?;
+        let origin = [f64::from(x) + 0.5, floor, f64::from(z) + 4.5];
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_SPRINGS") {
+                let center = (i32::div_euclid(x, 16), i32::div_euclid(z, 16));
+                w.view(1, center, 2, &Default::default())?;
+                let out = Path::new(&dest).join(if lava { "lava" } else { "water" });
+                export_region_fixture(dir.path(), &out)?;
+            }
+            environment::supplies(&w, "dipper", origin, &[(325, 1, 0)])?;
+            environment::supplies(&w, "watcher", [origin[0] + 2., floor, origin[2]], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Dipper").await?;
+        let mut b = join(&game, "Watcher").await?;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            let source = p.at(x, y, z);
+            let mouth = p.at(x, y, z + 1);
+            assert_eq!((source.id, source.meta), (id, 0));
+            assert_eq!((mouth.id, mouth.meta), (id, depth));
+            if lava {
+                assert_eq!(mouth.light, 15);
+                assert_eq!(p.at(0, 15, 100).light, 7);
+            }
+        }
+        environment::held(&mut a, 0, 325, 0).await?;
+        let mut look = vec![0x0c];
+        look.extend(180f32.to_be_bytes());
+        look.extend(pitch.to_be_bytes());
+        look.push(1);
+        a.socket.write_all(&look).await?;
+        a.use_face(-1, 255, -1, 255).await?;
+        for p in [&mut a, &mut b] {
+            p.expect_change([x, y.into(), z], 0, 0).await?;
+            p.expect_change([x, y.into(), z + 1], 0, 0).await?;
+        }
+        game.stop().await?;
+        {
+            let w = World::open(dir.path())?;
+            assert_eq!(
+                w.player("dipper")?.unwrap().1.slots[36],
+                Some(Item::new(filled, 1, 0))
+            );
+        }
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Watcher").await?;
+        c.fence().await?;
+        assert_eq!(c.at(x, y, z).id, 0);
+        assert_eq!(c.at(x, y, z + 1).id, 0);
+        let tip = if lava { [-12, 13, 101] } else { [246, 16, 59] };
+        if c.at(tip[0], tip[1] as u8, tip[2]).id != 0 {
+            c.expect_change(tip, 0, 0).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+#[tokio::test]
+async fn two_cavers_gather_a_wall_spring_and_see_the_stream_drain() -> Result<()> {
+    gather_spring(false).await
+}
+#[tokio::test]
+async fn two_cavers_scoop_a_lava_spring_lighting_the_next_cell() -> Result<()> {
+    gather_spring(true).await
+}

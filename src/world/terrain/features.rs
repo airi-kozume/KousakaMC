@@ -14,6 +14,10 @@ struct ColumnHeader {
 pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaRavines")]
     pub(super) ravines: i8,
+    #[serde(default, rename = "KousakaSprings")]
+    pub(super) springs: i8,
+    #[serde(skip)]
+    pub(super) prior_springs: u16,
     #[serde(default, rename = "KousakaMines")]
     pub(super) mines: i8,
     #[serde(skip)]
@@ -43,6 +47,8 @@ impl Features {
         prior_canopies: [0; 8],
         legacy_neighbors: 0,
         ravines: 1,
+        springs: 1,
+        prior_springs: 0,
         mines: 1,
         prior_mines: 0,
         residents: 3,
@@ -56,6 +62,8 @@ impl Features {
         prior_canopies: [0; 8],
         legacy_neighbors: 0,
         ravines: 0,
+        springs: 0,
+        prior_springs: 0,
         mines: 0,
         prior_mines: 0,
         residents: 0,
@@ -63,6 +71,9 @@ impl Features {
         strongholds: 0,
         fortresses: 0,
     };
+    pub(super) fn spring_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.springs >= 1 && Self::clear_of_legacy(key, x, z, self.prior_springs, 16)
+    }
     pub(super) fn nest_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.mines >= 1 && Self::clear_of_legacy(key, x, z, self.prior_mines, 5)
     }
@@ -154,7 +165,7 @@ impl World {
     pub(in crate::world) fn terrain_features(&mut self, key: Coord) -> Result<Features> {
         let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
         let mut f = self.cell_features(cell)?;
-        if (f.mines != 0 || f.winter != 0 || f.canopies != 0 || f.residents != 0)
+        if (f.springs != 0 || f.mines != 0 || f.winter != 0 || f.canopies != 0 || f.residents != 0)
             && self.dimension == crate::world::Dimension::Overworld
         {
             for dz in -1..=1 {
@@ -168,6 +179,9 @@ impl World {
                         if other.residents <= revision as i8 {
                             *mask |= bit;
                         }
+                    }
+                    if other.springs == 0 {
+                        f.prior_springs |= bit;
                     }
                     if other.mines == 0 {
                         f.prior_mines |= bit;

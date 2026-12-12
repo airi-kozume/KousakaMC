@@ -232,6 +232,14 @@ impl World {
             }
         }
     }
+}
+
+// Both active fluids and newly generated cave springs use this read-only
+// view. Exploring terrain for light must not arm a wave of liquid timers.
+pub(super) trait FlowSpace {
+    fn contains(&self, p: BlockPos) -> bool;
+    fn block(&self, p: BlockPos) -> (u16, u8);
+    fn nether(&self) -> bool;
 
     fn open_to_flow(&self, p: BlockPos, base: u8) -> bool {
         if !self.contains(p) {
@@ -266,11 +274,7 @@ impl World {
             (family(id) == Some(base)).then_some(m)
         };
         let below = p.adjacent(0);
-        let stride = if base == 8 || self.dimension == super::Dimension::Nether {
-            1
-        } else {
-            2
-        };
+        let stride = if base == 8 || self.nether() { 1 } else { 2 };
         if base == 10
             && (1..6)
                 .filter_map(|f| p.adjacent(f))
@@ -341,7 +345,21 @@ impl World {
             }
         }
     }
+}
 
+impl FlowSpace for World {
+    fn contains(&self, p: BlockPos) -> bool {
+        self.contains(p)
+    }
+    fn block(&self, p: BlockPos) -> (u16, u8) {
+        self.block(p)
+    }
+    fn nether(&self) -> bool {
+        self.dimension == super::Dimension::Nether
+    }
+}
+
+impl World {
     pub(crate) fn fluid_ticks(&mut self, elapsed: i32) -> Result<Updates> {
         let due = self.due_ticks(elapsed, |id| matches!(id, 8..=11));
         let mut plan = BTreeMap::new();

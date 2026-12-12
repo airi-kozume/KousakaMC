@@ -9,6 +9,7 @@ mod island;
 mod jungle;
 mod marsh;
 mod nether;
+mod springs;
 mod stronghold;
 pub(super) use features::Features;
 pub(super) use stronghold::frame;
@@ -129,6 +130,7 @@ impl Terrain {
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
                 ("KousakaRavines".into(), Value::Byte(features.ravines)),
+                ("KousakaSprings".into(), Value::Byte(features.springs)),
                 ("KousakaMines".into(), Value::Byte(features.mines)),
                 ("KousakaResidents".into(), Value::Byte(features.residents)),
                 ("KousakaWinter".into(), Value::Byte(features.winter)),
@@ -276,7 +278,7 @@ impl Terrain {
         self.cave_mushrooms(&mut c);
         self.mines(&mut c, features)?;
         self.dungeon(&mut c)?;
-        for village in villages {
+        for &village in &villages {
             village.build(&mut c, raised, features)?;
             village.smithy(&mut c, self, features)?;
             village.specialists(&mut c, self, features)?;
@@ -289,6 +291,7 @@ impl Terrain {
         {
             site.build(&mut c, self, features.strongholds)?;
         }
+        self.springs(&mut c, &villages, features);
         if features.winter != 0 {
             winter::cover(&mut c);
         }
