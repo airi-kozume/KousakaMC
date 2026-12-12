@@ -79,3 +79,5 @@ Run the collision export followed by `python3 tests/reference_gameplay.py "$JAR"
 The eye rose above the rim only under the central 6/16 square. Both players observed the moving player's position on the rim. Item offsets of 0.1874 and 0.1876 from the edge bracketed the rise on X. At rim height the original corrected player centers at 0.0751 but allowed 0.0749 on both X and Z.
 
 The Java movement probe additionally tested positions 0.0624 and 0.0626 below the measured surface. Rust players repeat those correction checks except where the only obstacle was the grass under thin snow. A diamond's fixed-point Y alone cannot distinguish lily height from zero, so the pad comparison uses the player's correction threshold. The scope is stationary surfaces, including drops and standing height. Soul sand walking speed, general full-cube movement validation, web motion, cactus damage to items and piston heads need separate checks.
+
+An independent repeat of the mixed grid also matched all 25 packed heights and 40 original movement checks, including the rim of the End portal eye.

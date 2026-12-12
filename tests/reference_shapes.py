@@ -6,6 +6,9 @@ from contextlib import closing
 def run(port, player):
     player.wait(lambda: player.position is not None)
     player.pump(1.8)
+    if player.block((2, 4, 2))[0] == 30:
+        web_fall(port, player)
+        return
     if player.block((2, 4, 4))[0] == 30:
         webs(port, player)
         return
@@ -317,3 +320,48 @@ def webs(port, a):
     a.pump(1.4)
     released = snapshot()
     assert released[264][1] == 132 < released[331][1] < second[331][1]
+
+
+def web_fall(port, a):
+    import struct
+    import time
+    from reference_gameplay import string
+
+    with closing(type(a)(port, "Watcher")) as b:
+        b.wait(lambda: b.position is not None)
+        for height, ax, bx in [(10.0, 1.7015, 4.7005), (13.6, 1.7005, 4.7015)]:
+            a.move(ax, height, 2.5)
+            b.move(bx, height, 2.5)
+            if height == 10.0:
+                a.pump(1.6)
+                b.pump(1.6)
+                for peer, name in [(a, "QA"), (b, "Watcher")]:
+                    a.send(b"\x03" + string(f"/gamemode {name} 0"))
+                    peer.wait(lambda: peer.mode == 0)
+            else:
+                a.pump(0.2)
+                b.pump(0.2)
+            print("above", height, a.entity_positions[b.entity], b.entity_positions[a.entity], flush=True)
+            for peer, other in [(a, b), (b, a)]:
+                assert peer.entity_positions[other.entity][1] == int(height * 32)
+            safe, hurt, target = (a, b, 17) if height == 10.0 else (b, a, 14)
+            start = safe.health[0]
+            before = len(safe.health_events)
+            y, speed = height, 0.0
+            while y > 4.0:
+                speed = (speed - 0.08) * 0.98
+                if y < 5.0:
+                    y = max(4.0, y + speed * 0.05)
+                    speed = 0.0
+                else:
+                    y = max(4.0, y + speed)
+                for peer, x in [(a, ax), (b, bx)]:
+                    peer.grounded = y == 4.0
+                    peer.send(b"\x0b" + struct.pack(">ddddB", x, y, y + 1.62, 2.5, peer.grounded))
+                time.sleep(0.05)
+            for peer, other in [(a, b), (b, a)]:
+                peer.pump(0.3)
+                print("landing", height, peer.health_events, peer.entity_positions[other.entity], flush=True)
+                assert 128 <= peer.entity_positions[other.entity][1] <= 131
+            assert all(value >= start for _, value in safe.health_events[before:])
+            assert target in [value for _, value in hurt.health_events]

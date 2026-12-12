@@ -1163,3 +1163,63 @@ async fn loose_stacks_enter_webs_at_the_edge_slow_down_and_resume_after_web_remo
     })
     .await?
 }
+
+#[tokio::test]
+async fn web_contact_softens_slow_descent_and_first_contact_on_landing() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+            w.fixture_blocks(&[(p(2, 4, 2), 30, 0), (p(5, 4, 2), 30, 0)])?;
+            supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+            supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+        }
+        if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+            export_region_fixture(dir.path(), &Path::new(&out).join("webfall"))?;
+        }
+        let game =
+            Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        tokio::time::sleep(Duration::from_millis(3100)).await;
+        // The two clients send identical heights, one just brushing the
+        // block and one just clear. They swap roles for the faster fall.
+        for (height, ax, bx) in [(10., 1.7015, 4.7005), (13.6, 1.7005, 4.7015)] {
+            a.step([ax, height, 2.5], true).await?;
+            b.step([bx, height, 2.5], true).await?;
+            a.mob_position(b.entity, |p| p[1] == (height * 32.) as i32)
+                .await?;
+            b.mob_position(a.entity, |p| p[1] == (height * 32.) as i32)
+                .await?;
+            let mut y = height;
+            let mut speed = 0.;
+            while y > 4. {
+                speed = (speed - 0.08) * 0.98;
+                if y < 5. {
+                    y = (y + speed * 0.05).max(4.);
+                    speed = 0.;
+                } else {
+                    y = (y + speed).max(4.);
+                }
+                a.step([ax, y, 2.5], y == 4.).await?;
+                b.step([bx, y, 2.5], y == 4.).await?;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+            }
+            let (safe, hurt, health) = if height == 10. {
+                (&mut a, &mut b, 17)
+            } else {
+                (&mut b, &mut a, 14)
+            };
+            assert_eq!(hurt.health().await?.0, health);
+            safe.status(hurt.entity, 2).await?;
+            safe.mob_position(hurt.entity, |p| p[1] == 128).await?;
+            hurt.mob_position(safe.entity, |p| p[1] == 128).await?;
+            safe.fence().await?;
+            hurt.fence().await?;
+            assert!(!hurt.statuses.contains(&(safe.entity, 2)));
+            assert!(safe.vitals.unwrap().0 >= if height == 10. { 20 } else { 17 });
+        }
+        game.stop().await
+    })
+    .await?
+}

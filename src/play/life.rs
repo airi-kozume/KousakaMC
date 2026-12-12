@@ -115,6 +115,7 @@ pub(super) struct Contact {
     pub wet: bool,
     rain: bool,
     pub climbing: bool,
+    pub webbed: bool,
     pub(super) submerged: bool,
     lava: bool,
     flame: bool,
@@ -157,6 +158,7 @@ impl Game {
                                     && eye < surface;
                             }
                             10 | 11 if y + 0.001 < surface => contact.lava = true,
+                            30 => contact.webbed = true,
                             51 => contact.flame = true,
                             81 => contact.cactus = true,
                             65 | 106

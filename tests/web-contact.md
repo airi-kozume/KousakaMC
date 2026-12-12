@@ -23,3 +23,15 @@ The course contains eight stacks. A late viewer joins several times to see the o
 The ingots stopped at packed X=161 and Z=129. The apple reached packed X=84 from X=2.5. The first movement is free even for a stack loaded inside a web. After contact, quarter horizontal displacement and one-twentieth vertical displacement with no retained momentum reproduce these positions. A longer Java trial measured Y=4.84375 at tick 41 and 4.125 on the floor at tick 403.
 
 Two Kousaka players check the moving drops and restart while the stacks are still suspended. They remove one web, see the diamond settle and confirm the redstone continues to drift down. The repeated Java snapshots use a continuous session. No equivalent movement comparisons for living entities, vehicles, projectiles or experience orbs were performed here.
+
+## Player falls
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_SHAPES="$OUT" cargo test --locked web_contact_softens
+python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/webfall"
+```
+
+Two Survival players send the same series of foot heights. One center passes 0.2985 blocks from a web face and the other 0.2995 blocks away. The first pair descend from Y=10, slowing their final approach. The player brushing the web kept all 20 health. The other player dropped to 17. They then switch lanes relative to the web edge and fall from Y=13.6, entering the web only on the final grounded packet. The first player dropped from 20 to 14. The second took no further damage. Both clients received the other player's movement on both servers.
+
+The clients supply the vertical speed. This comparison checks the fall-distance reset, including at the bounding-box edge and on landing. It does not establish a server-enforced speed limit.

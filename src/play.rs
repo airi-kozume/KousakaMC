@@ -1771,7 +1771,7 @@ async fn play_loop(
                             true
                         } else {
                             let contact = game.contact(candidate).await?;
-                            contact.wet || contact.climbing
+                            contact.wet || contact.climbing || contact.webbed
                         };
                         if safe {
                             survival.fall = 0.;
