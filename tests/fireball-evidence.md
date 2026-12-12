@@ -42,3 +42,9 @@ With difficulty 2, use `--blaze-impact charge`, `volley` and `last`. Walker drin
 * Uninterrupted shots were about 0.3 seconds apart. The charge flag cleared shortly after shot three. The next charge began about five seconds after clearing the flag.
 
 Rust TCP tests cover repeated close attacks at three difficulties, a protected interruption, retreat, three matching fireball objects, both charge transitions, the subsequent cooldown and a restart during charge. Saved `KousakaBurst` values 0, 1 and 2 each have a two-client migration test. They resume three, two and one pending shots respectively. The new values −1 and 3 represent the initial charge and the short interval after the third shot. This continuity is a Rust save policy. No claim is made about original Java restart behavior, exact aim or vertical movement.
+
+## Fire Resistance on mob targets
+
+Two original clients built and loaded a dispenser, penned a cow, then recorded the shot, injury status and fire metadata. Run `--dispenser cow --dispenser-item 385` and repeat with `--dispenser protected-cow` using 385 and 262. With splash potion 16387 both observers saw color 14981690 on the cow. The untreated fireball target was hurt and ignited. The protected fireball target received neither effect. The protected arrow target still took damage without ignition.
+
+The Rust scenario previously saw hurt status on the protected fireball target. Both peers now agree in all three runs. The test checks saved cow health and active effects, then joins a late observer after restarting each protected world. These player-built controls isolate small fireballs. Flame arrows, ghast blasts and melee have separate damage rules.

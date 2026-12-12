@@ -65,6 +65,9 @@ def run(port, actor, string, trial, item, data, origin, armor=()):
             actor.click(wa,37,1,(item,count,data));actor.click(wa,4,2,None)
             b.wait(lambda:b.slots.get((wb,4))==(item,count,data))
         actor.send(bytes([101,wa]))
+        if trial in ("cow", "protected-cow"):
+            b.send(bytes([101,wb]))
+            return cow_target(actor, b, item, trial=="protected-cow", origin, lever)
         if trial=="target":
             actor.send(bytes([3])+string("/gamemode Watcher 0"))
             b.wait(lambda:b.mode==0)
@@ -127,3 +130,38 @@ def run(port, actor, string, trial, item, data, origin, armor=()):
             b.pump(1.2)
             print("After holding the lever on",before,b.slots.get((wb,4)),flush=True)
     finally:b.close()
+
+
+def cow_target(actor, viewer, item, protect, origin, lever):
+    x, z = origin
+    actor.move(x + 3.5, 4, z - 2.5)
+    actor.select(4)
+    for dx, dz in ((2, -1), (3, -1), (4, 0), (2, 1), (3, 1)):
+        actor.use((x + dx, 3, z + dz), 1, 4)
+        viewer.expect({(x + dx, 4, z + dz): (4, 0)})
+    actor.select(383, damage=92)
+    actor.use((x + 3, 3, z), 1, 383, damage=92)
+    viewer.wait(lambda: any(m[0] == 92 for m in viewer.mobs.values()))
+    cow = next(k for k, mob in viewer.mobs.items() if mob[0] == 92)
+    actor.wait(lambda: cow in actor.mobs)
+    if protect:
+        actor.select(373, damage=16387)
+        actor.send(bytes([12]) + struct.pack(">ffB", 0., 35., 1))
+        actor.use((-1, 255, -1), 255, 373, damage=16387)
+        for p in (actor, viewer):
+            p.wait(lambda: p.potion_colors.get(cow) == 14981690)
+    actor.select(280)
+    actor.move(x + .5, 4, z - 2.5)
+    actor.use(lever, 1, 280)
+    kind = 64 if item == 385 else 60
+    viewer.wait(lambda: any(o[0] == kind for o in viewer.objects.values()))
+    shot = next(k for k, o in viewer.objects.items() if o[0] == kind)
+    for p in (actor, viewer):
+        p.wait(lambda: shot in p.destroyed)
+        p.pump(.5)
+        hurt = p.status.get(cow) == 2
+        burning = bool(p.flags.get(cow, 0) & 1)
+        print("Peer", p.entity, "shot", shot, "cow", cow, p.mobs[cow], "hurt", hurt, "burning", burning, flush=True)
+        assert hurt == (kind == 60 or not protect)
+        assert burning == (kind == 64 and not protect)
+    assert actor.objects[shot] == viewer.objects[shot]

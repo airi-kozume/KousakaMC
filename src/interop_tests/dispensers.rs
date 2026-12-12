@@ -524,3 +524,84 @@ async fn mixed_stock_fires_one_random_occupied_slot_and_ejects_buckets_boats_and
     })
     .await?
 }
+
+#[tokio::test]
+async fn splash_fire_resistance_protects_a_cow_from_a_fire_charge_but_not_an_arrow() -> Result<()> {
+    for (protect, item, kind) in [(false, 385, 64), (true, 385, 64), (true, 262, 60)] {
+        timeout(Duration::from_secs(18), async {
+            let dir = tempfile::tempdir()?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Brewer").await?;
+            let mut b = Peer::join(game.addr, "Scout").await?;
+            let base = [9, 4, 9];
+            face(&mut a, 90.).await?;
+            place(&mut a, 23, [9, 3, 9], 1).await?;
+            b.expect_change(base, 23, 5).await?;
+            place(&mut a, 69, [9, 3, 10], 1).await?;
+            b.change_at([9, 4, 10], 69).await?;
+            stock(&mut a, base, (item, 1, 0)).await?;
+            a.travel([12.5, 4., 6.5], false).await?;
+            for (x, z) in [(11, 8), (12, 8), (13, 9), (11, 10), (12, 10)] {
+                place(&mut a, 4, [x, 3, z], 1).await?;
+                b.expect_change([x, 4, z], 4, 0).await?;
+            }
+            // Leave a one-block opening into the pen for the projectile.
+            place(&mut a, 4, [11, 4, 8], 1).await?;
+            place(&mut a, 4, [11, 5, 8], 3).await?;
+            b.expect_change([11, 5, 9], 4, 0).await?;
+            a.select(383, 92).await?;
+            a.use_face(12, 3, 9, 1).await?;
+            let cow = a.mob().await?;
+            assert_eq!((cow.kind, cow.id), (92, b.mob().await?.id));
+            if protect {
+                a.select(373, 16387).await?;
+                splash::toss(&mut a, 0, 16387, 35.).await?;
+                for p in [&mut a, &mut b] {
+                    p.field(cow.id, 8, 14981690).await?;
+                }
+            }
+            a.travel([8.5, 4., 7.5], false).await?;
+            a.select(280, 0).await?;
+            a.use_face(9, 4, 10, 1).await?;
+            let muzzle = if kind == 64 {
+                [332, 144, 304]
+            } else {
+                [323, 144, 304]
+            };
+            let shot = a.object_at(kind, muzzle).await?;
+            assert_eq!(b.object_at(kind, muzzle).await?, shot);
+            for p in [&mut a, &mut b] {
+                p.wait_destroyed(shot.id).await?;
+                if !protect || kind == 60 {
+                    p.status(cow.id, 2).await?;
+                    if kind == 64 {
+                        p.field_matches(cow.id, 0, |flags| flags & 1 != 0).await?;
+                    }
+                }
+                p.fence().await?;
+                if protect && kind == 64 {
+                    assert!(!p.statuses.contains(&(cow.id, 2)));
+                }
+                assert_eq!(p.fields[&cow.id][&0] & 1, i32::from(!protect));
+            }
+            game.stop().await?;
+            let saved = splash::saved_creatures(dir.path(), (0, 0))?;
+            let (hp, effects) = &saved["Cow"];
+            assert_eq!(*hp == 10, protect && kind == 64);
+            assert_eq!(effects.contains(&12), protect);
+            if protect {
+                let game = Running::start(dir.path()).await?;
+                let mut late = Peer::join(game.addr, "Rancher").await?;
+                let seen = late.mob().await?;
+                assert_eq!(
+                    (seen.kind, seen.meta[&0] & 1, seen.meta[&8]),
+                    (92, 0, 14981690)
+                );
+                game.stop().await?;
+            }
+            Ok::<_, anyhow::Error>(())
+        })
+        .await??;
+    }
+    Ok(())
+}

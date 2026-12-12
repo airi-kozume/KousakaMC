@@ -2,7 +2,7 @@
 use super::*;
 use crate::{config::Mode, world::World};
 
-async fn toss(p: &mut Peer, slot: u8, damage: i16, pitch: f32) -> Result<()> {
+pub(super) async fn toss(p: &mut Peer, slot: u8, damage: i16, pitch: f32) -> Result<()> {
     environment::held(p, slot, 373, damage).await?;
     let mut look = vec![12];
     look.extend(0f32.to_be_bytes());

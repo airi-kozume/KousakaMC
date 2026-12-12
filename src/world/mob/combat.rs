@@ -355,7 +355,7 @@ impl World {
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
                             60 => 3,
-                            64 if matches!(m.kind, 56 | 57 | 61 | 62) => 0,
+                            64 if matches!(m.kind, 56 | 57 | 61 | 62) || m.potency(12) > 0 => 0,
                             _ => 5,
                         };
                         if part > 1 {

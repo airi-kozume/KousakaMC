@@ -2255,7 +2255,7 @@ def main():
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
-    mode.add_argument("--dispenser",choices=("faces","recipe","empty","pulse","hold","fire","neighbor","upper","reopen","save","impact","target","timer","reopen-timer"))
+    mode.add_argument("--dispenser",choices=("faces","recipe","empty","pulse","hold","fire","neighbor","upper","reopen","save","impact","target","cow","protected-cow","timer","reopen-timer"))
     args.add_argument("--dispenser-origin", type=int, nargs=2, default=(1032,1032),metavar=("X","Z"))
     args.add_argument("--dispenser-world",type=Path)
     args.add_argument("--export-dispenser",type=Path)
@@ -2429,6 +2429,8 @@ def main():
         args.error("--export-nether requires a Nether trial and a new destination")
     if options.export_primed and (not options.primed or options.export_primed.exists()):
         args.error("--export-primed requires a TNT trial and a new destination")
+    if options.dispenser in ("cow","protected-cow") and options.dispenser_item not in (262,385):
+        args.error("cow target trials require --dispenser-item 262 or 385")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
     if options.export_vines and (not options.vine_world or options.export_vines.exists()):
