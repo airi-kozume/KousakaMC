@@ -2132,6 +2132,7 @@ def main():
     mode.add_argument("--bench", action="store_true")
     mode.add_argument("--cauldron", action="store_true")
     mode.add_argument("--gates", action="store_true")
+    mode.add_argument("--torch-support", choices=("materials", "priority", "upper"))
     mode.add_argument("--slabs", action="store_true")
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--ladder-mount", action="store_true")
@@ -2572,7 +2573,7 @@ def main():
         if options.vine_world:
             shutil.copytree(options.vine_world, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
-        if options.bench or options.cauldron or options.gates or options.slabs or options.clay or options.ladder_mount or options.vines or options.pumpkins:
+        if options.bench or options.cauldron or options.gates or options.torch_support or options.slabs or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -2911,6 +2912,9 @@ def main():
                     elif options.slabs:
                         from reference_slabs import trial
                         trial(port, player, string)
+                    elif options.torch_support:
+                        from reference_torches import trial
+                        trial(port, player, string, options.torch_support)
                     elif options.gates:
                         from reference_gates import trial
                         trial(port, player, string)

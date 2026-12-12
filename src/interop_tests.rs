@@ -163,6 +163,7 @@ mod strikes;
 mod survival;
 mod thaw;
 mod tnt;
+mod torches;
 mod trains;
 mod weather;
 mod winter;

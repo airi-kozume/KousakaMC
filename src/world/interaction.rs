@@ -462,7 +462,14 @@ impl World {
                             let facing = ((yaw.rem_euclid(360.) / 90. + 2.5).floor() as u8) % 4;
                             changes.push(Change::new(target, 93, facing));
                         }
-                    } else if matches!(id, 50 | 69 | 75 | 76 | 77) {
+                    } else if matches!(id, 50 | 75 | 76) {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && let Some(mount) = self.torch_mount(target, side)
+                        {
+                            changes.push(Change::new(target, id, mount));
+                        }
+                    } else if matches!(id, 69 | 77) {
                         if side != 0
                             && (id != 77 || side != 1)
                             && supports_door(clicked)
@@ -529,7 +536,7 @@ impl World {
                 }
                 if matches!(
                     id,
-                    27 | 28 | 31 | 37..=40 | 55 | 65 | 66 | 69 | 70 | 72 | 75
+                    27 | 28 | 31 | 37..=40 | 50 | 55 | 65 | 66 | 69 | 70 | 72 | 75
                         ..=77 | 93 | 94 | 96 | 104 | 105 | 115
                 ) && let Some(item) = super::mining::harvest(id, meta, 0)?
                 {
@@ -674,6 +681,21 @@ impl World {
         }
         self.update_power(&mut changes, &mut effects)?;
         self.commit_blocks(&changes, effects)
+    }
+
+    // An unsupported click can still attach the torch to another wall.
+    // The measured search order is west, east, north, south, then floor.
+    fn torch_mount(&self, target: BlockPos, clicked: u8) -> Option<u8> {
+        [clicked, 5, 4, 3, 2, 1].into_iter().find_map(|face| {
+            if !(1..=5).contains(&face) {
+                return None;
+            }
+            let (id, meta) = self.block(target.adjacent(face ^ 1)?);
+            let upright = face == 1
+                && (matches!(id, 20 | 85 | 113)
+                    || matches!(id, 53 | 67 | 108 | 109 | 114) && meta & 4 != 0);
+            (upright || super::rail::support(id)).then_some(6 - face)
+        })
     }
 
     pub(super) fn update_attachments(&self, changes: &mut Vec<Change>) {
