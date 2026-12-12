@@ -131,7 +131,7 @@ async fn silk_touch_collectors_keep_ores_glass_bookshelves_and_leaf_metadata_thr
             (18, 6, 18, 6),
             (89, 0, 89, 0),
             (82, 0, 82, 0),
-            (60, 0, 3, 0),
+            (60, 7, 3, 0),
         ];
         {
             let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
@@ -143,6 +143,12 @@ async fn silk_touch_collectors_keep_ores_glass_bookshelves_and_leaf_metadata_thr
             blocks.extend([
                 (environment::p(21, 4, 7), 102, 0),
                 (environment::p(22, 4, 7), 79, 0),
+                // Keep the farmland hydrated without flooding the mining row.
+                (environment::p(20, 4, 4), 9, 0),
+                (environment::p(19, 4, 4), 1, 0),
+                (environment::p(21, 4, 4), 1, 0),
+                (environment::p(20, 4, 3), 1, 0),
+                (environment::p(20, 4, 5), 1, 0),
             ]);
             w.fixture_blocks(&blocks)?;
             equip(
@@ -156,6 +162,14 @@ async fn silk_touch_collectors_keep_ores_glass_bookshelves_and_leaf_metadata_thr
         let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
         let mut a = Peer::join(game.addr, "Geologist").await?;
         let mut b = Peer::join(game.addr, "Curator").await?;
+        // Draw (20,4,7) before the Silk Touch pass. Both players must be
+        // mining farmland, even when the random tick lands during this run.
+        game.state.upgrade().unwrap().replay_plant_ticks(1988)?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let soil = peer.at(20, 4, 7);
+            assert_eq!((soil.id, soil.meta), (60, 7));
+        }
         for (i, &(_, _, item, meta)) in samples.iter().enumerate() {
             let x = i as i32 + 8;
             a.travel([x as f64 + 0.5, 4., 10.5], false).await?;
