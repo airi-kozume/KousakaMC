@@ -1069,12 +1069,20 @@ impl World {
                 .set_tick(p, None, |id| matches!(id, 8..=11));
         }
         let mut wake = BTreeSet::new();
+        let mut removed_foliage = Vec::new();
         for &Change { pos, id, meta } in changes {
             let key = pos.column();
             let next = staged
                 .entry(key)
                 .or_insert_with(|| self.columns[&key].clone());
             let (old_id, old_meta) = next.level.read(pos);
+            if old_id == 18 && id == 18 && old_meta ^ meta == 8 {
+                next.level.set(pos, id, meta);
+                continue;
+            }
+            if matches!(old_id, 17 | 18) && u16::from(id) != old_id {
+                removed_foliage.push((pos, if old_id == 17 { 4 } else { 1 }));
+            }
             let same_liquid = super::fluid::family(old_id).is_some()
                 && super::fluid::family(old_id) == super::fluid::family(id.into());
             // A thin snow layer admits sky light like air. Water and ice have
@@ -1271,6 +1279,9 @@ impl World {
                 }
             }
         }
+        // The original reports these flags on fresh reads without sending
+        // leaf updates to clients already tracking this chunk.
+        self.mark_leaves(&mut staged, &removed_foliage);
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
         for c in changes {

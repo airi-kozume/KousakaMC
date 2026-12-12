@@ -161,7 +161,8 @@ async fn harvest_sow_grow_and_shear_across_a_chunk_edge() -> Result<()> {
         assert!(matches!(w.block(p(12, 4, 8)), (59, 1..=7)));
         assert_eq!(w.block(p(13, 3, 9)), (60, 7));
         assert_eq!(w.block(p(16, 4, 11)), (18, 0));
-        assert_eq!(w.block(p(17, 4, 8)), (18, 4));
+        // The nearby log marked this placed leaf without making it decay.
+        assert_eq!(w.block(p(17, 4, 8)), (18, 12));
         let (_, inv) = w.player("farmer")?.unwrap();
         assert_eq!(inv.slots[36].as_ref().unwrap().damage, 1);
         assert_eq!(inv.slots[39].as_ref().unwrap().damage, 1);

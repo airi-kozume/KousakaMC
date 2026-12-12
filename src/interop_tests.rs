@@ -132,6 +132,7 @@ mod ghast;
 mod item_hazards;
 mod items;
 mod lava;
+mod leaves;
 mod lightning;
 mod locomotives;
 mod loot;

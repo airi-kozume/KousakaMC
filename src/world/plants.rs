@@ -6,7 +6,9 @@ use super::{
 };
 use crate::{inventory::PlayerState, play::Pose};
 use anyhow::Result;
-use std::collections::{BTreeSet, VecDeque};
+use std::collections::BTreeSet;
+
+mod leaves;
 
 pub(super) fn draws() -> Result<Draw> {
     getrandom::u64()
@@ -134,26 +136,6 @@ impl World {
         }
     }
 
-    fn supported_leaf(&self, leaf: BlockPos) -> bool {
-        let mut seen = BTreeSet::from([leaf]);
-        let mut queue = VecDeque::from([(leaf, 0)]);
-        while let Some((p, d)) = queue.pop_front() {
-            for q in (0..6).filter_map(|f| p.adjacent(f)) {
-                if !seen.insert(q) {
-                    continue;
-                }
-                if !self.contains(q) {
-                    return true;
-                } // Recheck after the neighboring terrain loads.
-                match self.block(q).0 {
-                    17 => return true,
-                    18 if d < 3 => queue.push_back((q, d + 1)),
-                    _ => (),
-                }
-            }
-        }
-        false
-    }
     fn irrigated(&self, p: BlockPos) -> bool {
         (p.x - 4..=p.x + 4).any(|x| {
             (p.z - 4..=p.z + 4).any(|z| {
@@ -363,12 +345,16 @@ impl World {
                     }
                 }
                 11 if fire_spread => self.lava_ignition(p, &mut rng, &mut changes),
-                18 if m & 4 == 0 && !self.supported_leaf(p) => {
-                    changes.push(Change::new(p, 0, 0));
-                    if let Some(stack) = super::mining::harvest(id, m, 0)? {
-                        effects.drops.push((p, stack));
+                18 if m & 12 == 8 => match self.supported_leaf(p) {
+                    Some(true) => changes.push(Change::new(p, 18, m & !8)),
+                    Some(false) => {
+                        changes.push(Change::new(p, 0, 0));
+                        if let Some(stack) = super::mining::harvest(id, m, 0)? {
+                            effects.drops.push((p, stack));
+                        }
                     }
-                }
+                    None => (),
+                },
                 39 | 40 => self.tick_mushroom(p, id, &mut rng, &mut changes, &mut effects),
                 78 | 79 if self.dimension == super::Dimension::Overworld => {
                     let light = self.columns[&p.column()].level.block_light(p);
