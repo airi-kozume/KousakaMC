@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, wolf defense against mobs and assisted hunting are live
+
+Release `f2a9b58` includes `dc84fa2`. Wolves can now defend their owner against zombies, spiders and skeletons. A standing wolf also joins a melee hunt. For a genuine-client check on generated Survival, sit your wolf before a zombie approaches. Watch whether the wolf stands when the zombie hits you and sits again when the fight ends. The correction distinguishing player arrows from melee is in a later build.
+
+Both Linux and Windows passed 315 regular tests with four optional fixture tests skipped. Eight multiplayer scenarios passed across four seeds starting at 121157. [Release logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/hunt-release)
+
+All three services were empty before the restart. Each stopped world matched its [backup](/home/peridot/kousaka-backups/wolf-hunt-20261212-000424-26jmhm0f), and the running executable hashes matched the release. Both **127.0.0.1:25567** and **192.168.68.71:25567** reached generated Survival from Windows and rejected an unjoined session through Ely.by. A separate physical LAN device and genuine client were unavailable.
+
 ## December 11, wolf defense in player fights is live
 
 Release `1939ac8` lets tame wolves defend their owner in player melee and restores their previous posture when the opponent leaves. A standing wolf also helps if the owner attacks first. Stronger melee blows during the hurt interval apply only the additional damage. [Comparison details](COMPATIBILITY.md#wolves-in-player-fights)
