@@ -205,3 +205,38 @@ def colors(world):
         45,
         45,
     ]
+
+
+def resume(port, a):
+    with closing(type(a)(port, "Watcher")) as b:
+        for p in a, b:
+            p.wait(lambda: p.position is not None)
+        a.send(bytes([12]) + struct.pack(">ffB", 90.0, 0.0, 1))
+        a.pump(1.0)
+        a.move(8.5, 4, 1.5)
+        a.pump(0.65)
+        b.send(bytes([12]) + struct.pack(">ffB", 180.0, 0.0, 1))
+        a.move(13.5, 4, 1.5)
+        a.pump(0.6)
+        for p in a, b:
+            p.wait(
+                lambda: any(v[:3] == bytes([0, 64, 0]) for i, d, v in p.maps),
+                seconds=10,
+            )
+            print(
+                "Icons",
+                [(n, v.hex()) for n, (i, d, v) in enumerate(p.maps) if v[0] == 1],
+            )
+            print(
+                "Middle",
+                [
+                    (n, v[67])
+                    for n, (i, d, v) in enumerate(p.maps)
+                    if v[:3] == bytes([0, 64, 0])
+                ],
+            )
+            expected = 64 if p is a else 128
+            assert any(
+                v == bytes([1, expected, 1, 255, expected, 1, 0]) for i, d, v in p.maps
+            )
+            assert any(v[:3] == bytes([0, 64, 0]) and v[67] == 5 for i, d, v in p.maps)

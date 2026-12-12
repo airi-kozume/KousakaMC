@@ -136,6 +136,7 @@ mod leaves;
 mod lightning;
 mod locomotives;
 mod loot;
+mod maps;
 mod meadow;
 mod minecarts;
 mod mob_fire;

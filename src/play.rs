@@ -1360,6 +1360,9 @@ async fn play_loop(
     };
     let mut sleeping = false;
     let mut credits = false;
+    let mut maps = crate::world::MapView::default();
+    let mut map_ticks = time::interval(Duration::from_millis(50));
+    map_ticks.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut pickups = time::interval(Duration::from_millis(150));
     pickups.set_missed_tick_behavior(time::MissedTickBehavior::Skip);
     let mut window: Option<ContainerWindow> = None;
@@ -1491,6 +1494,23 @@ async fn play_loop(
                         packet.extend(crate::protocol::velocity(id,velocity));
                     }
                     if !packet.is_empty(){send(out,&packet).await?;game.equip(id, inventory, selected);}
+                }
+                _=map_ticks.tick(), if maps.active() || inventory.slots.iter().flatten().any(|s|s.id==358)=>{
+                    let mut ids=Vec::new();
+                    let held=inventory.slots[selected].as_ref().filter(|s|s.id==358).map(|s|s.damage);
+                    for item in inventory.slots.iter().flatten().filter(|s|s.id==358){
+                        let k=(item.damage,Some(item.damage)==held);
+                        if !ids.contains(&k){ids.push(k);}
+                    }
+                    let current=*pose;
+                    let world=game.world.clone();
+                    let (next,data)=tokio::task::spawn_blocking(move||{
+                        let data=maps.update(&mut world.lock().unwrap(),id,current,&ids);
+                        (maps,data)
+                    }).await?;
+                    maps=next;
+                    let packet=data?;
+                    if !packet.is_empty(){send(out,&packet).await?;}
                 }
                 _=pickups.tick()=>{
                     if credits {continue;}

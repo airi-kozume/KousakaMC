@@ -21,6 +21,8 @@ mod enchanting;
 mod interaction;
 mod jukebox;
 mod light;
+mod maps;
+pub(crate) use maps::MapView;
 mod mining;
 mod mob;
 mod mushrooms;
@@ -382,6 +384,9 @@ pub struct World {
     torch_offs: VecDeque<(i64, BlockPos)>,
     dir: PathBuf,
     players: PathBuf,
+    map_dir: PathBuf,
+    charts: HashMap<i16, maps::Chart>,
+    map_carriers: std::collections::BTreeMap<i32, ([f64; 3], Vec<i16>)>,
     pub dimension: Dimension,
     dimension_seed: i64,
     flat: bool,
@@ -590,6 +595,9 @@ impl World {
             circuit_clock: 0,
             torch_offs: VecDeque::new(),
             dir: dir.to_owned(),
+            map_dir: root_dir.join("data"),
+            charts: HashMap::new(),
+            map_carriers: Default::default(),
             players: root_dir.join("kousaka-players").join("ely.by"),
             dimension,
             dimension_seed: data.get("RandomSeed").and_then(Value::as_i64).unwrap_or(0),
@@ -664,6 +672,7 @@ impl World {
         }
     }
     pub fn save_time(&mut self, time: i64) -> Result<()> {
+        self.save_maps()?;
         if let Value::Compound(root) = &mut self.level
             && let Some(Value::Compound(data)) = root.get_mut("Data")
         {
@@ -836,6 +845,7 @@ impl World {
 
     pub fn leave_view(&mut self, player: i32) {
         self.subscriptions.remove(&player);
+        self.map_carriers.remove(&player);
         self.mob_births.remove(&player);
         self.drop_launches.remove(&player);
     }

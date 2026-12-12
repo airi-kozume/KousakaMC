@@ -53,6 +53,7 @@ pub(super) struct Blast {
 }
 pub(super) struct Peer {
     pub(super) objects: Vec<WireObject>,
+    pub(super) maps: Vec<(i16, Vec<u8>)>,
     pub(super) mounts: Vec<(i32, i32)>,
     closed_windows: Vec<u8>,
     pub(super) equipment: HashMap<(i32, i16), (i16, i16)>,
@@ -212,6 +213,7 @@ impl Peer {
             initial_inventory,
             properties: HashMap::new(),
             objects: vec![],
+            maps: vec![],
             mounts: vec![],
             closed_windows: vec![],
             equipment: HashMap::new(),
@@ -294,6 +296,7 @@ impl Peer {
                 let (p, k) = spawner(&mut self.socket).await?;
                 self.cages.insert(p, k);
             }
+            0x83 => self.map_update().await?,
             0x36 => self.read_block_action().await?,
             0x3d => self.read_world_effect().await?,
             0x82 => {

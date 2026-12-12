@@ -4,6 +4,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Maps | Crafting, per-holder updates, terrain colors, markers and saved IDs | [Paired clients, 41 Java material controls and original import](tests/maps.md). Overworld scale 3 only for exploration. Relief and water shading remain approximate. |
 | Paintings | Crafting, hanging, removal, support checks and native saves | [Paired observers](tests/paintings.md) and original-server import. Large footprints and projectile hits remain open. |
 | Vehicle contact | Extending pistons move parked and occupied vehicles | [Four Java cases](tests/vehicle-pistons.md) and Rust late-observer checks. Chest cargo and track cases passed. A returned detector sometimes stayed active longer on Java. |
 | Thrown items | Player snowballs, eggs, experience bottles and Survival ender pearls | [Java trials and paired clients](tests/throw-evidence.md) cover egg broods, snowball restart and pearl destinations. Mounted travel remains open. |

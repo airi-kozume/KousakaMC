@@ -1,0 +1,38 @@
+# Survey maps in protocol 29
+
+## Original server
+
+Run `python3 tests/reference_gameplay.py /path/to/server.jar --map-craft`.
+A surveyor walks 24 blocks from the initial position to a table and
+surrounds a compass with paper. Two successful result clicks both predict
+358 with damage zero. The actual items are maps 0 and 1. New maps in this
+trial had scale 3 and centers at the crafting player's block coordinates.
+The Overworld data folder contained uncompressed idcounts.dat and compressed
+map_0.dat and map_1.dat. Both map color arrays are 128 by 128.
+
+Only the carrier received 0x83. The first payload was a marker list.
+The next columns started at 0, 11, 22, 33 and wrapped modulo 128.
+Switching away from the map did not interrupt the initial transfer.
+The probe checks 41 material pads of eight by eight cells. A flat grass
+pixel gave 5, oak planks 53, sand 9 and stone 45. Clear glass above dirt
+gave 41, the same as the dirt control.
+
+## Save interchange and shared markers
+
+Set `KOUSAKA_EXPORT_MAPS` to an unused path and run
+`cargo test --locked -- interop_tests::maps::`. Pass the exported path to
+`python3 tests/reference_gameplay.py /path/to/server.jar --map-import PATH`.
+The original server opened the Rust fixture. Both observers read color 5
+at the center. The visitors carry the same map, turn to 90 and 180 degrees
+respectively and move apart. The first observer saw the marker bytes
+`01 40 01 ff 40 01 00` and the second saw `01 80 01 ff 80 01 00`. The
+positions agree. Each recipient sees their own heading on both icons.
+
+## Scope
+
+Rust updates scale-three Overworld maps from loaded terrain. It transmits
+complete changed columns. Further comparison is needed for the edges of
+exploration, color ties, relief shading, water depth and dimensions.
+The original can send shorter ranges inside changed columns. Separate
+saved IDs and shared copies are different cases. No genuine-client map
+check has been recorded.

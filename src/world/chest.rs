@@ -201,6 +201,9 @@ impl World {
             let mut state = inv.clone();
             let accepted = state.bench_click(click);
             if accepted {
+                if click.slot == 0 && click.predicted.as_ref().is_some_and(|s| s.id == 358) {
+                    self.number_maps(inv, &mut state, *pose)?;
+                }
                 self.save_player(name, pose, &state)?;
                 *inv = state;
             }
