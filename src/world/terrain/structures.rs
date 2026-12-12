@@ -28,7 +28,12 @@ impl Village {
             z: self.z + v,
         }
     }
-    pub(super) fn build(self, c: &mut Column, raised: bool) {
+    pub(super) fn build(
+        self,
+        c: &mut Column,
+        raised: bool,
+        features: super::Features,
+    ) -> Result<()> {
         let place = |c: &mut Column, u: i32, dy: i32, v: i32, id, m| {
             let p = self.at(u, dy, v);
             put(c, p.x, i32::from(p.y), p.z, id, m)
@@ -111,6 +116,11 @@ impl Village {
             }
             house(c, 1, 1, 4, 58, 0);
             house(c, 5, 1, 4, 50, 5);
+            // Only the column containing the resident creates the entity.
+            let pos = self.at(left + 2, 1, side * 7);
+            if pos.column() == (c.x, c.z) && features.residents_at(pos.column(), self.x, self.z) {
+                c.entities()?.push(crate::world::mob::resident(pos));
+            }
         }
         // An irrigated village wheat plot with a log border.
         let bed = i32::from(raised);
@@ -126,6 +136,7 @@ impl Village {
                 }
             }
         }
+        Ok(())
     }
 }
 
@@ -286,6 +297,102 @@ impl Terrain {
                 }
             }
         }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod resident_tests {
+    use super::*;
+    use crate::{
+        config::{Generator, Mode},
+        world::{Chunk, World, terrain::Features},
+    };
+    use fastnbt::Value;
+
+    #[test]
+    fn legacy_cottage_edits_and_empty_rooms_survive_generation_next_door() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let terrain = Terrain { seed: 12613 };
+        let key = (4, 1);
+        let mut old = terrain.generate(
+            key,
+            true,
+            Features {
+                residents: 0,
+                ..Features::CURRENT
+            },
+        )?;
+        old.extra.remove("KousakaResidents");
+        let pos = BlockPos {
+            x: 67,
+            y: 72,
+            z: 31,
+        };
+        assert_eq!(old.read(pos), (0, 0));
+        old.set(pos, 35, 13);
+        let before;
+        {
+            let world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(12613),
+            )?;
+            // The initial spawn chunk shares this generation cell. It also
+            // predates the marker in a save made before residents were added.
+            let [x, _, z] = world.spawn;
+            let mut spawn = world.columns[&(x.div_euclid(16), z.div_euclid(16))].clone();
+            spawn.level.extra.remove("KousakaResidents");
+            world.save_batch([
+                &spawn,
+                &Chunk {
+                    level: old,
+                    extra: Default::default(),
+                },
+            ])?;
+            before = world.saved_column(key)?.unwrap();
+        }
+        for _ in 0..2 {
+            let mut w = World::open(dir.path())?;
+            assert_eq!(w.terrain_features((5, 1))?.residents, 0);
+            for k in [key, (5, 1), (5, 2)] {
+                w.load(k)?;
+            }
+            assert_eq!(w.block(pos), (35, 13));
+            assert!(!w.loaded_mobs().any(|m| m.kind == 120));
+            w.save_batch([&w.columns[&(5, 1)], &w.columns[&(5, 2)]])?;
+            assert_eq!(w.saved_column(key)?.unwrap(), before);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn absent_resident_is_not_recreated_on_load() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let key = (4, 1);
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(12613),
+            )?;
+            w.load(key)?;
+            let col = w.columns.get_mut(&key).unwrap();
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(1));
+            let mobs = col.level.entities()?;
+            assert_eq!(mobs.len(), 1);
+            let Value::Compound(tag) = mobs.pop().unwrap() else {
+                unreachable!()
+            };
+            assert_eq!(tag["Profession"], Value::Int(0));
+            assert_eq!(tag["Health"], Value::Short(20));
+            w.save_batch([&w.columns[&key]])?;
+        }
+        let mut w = World::open(dir.path())?;
+        w.load(key)?;
+        assert!(!w.loaded_mobs().any(|m| m.kind == 120));
         Ok(())
     }
 }

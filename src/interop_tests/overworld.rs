@@ -2052,3 +2052,95 @@ async fn squid_schools_swim_across_a_generated_ocean_and_survive_restart() -> Re
     })
     .await?
 }
+
+#[tokio::test]
+async fn three_cottage_residents_respond_to_survival_players_and_resume_after_restart() -> Result<()>
+{
+    timeout(Duration::from_secs(40), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "guest", [66.5, 72., 32.5], &[])?;
+            environment::supplies(&w, "witness", [68.5, 72., 32.5], &[])?;
+        }
+        for visit in 0..2 {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Guest").await?;
+            let mut b = join(&game, "Witness").await?;
+            let mut ids = std::collections::BTreeSet::new();
+            let mut near = None;
+            for _ in 0..3 {
+                let v = a.mob().await?;
+                assert_eq!((v.kind, v.meta[&16], v.meta[&12]), (120, 0, 0));
+                ids.insert(v.id);
+                if v.pos[0] < 75 * 32 {
+                    near = Some(v.id);
+                }
+            }
+            assert_eq!(ids.len(), 3);
+            for _ in 0..3 {
+                let v = b.mob().await?;
+                assert_eq!((v.kind, v.meta[&16], v.meta[&12]), (120, 0, 0));
+                assert!(ids.remove(&v.id));
+            }
+            if visit == 0 {
+                let target = near.expect("nearest cottage");
+                // A 1.2.5 villager does not offer a trading window.
+                a.use_entity(target).await?;
+                for p in [&mut a, &mut b] {
+                    p.fence().await?;
+                    assert!(p.statuses.is_empty());
+                }
+                a.attack(target).await?;
+                for p in [&mut a, &mut b] {
+                    p.status(target, 2).await?;
+                }
+            }
+            game.stop().await?;
+            if visit == 0
+                && let Some(dest) = std::env::var_os("KOUSAKA_QA_RESIDENT_FIXTURE")
+            {
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+            let mut region = fastanvil::Region::from_stream(std::fs::File::open(
+                dir.path().join("region/r.0.0.mca"),
+            )?)?;
+            let mut health = vec![];
+            use fastnbt::Value;
+            for x in 2..=6 {
+                for z in 0..=4 {
+                    let Some(chunk) = region.read_chunk(x, z)? else {
+                        continue;
+                    };
+                    let Value::Compound(root) = fastnbt::from_bytes(&chunk)? else {
+                        unreachable!()
+                    };
+                    let Value::Compound(level) = &root["Level"] else {
+                        unreachable!()
+                    };
+                    assert_eq!(level["KousakaResidents"], Value::Byte(1));
+                    let Value::List(entities) = &level["Entities"] else {
+                        unreachable!()
+                    };
+                    for value in entities {
+                        if let Value::Compound(m) = value
+                            && m["id"] == Value::String("Villager".into())
+                        {
+                            assert_eq!(m["Profession"], Value::Int(0));
+                            health.push(m["Health"].as_i64().unwrap());
+                        }
+                    }
+                }
+            }
+            health.sort_unstable();
+            assert_eq!(health, vec![19, 20, 20]);
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}

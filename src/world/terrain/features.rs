@@ -14,6 +14,10 @@ struct ColumnHeader {
 pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaRavines")]
     pub(super) ravines: i8,
+    #[serde(default, rename = "KousakaResidents")]
+    pub(super) residents: i8,
+    #[serde(skip)]
+    pub(super) unpopulated_neighbors: u16,
     #[serde(default, rename = "KousakaStrongholds")]
     pub(in crate::world) strongholds: i8,
     #[serde(default, rename = "KousakaWinter")]
@@ -35,6 +39,8 @@ impl Features {
         prior_canopies: [0; 3],
         legacy_neighbors: 0,
         ravines: 1,
+        residents: 1,
+        unpopulated_neighbors: 0,
         strongholds: 1,
         fortresses: 1,
     };
@@ -44,9 +50,15 @@ impl Features {
         prior_canopies: [0; 3],
         legacy_neighbors: 0,
         ravines: 0,
+        residents: 0,
+        unpopulated_neighbors: 0,
         strongholds: 0,
         fortresses: 0,
     };
+    pub(super) fn residents_at(self, key: Coord, x: i32, z: i32) -> bool {
+        // Skip entire settlements touching a cell generated without residents.
+        self.residents == 1 && Self::clear_of_legacy(key, x, z, self.unpopulated_neighbors, 21)
+    }
     pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.winter != 0 && Self::clear_of_legacy(key, x, z, self.legacy_neighbors, 5)
     }
@@ -93,7 +105,7 @@ impl World {
     pub(in crate::world) fn terrain_features(&mut self, key: Coord) -> Result<Features> {
         let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
         let mut f = self.cell_features(cell)?;
-        if (f.winter != 0 || f.canopies != 0)
+        if (f.winter != 0 || f.canopies != 0 || f.residents != 0)
             && self.dimension == crate::world::Dimension::Overworld
         {
             for dz in -1..=1 {
@@ -103,6 +115,9 @@ impl World {
                     }
                     let other = self.cell_features((cell.0 + dx, cell.1 + dz))?;
                     let bit = 1 << ((dz + 1) * 3 + dx + 1);
+                    if other.residents != 1 {
+                        f.unpopulated_neighbors |= bit;
+                    }
                     if other.winter == 0 {
                         f.legacy_neighbors |= bit;
                     }

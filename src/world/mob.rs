@@ -34,7 +34,7 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
-pub(super) use village::Passage;
+pub(super) use village::{Passage, resident};
 
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {

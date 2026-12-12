@@ -5,6 +5,24 @@ use crate::{
     world::interaction::{Change, Effects},
 };
 use anyhow::Result;
+use fastnbt::Value;
+
+/// Place an adult villager in a plain cottage. Specialist professions
+/// belong to other buildings. World::index_mobs assigns the runtime ID.
+pub(in crate::world) fn resident(p: BlockPos) -> Value {
+    let species = super::SPECIES
+        .iter()
+        .find(|s| s.0 == 120)
+        .expect("villager species");
+    let mut fields = super::tag(
+        [f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5],
+        0,
+        species,
+    );
+    fields.remove("KousakaRuntimeId");
+    fields.insert("Profession".into(), Value::Int(0));
+    Value::Compound(fields)
+}
 
 #[derive(Clone, Copy)]
 pub(in crate::world) struct Passage {

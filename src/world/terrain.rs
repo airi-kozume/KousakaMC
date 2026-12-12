@@ -124,6 +124,7 @@ impl Terrain {
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
                 ("KousakaRavines".into(), Value::Byte(features.ravines)),
+                ("KousakaResidents".into(), Value::Byte(features.residents)),
                 ("KousakaWinter".into(), Value::Byte(features.winter)),
                 ("KousakaCanopies".into(), Value::Byte(features.canopies)),
                 (
@@ -220,7 +221,7 @@ impl Terrain {
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
         for village in villages {
-            village.build(&mut c, raised);
+            village.build(&mut c, raised, features)?;
         }
         if features.strongholds == 1
             && let Some(site) = self
