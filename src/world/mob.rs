@@ -23,6 +23,7 @@ pub(crate) use combat::MobEvents;
 pub(super) use combat::Projectile;
 use fastnbt::Value;
 pub(super) use following::YoungPath;
+pub(super) use pets::Lure;
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) struct MobPlayer {
@@ -749,6 +750,10 @@ impl World {
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
+        self.ocelot_lures.retain(|id, _| {
+            mobs.iter()
+                .any(|m| m.id == *id && m.kind == 98 && m.owner.is_empty() && m.health > 0)
+        });
         self.young_paths.retain(|id, _| {
             mobs.iter()
                 .any(|m| m.id == *id && m.age < 0 && m.health > 0)

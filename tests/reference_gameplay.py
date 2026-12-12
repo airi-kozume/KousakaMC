@@ -2059,6 +2059,10 @@ def main():
     args.add_argument("--mixed-cat-owners", action="store_true")
     mode.add_argument("--breed-cats", choices=("standing", "one-sitting", "first-sitting", "both-sitting"))
     mode.add_argument("--ocelot-lure", choices=("nearer", "farther"))
+    args.add_argument("--lure-step", type=float)
+    args.add_argument("--lure-turn", type=float)
+    args.add_argument("--lure-pen", action="store_true")
+    args.add_argument("--lure-return", type=float, metavar="SECONDS")
     mode.add_argument("--tame-ocelot", choices=("survival", "creative"))
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
     mode.add_argument("--wolf-import", type=Path)
@@ -2210,6 +2214,14 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.lure_return is not None and (not options.lure_pen or options.lure_turn is None or not 0.5 <= options.lure_return <= 12):
+        args.error("--lure-return requires --lure-pen and --lure-turn with a delay from 0.5 to 12 seconds")
+    if options.lure_pen and options.lure_step is None and options.lure_turn is None:
+        args.error("--lure-pen requires a step or turn trial")
+    if options.lure_step is not None and (options.ocelot_lure != "farther" or not 0 <= options.lure_step <= 2):
+        args.error("--lure-step requires --ocelot-lure farther and a step from 0 to 2")
+    if options.lure_turn is not None and (options.ocelot_lure != "farther" or options.lure_step is not None or not 0 <= options.lure_turn <= 180):
+        args.error("--lure-turn requires a separate farther trial with 0 to 180 degrees")
     if options.mixed_cat_owners and not options.breed_cats:
         args.error("--mixed-cat-owners requires --breed-cats")
     if options.export_pets and (options.export_pets.exists() or not (options.breed_cats or options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.cat_family_import or options.breed_wolves)):
@@ -2502,7 +2514,7 @@ def main():
                         cats(port, player, string, options.breed_cats, options.mixed_cat_owners)
                     elif options.ocelot_lure:
                         from reference_pets import lure
-                        lure(port, player, string, options.ocelot_lure)
+                        lure(port, player, string, options.ocelot_lure, options.lure_step, options.lure_turn, options.lure_pen, options.lure_return)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
                         ocelot(port, player, string, options.tame_ocelot == "creative")

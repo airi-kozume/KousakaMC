@@ -325,18 +325,26 @@ impl World {
                     return result;
                 }
                 if m.owner.is_empty() {
-                    if let Some(p) = nearest(10., &|_| true) {
+                    let player = nearest(10., &|_| true);
+                    if player.is_none() {
+                        quarry = nearby_mob(12., &|k| k == 93);
+                        damage = 3;
+                    }
+                    let gap = player.map_or(10., |p| distance(m.pos, p.pos));
+                    let follows = self
+                        .ocelot_lures
+                        .entry(m.id)
+                        .or_default()
+                        .follows(player, gap, clock);
+                    if let Some(p) = player {
                         target = Some((p.id, p.pos));
-                        if p.held == 349 {
+                        if follows {
                             stop = 2.;
                             speed = 0.06;
                         } else {
                             away = true;
                             speed = 0.22;
                         }
-                    } else {
-                        quarry = nearby_mob(12., &|k| k == 93);
-                        damage = 3;
                     }
                 } else {
                     target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {

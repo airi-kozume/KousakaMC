@@ -124,3 +124,49 @@ impl World {
         Ok(Some(events))
     }
 }
+
+// Temporary attention belongs to the wild animal, not its saved owner record.
+#[derive(Default)]
+pub(in crate::world) struct Lure {
+    following: Option<(i32, [f64; 3], [f32; 2])>,
+    retry: Option<i64>,
+}
+
+impl Lure {
+    pub(super) fn follows(
+        &mut self,
+        player: Option<&super::MobPlayer>,
+        gap: f64,
+        clock: i64,
+    ) -> bool {
+        let previous = self.following;
+        let Some(p) = player.filter(|p| p.held == 349) else {
+            self.following = None;
+            return false;
+        };
+        if self.retry.is_some_and(|end| clock < end) {
+            return false;
+        }
+        // On a retry the cat tolerated a new position, but turning back
+        // toward the last accepted look shortened the wait in the pen.
+        let retrying = self.retry.take().is_some();
+        let mut anchor = p.pos;
+        if let Some((id, start, look)) = previous
+            && id == p.id
+            && gap < 6.
+        {
+            if (!retrying && distance(p.pos, start) > 0.1)
+                || (p.look[0] - look[0]).abs() > 5.
+                || (p.look[1] - look[1]).abs() > 5.
+            {
+                self.retry = Some(clock + 100);
+                return false;
+            }
+            if !retrying {
+                anchor = start;
+            }
+        }
+        self.following = Some((p.id, anchor, p.look));
+        true
+    }
+}

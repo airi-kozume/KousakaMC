@@ -544,33 +544,46 @@ async fn creative_ocelot_taming_also_spends_raw_fish() -> Result<()> {
     timeout(Duration::from_secs(15), tame_ocelot(Mode::Creative)).await?
 }
 
+fn lure_world(dir: &Path, close: bool) -> Result<()> {
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            "Ozelot",
+            [12.5, 4., 8.5],
+            &[
+                ("Health", Value::Short(10)),
+                ("Age", Value::Int(0)),
+                ("Owner", Value::String(String::new())),
+            ],
+        )],
+    )?;
+    {
+        let mut world = World::open(dir)?;
+        world.fixture_blocks(
+            &(3..=24)
+                .flat_map(|x| (5..=12).map(move |z| (p(x, 3, z), 1, 0)))
+                .collect::<Vec<_>>(),
+        )?;
+        if !close {
+            world.fixture_blocks(&[(p(14, 4, 8), 1, 0), (p(14, 5, 8), 1, 0)])?;
+        }
+        supplies(
+            &world,
+            "watcher",
+            [if close { 10.5 } else { 5.5 }, 4., 8.5],
+            &[],
+        )?;
+        supplies(&world, "keeper", [8.5, 4., 8.5], &[(349, 4, 0)])?;
+    }
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_closer_empty_handed_observer_scares_the_ocelot_away_from_raw_fish() -> Result<()> {
     timeout(Duration::from_secs(15), async {
         let tmp = tempfile::tempdir()?;
         let dir = tmp.path();
-        encounters::seed_entities(
-            dir,
-            vec![encounters::native_mob(
-                "Ozelot",
-                [12.5, 4., 8.5],
-                &[
-                    ("Health", Value::Short(10)),
-                    ("Age", Value::Int(0)),
-                    ("Owner", Value::String(String::new())),
-                ],
-            )],
-        )?;
-        {
-            let mut world = World::open(dir)?;
-            world.fixture_blocks(
-                &(3..=24)
-                    .flat_map(|x| (5..=12).map(move |z| (p(x, 3, z), 1, 0)))
-                    .collect::<Vec<_>>(),
-            )?;
-            supplies(&world, "watcher", [10.5, 4., 8.5], &[])?;
-            supplies(&world, "keeper", [8.5, 4., 8.5], &[(349, 4, 0)])?;
-        }
+        lure_world(dir, true)?;
         let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
         let mut a = Peer::join(game.addr, "Keeper").await?;
         let mut b = Peer::join(game.addr, "Watcher").await?;
@@ -593,4 +606,76 @@ async fn a_closer_empty_handed_observer_scares_the_ocelot_away_from_raw_fish() -
         game.stop().await
     })
     .await?
+}
+
+async fn startled_ocelot(turn: bool) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    lure_world(tmp.path(), false)?;
+    let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let cat = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, cat);
+    for peer in [&mut a, &mut b] {
+        peer.mob_position(cat, |pos| pos[0] < 11 * 32).await?;
+    }
+    if turn {
+        redstone::face(&mut a, 5.).await?;
+    } else {
+        a.step([8.401, 4., 8.5], true).await?;
+    }
+    tokio::time::sleep(Duration::from_millis(450)).await;
+    roll(&game, false);
+    a.use_entity(cat).await?;
+    assert_eq!(inventory(&mut a).await?[36], Some((349, 3, 0)));
+    for peer in [&mut a, &mut b] {
+        peer.status(cat, 6).await?;
+    }
+    if turn {
+        redstone::face(&mut a, 11.).await?;
+    } else {
+        a.step([8.3, 4., 8.5], true).await?;
+    }
+    let start = std::time::Instant::now();
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    a.use_entity(cat).await?;
+    for peer in [&mut a, &mut b] {
+        peer.east_of(cat, 12 * 32).await?;
+        peer.fence().await?;
+        assert!(
+            !peer
+                .statuses
+                .iter()
+                .any(|(id, s)| *id == cat && matches!(s, 6 | 7))
+        );
+    }
+    if turn {
+        tokio::time::sleep(Duration::from_secs(5)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert!(peer.movement[&cat][0] >= 12 * 32);
+        }
+        redstone::face(&mut a, 5.).await?;
+    }
+    for peer in [&mut a, &mut b] {
+        peer.mob_position(cat, |pos| pos[0] < 11 * 32).await?;
+    }
+    assert!(start.elapsed() >= Duration::from_millis(if turn { 9600 } else { 4600 }));
+    roll(&game, true);
+    a.use_entity(cat).await?;
+    assert_eq!(inventory(&mut a).await?[36], Some((349, 2, 0)));
+    for peer in [&mut a, &mut b] {
+        peer.status(cat, 7).await?;
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn ocelot_step_scares_then_allows_fish_again() -> Result<()> {
+    timeout(Duration::from_secs(17), startled_ocelot(false)).await?
+}
+
+#[tokio::test]
+async fn ocelot_turn_scares_then_allows_fish_again() -> Result<()> {
+    timeout(Duration::from_secs(17), startled_ocelot(true)).await?
 }
