@@ -17,6 +17,10 @@
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Death loot | Independent launches, observer agreement and recovery across a seam | [Nine-stack test](tests/item-hazards.md) and three Java samples. Exact probability distribution remains open. |
+| Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |
+| Ghast attacks | Visible charge, launch and reflected kills | [Player and observer comparisons](tests/ghast-evidence.md). Direct-hit and blast overlap under investigation. |
+| Terrain collision | Mixed landing surfaces including frames with and without eyes | [Reference course](tests/hinge-collision-evidence.md). Check remaining exceptional shapes independently. |
 | Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Deployed in a0dd37c. Genuine-client checks remain. |
 | Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Two players harvest a new plains patch and craft seeds. Distribution remains approximate. |
 | Torches | Mounting priority and support loss | [Original and network checks](tests/TORCHES.md) cover ordinary and redstone torches. |

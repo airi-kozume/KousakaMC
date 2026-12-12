@@ -61,7 +61,7 @@ async fn observers_compare_drops_over_cactus_fire_and_lava() -> Result<()> {
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Builder").await?;
         let mut b = Peer::join(game.addr, "Watcher").await?;
-        let drops = a.observed_drops(264).await?;
+        let drops = a.expect_drops(264, 20).await?;
         assert_eq!(drops.len(), 20);
         let markers = |items: &[(i32, i8, [i32; 3])]| {
             items
@@ -69,7 +69,7 @@ async fn observers_compare_drops_over_cactus_fire_and_lava() -> Result<()> {
                 .map(|(id, n, [x, _, z])| (*id, *n, *x, *z))
                 .collect::<Vec<_>>()
         };
-        assert_eq!(markers(&drops), markers(&b.observed_drops(264).await?));
+        assert_eq!(markers(&drops), markers(&b.expect_drops(264, 20).await?));
         // First contact through destruction of the most durable cactus
         // sample takes 59 ticks on Java. A spurious bounce adds over 2 s.
         let marker = |z| {
@@ -107,7 +107,7 @@ async fn observers_compare_drops_over_cactus_fire_and_lava() -> Result<()> {
 
 async fn controls(peer: &mut Peer) -> Result<()> {
     let mut sites: Vec<_> = peer
-        .observed_drops(264)
+        .expect_drops(264, 8)
         .await?
         .iter()
         .map(|(_, _, [x, _, z])| (*x / 32, *z / 32))

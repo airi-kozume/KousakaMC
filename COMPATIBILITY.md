@@ -4,6 +4,10 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Death loot | Scatter separate inventory stacks from above the feet. | [Three reference trials](tests/item-hazards.md) and seeded combat with observation, retrieval and restart checks in Rust. Exact random sequence unknown. |
+| Linked signs | Break a fence and remove dependent signs across a chunk boundary. | [Original server read Rust text and removal results](tests/SIGNS.md). Two synthetic players checked retained text. |
+| Ghast defence | Charge, launch, redirect and award kill credit. | [Original and Rust observers](tests/ghast-evidence.md) tracked shots. Precise reach cutoff and combined damage remain open. |
+| Support and shape | Lever and button mounting, mixed terrain and raised portal eyes. | [Paired switch checks](tests/TORCHES.md) and [landing probes](tests/hinge-collision-evidence.md) used network players. Genuine client retests pending. |
 | Discovery and Ely.by | Protocol 29 handshake, signed challenge, HTTPS provider verification, local admission and legacy list ping | Genuine Windows client joined and played on an earlier build. Native Windows probes reached localhost, the WSL address and the host LAN endpoint. An unjoined challenge was rejected. External-LAN and Vista client checks remain open. |
 | Parser and sessions | Bounded strings and slots, deadlines, keepalive, serverbound field consumption | Unit/provider tests and real TCP fragmentation, coalescing, truncation, rejection and timeout checks. Some accepted packet families still lack gameplay semantics. |
 | Terrain and movement | Streamed Overworld Anvil columns, flat and seeded terrain generation, view-based player visibility, movement and chat | Seeded multiplayer construction crosses columns and revisits negative-coordinate regions. Genuine client login and first steps on a copied house floor were checked. Full default terrain, collision and vehicle physics remain open. |

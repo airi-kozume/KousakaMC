@@ -722,7 +722,7 @@ async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> 
         let game = Running::start(dir.path()).await?;
         let mut w = Peer::join(game.addr, "Watcher").await?;
         let mut saved: Vec<_> = w
-            .observed_drops(264)
+            .expect_drops(264, 9)
             .await?
             .into_iter()
             .map(|v| v.2)
