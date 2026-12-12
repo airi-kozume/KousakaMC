@@ -54,5 +54,32 @@ the server can keep growing vines between observations.
 Rust players watch the same field across a chunk boundary with eight batches
 of 200 random ticks starting at seed 121219. They compare the occupied cells,
 attachment bits and stone controls. A new viewer checks them after restart.
-The frequency is approximate. Horizontal and upward growth, growth into
+The frequency is approximate. Growth into
 existing vines, and sources with three or four faces remain open.
+
+## Sideways, upward and corner growth
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_PANEL="$OUT/walls" cargo test --locked -- isolated_vines
+python3 tests/reference_gameplay.py "$JAR" --vine-panel "$OUT/walls"
+```
+
+Each station starts with mask 4 on the south side of stone. Two original
+observers watched for 44 seconds. A flat backing kept mask 4 when the
+vine grew left, right or upward. On a bare post the destination moved one
+cell north, wrapping to mask 8 on the west or 2 on the east. The original
+did not extend sideways into unsupported space.
+
+The final fixture separates stations by eight blocks horizontally. In two
+runs the viewers agreed on 14 and 13 new faces. The tiers have zero, three
+or four additional vines nearby. Both viewers saw upward and lateral
+growth in the first two tiers and none in the last. Rust models crowding
+at five vines including the source within four blocks horizontally and
+one vertically. The precise distance, distribution and scheduling are
+estimates. Existing faces, multi-face lateral growth, and three- or
+four-face downward spread still need comparisons.
+
+Rust replays 16 batches of 200 ticks from seed 121380, verifies the five
+target orientations with both gardeners and checks the results after
+restart. The blocked controls stay in place.

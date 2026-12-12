@@ -2186,6 +2186,7 @@ def main():
     mode.add_argument("--pumpkins", action="store_true")
     mode.add_argument("--vine-world", type=Path)
     mode.add_argument("--vine-growth",type=Path)
+    mode.add_argument("--vine-panel",type=Path)
     args.add_argument("--export-slide",type=Path)
     args.add_argument("--export-vines", type=Path)
     mode.add_argument("--soil-spread", action="store_true")
@@ -2661,8 +2662,8 @@ def main():
                 shutil.copytree(options.sign_world, world / "world")
             (world / "world").mkdir(exist_ok=True)
             stage_visitors(world / "world", (14, 4, 6), offsets=(.5, 2.5))
-        if options.vine_world or options.vine_growth:
-            shutil.copytree(options.vine_world or options.vine_growth, world / "world")
+        if options.vine_world or options.vine_growth or options.vine_panel:
+            shutil.copytree(options.vine_world or options.vine_growth or options.vine_panel, world / "world")
             stage_visitors(world / "world", (15, 4, 9), offsets=(.5, 1.5))
         if options.bench or options.cauldron or options.gates or options.snow_edits or options.torch_support or options.slabs or options.clay or options.ladder_mount or options.vines or options.pumpkins:
             (world/"world").mkdir(exist_ok=True)
@@ -3003,6 +3004,9 @@ def main():
                     elif options.signs:
                         from reference_signs import trial
                         trial(port, player, string, options.signs)
+                    elif options.vine_panel:
+                        from reference_vines import panels
+                        panels(port,player)
                     elif options.vine_growth:
                         from reference_vines import growth
                         growth(port,player)

@@ -252,6 +252,58 @@ impl World {
         }
     }
 
+    // Count the local population before this random-tick batch. Airborne
+    // extensions below a vine were observed even on crowded walls.
+    fn crowded_vines(&self, p: BlockPos) -> bool {
+        let mut count = 0;
+        for y in p.y.saturating_sub(1)..=p.y.saturating_add(1) {
+            for z in p.z - 4..=p.z + 4 {
+                for x in p.x - 4..=p.x + 4 {
+                    if self.block(BlockPos { x, y, z }).0 == 106 {
+                        count += 1;
+                        if count >= 5 {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    fn spread_wall_vine(&self, p: BlockPos, mask: u8, direction: u8, changes: &mut Vec<Change>) {
+        use super::interaction::{VINE_WALLS, vine_support};
+        let Some((wall, _)) = VINE_WALLS.into_iter().find(|&(_, m)| m == mask) else {
+            return;
+        };
+        let Some(next) = p.adjacent(direction) else {
+            return;
+        };
+        if !self.contains(next) || self.planned(changes, next).0 != 0 {
+            return;
+        }
+        let Some(behind) = next.adjacent(wall ^ 1) else {
+            return;
+        };
+        if !self.contains(behind) || self.crowded_vines(p) {
+            return;
+        }
+        // An upright panel carries the same attachment onto the next cell.
+        // On a bare post the strand can turn onto the post's other face.
+        let support = self.planned(changes, behind).0;
+        if vine_support(support) {
+            changes.push(Change::new(next, 106, mask));
+        } else if support == 0
+            && direction >= 2
+            && direction / 2 != wall / 2
+            && let Some(post) = p.adjacent(wall ^ 1)
+            && vine_support(self.planned(changes, post).0)
+            && let Some((_, side)) = VINE_WALLS.into_iter().find(|&(face, _)| face == direction)
+        {
+            changes.push(Change::new(behind, 106, side));
+        }
+    }
+
     pub(crate) fn plant_ticks(
         &mut self,
         elapsed: u32,
@@ -260,6 +312,7 @@ impl World {
         fire_spread: bool,
     ) -> Result<Updates> {
         let mut rng = Draw(seed);
+        let mut wall_rng = Draw(super::random::mix(seed ^ 0x57414c4c));
         let mut vine_rng = Draw(super::random::mix(seed ^ 0x56494e45));
         let mut soil_rng = Draw(super::random::mix(seed ^ 0x534f494c));
         let mut positions = BTreeSet::new();
@@ -329,6 +382,21 @@ impl World {
                 // Java strands beneath a two-wall vine inherited either face or
                 // both. Sample a subset, leaving the cell empty for a zero mask.
                 106 if p.y > 1 && m != 0 && m.count_ones() <= 2 => {
+                    if m.is_power_of_two() {
+                        let roll = wall_rng.next(48);
+                        let direction = match roll {
+                            0 => Some(1),
+                            1..=4 => {
+                                let axis_faces = if matches!(m, 1 | 4) { 4 } else { 2 };
+                                Some(axis_faces + (roll as u8 & 1))
+                            }
+                            _ => None,
+                        };
+                        if let Some(side) = direction {
+                            self.spread_wall_vine(p, m, side, &mut changes);
+                            continue;
+                        }
+                    }
                     let below = p.adjacent(0).unwrap();
                     if self.planned(&changes, below).0 == 0
                         && vine_rng.next(if m.is_power_of_two() { 12 } else { 8 }) == 0

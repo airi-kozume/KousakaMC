@@ -140,3 +140,50 @@ def growth(port, a):
         assert all(mask == 4 for (_, y, _), mask in first | second if y < 16)
         assert all(mask in (1, 4, 5) for (_, y, _), mask in first | second if y >= 16)
         assert any(y >= 16 for (_, y, _), _ in first & second)
+
+
+def panels(port, a):
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import Counter
+
+    def inspect(peer):
+        peer.wait(lambda: peer.position is not None)
+        peer.pump(44)
+        samples = set()
+        for x in range(2, 31, 8):
+            for z in [2, 12]:
+                for y in [*range(7, 72, 4), *range(79, 215, 4)]:
+                    assert peer.block((x, y, z)) == (106, 4), (x, y, z)
+                    for dx, dy, dz in [
+                        (-1, 0, 0),
+                        (1, 0, 0),
+                        (0, 1, 0),
+                        (-1, 0, -1),
+                        (1, 0, -1),
+                    ]:
+                        v = peer.block((x + dx, y + dy, z + dz))
+                        if v[0] == 106:
+                            samples.add((z != 12, dx, dy, dz, v[1], x, y, z))
+        print("Panel", Counter(s[:5] for s in samples), flush=True)
+        return samples
+
+    with closing(type(a)(port, "Watcher")) as b:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(inspect, (a, b))
+        print("Shared", Counter(s[:5] for s in first & second), flush=True)
+        print(
+            "Density",
+            Counter((s[6] >= 79, s[6] >= 147, s[2]) for s in first & second),
+            flush=True,
+        )
+        shared = first & second
+        assert shared
+        for panel, dx, dy, dz, mask, x, y, z in first | second:
+            if dy and not panel and y < 211:
+                continue
+            if not dy:
+                assert y < 147, (x, y, z)
+            if panel:
+                assert dz == 0 and mask == 4
+            else:
+                assert dz == -1 and mask == (8 if dx < 0 else 2)

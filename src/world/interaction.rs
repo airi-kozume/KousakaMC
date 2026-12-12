@@ -1392,7 +1392,7 @@ impl World {
 // Bits correspond to the side clicked on the support, not the player's yaw.
 pub(super) const VINE_WALLS: [(u8, u8); 4] = [(2, 1), (3, 4), (4, 8), (5, 2)];
 
-fn vine_support(id: u16) -> bool {
+pub(super) fn vine_support(id: u16) -> bool {
     id == 18 || supports_door(id)
 }
 

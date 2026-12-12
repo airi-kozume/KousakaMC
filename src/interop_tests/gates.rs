@@ -369,3 +369,96 @@ async fn walls_grow_hanging_strands_above_air_and_stop_at_stone() -> Result<()> 
     })
     .await?
 }
+
+#[tokio::test]
+async fn isolated_vines_climb_and_spread_on_panels_but_not_through_air() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::p;
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        let mut roots = vec![];
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let mut field = vec![];
+            for x in (2..31).step_by(8) {
+                for z in [2, 12] {
+                    for y in (7..72).step_by(4).chain((79..215).step_by(4)) {
+                        if y >= 79 {
+                            // Extra faces behind the test panel vary local density.
+                            for dx in -2..=1 {
+                                if y < 147 && dx == 1 {
+                                    continue;
+                                }
+                                field.push((p(x + dx, y, z + 2), 106, 1));
+                                field.push((p(x + dx, y, z + 3), 1, 0));
+                            }
+                        }
+                        let panel = z != 12;
+                        roots.push((x, y, z, panel));
+                        field.push((p(x, y, z - 1), 1, 0));
+                        field.push((p(x, y, z), 106, 4));
+                        if panel {
+                            for (dx, dy) in [(-1, 0), (1, 0), (0, 1)] {
+                                field.push((p(x + dx, y + dy, z - 1), 1, 0));
+                            }
+                        }
+                    }
+                }
+            }
+            w.fixture_blocks(&field)?;
+            environment::supplies(&w, "builder", [15.5, 4., 9.5], &[])?;
+            environment::supplies(&w, "watcher", [16.5, 4., 9.5], &[])?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_PANEL") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for seed in 121380..121396 {
+            game.state.upgrade().unwrap().replay_plant_ticks(seed)?;
+        }
+        let mut recorded = vec![];
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for (dx, dy, dz, mask) in [
+                (-1, 0, 0, 4),
+                (1, 0, 0, 4),
+                (0, 1, 0, 4),
+                (-1, 0, -1, 8),
+                (1, 0, -1, 2),
+            ] {
+                let mut found = vec![];
+                for &(x, y, z, panel) in &roots {
+                    let v = peer.at(x + dx, y + dy, z + dz);
+                    if v.id == 106 {
+                        // A longer strand can descend from the next tier.
+                        if !panel && dy == 1 && y < 211 {
+                            continue;
+                        }
+                        if dy == 0 {
+                            assert!(y < 147, "crowded growth at {x} {y} {z}");
+                        }
+                        assert_eq!(panel, dz == 0);
+                        assert_eq!(v.meta, mask);
+                        found.push((x + dx, y + dy, z + dz, mask));
+                    }
+                }
+                assert!(!found.is_empty(), "No growth toward {dx} {dy} {dz}");
+                recorded.push(found);
+            }
+        }
+        for i in 0..5 {
+            assert!(recorded[i].iter().all(|p| recorded[i + 5].contains(p)));
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let reader = Peer::join(game.addr, "Builder").await?;
+        for &(x, y, z, mask) in recorded[..5].iter().flatten() {
+            let v = reader.at(x, y, z);
+            assert_eq!((v.id, v.meta), (106, mask));
+        }
+        game.stop().await
+    })
+    .await?
+}

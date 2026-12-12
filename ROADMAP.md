@@ -21,11 +21,12 @@
 | Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
 | Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
 | Jungle trunks | Vines on giant saplings | [Paired orchard trials](tests/vines.md) checked wall masks and single-tree controls. Exact density remains open. |
-| Hanging vines | One or two attached faces can grow down through air | [Dense wall controls](tests/vines.md) cover inherited masks, stone obstruction and restart. Upward and lateral growth remain open. |
+| Hanging vines | One or two attached faces can grow down through air | [Dense wall controls](tests/vines.md) cover inherited masks, stone obstruction and restart. Flat panels and outside corners have original and Rust checks. Exact density bounds remain open. |
 | Stationary pistons | Extended bases, plates and shafts | [Two independent Java runs](tests/piston-surfaces.md) included the asymmetric west shaft. Moving geometry remains separate. |
+| Occupied vehicles | Passengers can be pushed by a walker | [Java contact trials](tests/vehicle-shove.md) cover shallow hull overlap, side impact on rails and different floor heights. Vertical flow remains open. |
 | Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
-| Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. Target selection and ranged attacks remain under comparison. |
+| Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. The target set, firing interval and launch packets have paired checks. Follow-up impacts remain open. |
 | Plants on sand | Dead bush shearing and direct replacement | [Java inventory checks](tests/MEADOW.md) include shears wear and player reconnect. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |
