@@ -96,6 +96,7 @@ impl World {
                 health: 5,
                 delay: 0,
                 webbed: false,
+                lava_impulse: false,
                 grounded: false,
             });
     }

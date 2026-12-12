@@ -23,6 +23,7 @@ pub struct GroundItem {
     motion: [f64; 3],
     grounded: bool,
     webbed: bool,
+    lava_impulse: bool,
     index: usize,
     delay: i16,
     age: i16,
@@ -141,6 +142,7 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         pos: [*x, *y, *z],
         motion,
         webbed: false,
+        lava_impulse: false,
         grounded: t.get("OnGround").and_then(Value::as_i64) == Some(1),
         payload,
         delay,
@@ -244,6 +246,7 @@ impl World {
             health: 5,
             motion,
             webbed: false,
+            lava_impulse: false,
             grounded: false,
         };
         // Gravity moves even an item born with zero velocity before every subscriber polls.

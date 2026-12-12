@@ -4,12 +4,12 @@ use crate::{inventory::Item, world::World};
 use environment::{p, supplies};
 use fastnbt::Value;
 
-fn field(dir: &Path) -> Result<()> {
+fn field(dir: &Path, durable: bool) -> Result<()> {
     let mut w = World::open(dir)?;
     let mut terrain = Vec::new();
     let mut drops = Vec::new();
     for (x, block) in [(2, 0), (5, 81), (8, 51), (11, 11), (14, 9)] {
-        let health = if block == 11 {
+        let health = if block == 11 && !durable {
             [1, 2, 4, 5]
         } else {
             [1, 5, 10, 60]
@@ -57,7 +57,7 @@ fn field(dir: &Path) -> Result<()> {
 async fn observers_compare_drops_over_cactus_fire_and_lava() -> Result<()> {
     timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir()?;
-        field(dir.path())?;
+        field(dir.path(), false)?;
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Builder").await?;
         let mut b = Peer::join(game.addr, "Watcher").await?;
@@ -275,6 +275,39 @@ async fn observers_revisit_overlapping_diamond_stacks() -> Result<()> {
         let mut left = w.expect_drops(264, 4).await?;
         left.sort_by_key(|d| d.1);
         assert_eq!(left.iter().map(|d| d.1).collect::<Vec<_>>(), [3, 4, 40, 50]);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn durable_stack_is_thrown_upward_by_lava_in_view_of_both_builders() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        field(dir.path(), true)?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut samples = vec![];
+        for peer in [&mut a, &mut b] {
+            let drops = peer.expect_drops(264, 20).await?;
+            let id = drops
+                .iter()
+                .find(|(_, _, [x, _, z])| x / 32 == 11 && z / 32 == 12)
+                .unwrap()
+                .0;
+            loop {
+                let [vx, vy, vz] = peer.velocity(id).await?;
+                if vy <= 0 {
+                    continue;
+                }
+                assert_eq!(vy, 1568);
+                assert!(vx.abs() <= 1568 && vz.abs() <= 1568);
+                samples.push((id, vy));
+                break;
+            }
+        }
+        assert_eq!(samples[0], samples[1]);
         game.stop().await
     })
     .await?

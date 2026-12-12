@@ -178,6 +178,7 @@ impl World {
             self.load(key)?;
             let mut next = original.clone();
             for _ in 0..ticks.min(20) {
+                next.lava_impulse = false;
                 if next.is_orb() {
                     let nearest = players
                         .iter()
@@ -203,6 +204,11 @@ impl World {
                     // then a larger hit if still immersed on the next tick.
                     if self.item_cells(next.pos).any(|v| matches!(v, 10 | 11)) {
                         next.health -= 4;
+                        let [x, y, z] = next.pos.map(|v| v.floor() as i32);
+                        next.lava_impulse = next.health > 0
+                            && u8::try_from(y).is_ok_and(|y| {
+                                matches!(self.block(BlockPos { x, y, z }).0, 10 | 11)
+                            });
                     }
                     // The original first accelerates a dropped stack when its
                     // lower face enters the water block, even on the channel bed.
@@ -213,6 +219,15 @@ impl World {
                 }
                 next.motion[1] =
                     (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
+                if next.lava_impulse {
+                    // The observed vertical impulse is 1568/8000 after drag.
+                    // Horizontal samples vary independently on successive ticks.
+                    let mut lateral = || {
+                        let rng = &mut self.scatter_rng;
+                        f64::from(rng.next(65536) - rng.next(65536)) * 0.2 / 65536.
+                    };
+                    next.motion = [lateral(), 0.2, lateral()];
+                }
                 // A web affects the next movement after contact, including
                 // for a stack first loaded inside it. Momentum does not carry
                 // beyond that damped displacement.
@@ -287,6 +302,7 @@ impl World {
                 && original.motion == next.motion
                 && original.grounded == next.grounded
                 && original.webbed == next.webbed
+                && original.lava_impulse == next.lava_impulse
                 && original.health == next.health
             {
                 continue;
@@ -392,7 +408,12 @@ impl GroundItem {
         self.pos.map(|p| (p * 32.).floor() as i32)
     }
     pub fn movement(&self) -> Vec<u8> {
-        let mut b = vec![0x22];
+        let mut b = if self.lava_impulse {
+            crate::protocol::velocity(self.id, self.motion)
+        } else {
+            Vec::new()
+        };
+        b.push(0x22);
         b.extend(self.id.to_be_bytes());
         for p in self.fixed() {
             b.extend(p.to_be_bytes());

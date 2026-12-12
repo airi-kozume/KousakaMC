@@ -21,13 +21,13 @@
 | Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
 | Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
 | Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |
-| Ghast attacks | Visible charge, launch and reflected kills | [Player and observer comparisons](tests/ghast-evidence.md). Direct-hit and blast overlap under investigation. |
+| Ghast attacks | Visible charge, launch and reflected kills | [Player and observer comparisons](tests/ghast-evidence.md). Direct hits and excess blast damage tested separately. Further armor combinations remain open. |
 | Terrain collision | Mixed landing surfaces including frames with and without eyes | [Reference course](tests/hinge-collision-evidence.md). Check remaining exceptional shapes independently. |
 | Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Deployed in a0dd37c. Genuine-client checks remain. |
 | Pumpkins and jack o’lanterns | Orientation, support, light and drops | [Paired placements](tests/STEMS.md) checked on both servers. Two players harvest a new plains patch and craft seeds. Distribution remains approximate. |
 | Torches | Mounting priority and support loss | [Original and network checks](tests/TORCHES.md) cover ordinary and redstone torches. |
 | Blaze attacks | Shared melee and ranged timing, charge indicators and volley | [Java comparisons](tests/fireball-evidence.md) cover interruption during charge, after firing and restart. Check visual timing. |
-| Dropped items | Cactus, fire and lava consume loose stacks | [Original and Rust item courses](tests/item-hazards.md) cover native health, matched destruction and control drops. Lava bounce remains open. |
+| Dropped items | Cactus, fire and lava consume loose stacks | [Original and Rust item courses](tests/item-hazards.md) cover native health, matched destruction and control drops. Durable samples receive the observed upward lava impulse. Horizontal randomness remains approximate. |
 | Door overlap | Walking mobs can step out of a door closing on them | [Pig plate case](tests/DOOR_OVERLAP.md) reproduced on both platforms. Focused replays passed on Windows and Linux. |
 | Fences | Wood and nether brick connections, gates and landing heights | [Java probes and Rust players](tests/FENCES.md) cover posts, corners and standing after restart. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
@@ -135,7 +135,7 @@ The extended gameplay runner now includes a shared Survival food stand. A joiner
 
 Seeded courtyard runs now combine 144 two-player edits with three clean restarts and independent checks of the resulting block metadata and light. The multiplayer test accepts a replay seed and records the action index.
 
-Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Java controls retained six [separate stacks](tests/item-hazards.md) even at identical positions. Death scatter, ice and soul sand drag and [web contact](tests/web-contact.md) have network coverage. Continue with remaining special shapes, fluid motion and lava propulsion.
+Dropped items now respond to aim and gravity, collide with terrain, persist their motion across a restart and hand off between native region files. Java controls retained six [separate stacks](tests/item-hazards.md) even at identical positions. Death scatter, ice and soul sand drag and [web contact](tests/web-contact.md) have network coverage. The durable lava probe covers relaunch. Continue with partial fluid heights and the remaining special shapes.
 
 Wooden plates detect Item entities. Both pressure plate materials detect pigs and players. The sensor uses the entity bounding box, and persists the release check and the adjacent door.
 

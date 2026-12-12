@@ -118,3 +118,28 @@ def overlap(port, a):
             print(
                 "Two distinct collections produced one three-diamond stack", flush=True
             )
+
+
+def lava(port, a):
+    def trace(peer):
+        peer.wait(lambda: len(peer.drops) == 20)
+        eid = next(
+            e
+            for e, (_, pos, _) in peer.drops.items()
+            if int(pos[0]) == 11 and int(pos[2]) == 12
+        )
+        samples = []
+        start = monotonic()
+        while monotonic() - start < 5 and eid not in peer.destroyed:
+            peer.packet()
+            velocity = peer.object_velocities.pop(eid, None)
+            if velocity and velocity[1] > 0:
+                samples.append(velocity)
+        print("Lava impulse", eid, samples, flush=True)
+        assert samples and samples[0][1] == 1568
+        return eid, samples[0]
+
+    with closing(type(a)(port, "Watcher")) as b:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(trace, (a, b))
+        assert first == second

@@ -12,7 +12,7 @@ Two observers track 20 native diamond entities falling from Y=60. The columns ar
 
 On Java the first and last cactus removals were 2.95 seconds apart. Fire took about 1.5 seconds between those same rows. Lava removed health 1 on contact, followed by the remaining rows about one tick later. The two players agreed on the disappearance of all 12 exposed stacks. All eight controls remained. On the original, the next movement sample after landing had packed Y=132 on grass and 162 on cactus. The earlier Rust rebound after a high fall repeatedly interrupted contact.
 
-Kousaka applies one point per cactus tick, two for fire, and contact plus sustained damage in lava. The original trial with artificially high lava health showed intermittent contact and a surviving health-60 stack. Lava propulsion, partial-height liquids and stacks crossing multiple hazards remain uncertain. The change covers loose items only. The Rust test checks the individual removal packets and verifies the surviving controls for a late visitor and both players after restart. Native Health is updated with motion.
+Kousaka applies one point per cactus tick, two for fire, and contact plus sustained damage in lava. The original trial with artificially high lava health showed intermittent contact and a surviving health-60 stack. Partial-height liquids and stacks crossing multiple hazards remain uncertain. The change covers loose items only. The Rust test checks the individual removal packets and verifies the surviving controls for a late visitor and both players after restart. Native Health is updated with motion.
 
 ## Death scatter
 
@@ -65,3 +65,20 @@ pair sent two pickup events and produced one stack of three in the inventory.
 Rust checks all six counts across a restart, both pickups and the resulting
 inventory and remaining entities after another restart. There is no evidence
 for adding automatic ground merging in these cases.
+
+## Lava impulse
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_BURNS="$OUT/field" cargo test --locked -- durable_stack_is
+python3 tests/reference_gameplay.py "$JAR" --item-lava "$OUT/field"
+```
+
+Three Java trials used an artificially durable sample with 60 health.
+Both viewers saw identical first upward velocities within each run, always
+1568 vertical units in packet 0x1C. Horizontal components changed between
+launches. A subsequent free-flight sample had 1223 vertical units. Rust uses
+a 0.2 upward launch before drag and samples each horizontal component
+independently. Exact horizontal probabilities, edge cases around shallow lava
+and packet timing remain unverified. Ordinary stacks still use the original
+five-health controls above.
