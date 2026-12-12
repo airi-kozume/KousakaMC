@@ -145,6 +145,30 @@ def pads(world):
                     i = (cx - 66) * 2 + x // 8 + 8 * ((cz - 65) * 2 + z // 8)
                     blocks[768 + x + 16 * z] = MATERIALS[i] if i < len(MATERIALS) else 2
             plots.append((cx, cz, blocks, bytes(2048), [4] * 256))
+    # Two rows give each depth one pixel of either checkerboard parity.
+    for cx in range(64, 71):
+        blocks = bytearray([1]) * 3840 + bytearray(256)
+        for x in range(16):
+            depth = 1 + (cx - 64) * 2 + x // 8
+            for y in range(15 - depth, 15):
+                for z in range(16):
+                    blocks[256 * y + x + 16 * z] = 9
+        plots.append((cx, 68, blocks, bytes(2048), [15] * 256))
+    for cx in range(64, 71):
+        whole, extra = [
+            (1, 12), (1, 13), (1, 14), (2, 24), (2, 25), (2, 26), (2, 27)
+        ][cx - 64]
+        for cz in (69, 70):
+            blocks = bytearray(4096)
+            heights = []
+            for z in range(16):
+                for x in range(16):
+                    step = whole + int(x % 8 + 8 * (z % 8) < extra)
+                    h = 4 + (step if ((cz == 69) == (z >= 8)) else 0)
+                    heights.append(h)
+                    for y in range(h):
+                        blocks[256 * y + x + 16 * z] = 1
+            plots.append((cx, cz, blocks, bytes(2048), heights))
     write_fields(world, plots)
 
 
@@ -153,6 +177,16 @@ def colors(world):
 
     data = gzip.decompress((world / "data/map_0.dat").read_bytes())
     i = data.index(b"colors") + 10
+    for row, expected in [
+        (71, [50, 50, 49, 49, 49, 49, 48, 49, 48, 48, 48, 48, 48, 48]),
+        (72, [50, 49, 50, 49, 49, 48, 49, 48, 48, 48, 48, 48, 48, 48]),
+        (74, [45, 45, 45, 46, 45, 46, 45, 46, 45, 46, 46, 46]),
+        (76, [45, 45, 44, 45, 44, 45, 44, 45, 44, 45, 44, 44]),
+    ]:
+        start = i + 128 * row + 60
+        actual = list(data[start:start + len(expected)])
+        print("Survey", row, actual, flush=True)
+        assert actual == expected
     print(
         "Pads",
         [

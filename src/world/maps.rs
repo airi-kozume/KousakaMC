@@ -185,9 +185,30 @@ fn color(id: u16) -> usize {
         _ => 11,
     }
 }
-fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64)> {
+// Measured with pairs of scale-three map pixels on the original server.
+// The thresholds alternate along both axes and reverse on descent.
+fn shade(base: usize, depth: i32, rise: f64, even: bool) -> usize {
+    if base == 12 {
+        return match (even, depth) {
+            (true, ..=3) | (false, ..=1) => 2,
+            (true, 9..) | (false, 6..) => 0,
+            _ => 1,
+        };
+    }
+    let (down, up) = if even { (-1.2, 2.4) } else { (-2.4, 1.2) };
+    if rise > up {
+        2
+    } else if rise < down {
+        0
+    } else {
+        1
+    }
+}
+
+fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64, i32)> {
     let mut counts = [0; 14];
     let mut total = 0;
+    let mut water = 0;
     for x in x..x + size {
         for z in z..z + size {
             let mut p = BlockPos { x, y: 0, z };
@@ -199,6 +220,16 @@ fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64)> {
                 if base != 0 {
                     counts[base] += 1;
                     total += h;
+                    if base == 12 {
+                        water += 1;
+                        while p.y > 0 {
+                            p.y -= 1;
+                            if !matches!(col.read(p).0, 8 | 9) {
+                                break;
+                            }
+                            water += 1;
+                        }
+                    }
                     break;
                 }
                 h -= 1;
@@ -206,7 +237,11 @@ fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64)> {
         }
     }
     let base = (0..14).max_by_key(|&i| counts[i])?;
-    (counts[base] != 0).then_some((base, f64::from(total) / f64::from(size * size)))
+    (counts[base] != 0).then_some((
+        base,
+        f64::from(total) / f64::from(size * size),
+        water / (size * size),
+    ))
 }
 
 #[derive(Default)]
@@ -263,7 +298,7 @@ impl MapView {
                     }
                     let mut prev = None;
                     for z in (pz - 16).max(0)..=(pz + 15).min(127) {
-                        let Some((base, h)) =
+                        let Some((base, h, depth)) =
                             sample(w, cx + (x - 64) * size, cz + (z - 64) * size, size)
                         else {
                             prev = None;
@@ -274,13 +309,7 @@ impl MapView {
                         if r >= 256 || r > 144 && (x + z) % 2 == 0 {
                             continue;
                         }
-                        let shade = if rise > 0.5 {
-                            2
-                        } else if rise < -0.5 {
-                            0
-                        } else {
-                            1
-                        };
+                        let shade = shade(base, depth, rise, (x + z) % 2 == 0);
                         updates.push(((z * 128 + x) as usize, (base * 4 + shade) as i8));
                     }
                 }
@@ -344,5 +373,24 @@ impl MapView {
             }
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod shading {
+    use super::shade;
+
+    #[test]
+    fn stone_pixels_match_the_original_fractional_step_edges() {
+        for (extra, bright, dark) in [
+            (76, [1, 1], [1, 1]),
+            (77, [1, 2], [0, 1]),
+            (153, [1, 2], [0, 1]),
+            (154, [2, 2], [0, 0]),
+        ] {
+            let rise = f64::from(extra) / 64.;
+            assert_eq!([true, false].map(|even| shade(11, 0, rise, even)), bright);
+            assert_eq!([true, false].map(|even| shade(11, 0, -rise, even)), dark);
+        }
     }
 }

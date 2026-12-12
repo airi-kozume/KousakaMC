@@ -28,11 +28,26 @@ respectively and move apart. The first observer saw the marker bytes
 `01 40 01 ff 40 01 00` and the second saw `01 80 01 ff 80 01 00`. The
 positions agree. Each recipient sees their own heading on both icons.
 
+## Water and relief
+
+The same `--map-craft` trial loads six chunks in each direction. A shorter
+view put the outer pads beyond the Java simulation and returned blank colors.
+Two rows of water over stone vary from one to fourteen blocks deep. Pixels
+whose coordinate sum is even change from color 50 to 49 at depth four and
+to 48 at depth nine. The odd pixels change at two and six.
+
+The stone steps come in adjacent pairs. Adding a layer of 64 blocks
+and a second layer of 12 blocks produced no change. At 77 extra blocks the
+odd column brightened. At 154 extra blocks its neighbor also brightened.
+On descent the positions reverse. The Java harness checks both sides of
+each threshold and the Rust network course uses whole-block steps one
+through four. The pool is enclosed so water cannot cover the stone steps.
+
 ## Scope
 
 Rust updates scale-three Overworld maps from loaded terrain. It transmits
 complete changed columns. Further comparison is needed for the edges of
-exploration, color ties, relief shading, water depth and dimensions.
+exploration, color ties, mixed coastlines and dimensions.
 The original can send shorter ranges inside changed columns. Separate
 saved IDs and shared copies are different cases. No genuine-client map
 check has been recorded.

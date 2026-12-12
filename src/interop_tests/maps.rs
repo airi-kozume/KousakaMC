@@ -123,3 +123,84 @@ async fn shared_map_icons_use_each_recipients_heading_and_remove_a_departing_hol
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_surveyors_read_water_depth_and_stone_relief_at_both_pixel_parities() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = Vec::new();
+            for i in 0..9 {
+                for dx in 0..8 {
+                    for dz in 0..16 {
+                        let x = -24 + i * 8 + dx;
+                        for y in 4..=13 {
+                            let id = if y >= 13 - i { 9 } else { 1 };
+                            blocks.push((environment::p(x, y as u8, 16 + dz), id, 0));
+                        }
+                    }
+                }
+            }
+            // Paired stone pixels gain and lose one through four layers.
+            for i in 0..8 {
+                for dx in 0..8 {
+                    for dz in 0..32 {
+                        let height = if (8..24).contains(&dz) { 1 + i / 2 } else { 0 };
+                        for y in 3..=3 + height {
+                            blocks.push((environment::p(-24 + i * 8 + dx, y as u8, 32 + dz), 1, 0));
+                        }
+                    }
+                }
+            }
+            // Contain the source cells so they cannot flood the relief controls.
+            for x in -25..=48 {
+                for z in 15..=32 {
+                    if x == -25 || x == 48 || z == 15 || z == 32 {
+                        for y in 4..=13 {
+                            blocks.push((environment::p(x, y, z), 20, 0));
+                        }
+                    }
+                }
+            }
+            w.fixture_blocks(&blocks)?;
+            let old = crate::inventory::PlayerState::empty();
+            let mut new = old.clone();
+            let pose = crate::play::Pose {
+                pos: [8.5, 4., 8.5],
+                look: [0., 0.],
+            };
+            new.slots[36] = Some(crate::inventory::Item::new(358, 1, 0));
+            w.number_maps(&old, &mut new, pose)?;
+            w.save_player("north", &pose, &new)?;
+            environment::supplies(&w, "south", [12.5, 4., 8.5], &[(358, 1, 0)])?;
+        }
+        let g = Running::settings(dir.path(), &[], Some(Mode::Survival), 3, false).await?;
+        let mut a = Peer::join(g.addr, "North").await?;
+        let mut b = Peer::join(g.addr, "South").await?;
+        async fn survey(peer: &mut Peer) -> Result<()> {
+            let up = [45, 45, 45, 46, 46, 46, 46, 46];
+            let down = [45, 45, 44, 45, 44, 44, 44, 44];
+            let near = [50, 50, 49, 49, 49, 49, 48, 49, 48];
+            let far = [50, 49, 50, 49, 49, 48, 49, 48, 48];
+
+            for i in 0..near.len() {
+                peer.await_map(|id, v| {
+                    if v.starts_with(&[0, 60 + i as u8, 0]) {
+                        eprintln!("column {i} {:?}", &v[68..74]);
+                    }
+                    id == 0
+                        && v.starts_with(&[0, 60 + i as u8, 0])
+                        && v[68] == near[i]
+                        && v[69] == far[i]
+                        && (i == 8 || v[70..74] == [44, up[i], 45, down[i]])
+                })
+                .await?;
+            }
+            Ok(())
+        }
+        tokio::try_join!(survey(&mut a), survey(&mut b))?;
+        g.stop().await
+    })
+    .await?
+}
