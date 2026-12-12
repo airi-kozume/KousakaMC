@@ -493,7 +493,7 @@ def resume_cats(port, actor):
         print("Both original observers reopened the mixed-coat cat family", flush=True)
 
 
-def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_after=None, pitch=False, steps=1):
+def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_after=None, pitch=False, steps=1, trigger=None):
     """Measure fish approach, flight in the open and feeding recovery in a pen."""
     with closing(type(actor)(port, "Watcher")) as watcher:
         peers = (actor, watcher)
@@ -503,7 +503,7 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
         watcher.wait(lambda: len(watcher.corrections) > 1)
         x, z = actor.position
         actor.move(x+.5, 4., z+.5)
-        watcher.move(x+(2.5 if observer == "nearer" else -2.5), 4., z+.5)
+        watcher.move(x+(2.5 if observer == "nearer" else -6.5 if trigger else -2.5), 4., z+.5)
         if pen:
             actor.select(1, count=64)
             for dx in range(0, 6):
@@ -525,23 +525,34 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
         actor.wait(lambda: actor.slots.get((0,37)) == (349,64,0))
         actor.select(383, damage=98)
         actor.use((x+4, 3, z), 1, 383, damage=98)
+        if trigger:
+            x -= 4
+            actor.move(x+.5, 4., z+.5)
         actor.send(bytes([16]) + struct.pack(">h", 1))
         actor.wait(lambda: any(m[0] == 98 for m in actor.mobs.values()))
         eid = next(e for e,m in actor.mobs.items() if m[0] == 98)
         watcher.wait(lambda: eid in watcher.mobs)
         def observe(peer):
             samples=[]
-            for _ in range(10):
+            for _ in range(18 if trigger else 10):
                 peer.pump(.15)
                 px, _, pz = peer.mobs[eid][1]
                 gap = round(((px/32-x-.5)**2 + (pz/32-z-.5)**2)**.5, 3)
                 samples.append(gap)
             return samples
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            traces=list(pool.map(observe,peers))
-        print("Ocelot distance from fish", observer, traces, flush=True)
-        for trace in traces:
-            assert trace[-1] > 5 if observer == "nearer" else trace[-1] < 3
+        if trigger:
+            def separation():
+                px, _, pz = actor.mobs[eid][1]
+                return ((px/32-x-.5)**2 + (pz/32-z-.5)**2)**.5
+            actor.wait(lambda: separation() <= trigger)
+            before = separation()
+            print("Trigger", trigger, before, flush=True)
+        else:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                traces=list(pool.map(observe,peers))
+            print("Ocelot distance from fish", observer, traces, flush=True)
+            for trace in traces:
+                assert trace[-1] > 5 if observer == "nearer" else trace[-1] < 3
         if step is not None or turn is not None:
             if step is not None:
                 for i in range(steps):
@@ -583,7 +594,9 @@ def lure(port, actor, string, observer, step=None, turn=None, pen=False, return_
             print("Ocelot after input", step, turn, traces, flush=True)
             startled = (step or 0) * steps > .1 or (turn or 0) > 5
             for trace in traces:
-                if startled:
+                if trigger:
+                    assert min(trace) < 3 if before + step >= 6 else max(trace) > 8, trace
+                elif startled:
                     assert max(trace) > 5, trace
                 else:
                     assert max(trace) < 3, trace

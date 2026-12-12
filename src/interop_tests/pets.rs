@@ -723,3 +723,37 @@ async fn close_ocelots_notice_pitch_and_accumulated_short_steps() -> Result<()> 
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_step_during_a_distant_approach_only_scares_the_ocelot_when_repeated_up_close()
+-> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        lure_world(dir, false)?;
+        {
+            let world = World::open(dir)?;
+            supplies(&world, "keeper", [4.5, 4., 8.5], &[(349, 4, 0)])?;
+            supplies(&world, "watcher", [3.5, 4., 8.5], &[])?;
+        }
+        let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let cat = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, cat);
+        for peer in [&mut a, &mut b] {
+            let pos = peer.mob_position(cat, |p| p[0] < 12 * 32).await?;
+            assert!(pos[0] > 11 * 32);
+        }
+        a.step([4.35, 4., 8.5], true).await?;
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(cat, |p| p[0] < 10 * 32).await?;
+        }
+        a.step([4.2, 4., 8.5], true).await?;
+        for peer in [&mut a, &mut b] {
+            peer.east_of(cat, 13 * 32).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

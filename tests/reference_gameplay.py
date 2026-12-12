@@ -2059,6 +2059,7 @@ def main():
     args.add_argument("--mixed-cat-owners", action="store_true")
     mode.add_argument("--breed-cats", choices=("standing", "one-sitting", "first-sitting", "both-sitting"))
     mode.add_argument("--ocelot-lure", choices=("nearer", "farther"))
+    args.add_argument("--lure-gap", type=float)
     args.add_argument("--lure-step", type=float)
     args.add_argument("--lure-steps", type=int, default=1)
     args.add_argument("--lure-turn", type=float)
@@ -2216,6 +2217,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.lure_gap is not None and (not 4 <= options.lure_gap <= 7.5 or options.lure_pen or options.lure_steps != 1 or options.lure_step is None or not .1 < options.lure_step <= .2):
+        args.error("--lure-gap requires 4 to 7.5 blocks with one open-field step over 0.1 and up to 0.2")
     if options.lure_steps != 1 and (options.lure_step is None or not 2 <= options.lure_steps <= 5 or options.lure_step * options.lure_steps > .5):
         args.error("--lure-steps requires 2 to 5 small steps totaling at most half a block")
     if options.lure_pitch and (options.lure_turn is None or options.lure_turn > 90):
@@ -2520,7 +2523,7 @@ def main():
                         cats(port, player, string, options.breed_cats, options.mixed_cat_owners)
                     elif options.ocelot_lure:
                         from reference_pets import lure
-                        lure(port, player, string, options.ocelot_lure, options.lure_step, options.lure_turn, options.lure_pen, options.lure_return, options.lure_pitch, options.lure_steps)
+                        lure(port, player, string, options.ocelot_lure, options.lure_step, options.lure_turn, options.lure_pen, options.lure_return, options.lure_pitch, options.lure_steps, options.lure_gap)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
                         ocelot(port, player, string, options.tame_ocelot == "creative")
