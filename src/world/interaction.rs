@@ -526,7 +526,7 @@ impl World {
                 }
                 let held = s.inventory.slots[s.selected].as_ref();
                 if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
-                    if matches!((clicked, item.id), (80, 332) | (43, 44)) {
+                    if matches!((clicked, item.id), (80, 332) | (43, 44) | (82, 337)) {
                         effects.drops.extend(
                             (0..item.count).map(|_| (p, Item::new(item.id, 1, item.damage))),
                         );

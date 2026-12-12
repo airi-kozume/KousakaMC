@@ -1408,3 +1408,53 @@ async fn cavers_harvest_dim_brown_and_unlit_red_mushrooms_in_generated_galleries
     })
     .await?
 }
+
+#[tokio::test]
+async fn potters_mine_a_generated_clay_bed_and_revisit_the_flooded_pit() -> Result<()> {
+    timeout(Duration::from_secs(40), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "potter", [-89.5, 63., -80.5], &[(277, 1, 0)])?;
+            environment::supplies(&w, "helper", [-89.5, 63., -79.5], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Potter").await?;
+        let mut b = join(&game, "Helper").await?;
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(-92, 61, -81).id, 82);
+            assert_eq!(peer.at(-92, 62, -81).id, 9);
+            assert_eq!(peer.at(-92, 61, -82).id, 82);
+        }
+        a.dig(-92, 61, -81).await?;
+        tokio::time::sleep(Duration::from_millis(220)).await;
+        a.dig_status(-92, 61, -81, 2).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-92, 61, -81], 0, 0).await?;
+        }
+        let mut ids = std::collections::HashSet::new();
+        for _ in 0..4 {
+            let drop = a.spawned_item((337, 1, 0)).await?;
+            assert_eq!(drop, b.spawned_item((337, 1, 0)).await?);
+            assert!(ids.insert(drop.0));
+        }
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([-92, 61, -81], 8, 8).await?;
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let a = join(&game, "Potter").await?;
+        let b = join(&game, "Helper").await?;
+        for peer in [&a, &b] {
+            assert!(matches!(peer.at(-92, 61, -81).id, 8 | 9));
+            assert_eq!(peer.at(-92, 61, -82).id, 82);
+        }
+        game.stop().await
+    })
+    .await?
+}

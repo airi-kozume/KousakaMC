@@ -1,4 +1,4 @@
-"""Count naturally generated mushrooms, cactus and sugar cane on a shared view."""
+"""Count naturally generated clay, mushrooms, cactus and sugar cane on a shared view."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -17,6 +17,8 @@ def survey(a, b):
     assert len(shared) >= 40, len(shared)
     cells = Counter()
     plants = Counter()
+    beds = Counter()
+    samples = []
     examples = {}
     lights = Counter()
     for cx, cz in sorted(shared):
@@ -29,7 +31,7 @@ def survey(a, b):
                 continue
             offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
             section = data[offset : offset + 4096]
-            for species in (39, 40, 81, 83):
+            for species in (39, 40, 81, 82, 83):
                 other = b.columns[cx, cz][1][offset : offset + 4096]
                 assert section.count(species) == other.count(species)
                 i = section.find(bytes([species]))
@@ -41,15 +43,28 @@ def survey(a, b):
                     )
                     i = section.find(bytes([species]), i + 1)
                     soil = a.block((x, y - 1, z))[0]
+                    if species == 82:
+                        assert b.block((x, y, z))[0] == species
+                        top = a.block((x, y + 1, z))[0]
+                        beds[data[-256 + x % 16 + 16 * (z % 16)], top, soil] += 1
+                        if len(samples) < 30:
+                            samples.append((x, y, z))
+                        continue
                     if species in (39, 40):
                         assert b.block((x, y, z))[0] == species
                         assert b.block((x, y - 1, z))[0] == soil
                         idx = offset + (y % 16) * 256 + (z % 16) * 16 + x % 16
+
                         def lighting(buf):
                             return tuple(
-                                (buf[mask.bit_count() * stride + idx // 2] >> (4 * (idx % 2))) & 15
+                                (
+                                    buf[mask.bit_count() * stride + idx // 2]
+                                    >> (4 * (idx % 2))
+                                )
+                                & 15
                                 for stride in (6144, 8192)
                             )
+
                         light = lighting(data)
                         assert light == lighting(b.columns[cx, cz][1])
                         lights[species, *light] += 1
@@ -93,3 +108,4 @@ def survey(a, b):
         examples,
         flush=True,
     )
+    print("Clay (biome, over, under)", beds, "sample", samples, flush=True)

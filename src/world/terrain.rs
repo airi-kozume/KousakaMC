@@ -198,6 +198,7 @@ impl Terrain {
             section.recount_ticks();
         }
         self.veins(&mut c);
+        self.clay(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
         self.cave_mushrooms(&mut c);
@@ -311,6 +312,45 @@ impl Terrain {
                         {
                             put(c, x, y, z, kind, 0);
                             break;
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn clay(self, c: &mut Column) {
+        // Draw the same submerged patch on both sides of a column boundary.
+        for gz in c.z - 1..=c.z + 1 {
+            for gx in c.x - 1..=c.x + 1 {
+                let mut rng = Draw(self.hash(gx, gz, 0x434c4159));
+                let (cx, cz) = (gx * 16 + rng.next(16), gz * 16 + rng.next(16));
+                let level = self.surface(cx, cz).0;
+                if level >= SEA {
+                    continue;
+                }
+                let radius = 2 + rng.next(2);
+                for z in cz - radius..=cz + radius {
+                    for x in cx - radius..=cx + radius {
+                        if !inside(c, x, z) || (x - cx).pow(2) + (z - cz).pow(2) > radius * radius {
+                            continue;
+                        }
+                        let bed = self.surface(x, z).0;
+                        if bed >= SEA
+                            || (bed - level).abs() > 1
+                            || c.read(BlockPos {
+                                x,
+                                y: (bed + 1) as u8,
+                                z,
+                            })
+                            .0 != 9
+                        {
+                            continue;
+                        }
+                        for y in level.min(bed)..=bed {
+                            if c.read(BlockPos { x, y: y as u8, z }).0 == 12 {
+                                put(c, x, y, z, 82, 0);
+                            }
                         }
                     }
                 }

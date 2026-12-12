@@ -2076,6 +2076,7 @@ def main():
     mode.add_argument("--cauldron", action="store_true")
     mode.add_argument("--gates", action="store_true")
     mode.add_argument("--slabs", action="store_true")
+    mode.add_argument("--clay", action="store_true")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
     mode.add_argument("--food-effects",choices=("eyes","apples","full","flesh","chicken","pork","hunger"))
@@ -2490,7 +2491,7 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
-        if options.bench or options.cauldron or options.gates or options.slabs:
+        if options.bench or options.cauldron or options.gates or options.slabs or options.clay:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
@@ -2808,6 +2809,9 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.clay:
+                        from reference_clay import trial
+                        trial(port, player, string)
                     elif options.slabs:
                         from reference_slabs import trial
                         trial(port, player, string)
