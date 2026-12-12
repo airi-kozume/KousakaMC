@@ -327,9 +327,7 @@ impl Terrain {
     }
 
     fn wetland(self, x: i32, z: i32, h: i32, biome: i8) -> bool {
-        matches!(biome, 1 | 4)
-            && (SEA - 3..=SEA + 4).contains(&h)
-            && self.noise(x, z, 112, 0x5357414d50) > 0.39
+        biome == 1 && (SEA - 3..=SEA + 4).contains(&h) && self.noise(x, z, 112, 0x5357414d50) > 0.39
     }
 
     fn lily_pads(self, c: &mut Column) {
