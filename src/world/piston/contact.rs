@@ -62,6 +62,28 @@ fn static_boxes(
     let Some((low, high)) = bounds(p, id, meta) else {
         return false;
     };
+    if matches!(id, 85 | 113) {
+        // Original corner, T and cross measurements give one rectangle.
+        // Only unconnected faces are inset to the edge of the central post.
+        let (mut lo, mut hi) = (low, high);
+        for (axis, side) in [(0, 4), (0, 5), (2, 2), (2, 3)] {
+            let connected = p.adjacent(side).is_some_and(|q| {
+                let next = world.block(q).0;
+                next == id
+                    || next == 107
+                    || (crate::world::interaction::supports_door(next)
+                        && !matches!(next, 46 | 86 | 89 | 91 | 103))
+            });
+            if !connected {
+                if side % 2 == 0 {
+                    lo[axis] += 3. / 8.;
+                } else {
+                    hi[axis] -= 3. / 8.;
+                }
+            }
+        }
+        return intersects(lo, hi);
+    }
     if matches!(id, 101 | 102) {
         let [west, east, north, south] = [4, 5, 2, 3].map(|side| {
             p.adjacent(side).is_some_and(|q| {
@@ -194,10 +216,10 @@ impl World {
         if id != 36 && static_boxes(self, p, id, meta, &mut intersects) {
             return true;
         }
-        // The upper half block of a closed gate extends into the cell above.
+        // The upper half block of a fence or closed gate extends into the cell above.
         if let Some(below) = p.adjacent(0)
-            && let (107, facing) = self.block(below)
-            && bounds(below, 107, facing).is_some_and(|(lo, hi)| intersects(lo, hi))
+            && let (tall @ (85 | 107 | 113), facing) = self.block(below)
+            && static_boxes(self, below, tall, facing, &mut intersects)
         {
             return true;
         }
@@ -220,7 +242,22 @@ impl World {
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
         matches!(
             id,
-            43 | 44 | 53 | 64 | 65 | 67 | 71 | 96 | 101 | 102 | 107 | 108 | 109 | 114 | 118
+            43 | 44
+                | 53
+                | 64
+                | 65
+                | 67
+                | 71
+                | 85
+                | 96
+                | 101
+                | 102
+                | 107
+                | 108
+                | 109
+                | 113
+                | 114
+                | 118
         )
     }
 

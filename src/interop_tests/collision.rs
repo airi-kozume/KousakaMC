@@ -6,6 +6,22 @@ use fastnbt::Value;
 
 fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
     let mut samples = Vec::new();
+    if matches!(kind, 85 | 113) {
+        return [
+            (0.5, 0.5),
+            (0.2499, 0.5),
+            (0.2501, 0.5),
+            (0.5, 0.15),
+            (0.8, 0.2499),
+            (0.8, 0.2501),
+            (0.5, 0.8),
+            (0.8, 0.8),
+        ]
+        .into_iter()
+        .chain([(0.2, 0.5); 17])
+        .map(|(x, z)| (0, x, z))
+        .collect();
+    }
     if matches!(kind, 101 | 102) {
         return [
             (0.15, 0.15),
@@ -93,6 +109,36 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
             _ => kind,
         };
         terrain.push((block, id, meta));
+        if matches!(kind, 85 | 113) {
+            if matches!(i, 4 | 5 | 7) {
+                terrain.push((p(x + 1, 4, z), kind, 0));
+            }
+            if matches!(i, 6 | 7) {
+                terrain.push((p(x, 4, z + 1), kind, 0));
+            }
+            if i >= 8 {
+                let (id, data) = [
+                    (1, 0),
+                    (20, 0),
+                    (85, 0),
+                    (113, 0),
+                    (107, 0),
+                    (107, 1),
+                    (107, 4),
+                    (107, 5),
+                    (44, 0),
+                    (43, 0),
+                    (53, 0),
+                    (18, 4),
+                    (89, 0),
+                    (86, 0),
+                    (91, 0),
+                    (103, 0),
+                    (102, 0),
+                ][i - 8];
+                terrain.push((p(x - 1, 4, z), id, data));
+            }
+        }
         if matches!(kind, 101 | 102) {
             if (5..20).contains(&i) {
                 terrain.push((p(x + 1, 4, z), kind, 0));
@@ -755,5 +801,103 @@ async fn pane_walk(kind: u8) -> Result<()> {
     assert_eq!(b.entry_y, 4.);
     assert_eq!(b.at(15, 4, 8).id, u16::from(kind));
     assert_eq!(b.at(16, 4, 8).id, 0);
+    game.stop().await
+}
+
+#[tokio::test]
+async fn fence_shapes_join_posts_gates_and_opaque_neighbors() -> Result<()> {
+    for kind in [85, 113] {
+        let mut heights = [
+            180, 132, 180, 132, 132, 180, 180, 180, 180, 132, 132, 132, 180, 180, 180, 180, 132,
+            180, 132, 132, 132, 132, 132, 132, 132,
+        ];
+        heights[if kind == 85 { 10 } else { 11 }] = 180;
+        timeout(Duration::from_secs(15), check_ledge(kind, &heights)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn survival_fences_follow_the_gate_to_the_next_chunk() -> Result<()> {
+    for kind in [85, 113] {
+        timeout(Duration::from_secs(18), fence_walk(kind)).await??;
+    }
+    Ok(())
+}
+
+async fn fence_walk(kind: u8) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let id = i16::from(kind);
+    let tool = if kind == 85 { 279 } else { 278 };
+    {
+        let w = World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+        supplies(
+            &w,
+            "builder",
+            [14.5, 4., 5.5],
+            &[(id, 2, 7), (107, 1, 0), (tool, 1, 0)],
+        )?;
+        supplies(&w, "watcher", [15.5, 4., 7.5], &[])?;
+    }
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Builder").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    for x in [15, 17] {
+        a.use_face(x, 3, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([x, 4, 8], kind, 0).await?;
+        }
+    }
+    let start = b.corrections;
+    for (z, y, n) in [
+        (8.1374, 4., 0),
+        (8.1376, 4., 1),
+        (8.5, 5., 2),
+        (8.5, 5.5, 2),
+        (8.5, 5.4376, 2),
+        (8.5, 5.4374, 3),
+        (7.5, 4., 3),
+    ] {
+        b.step([15.5, y, z], true).await?;
+        b.fence().await?;
+        assert_eq!(b.corrections, start + n, "fence {kind} y {y}, z {z}");
+    }
+    // An isolated post leaves this passable. An adjacent gate extends
+    // its rail to the cell boundary even while the gate is open.
+    b.step([15.9, 4., 8.5], true).await?;
+    a.mob_position(b.entity, |pos| pos[2] == 272).await?;
+    b.step([15.9, 4., 7.5], true).await?;
+    a.mob_position(b.entity, |pos| pos[2] == 240).await?;
+    environment::held(&mut a, 1, 107, 0).await?;
+    a.use_face(16, 3, 8, 1).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([16, 4, 8], 107, 0).await?;
+    }
+    b.use_face(16, 4, 8, 1).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([16, 4, 8], 107, 4).await?;
+    }
+    b.step([15.9, 4., 8.5], true).await?;
+    b.fence().await?;
+    assert_eq!(b.corrections, start + 4);
+    b.step([16.5, 4., 8.5], true).await?;
+    a.mob_position(b.entity, |pos| pos[0] == 528 && pos[2] == 272)
+        .await?;
+    environment::held(&mut a, 2, tool, 0).await?;
+    enchanted_tools::mine(&mut a, [17, 4, 8]).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([17, 4, 8], 0, 0).await?;
+    }
+    let drop = a.spawned_item((id, 1, 0)).await?;
+    assert_eq!(drop, b.spawned_item((id, 1, 0)).await?);
+    b.step([15.5, 5.5, 8.5], true).await?;
+    a.mob_position(b.entity, |pos| pos[1] == 176).await?;
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let b = Peer::join(game.addr, "Watcher").await?;
+    assert_eq!(b.entry_y, 5.5);
+    assert_eq!(b.at(15, 4, 8).id, u16::from(kind));
+    assert_eq!(b.at(16, 4, 8).meta, 4);
+    assert_eq!(b.at(17, 4, 8).id, 0);
     game.stop().await
 }

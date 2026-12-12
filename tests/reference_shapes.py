@@ -57,6 +57,23 @@ def run(port, player):
             )
             assert len(player.corrections) == count + int(rejected)
 
+        if block in (85, 113):
+            expected = [
+                180, 132, 180, 132, 132, 180, 180, 180,
+                180, 132, 132, 132, 180, 180, 180, 180, 132, 180,
+                132, 132, 132, 132, 132, 132, 132,
+            ]
+            expected[10 if block == 85 else 11] = 180
+            assert [heights[i] for i in range(25)] == expected
+            step((2.5, 4., 1.5), False)
+            step((2.5, 4., 2.1374), False)
+            step((2.5, 4., 2.1376), True)
+            step((2.5, 5., 2.5), True)
+            step((2.5, 5.5, 2.5), False)
+            step((2.5, 5.4376, 2.5), False)
+            step((2.5, 5.4374, 2.5), True)
+            return
+
         if block in (101, 102):
             assert [heights[i] for i in range(25)] == [
                 132, 132, 164, 132, 164, 132, 164, 132,
