@@ -37,6 +37,25 @@ def trial(port, a, string, mode):
             a.expect({top: (1, 0)})
             dig(post)
 
+        if mode == "switches":
+            # Three walls and the floor are valid alternate mounts. The
+            # player clicks the west wall and both peers inspect the center.
+            for dx, dz in [(1, 0), (0, 1), (0, -1)]:
+                place((x + dx, 3, z + 2 + dz), 1, 1)
+                a.expect({(x + dx, 4, z + 2 + dz): (1, 0)})
+            for block in (89, 46, 20, 113, 85, 86, 1):
+                place((x - 1, 3, z + 2), 1, block)
+                a.wait(lambda: a.block(west)[0] == block)
+                for item in (69, 77):
+                    place(west, 5, item)
+                    state = check([post])
+                    print("Switch", block, item, state, flush=True)
+                    assert state == [(item, 1) if block in (1, 86) else (0, 0)]
+                    if state[0][0]:
+                        dig(post)
+                dig(west)
+            return
+
         if mode == "priority":
             ceiling()
             walls = [west, east, (x, 4, z + 1), (x, 4, z + 3)]

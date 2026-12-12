@@ -2142,7 +2142,7 @@ def main():
     mode.add_argument("--bench", action="store_true")
     mode.add_argument("--cauldron", action="store_true")
     mode.add_argument("--gates", action="store_true")
-    mode.add_argument("--torch-support", choices=("materials", "priority", "upper"))
+    mode.add_argument("--torch-support", choices=("materials", "priority", "upper", "switches"))
     mode.add_argument("--slabs", action="store_true")
     mode.add_argument("--clay", action="store_true")
     mode.add_argument("--ladder-mount", action="store_true")

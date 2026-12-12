@@ -472,7 +472,7 @@ impl World {
                     } else if matches!(id, 69 | 77) {
                         if side != 0
                             && (id != 77 || side != 1)
-                            && supports_door(clicked)
+                            && super::rail::support(clicked)
                             && self.block(target).0 == 0
                         {
                             let mut mount = [0, 5, 4, 3, 2, 1][side as usize];

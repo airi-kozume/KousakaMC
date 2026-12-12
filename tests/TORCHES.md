@@ -22,3 +22,9 @@ A valid click takes priority. When the face cannot support a torch the original 
 Two Rust Survival players place each torch type, check inventory counts and block light (14 or 7) after a restart, mine out the fence, see the same detached item, and check light reduction on a second restart. The Creative pair also checks all five fallback faces across a chunk edge. A late visitor sees no torch once all supports are gone.
 
 The tests do not cover all exotic materials, piston-driven loss of support, or genuine client graphics. Placement changes are scoped to torch items. The ordinary torch has been added to the existing support-drop path.
+
+## Button and lever controls
+
+Run `--torch-support switches` on the original server. The builder clicks the east face of a test post. Three other walls and a floor surround the target air cell. Neither item moved to an alternate mount after clicking glowstone, TNT, glass or either fence. A pumpkin or stone accepted both, with metadata 1. Additional original trials rejected ceiling clicks and all inverted stairs and upper slabs. Stone buttons needed a side, while levers also accepted a floor with metadata 5 or 6.
+
+The paired Rust Survival trial checks glowstone and TNT rejection with a valid wall beyond the target. Both people see wall mounts on stone and pumpkin, the activated switch on stone and its drop when the builder mines that support. A restart checks consumption and the surviving switch. Only the support test changes. Existing pulse timers, activation, wall metadata and floor lever variation are unchanged.

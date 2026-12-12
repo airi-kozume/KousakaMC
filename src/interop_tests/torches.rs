@@ -125,3 +125,65 @@ async fn a_ceiling_click_prefers_each_remaining_wall_then_the_floor() -> Result<
     })
     .await?
 }
+
+#[tokio::test]
+async fn levers_and_buttons_require_the_clicked_face_despite_an_alternate_wall() -> Result<()> {
+    for id in [69, 77] {
+        timeout(Duration::from_secs(15), switch_support(id)).await??;
+    }
+    Ok(())
+}
+
+async fn switch_support(id: u8) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    {
+        let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+        let mut blocks = vec![];
+        for (z, post) in [(6, 89), (8, 46), (10, 1), (12, 86)] {
+            blocks.push((p(15, 4, z), post, 0));
+            blocks.push((p(17, 4, z), 1, 0));
+        }
+        world.fixture_blocks(&blocks)?;
+        supplies(
+            &world,
+            "builder",
+            [14.5, 4., 8.5],
+            &[(id.into(), 4, 0), (278, 1, 0)],
+        )?;
+        supplies(&world, "watcher", [17.5, 4., 5.5], &[])?;
+    }
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Builder").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    for z in [6, 8, 10, 12] {
+        a.use_face(15, 4, z, 5).await?;
+        if z >= 10 {
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([16, 4, z], id, 1).await?;
+            }
+        }
+    }
+    a.use_face(16, 4, 10, 1).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([16, 4, 10], id, 9).await?;
+    }
+    held(&mut a, 1, 278, 0).await?;
+    enchanted_tools::mine(&mut a, [15, 4, 10]).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([16, 4, 10], 0, 0).await?;
+    }
+    let drop = a.spawned_item((id.into(), 1, 0)).await?;
+    assert_eq!(drop, b.spawned_item((id.into(), 1, 0)).await?);
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let a = Peer::join(game.addr, "Builder").await?;
+    let b = Peer::join(game.addr, "Watcher").await?;
+    assert_eq!(a.initial_inventory[36], Some((id.into(), 2, 0)));
+    for peer in [&a, &b] {
+        for z in [6, 8, 10] {
+            assert_eq!(peer.at(16, 4, z).id, 0);
+        }
+        assert_eq!(peer.at(16, 4, 12).id, u16::from(id));
+    }
+    game.stop().await
+}
