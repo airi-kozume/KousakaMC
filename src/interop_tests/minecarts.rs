@@ -411,3 +411,93 @@ async fn a_walkers_shove_rolls_an_occupied_cart_across_a_chunk_even_from_the_sid
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_powered_departure_climbs_descends_and_rounds_a_curve_before_braking() -> Result<()> {
+    timeout(Duration::from_secs(55), async {
+        // Packed stopping positions from a new observer on the original.
+        for (grade, turn, stop) in [
+            (0, true, [560, 144, 372]),
+            (1, false, [659, 208, 272]),
+            (-1, false, [665, 144, 272]),
+            (1, true, [560, 208, 369]),
+        ] {
+            let dir = tempfile::tempdir()?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Porter").await?;
+            b.travel([9.5, 4., 10.5], false).await?;
+            let y = if grade < 0 { 6 } else { 4 };
+            let mut route = Vec::new();
+            for i in 0..12_i32 {
+                let (x, z) = if turn && i >= 5 {
+                    (17, 8 + i - 5)
+                } else {
+                    (12 + i, 8)
+                };
+                let height = y + grade * (i - 2).clamp(0, 2);
+                let id = if (5..8).contains(&i) { 66 } else { 27 };
+                let feet = if z == 8 {
+                    [x as f64 + 0.5, 4., 5.5]
+                } else {
+                    [x as f64 + 2.5, 4., z as f64 + 0.5]
+                };
+                route.push(([x, height, z], id, feet));
+                a.travel(feet, false).await?;
+                for h in 4..height {
+                    place(&mut a, 1, [x, h - 1, z], 1).await?;
+                }
+                place(&mut a, id, [x, height - 1, z], 1).await?;
+                b.change_at([x, height, z], id as u8).await?;
+            }
+            for &(_, _, feet) in route.iter().rev() {
+                a.travel(feet, false).await?;
+            }
+            for h in 4..=y {
+                place(&mut a, 1, [11, h - 1, 8], 1).await?;
+            }
+            for h in 4..y {
+                place(&mut a, 1, [12, h - 1, 9], 1).await?;
+            }
+            place(&mut a, 69, [12, y - 1, 9], 1).await?;
+            b.change_at([12, y, 9], 69).await?;
+            a.select(328, 0).await?;
+            a.use_face(12, y as u8, 8, 1).await?;
+            let cart = a.object(10, 0).await?;
+            assert_eq!(b.object(10, 0).await?.id, cart.id);
+            a.select(280, 0).await?;
+            a.use_face(12, y as u8, 9, 1).await?;
+            for peer in [&mut a, &mut b] {
+                // Small final changes can be absent from relative movement packets.
+                peer.mob_position(cart.id, |pos| {
+                    pos[1] == stop[1]
+                        && pos[0].abs_diff(stop[0]) < 4
+                        && pos[2].abs_diff(stop[2]) < 4
+                })
+                .await?;
+                for (i, &([x, h, z], id, _)) in route.iter().enumerate() {
+                    let meta = match (grade, turn, i) {
+                        (1, _, 2 | 3) => 10,
+                        (-1, _, 3 | 4) => 11,
+                        (_, _, 0..=4) => 9,
+                        (_, true, 5) => 7,
+                        (_, true, _) => 0,
+                        _ => 1,
+                    };
+                    let cell = peer.at(x, h as u8, z);
+                    assert_eq!((cell.id, cell.meta), (id as u16, meta), "rail {i}");
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(c.object(10, 0).await?.pos, stop);
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(c.object(10, 0).await?.pos, stop);
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

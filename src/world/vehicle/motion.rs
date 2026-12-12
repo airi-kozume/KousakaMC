@@ -118,7 +118,10 @@ impl Vehicle {
         } else {
             speed
         };
-        let distance = travel.clamp(-0.4, 0.4);
+        // A fast cart can advance 0.4 on both axes through a bend.
+        // Limit the largest horizontal component while following the rail.
+        let limit = 0.4 / dx.abs().max(dz.abs());
+        let distance = travel.clamp(-limit, limit);
         let start = track.point(t);
         let mut next = track.point(t + distance / length);
         // A different segment can begin in the neighboring cell in this step.

@@ -121,6 +121,9 @@ def run(port, builder, trial, origin):
                 witness.drops,
                 flush=True,
             )
+        elif trial.startswith("boost-"):
+            from reference_grade import trial as grade
+            grade(port, builder, witness, origin, trial, place)
         elif trial == "curve-down":
             place((x - 1, y, z), 1)
             place((x - 1, y + 1, z), 66)
