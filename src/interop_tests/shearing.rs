@@ -165,12 +165,18 @@ async fn shear(mode: Mode) -> Result<()> {
     pair(&mut b).await?;
     let cow = herd.iter().find(|m| m.kind == 92).unwrap();
     assert_eq!(cow.meta[&12], 0);
+    // A late arrival can first see drops in a different order as the
+    // neighboring chunks stream. Compare the complete set of live IDs.
     let mut mushrooms = Vec::new();
+    let mut observers = BTreeSet::new();
     for _ in 0..5 {
-        let item = a.spawned_item((40, 1, 0)).await?;
-        assert_eq!(b.spawned_item((40, 1, 0)).await?.0, item.0);
-        mushrooms.push(item);
+        mushrooms.push(a.spawned_item((40, 1, 0)).await?);
+        assert!(observers.insert(b.spawned_item((40, 1, 0)).await?.0));
     }
+    assert_eq!(
+        mushrooms.iter().map(|m| m.0).collect::<BTreeSet<_>>(),
+        observers
+    );
     held(&mut a, 3, 325, 0).await?;
     a.use_entity(cow.id).await?;
     held(&mut b, 2, 281, 0).await?;

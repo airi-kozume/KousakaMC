@@ -4,6 +4,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Village defenders | Loaded villages with shaded wooden entrances can acquire wild iron golems | [Original census controls and two-player Rust tests](tests/settlement-evidence.md). Population thresholds, settlement merging and spawn frequency remain provisional. |
 | Village population | Cottage residents, working smithies, libraries, chapels and butcher shops in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
 | Mushroom coasts | Mycelium islands, shores, giant mushrooms and native herds | [Original terrain and grass trials, paired shearing and restart](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
 | Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. [Optional colony behavior](tests/colony.md) covers hiding and calls for help. Search odds and vertical range remain open. |

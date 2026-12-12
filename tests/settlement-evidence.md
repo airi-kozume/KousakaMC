@@ -137,3 +137,12 @@ balanced shade, cover beyond five blocks and 15 adults. These tests
 supply the random seed for an opportunity while retaining actual
 census and spawn checks. They do not measure natural spawn frequency
 or client rendering.
+
+## Windows village restart control
+
+On Windows the walk to the village, edit, departure, late arrival and
+restart test failed on three of four isolated runs at 104094b. The
+offline region inspection after shutdown kept its file open while
+the next server instance tried to replace that region. The isolated
+build with only the reader lifetime fixed passed eight consecutive
+Windows repeats. No file replacement or permission behavior changed.
