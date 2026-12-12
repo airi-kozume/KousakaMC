@@ -247,6 +247,7 @@ impl Terrain {
         for village in villages {
             village.build(&mut c, raised, features)?;
             village.smithy(&mut c, self, features)?;
+            village.specialists(&mut c, self, features)?;
         }
         if features.strongholds == 1
             && let Some(site) = self

@@ -67,3 +67,33 @@ remaining stock and output survived restart. Set
 pass that path to the Java harness with `--smithy-import`. Both Java
 observers saw the smith, six remaining stacks and the iron ingot. They
 also transferred a stack of bread and checked the empty upper furnace.
+
+## Specialist plots
+
+Run `python3 tests/reference_gameplay.py "$JAR" --library` for the
+seed 1 flat village. Both visitors saw all five professions among 23
+villagers, seven shelves, a wooden plate table, nine rungs on a stone
+tower, a fence pen and a double slab counter. Both opened a crafting
+grid at (81, 5, 49). The Survival player mined the shelf at (78, 7, 45)
+by hand and both observed three separate book entities.
+
+Revision 3 of `KousakaResidents` adds a library with an adult librarian,
+a chapel with a priest and a butcher's hall with a side door into a pen
+in about a third of fresh settlements. The layouts, plot selection and
+frequency are independent estimates. Earlier cells and the entire
+footprint of villages touching them retain their earlier building rules.
+The seed 131 regression loads an edited revision 2 chunk on either side
+of the library across z=128, generates the other side and repeats after
+a restart. Neither half gains the building and the previously saved
+chunk remains unchanged.
+
+The Rust test `visitors_share_a_library_chapel_and_butcher_pen_across_restart`
+uses seed 12. Two Survival peers compared all seven adult residents by
+entity ID and profession. One used the library workbench and the other
+opened the butcher's pen. Both checked the fixtures after restart,
+closed the pen and watched one shelf yield three single books. Set
+`KOUSAKA_QA_LIBRARY_FIXTURE` to a fresh path during the test to export a
+copy before mining. Passing this to the Java harness with
+`--library-import` reproduced the seven residents, fixtures, workbench
+and three book drops. These are synthetic protocol checks. Neither a
+genuine client nor exact building layouts were tested.

@@ -2123,7 +2123,7 @@ async fn three_cottage_residents_respond_to_survival_players_and_resume_after_re
                     let Value::Compound(level) = &root["Level"] else {
                         unreachable!()
                     };
-                    assert_eq!(level["KousakaResidents"], Value::Byte(2));
+                    assert_eq!(level["KousakaResidents"], Value::Byte(3));
                     let Value::List(entities) = &level["Entities"] else {
                         unreachable!()
                     };
@@ -2461,6 +2461,83 @@ async fn island_and_shore_grass_allow_mooshrooms_on_a_midnight_animal_pass() -> 
         game.stop().await?;
         assert_eq!(pets::native_pets(dir.path(), "MushroomCow")?.len(), 4);
         Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn visitors_share_a_library_chapel_and_butcher_pen_across_restart() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(12),
+            )?;
+            environment::supplies(&w, "reader", [110.5, 93., 159.5], &[])?;
+            environment::supplies(&w, "cook", [88.5, 93., 159.5], &[])?;
+        }
+        for restored in [false, true] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Reader").await?;
+            let mut b = join(&game, "Cook").await?;
+            let mut ids = None;
+            for peer in [&mut a, &mut b] {
+                let mut roles = std::collections::BTreeMap::new();
+                for _ in 0..7 {
+                    let resident = peer.mob().await?;
+                    assert_eq!((resident.kind, resident.meta[&12]), (120, 0));
+                    roles.insert(resident.id, resident.meta[&16]);
+                }
+                let mut values: Vec<_> = roles.values().copied().collect();
+                values.sort_unstable();
+                assert_eq!(values, [0, 0, 0, 1, 2, 3, 4]);
+                if let Some(other) = ids.replace(roles.clone()) {
+                    assert_eq!(other, roles);
+                }
+                for x in 106..=112 {
+                    assert_eq!(peer.at(x, 95, 157).id, 47);
+                }
+                assert_eq!(peer.at(107, 94, 159).id, 72);
+                assert_eq!(peer.at(112, 93, 160).id, 58);
+                for y in 93..=101 {
+                    let rung = peer.at(96, y, 166);
+                    assert_eq!((rung.id, rung.meta), (65, 3));
+                }
+                assert_eq!(peer.at(96, 93, 159).id, 85);
+                assert_eq!(peer.at(89, 93, 157).id, 43);
+                assert_eq!(peer.at(90, 93, 159).id, 64);
+            }
+            let (window, items) = a.open_container([112, 93, 160], 1, 9).await?;
+            assert_eq!(items[..10], [None; 10]);
+            a.socket.write_all(&[0x65, window]).await?;
+            b.use_face(90, 93, 159, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([90, 93, 159], 64, if restored { 2 } else { 6 })
+                    .await?;
+            }
+            if restored {
+                a.dig(108, 95, 157).await?;
+                tokio::time::sleep(Duration::from_millis(2800)).await;
+                a.dig_status(108, 95, 157, 2).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([108, 95, 157], 0, 0).await?;
+                }
+                let mut books = std::collections::BTreeSet::new();
+                for _ in 0..3 {
+                    let book = a.spawned_item((340, 1, 0)).await?.0;
+                    assert_eq!(b.spawned_item((340, 1, 0)).await?.0, book);
+                    assert!(books.insert(book));
+                }
+            }
+            game.stop().await?;
+            if !restored && let Some(dest) = std::env::var_os("KOUSAKA_QA_LIBRARY_FIXTURE") {
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+        }
+        Ok::<_, anyhow::Error>(())
     })
     .await?
 }

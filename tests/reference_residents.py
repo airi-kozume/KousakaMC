@@ -120,3 +120,49 @@ def smithy(a, b, string, imported):
             assert seen[0] == ({2: (265, 1, 0)} if imported and pos == furnace else {})
         for peer in (a, b):
             peer.send(bytes([101, peer.window[0]]))
+
+
+def library(a, b, string, imported):
+    arrive_together(a, b)
+    professions = Counter(
+        meta[16][0]
+        for i, (kind, _, meta) in a.mobs.items()
+        if kind == 120 and i in b.mobs and meta[16] == b.mobs[i][2][16]
+    )
+    print("Shared professions", professions, flush=True)
+    assert set(professions) == set(range(5))
+    if imported:
+        shelves = [(x, 95, 157) for x in range(106, 113)]
+        bench = (112, 93, 160)
+        table = (107, 94, 159)
+        rungs = [(96, y, 166) for y in range(93, 102)]
+        pen, counter = (96, 93, 159), (89, 93, 157)
+    else:
+        shelves = [(78, 7, z) for z in range(43, 50)]
+        bench = (81, 5, 49)
+        table = (79, 6, 46)
+        rungs = [(66, y, 73) for y in range(5, 14)]
+        pen, counter = (70, 5, 53), (66, 5, 57)
+    a.send(bytes([3]) + string("/gamemode QA 0"))
+    a.wait(lambda: (3, 0) in a.reasons)
+    for peer in (a, b):
+        assert all(peer.block(p)[0] == 47 for p in shelves)
+        assert all(peer.block(p)[0] == 65 for p in rungs)
+        assert peer.block(table)[0] == 72
+        assert peer.block(pen)[0] == 85
+        assert peer.block(counter)[0] == 43
+        peer.use(bench, 1, -1)
+        peer.wait(lambda: peer.window)
+        assert peer.window[1] == 1 and peer.window[3] == 9
+        peer.send(bytes([101, peer.window[0]]))
+    print("Both saw fixtures and opened a crafting grid", flush=True)
+    pos = shelves[2]
+    a.dig(pos)
+    a.pump(2.8)
+    a.send(bytes([14]) + struct.pack(">BiBiB", 2, *pos, 1))
+    def books(peer):
+        return {i for i, (stack, _, _) in peer.drops.items() if stack == (340, 1, 0)}
+    for peer in (a, b):
+        peer.wait(lambda: peer.block(pos) == (0, 0) and len(books(peer)) == 3)
+    assert books(a) == books(b)
+    print("Shared three individual book pickups", books(a), flush=True)
