@@ -1,9 +1,40 @@
-//! Snow golems sample four points around their feet, including across a biome seam.
+//! Snow golem climate effects and snowball flight.
 use super::{BlockPos, MobEvents, World};
 use crate::world::interaction::{Change, Effects, snow_support};
 use std::collections::BTreeSet;
 
+// The six-block reference trial showed a spread of about 1100 wire units per
+// axis. Keep the scatter reproducible without advancing other world streams.
+pub(super) fn scatter(seed: i64, id: i32, velocity: &mut [f64; 3]) {
+    use crate::world::random::{Draw, mix};
+    let mut draw = Draw(mix(seed as u64) ^ mix(id as u64));
+    for v in velocity {
+        let offset: f64 = (0..12)
+            .map(|_| (f64::from(draw.next(65536)) + 0.5) / 65536. - 0.5)
+            .sum();
+        *v += 0.14 * offset;
+    }
+}
+
 impl World {
+    pub(super) fn dodge_snowball(&mut self, id: i32) -> anyhow::Result<bool> {
+        use fastnbt::Value;
+        let Some((key, index, mob)) = self.locate_mob(id) else {
+            return Ok(false);
+        };
+        let Some(pos) = self.teleport_destination(&mob) else {
+            return Ok(false);
+        };
+        let Value::Compound(mut t) =
+            self.columns.get_mut(&key).unwrap().level.entities()?[index].clone()
+        else {
+            return Ok(false);
+        };
+        t.insert("Pos".into(), Value::List(pos.map(Value::Double).to_vec()));
+        self.store_moved_mob(key, index, super::combat::column(pos), t)?;
+        Ok(true)
+    }
+
     pub(super) fn hot_for_snowman(&self, feet: BlockPos) -> bool {
         self.columns.get(&feet.column()).is_some_and(|chunk| {
             matches!(chunk.level.biomes[feet.index() % 256], 2 | 8 | 17 | 21 | 22)

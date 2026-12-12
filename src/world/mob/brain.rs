@@ -115,7 +115,7 @@ impl World {
         eye[1] += from.half_size()[1] * 1.7;
         self.clear_ray(eye, [to[0], to[1] + 1.3, to[2]])
     }
-    pub(super) fn escape_water(&self, m: &Mob) -> Option<[f64; 3]> {
+    pub(super) fn teleport_destination(&self, m: &Mob) -> Option<[f64; 3]> {
         let bits = getrandom::u32().ok()?;
         let angle = f64::from(bits) * std::f64::consts::TAU / f64::from(u32::MAX);
         for i in 0..16 {
@@ -511,9 +511,15 @@ impl World {
         if m.kind == 50 && enemy.is_some() && d < if m.swelling { 7. } else { 3. } {
             result.action = Some(Action::Swell);
         } else if let Some(kind) = ranged
-            && d <= stop + 1.
+            && d <= if kind == 61 { 10. } else { stop + 1. }
         {
-            result.action = Some(Action::Shoot(t, kind));
+            let mut aim = t;
+            if kind == 61
+                && let Some(n) = quarry
+            {
+                aim[1] += 1.7 * (n.half_size()[1] - 0.9);
+            }
+            result.action = Some(Action::Shoot(aim, kind));
         } else if damage > 0 && d < reach {
             if let Some(p) = enemy {
                 result.action = Some(Action::Melee(p.id, damage));

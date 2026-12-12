@@ -96,6 +96,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario == "golem-blazes":
+            import reference_snowman
+            reference_snowman.blazes(actor, watcher)
+            return
         if scenario == "golem-duel":
             import reference_snowman
             reference_snowman.duel(actor, watcher, *golem_trial)

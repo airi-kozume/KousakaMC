@@ -112,7 +112,7 @@ impl World {
                         &mob,
                         -change,
                         caster.map(|p| {
-                            (
+                            super::MobAttacker::Player(
                                 crate::play::Pose {
                                     pos: p.pos,
                                     look: p.look,

@@ -28,6 +28,12 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 use std::collections::{BTreeMap, HashMap};
 
+#[derive(Clone, Copy)]
+enum MobAttacker<'a> {
+    Player(Pose, &'a str),
+    Entity(i32, Pose),
+}
+
 pub(crate) struct MobPlayer {
     pub id: i32,
     pub pos: [f64; 3],
@@ -578,7 +584,7 @@ impl World {
                     index,
                     &mob,
                     amount,
-                    Some((pose, name)),
+                    Some(MobAttacker::Player(pose, name)),
                     Default::default(),
                 );
             }
@@ -606,7 +612,7 @@ impl World {
             index,
             &mob,
             damage,
-            Some((pose, name)),
+            Some(MobAttacker::Player(pose, name)),
             strike.impact_against(mob.kind),
         )?;
         // Only a direct hit calls the owner's wolves. Arrow damage also
@@ -624,7 +630,7 @@ impl World {
         index: usize,
         mob: &Mob,
         damage: i16,
-        attacker: Option<(Pose, &str)>,
+        attacker: Option<MobAttacker<'_>>,
         weapon: crate::play::WeaponImpact,
     ) -> Result<Option<(Coord, Vec<u8>)>> {
         let id = mob.id;
@@ -643,7 +649,11 @@ impl World {
             tag.insert("InLove".into(), Value::Int(0));
             self.mating_since.remove(&mob.id);
         }
-        if attacker.is_some() && mob.kind != 63 {
+        let player = match attacker {
+            Some(MobAttacker::Player(_, name)) => Some(name),
+            _ => None,
+        };
+        if player.is_some() && mob.kind != 63 {
             tag.insert("KousakaPlayerHitTicks".into(), Value::Short(100));
         }
         let credited = tag
@@ -681,13 +691,23 @@ impl World {
             if mob.kind == 95 {
                 tag.insert("Sitting".into(), Value::Byte(0));
             }
-            if let Some((pose, name)) = attacker
+            if let Some(source) = attacker
                 && mob.kind != 63
             {
+                let pose = match source {
+                    MobAttacker::Player(pose, _) => pose,
+                    MobAttacker::Entity(id, fallback) => {
+                        self.locate_mob(id).map_or(fallback, |(_, _, source)| Pose {
+                            pos: source.pos,
+                            look: [source.yaw, source.pitch],
+                        })
+                    }
+                };
                 let impulse = reaction::hit(tag, mob, pose, weapon.push);
                 packet.extend(crate::protocol::velocity(id, impulse));
-                if matches!(mob.kind, 52 | 57 | 58 | 59)
-                    || mob.kind == 95 && !mob.owner.eq_ignore_ascii_case(name)
+                if let Some(name) = player
+                    && (matches!(mob.kind, 52 | 57 | 58 | 59)
+                        || mob.kind == 95 && !mob.owner.eq_ignore_ascii_case(name))
                 {
                     tag.insert("KousakaOpponent".into(), Value::String(name.to_owned()));
                     tag.insert("Anger".into(), Value::Short(600));
@@ -714,7 +734,7 @@ impl World {
             }
             for item in loot::loot(
                 mob,
-                credited || attacker.is_some(),
+                credited || player.is_some(),
                 burning,
                 weapon.looting,
                 &mut self.equipment_loot_rng,
@@ -1021,7 +1041,7 @@ impl World {
                 }
                 if mob.kind == 58
                     && wet
-                    && let Some(safe) = self.escape_water(&mob)
+                    && let Some(safe) = self.teleport_destination(&mob)
                 {
                     decision.pos = safe;
                     decision.action = None;

@@ -217,6 +217,13 @@ impl World {
             pos[2] += 4. * dz;
             pos[1] += 0.5;
         }
+        if kind == 61 {
+            let yaw = f64::from(mob.yaw).to_radians();
+            pos[0] -= 0.16 * yaw.cos();
+            pos[1] = mob.pos[1] + 1.43;
+            pos[2] -= 0.16 * yaw.sin();
+            aim[1] = target[1] - mob.pos[1] + 0.2 * range - 1.;
+        }
         if kind == 60 {
             aim[1] += range * 0.045;
         }
@@ -224,13 +231,17 @@ impl World {
         let speed = if kind == 60 {
             1.65
         } else if kind == 61 {
-            1.5
+            1.6
         } else {
             0.1
         };
-        let velocity = aim.map(|x| x * speed / len);
+        let id = self.entity_id();
+        let mut velocity = aim.map(|x| x * speed / len);
+        if kind == 61 {
+            super::snow::scatter(self.dimension_seed, id, &mut velocity);
+        }
         let mut shot = Projectile {
-            id: self.entity_id(),
+            id,
             kind,
             owner: mob.id,
             pos,
@@ -443,7 +454,11 @@ impl World {
                                 .map(|part| (m, part));
                         }
                         let [w, h, _] = m.half_size();
-                        let pad = if shot.splash.is_some() { 0.3 } else { 0.1 };
+                        let pad = if shot.splash.is_some() || shot.kind == 61 && shot.owner != 0 {
+                            0.3
+                        } else {
+                            0.1
+                        };
                         ((m.pos[0] - shot.pos[0]).abs() <= w + pad
                             && (m.pos[2] - shot.pos[2]).abs() <= w + pad
                             && (m.pos[1] - pad..m.pos[1] + 2. * h + pad).contains(&shot.pos[1]))
@@ -471,16 +486,21 @@ impl World {
                             .map(|a| a.shooter.as_str())
                             .filter(|s| !s.is_empty())
                             .or_else(|| reflector.map(|p| p.name.as_str()));
-                        let attacker = shooter.map(|name| {
-                            (
-                                crate::play::Pose {
-                                    pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
-                                    look: [0.; 2],
-                                },
-                                name,
-                            )
-                        });
-                        if amount > 0
+                        let snowball = shot.kind == 61 && shot.owner != 0 && m.kind != 63;
+                        let origin = crate::play::Pose {
+                            pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
+                            look: [0.; 2],
+                        };
+                        let attacker = if snowball {
+                            Some(super::MobAttacker::Entity(shot.owner, origin))
+                        } else {
+                            shooter.map(|name| super::MobAttacker::Player(origin, name))
+                        };
+                        if snowball && m.kind == 58 && self.dodge_snowball(m.id)? {
+                            ended = true;
+                            break;
+                        }
+                        if (amount > 0 || snowball)
                             && let Some((k, i, current)) = self.locate_mob(m.id)
                             && let Some(packet) = self.damage_mob(
                                 k,
@@ -491,7 +511,9 @@ impl World {
                                 shot.weapon_impact(),
                             )?
                         {
-                            if current.kind == 56 && reflector.is_some() {
+                            if (current.kind == 56 && reflector.is_some())
+                                || (snowball && current.health <= i32::from(amount))
+                            {
                                 let mut hurt = vec![0x26];
                                 hurt.extend(current.id.to_be_bytes());
                                 hurt.push(2);
@@ -556,7 +578,8 @@ impl World {
                 if matches!(shot.kind, 60..=62 | 73 | 75) {
                     shot.velocity = shot.velocity.map(|v| v * 0.99);
                     shot.velocity[1] -= match shot.kind {
-                        61 | 62 if shot.owner == 0 => 0.03,
+                        61 => 0.03,
+                        62 if shot.owner == 0 => 0.03,
                         75 => 0.07,
                         _ => 0.05,
                     };

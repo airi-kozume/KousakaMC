@@ -83,7 +83,7 @@ def trial(actor, watcher):
         print("Snow renewed", peer.entity, snow)
 
 
-def snowman(x, z):
+def creature(x, z, name=b"SnowMan", hp=4):
     import struct
 
     def tag(kind, name, data):
@@ -93,11 +93,11 @@ def snowman(x, z):
         return tag(9, name, struct.pack(">Biddd", 6, 3, *xyz))
 
     return (
-        tag(8, "id", struct.pack(">H", 7) + b"SnowMan")
+        tag(8, "id", struct.pack(">H", len(name)) + name)
         + vec("Pos", (x, 4.0, z))
         + vec("Motion", (0.0, 0.0, 0.0))
         + tag(9, "Rotation", struct.pack(">Biff", 5, 2, 0.0, 0.0))
-        + tag(2, "Health", struct.pack(">h", 4))
+        + tag(2, "Health", struct.pack(">h", hp))
         + tag(2, "Fire", struct.pack(">h", -1))
         + tag(2, "Air", struct.pack(">h", 300))
         + tag(1, "OnGround", bytes([1]))
@@ -128,7 +128,7 @@ def stage_offsets(world):
                 else:
                     for y in (4, 5):
                         blocks[y * 256 + cell] = 20
-        entities.append(snowman(1024 + x + delta, 1024 + z))
+        entities.append(creature(1024 + x + delta, 1024 + z))
     write_fields(
         world,
         [(64, 64, blocks, bytes(2048), [4] * 256)],
@@ -180,7 +180,7 @@ def stage_duel(world, target, distance):
     write_fields(
         world,
         [(64, 64, blocks, bytes(2048), [4] * 256)],
-        {(64, 64): [snowman(1031.5, 1037.5)]},
+        {(64, 64): [creature(1031.5, 1037.5)]},
     )
 
 
@@ -230,3 +230,57 @@ def duel(actor, watcher, target, distance, seconds):
             assert shots[0][0] in p.object_velocities
         else:
             assert not shots
+
+
+def stage_blazes(world):
+    from reference_plots import write_fields
+
+    blocks = bytearray(4096)
+    for y, block in enumerate((7, 3, 3, 2)):
+        blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
+    targets = []
+    for x, hp in ((1, 3), (14, 4)):
+        for dx, dz in ((1, 0), (-1, 0), (0, -1), (0, 1)):
+            blocks[4 * 256 + (7 + dz) * 16 + x + dx] = 20
+        blocks[6 * 256 + 7 * 16 + x] = 1
+        targets.append(creature(1024 + x + 0.5, 1031.5, b"Blaze", hp))
+    write_fields(world, [(64, 64, blocks, bytes(2048), [4] * 256)], {(64, 64): targets})
+
+
+def blazes(actor, watcher):
+    for p in (actor, watcher):
+        p.status_events = []
+        p.wait(lambda: len([k for k, pos in p.births.values() if k == 61]) == 2)
+    targets = {x: e for e, (k, (x, y, z)) in actor.births.items() if k == 61}
+    for p, x in ((actor, 1025), (watcher, 1038)):
+        p.select(80)
+        for h in (4, 5):
+            p.use((x, h - 1, 1034), 1, 80)
+            p.expect({(x, h, 1034): (80, 0)})
+        p.select(86)
+        p.use((x, 5, 1034), 1, 86)
+    watcher.pump(7)
+    actor.pump(0.15)
+    for p in (actor, watcher):
+        events = [
+            [s for _, i, s in p.status_events if i == targets[x]] for x in (1025, 1038)
+        ]
+        print(
+            "Paired blazes",
+            p.entity,
+            "statuses",
+            events,
+            "orbs",
+            p.orbs,
+            "drops",
+            [s for s, _, _ in p.drops.values()],
+            flush=True,
+        )
+        print("Fresh launches", [pos for k, _, pos, _ in p.objects.values() if k == 61])
+        # Four HP survives the first hit. A blaze can kill its attacker before
+        # the second snowball lands, so a later second hit is optional.
+        assert events[0] == [2, 3] and events[1] in (
+            [2],
+            [2, 2, 3],
+        ), "repeat if the first volley missed"
+        assert not p.orbs and all(s[0] != 369 for s, _, _ in p.drops.values())

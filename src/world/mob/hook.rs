@@ -47,7 +47,7 @@ impl World {
             index,
             &mob,
             0,
-            Some((source, &owner.name)),
+            Some(super::MobAttacker::Player(source, &owner.name)),
             Default::default(),
         )? {
             events.packets.push(hit);
