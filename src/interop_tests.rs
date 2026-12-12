@@ -146,6 +146,7 @@ mod orchard;
 mod pantry;
 mod peer;
 mod pets;
+mod piston_mounts;
 mod pistons;
 mod plates;
 mod potions;

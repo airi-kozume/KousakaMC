@@ -63,7 +63,7 @@ def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
             place((x,y+2,z),1,33)
             print("Piston above eyes",wait_item((x,y+3,z),33),flush=True)
             return
-        sticky=trial in ("sticky","pull-plate","pulse","save","save-retract")
+        sticky=trial in ("sticky","pull-plate","pull-mounted","pulse","save","save-retract")
         id=29 if sticky else 33
         look(90)
         place((x,y-1,z),1,id)
@@ -77,12 +77,27 @@ def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
         for i in range(1,length+1):
             at=(x+i,y,z)
             actor.move(x+i+.5,y,z-2.5)
-            place((x+i,y-1,z),1,load,load_meta if trial=="load" else 11 if load==35 else 0)
-            wait_item(at,55 if load==331 else load)
-        if trial=="plate":
-            above=(x+1,y+1,z)
-            place((x+1,y,z),1,load_id)
-            both({above:(load_id,0)})
+            if load==323 and load_meta==2:
+                place((x+i,y-1,z+1),1,1)
+                wait_item((x+i,y,z+1),1)
+                place((x+i,y,z+1),2,323)
+                wait_item(at,68)
+            else:
+                place((x+i,y-1,z),1,load,load_meta if trial=="load" else 11 if load==35 else 0)
+                wait_item(at,{331:55,323:63}.get(load,load))
+        def mount(at):
+            face=load_meta or 1
+            assert face in (1,2)
+            pos=(at,y+int(face==1),z-int(face==2))
+            place((at,y,z),face,load_id)
+            block={323:63 if face==1 else 68,331:55,356:93}.get(load_id,load_id)
+            state=(block,wait_item(pos,block))
+            print("Mounted",pos,state,flush=True)
+            return pos,state
+        if trial in ("plate","pull-plate"):
+            assert load_id in (70,72)
+        if trial in ("plate","mounted"):
+            pos,state=mount(x+1)
         for step in reversed(range(0,length,4)):
             actor.move(x+step+.5,y,z-2.5)
             other.pump(.07)
@@ -115,23 +130,32 @@ def run(port, actor, trial, cage, load_id, load_meta, offset=.5):
         actor.pump(.1)
         states=[other.block(p) for p in watched]
         print("Extended",states,"actions",other.block_actions,"events",other.block_events,flush=True)
-        if trial in ("plate","pull-plate"):
-            assert load_id in (70,72)
-            if trial=="pull-plate":
-                above=(x+2,y+1,z)
-                place((x+2,y,z),1,load_id)
-                both({above:(load_id,0)})
+        if trial in ("plate","pull-plate","mounted","pull-mounted"):
+            assert states[1:]==[(34,facing | (8 if sticky else 0)),(35,11)]
+            if sticky:
+                pos,state=mount(x+2)
                 actor.select(280)
                 actor.use(lever,1,280)
                 both({(x+1,y,z):(35,11),(x+2,y,z):(0,0)})
-            both({above:(0,0)})
+            elif load_id==323:
+                both({pos:state})
+                assert not actor.drops and not other.drops
+                actor.select(280)
+                actor.use(lever,1,280)
+                both({(x+1,y,z):(0,0)})
+            both({pos:(0,0)})
             for peer in actor,other:
                 peer.wait(lambda:any(d[0]==(load_id,1,0) for d in peer.drops.values()))
             assert actor.drops==other.drops and len(actor.drops)==1
-            print("Both saw the detached plate",actor.drops,flush=True)
+            print("Both saw the detached item",actor.drops,flush=True)
             return
         if trial in ("push","sticky","save-retract") or trial.startswith("break-"):
             assert states[1:]==[(34,facing | (8 if sticky else 0)),(35,11)], states
+        if trial=="load" and load==323:
+            sign=(68,2) if load_meta==2 else (63,12)
+            both({(x+1,y,z):sign,(x+2,y,z):(0,0)})
+            assert not actor.drops and not other.drops
+            assert not other.block_actions and not actor.block_actions
         if trial=="limit12":
             assert states[1:]==[(34,facing)]+[(35,11)]*12,states
         if trial=="limit13":

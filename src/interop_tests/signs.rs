@@ -87,24 +87,7 @@ async fn signs_share_text_across_a_seam_and_detach_in_a_chain_after_restart() ->
             for peer in [&mut a, &mut b] {
                 peer.expect_change(pos, id, meta).await?;
             }
-            let mut packet = vec![0x82];
-            packet.extend(pos[0].to_be_bytes());
-            packet.extend((pos[1] as i16).to_be_bytes());
-            packet.extend(pos[2].to_be_bytes());
-            for line in lines(label) {
-                utf(&mut packet, line);
-            }
-            a.socket.write_all(&packet).await?;
-            for peer in [&mut a, &mut b] {
-                loop {
-                    peer.packet(0x82).await?;
-                    let (location, text) = sign(&mut peer.socket).await?;
-                    if location == pos && text[0] == label {
-                        assert_eq!(text, lines(label));
-                        break;
-                    }
-                }
-            }
+            write_text(&mut a, &mut b, pos, label).await?;
         }
         game.stop().await?;
         extra_field(dir, true)?;
@@ -161,4 +144,31 @@ async fn signs_share_text_across_a_seam_and_detach_in_a_chain_after_restart() ->
         game.stop().await
     })
     .await?
+}
+
+pub(super) async fn write_text(
+    a: &mut Peer,
+    b: &mut Peer,
+    pos: [i32; 3],
+    label: &str,
+) -> Result<()> {
+    let mut packet = vec![0x82];
+    packet.extend(pos[0].to_be_bytes());
+    packet.extend((pos[1] as i16).to_be_bytes());
+    packet.extend(pos[2].to_be_bytes());
+    for line in lines(label) {
+        utf(&mut packet, line);
+    }
+    a.socket.write_all(&packet).await?;
+    for peer in [a, b] {
+        loop {
+            peer.packet(0x82).await?;
+            let (location, text) = sign(&mut peer.socket).await?;
+            if location == pos && text[0] == label {
+                assert_eq!(text, lines(label));
+                break;
+            }
+        }
+    }
+    Ok(())
 }

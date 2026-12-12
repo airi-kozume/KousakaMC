@@ -97,7 +97,7 @@ impl Moving {
     }
 }
 fn fragile(id: u16) -> bool {
-    matches!(id,6|8..=11|18|26|30..=32|37..=40|50|51|55|59|63..=65|68..=72|75..=78|81|83|92..=94|104..=106|111|115)
+    matches!(id,6|8..=11|18|26|30..=32|37..=40|50|51|55|59|64|65|69..=72|75..=78|81|83|92..=94|104..=106|111|115)
 }
 impl World {
     pub(super) fn index_pistons(&mut self, col: &Column) {
@@ -127,23 +127,6 @@ impl World {
                 .columns
                 .get(&p.column())
                 .is_some_and(|c| c.level.tile(p).is_none())
-    }
-    fn detach_plate(
-        &self,
-        support: BlockPos,
-        changes: &mut Vec<Change>,
-        effects: &mut Effects<'_>,
-    ) -> Result<()> {
-        if let Some(above) = support.adjacent(1) {
-            let (id, meta) = self.planned(changes, above);
-            if matches!(id, 70 | 72)
-                && let Some(item) = super::mining::detached(id, meta)?
-            {
-                changes.push(Change::new(above, 0, 0));
-                effects.drops.push((above, item));
-            }
-        }
-        Ok(())
     }
     fn extend_piston(&mut self, base: BlockPos, id: u8, dir: u8) -> Result<Option<Updates>> {
         let mut blocks = Vec::new();
@@ -180,7 +163,6 @@ impl World {
         effects.piston_action = Some((base, 0, dir));
         changes.push(Change::new(base, id, dir | 8));
         for (from, block, meta) in blocks.into_iter().rev() {
-            self.detach_plate(from, &mut changes, &mut effects)?;
             Moving::start(
                 &mut changes,
                 &mut effects,
@@ -200,6 +182,7 @@ impl World {
             dir,
             true,
         );
+        self.piston_attachments(&mut changes, &mut effects)?;
         self.update_power(&mut changes, &mut effects)?;
         Ok(Some(self.commit_blocks(&changes, effects)?))
     }
@@ -225,7 +208,6 @@ impl World {
                 // A quick reversal leaves the still-extending payload one block ahead.
                 changes.push(Change::new(front, moving.block, moving.meta));
             } else if block != 0 && !fragile(block) && self.movable(front, block, m) {
-                self.detach_plate(front, &mut changes, &mut effects)?;
                 changes.push(Change::new(front, 0, 0));
                 pull = Some((block as u8, m));
             }
@@ -237,6 +219,7 @@ impl World {
         } else {
             changes.push(Change::new(head, 0, 0));
         }
+        self.piston_attachments(&mut changes, &mut effects)?;
         self.update_power(&mut changes, &mut effects)?;
         Ok(Some(self.commit_blocks(&changes, effects)?))
     }

@@ -696,11 +696,31 @@ impl World {
     }
 
     pub(super) fn update_attachments(&self, changes: &mut Vec<Change>) {
+        self.plan_detachments(changes, false);
+    }
+
+    pub(super) fn piston_attachments(
+        &self,
+        changes: &mut Vec<Change>,
+        effects: &mut Effects<'_>,
+    ) -> Result<()> {
+        let initial = changes.len();
+        self.plan_detachments(changes, true);
+        for change in &changes[initial..] {
+            let (id, meta) = self.block(change.pos);
+            if let Some(item) = super::mining::detached(id, meta)? {
+                effects.drops.push((change.pos, item));
+            }
+        }
+        Ok(())
+    }
+
+    fn plan_detachments(&self, changes: &mut Vec<Change>, piston: bool) {
         let initial = changes.len();
         let mut cursor = 0;
         while let Some(&c) = changes.get(cursor) {
             cursor += 1;
-            if c.id != 0 {
+            if c.id != 0 && !(piston && c.id == 36) {
                 continue;
             }
             for face in 0..6 {
@@ -708,17 +728,21 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                // Signs can support signs. Follow the chain without recursion,
-                // retaining single-pass handling for the other attachments.
-                if id == 63 && face == 1 || id == 68 && face >= 2 && meta == face {
+                // Signs survive on the extended head until it retracts into air.
+                // Follow chained signs without recursively visiting other mounts.
+                if c.id == 0 && (id == 63 && face == 1 || id == 68 && face >= 2 && meta == face) {
                     changes.push(Change::new(q, 0, 0));
                 } else if cursor > initial {
                     continue;
-                } else if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
-                    || id == 65 && meta == face
+                } else if id == 65 && meta == face
                     || id == 96 && (meta & 3) + 2 == face
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
+                {
+                    changes.push(Change::new(q, 0, 0));
+                } else if piston {
+                    continue;
+                } else if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
                     || super::rail::track(id)
                         && (face == 1 || super::rail::uphill(id, meta) == Some(face ^ 1))
                 {
