@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 02:50 Eastern · natural spawning and environmental interactions
+
+All three empty servers moved to `d26abc0`. The [offline backup](/home/peridot/kousaka-backups/canopy2-20261212-025044-yatm2jol) contains the previous builds and verified copies of the existing worlds. The deployed binary starts with SHA-256 `b2d345a24469`. Windows reached **127.0.0.1:25567** and **192.168.68.71:25567** and an unverified session was refused over each route. Creative remains on 25565 and the flat Survival lab on 25566. A separate LAN machine and a genuine client have not been tested in this release.
+
+Windows and Linux each passed **502 tests**, including the original-save fixtures. Formatting and Clippy passed. In the first longer run the final route on seed 4268906880 exposed a simulated-client timeout. Collecting nearby stacks early let both clients stop reading keepalives. Commit `d2bb43b` drains both sockets at each stop. All **16 scenarios** then passed beginning with that seed. Rebuilding after the test change gave a byte-identical server.
+
+Try a snow golem on different ground, push a ridden vehicle by walking into it, or visit a low slime chunk in daylight. This release includes natural Overworld endermen and slimes, snow golem targeting and trails, vine growth, leaf decay flags, dead bushes, stationary piston shapes and currents. Spawn frequencies still need tuning. Later integration commits have their own release checks.
+
 ## December 12, snow, web contact and multiplayer recovery
 
 At 02:24 Eastern all three servers were empty and moved to `d290c5c`. The [verified offline backups](/home/peridot/kousaka-backups/grove-20261212-022445-5x9gcq81) include the unchanged world directories and previous binaries. Each running executable matched SHA-256 `acb08875a325e23cd3c46260eb35a24e788ac305850b2dd4bd1d375b12333a46`. Windows reached **127.0.0.1:25567** and **192.168.68.71:25567**. Both unverified sessions were denied through Ely.by. A second physical LAN machine and a genuine authenticated client remain untested on this build.

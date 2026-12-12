@@ -5,8 +5,9 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
 | Paintings | Crafting, hanging, removal, support checks and native saves | [Paired observers](tests/paintings.md) and original-server import. Large footprints and projectile hits remain open. |
-| Vehicle contact | Extending pistons move parked and occupied vehicles | [Four Java cases](tests/vehicle-pistons.md) and Rust late-observer checks. Track and cargo controls remain open. |
+| Vehicle contact | Extending pistons move parked and occupied vehicles | [Four Java cases](tests/vehicle-pistons.md) and Rust late-observer checks. Chest cargo and track cases passed. A returned detector sometimes stayed active longer on Java. |
 | Thrown items | Player snowballs, eggs, experience bottles and Survival ender pearls | [Java trials and paired clients](tests/throw-evidence.md) cover egg broods, snowball restart and pearl destinations. Mounted travel remains open. |
+| New forest chunks | Denser canopies with protection for existing borders | [Original sample and two Rust exploration orders](tests/FOREST.md) cover tree counts, harvest and restart. Broader biome sampling remains open. |
 | Sapling crowns | Spruce tiers and giant jungle branches | [Spruce](tests/SPRUCE.md), [broadleaf](tests/BROADLEAF.md) and [jungle](tests/JUNGLE_TREES.md) comparisons measure shapes and clearance. Exact distributions remain open. |
 | Powered rails | Per-axis travel limits on bends | [Four original courses](tests/powered-grades.md) checked slopes, bends and late arrivals. Mixed trains remain open. |
 | Death loot | Scatter separate inventory stacks from above the feet. | [Three reference trials](tests/item-hazards.md) and seeded combat with observation, retrieval and restart checks in Rust. Exact random sequence unknown. |
