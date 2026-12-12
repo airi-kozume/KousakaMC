@@ -256,6 +256,7 @@ impl Hit {
 pub(super) struct Survival {
     last: Instant,
     hurt_until: Option<Instant>,
+    peak_melee: i16,
     armor_remainder: i16,
     pub meal: Option<(Instant, usize, super::Item)>,
     pub bow: Option<(Instant, usize)>,
@@ -267,6 +268,7 @@ impl Default for Survival {
         Self {
             last: Instant::now(),
             armor_remainder: 0,
+            peak_melee: 0,
             hurt_until: Some(Instant::now() + Duration::from_secs(3)),
             meal: None,
             bow: None,
@@ -490,10 +492,29 @@ impl Survival {
         state: &mut PlayerState,
         hit: Damage,
     ) -> Result<Vec<u8>> {
-        if state.life.health == 0 || self.hurt_until.is_some_and(|until| until > Instant::now()) {
+        if state.life.health == 0 {
             return Ok(vec![]);
         }
-        self.hurt_until = Some(Instant::now() + Duration::from_millis(500));
+        let now = Instant::now();
+        let overlapping = self.hurt_until.is_some_and(|until| until > now);
+        // A stronger melee hit replaces the previous peak without restarting
+        // the hurt interval. Zero also protects newly spawned players.
+        let hit = if overlapping {
+            if hit.cause != Cause::Melee || self.peak_melee == 0 || hit.amount <= self.peak_melee {
+                return Ok(vec![]);
+            }
+            let extra = hit.amount - self.peak_melee;
+            self.peak_melee = hit.amount;
+            Cause::Melee.hit(extra)
+        } else {
+            self.hurt_until = Some(now + Duration::from_millis(500));
+            self.peak_melee = if hit.cause == Cause::Melee {
+                hit.amount
+            } else {
+                0
+            };
+            hit
+        };
         let world = game.world.clone();
         let name = name.to_ascii_lowercase();
         let mut next = state.clone();
@@ -544,6 +565,11 @@ impl Survival {
             Ok::<_, anyhow::Error>(next)
         })
         .await??;
+        if overlapping && state.life.health > 0 {
+            let mut packet = state.life.packet();
+            packet.extend(wear_packets);
+            return Ok(packet);
+        }
         let mut status = vec![0x26];
         status.extend(actor.to_be_bytes());
         status.push(if state.life.health == 0 { 3 } else { 2 });

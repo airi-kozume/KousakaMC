@@ -36,6 +36,18 @@ def duel(port,actor,string,rounds,effect,movement=None):
                 delay = (0., .025, .05, .075, .1, .2)[i % 6]
                 print("seconds since target moved",delay,flush=True)
                 time.sleep(delay)
+            if movement == "stronger":
+                attack = bytes([7])+struct.pack(">iiB",actor.entity,target.entity,1)
+                actor.send(bytes([16])+struct.pack(">h",7)+attack)
+                target.wait(lambda: target.health_events and target.health_events[-1][1] == 19)
+                actor.send(bytes([16])+struct.pack(">h",0)+attack)
+                target.pump(.3)
+                actor.pump(.1)
+                print("Overlapping hits", target.health_events, target.hurt_motion, actor.hurt_motion, flush=True)
+                assert [hp for _, hp in target.health_events] == [19, 13]
+                for peer in (actor, target):
+                    assert [kind for kind, _ in peer.hurt_motion if kind != "move"] == ["status", "velocity"]
+                return
             if movement == "retry":
                 reference_strikes.retry(actor,target,bytes([7])+struct.pack(">iiB",actor.entity,target.entity,1))
                 return

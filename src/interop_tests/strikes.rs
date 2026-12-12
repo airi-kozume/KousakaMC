@@ -302,3 +302,39 @@ async fn creative_flyer_descends_over_a_pen_and_both_players_see_a_critical() ->
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_stronger_second_hit_adds_only_the_difference_without_another_impulse() -> Result<()> {
+    timeout(Duration::from_secs(11), async {
+        let dir = tempfile::tempdir()?;
+        arena(dir.path(), 276, &[])?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Runner").await?;
+        let mut b = Peer::join(game.addr, "Partner").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        environment::held(&mut a, 7, -1, 0).await?;
+        tokio::time::sleep(Duration::from_millis(3150)).await;
+        let victim = b.entity;
+        a.attack(victim).await?;
+        assert_eq!(b.health().await?.0, 19);
+        environment::held(&mut a, 0, 276, 0).await?;
+        a.attack(victim).await?;
+        assert_eq!(b.health().await?.0, 13);
+        for peer in [&mut b, &mut c] {
+            peer.fence().await?;
+            assert_eq!(
+                peer.statuses.iter().filter(|e| **e == (victim, 2)).count(),
+                1
+            );
+            assert_eq!(
+                peer.velocities
+                    .iter()
+                    .filter(|(id, _)| *id == victim)
+                    .count(),
+                1
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}

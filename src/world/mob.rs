@@ -23,7 +23,7 @@ pub(crate) use combat::MobEvents;
 pub(super) use combat::Projectile;
 use fastnbt::Value;
 pub(super) use following::YoungPath;
-pub(super) use pets::Lure;
+pub(super) use pets::{Lure, WolfOrder};
 use std::collections::{BTreeMap, HashMap};
 
 pub(crate) struct MobPlayer {
@@ -470,6 +470,9 @@ impl World {
                 .map(|m| (m.id, m.eyes())),
         );
         for mob in &mut visible {
+            if let Some(order) = self.wolf_orders.get(&mob.id) {
+                order.apply(mob);
+            }
             if mob.health > 0
                 && let Some(target) = self.mob_targets.get(&mob.id)
                 && let Some(point) = eyes.get(target).copied().or_else(|| {
@@ -750,6 +753,15 @@ impl World {
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
+        self.wolf_orders.retain(|id, order| {
+            mobs.iter().any(|m| {
+                m.id == *id
+                    && m.health > 0
+                    && players
+                        .iter()
+                        .any(|p| p.id == order.target && combat::distance(m.pos, p.pos) < 16.)
+            })
+        });
         self.ocelot_lures.retain(|id, _| {
             mobs.iter()
                 .any(|m| m.id == *id && m.kind == 98 && m.owner.is_empty() && m.health > 0)
@@ -904,6 +916,9 @@ impl World {
             }
             let reacting = self.reacting_mobs.contains_key(&mob.id);
             let mut dest = key;
+            if let Some(order) = self.wolf_orders.get(&mob.id) {
+                order.apply(&mut mob);
+            }
             let mut decision = self.decide(
                 &mob,
                 players,

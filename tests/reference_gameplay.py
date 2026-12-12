@@ -2073,6 +2073,7 @@ def main():
     mode.add_argument("--cat-family-import", type=Path)
     mode.add_argument("--breed-wolves", choices=("same-owner", "different-owners", "one-sitting", "both-sitting"))
     args.add_argument("--export-pets", type=Path)
+    args.add_argument("--wolf-defense", choices=("guard", "seated", "assist", "seated-assist"))
     args.add_argument("--wolf-healing", action="store_true")
     args.add_argument("--wolf-angry", action="store_true")
     args.add_argument("--wolf-food", type=int, choices=(297,319,320,349,350,363,364,365,366,367))
@@ -2130,7 +2131,7 @@ def main():
     args.add_argument("--melee-save-power-bow",action="store_true",help="drop a recovered enchanted skeleton bow and finish the survey for export")
     args.add_argument("--melee-loot-survey",action="store_true",help="collect uncommon skeleton, zombie or pigman drops and record their inventory NBT")
     args.add_argument("--melee-creative",action="store_true",help="leave the mob hunter in Creative")
-    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","timing","blind-fall","water-fall","ladder-fall","flight-fall"))
+    args.add_argument("--melee-movement",choices=("ground","sprint","stop","ascending","falling","sprint-fall","retry","stronger","timing","blind-fall","water-fall","ladder-fall","flight-fall"))
     args.add_argument("--melee-mob",type=int)
     args.add_argument("--melee-once",action="store_true")
     args.add_argument("--export-melee",type=Path)
@@ -2235,6 +2236,10 @@ def main():
         args.error("--mixed-cat-owners requires --breed-cats")
     if options.export_pets and (options.export_pets.exists() or not (options.breed_cats or options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.cat_family_import or options.breed_wolves)):
         args.error("--export-pets requires a pet trial and a new destination")
+    if options.melee_movement == "stronger" and (options.melee_weapon != [276,16,0] or options.melee_mob or options.armor_trial):
+        args.error("stronger requires a duel with --melee-weapon 276 16 0")
+    if options.wolf_defense and (options.tame_wolf != "survival" or options.wolf_healing or options.wolf_angry or options.wolf_food):
+        args.error("--wolf-defense requires a separate Survival taming trial")
     if options.wolf_healing and not options.tame_wolf:
         args.error("--wolf-healing requires --tame-wolf")
     if options.wolf_angry and (options.tame_wolf != "survival" or options.wolf_healing):
@@ -2532,7 +2537,7 @@ def main():
                         if options.wolf_samples:
                             sample(port, player, options.wolf_samples)
                         else:
-                            wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry, options.wolf_food, options.wolf_feeder)
+                            wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry, options.wolf_food, options.wolf_feeder, options.wolf_defense)
                     elif options.wolf_import:
                         from reference_pets import resume
                         resume(port, player)

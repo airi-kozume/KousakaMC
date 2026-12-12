@@ -170,3 +170,52 @@ impl Lure {
         true
     }
 }
+
+// Overlay combat posture without changing the owner's saved sit command.
+pub(in crate::world) struct WolfOrder {
+    pub(super) target: i32,
+    defend: bool,
+}
+impl WolfOrder {
+    pub(super) fn apply(&self, wolf: &mut super::Mob) {
+        wolf.flags |= 2;
+        if self.defend {
+            wolf.flags &= !1;
+        }
+    }
+}
+
+impl World {
+    pub(crate) fn alert_wolves(
+        &mut self,
+        players: &[super::MobPlayer],
+        attacker: i32,
+        victim: i32,
+    ) {
+        let (Some(a), Some(b)) = (
+            players.iter().find(|p| p.id == attacker),
+            players.iter().find(|p| p.id == victim),
+        ) else {
+            return;
+        };
+        let orders: Vec<_> = self
+            .loaded_mobs()
+            .filter(|m| m.kind == 95 && m.health > 0 && !m.owner.is_empty())
+            .filter_map(|m| {
+                let defend = m.owner.eq_ignore_ascii_case(&b.name);
+                if !defend && !m.owner.eq_ignore_ascii_case(&a.name) {
+                    return None;
+                }
+                let target = if defend { a } else { b };
+                (distance(m.pos, target.pos) < 16.).then_some((
+                    m.id,
+                    WolfOrder {
+                        target: target.id,
+                        defend,
+                    },
+                ))
+            })
+            .collect();
+        self.wolf_orders.extend(orders);
+    }
+}

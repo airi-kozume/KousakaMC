@@ -170,7 +170,7 @@ def sample(port, actor, count):
         print("TAMING",json.dumps(dict(attempts=trials,total=sum(trials),successes=count,rate=count/sum(trials))),flush=True)
 
 
-def wolf(port, actor, string, creative, healing=False, angry=False, food=None, feeder="owner"):
+def wolf(port, actor, string, creative, healing=False, angry=False, food=None, feeder="owner", defense=None):
     with closing(type(actor)(port, "Watcher")) as watcher:
         for peer in (actor, watcher):
             peer.wait(lambda: peer.position is not None)
@@ -234,6 +234,37 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
         actor.send(bytes([16])+struct.pack(">h",1))
         px,py,pz=watcher.mobs[eid][1]
         watcher.move(px/32,py/32,pz/32+1.5)
+        if defense:
+            peers = actor, watcher
+            actor.send(bytes([3])+string("/gamemode Watcher 0"))
+            watcher.wait(lambda: watcher.mode == 0)
+            if not defense.startswith("seated"):
+                use(actor)
+                for peer in peers:
+                    peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+            attacker, victim = peers if defense.endswith("assist") else (watcher, actor)
+            time.sleep(3.5)
+            attacker.send(bytes([7])+struct.pack(">iiB",attacker.entity,victim.entity,1))
+            victim.wait(lambda: victim.health and victim.health[0] < 20)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p:p.pump(3), peers))
+            for peer in peers:
+                print("Defense", defense, peer.entity, peer.health_events, peer.mobs[eid], peer.status, flush=True)
+            seated = defense == "seated-assist"
+            for peer in peers:
+                assert peer.mobs[eid][2][16][0] == (7 if seated else 6)
+                assert peer.mobs[eid][2][17] == "QA"
+            health = [hp for _, hp in watcher.health_events]
+            if seated:
+                assert min(health) == 19
+            else:
+                assert 16 in health and 12 in health
+                assert actor.status[watcher.entity] == 2
+            watcher.close()
+            actor.pump(2)
+            assert actor.mobs[eid][2][16][0] & 1 == int(defense.startswith("seated"))
+            print("After departure", actor.mobs[eid], flush=True)
+            return
         before=actor.mobs[eid][2][16][0]
         use(watcher)
         with ThreadPoolExecutor(max_workers=2) as pool:

@@ -757,3 +757,74 @@ async fn a_step_during_a_distant_approach_only_scares_the_ocelot_when_repeated_u
     })
     .await?
 }
+
+async fn wolf_defense(seated: bool, assist: bool) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    fixture(tmp.path(), "Keeper", 20, false, 352)?;
+    {
+        let world = World::open(tmp.path())?;
+        supplies(&world, "keeper", [14., 4., 8.5], &[])?;
+        supplies(&world, "neighbor", [15.5, 4., 10.], &[])?;
+    }
+    let game = Running::configured(tmp.path(), &[], Some(Mode::Survival)).await?;
+    let mut keeper = Peer::join(game.addr, "Keeper").await?;
+    let mut other = Peer::join(game.addr, "Neighbor").await?;
+    let wolf = keeper.mob().await?.id;
+    assert_eq!(other.mob().await?.id, wolf);
+    keeper.fence().await?;
+    other.fence().await?;
+    if !seated {
+        keeper.use_entity(wolf).await?;
+    }
+    for peer in [&mut keeper, &mut other] {
+        seen(peer, wolf, if seated { 5 } else { 4 }, 20, "Keeper").await?;
+    }
+    tokio::time::sleep(Duration::from_millis(3150)).await;
+    if assist {
+        keeper.attack(other.entity).await?;
+        assert_eq!(other.health().await?.0, 19);
+    } else {
+        other.attack(keeper.entity).await?;
+        assert_eq!(keeper.health().await?.0, 19);
+    }
+    let stays = seated && assist;
+    for peer in [&mut keeper, &mut other] {
+        seen(peer, wolf, if stays { 7 } else { 6 }, 20, "Keeper").await?;
+    }
+    if stays {
+        tokio::time::sleep(Duration::from_millis(1600)).await;
+        other.fence().await?;
+        assert_eq!(other.vitals.unwrap().0, 19);
+    } else {
+        keeper.status(other.entity, 2).await?;
+        let mut hp = other.vitals.unwrap().0;
+        while hp > 16 {
+            hp = other.health().await?.0;
+        }
+        assert_eq!(hp, 16);
+        assert_eq!(other.health().await?.0, 12);
+    }
+    drop(other);
+    seen(&mut keeper, wolf, if seated { 5 } else { 4 }, 20, "Keeper").await?;
+    game.stop().await?;
+    let tag = native(tmp.path())?;
+    assert_eq!(tag["Sitting"], Value::Byte(i8::from(seated)));
+    assert_ne!(tag.get("Angry"), Some(&Value::Byte(1)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn wolves_defend_their_owner_then_resume_their_previous_posture() -> Result<()> {
+    for seated in [true, false] {
+        timeout(Duration::from_secs(13), wolf_defense(seated, false)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn only_a_standing_wolf_joins_a_fight_started_by_its_owner() -> Result<()> {
+    for seated in [true, false] {
+        timeout(Duration::from_secs(13), wolf_defense(seated, true)).await??;
+    }
+    Ok(())
+}

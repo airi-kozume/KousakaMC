@@ -1238,7 +1238,7 @@ async fn play_loop(
     let mut rejected = None;
     let mut last_click = None;
     let mut mining: Option<Mining> = None;
-    let mut pending_strike: Option<tokio::sync::oneshot::Receiver<bool>> = None;
+    let mut pending_strike: Option<(i32, tokio::sync::oneshot::Receiver<bool>)> = None;
     let mut timer = time::interval_at(
         Instant::now() + Duration::from_secs(10),
         Duration::from_secs(10),
@@ -1259,9 +1259,14 @@ async fn play_loop(
                     send(out,&message(0xff,&reason?)).await?; return Ok(None);
                 }
                 v=&mut read, if !awaiting_hit => break v?,
-                accepted=async {pending_strike.as_mut().unwrap().await.unwrap_or(false)}, if awaiting_hit => {
-                    pending_strike = None;
+                accepted=async {(&mut pending_strike.as_mut().unwrap().1).await.unwrap_or(false)}, if awaiting_hit => {
+                    let (target,_) = pending_strike.take().unwrap();
                     if accepted {
+                        let players = game.living_players();
+                        let world = game.world.clone();
+                        tokio::task::spawn_blocking(move || {
+                            world.lock().unwrap().alert_wolves(&players,id,target);
+                        }).await?;
                         let packet = game.finish_melee(id, inventory, selected);
                         if !packet.is_empty() { send(out, &packet).await?; }
                     }
@@ -1307,7 +1312,8 @@ async fn play_loop(
                     if sleeping && survival.can_take_damage(game, inventory) && let Some((next,anchor,packet))=game.wake(id,true).await? {
                         *pose=next;inventory.bed_spawn=anchor;sleeping=false;send(out,&packet).await?;
                     }
-                    let ignite = hit.weapon.fire>0 && survival.can_take_damage(game,inventory);
+                    let new_impact = survival.can_take_damage(game,inventory);
+                    let ignite = hit.weapon.fire>0 && new_impact;
                     let fresh = ignite && inventory.life.fire<=0;
                     if ignite {inventory.life.fire=inventory.life.fire.max(hit.weapon.fire);}
                     let mut packet=survival.damage(game,id,name,*pose,inventory,hit.damage).await?;
@@ -1317,7 +1323,7 @@ async fn play_loop(
                         if !effect.is_empty() { game.player_event(id,effect.clone());packet.extend(effect); }
                     }
                     if fresh && inventory.life.health>0 && let Some(flags)=game.set_flag(id,1,true){packet.extend(flags);}
-                    if !packet.is_empty() && inventory.life.health>0 {
+                    if new_impact && !packet.is_empty() && inventory.life.health>0 {
                         let velocity=hit.velocity(*pose);
                         game.player_event(id,crate::protocol::velocity(id,velocity));
                         packet.extend(crate::protocol::velocity(id,velocity));
@@ -1589,12 +1595,14 @@ async fn play_loop(
                 } else if target >= (1 << 30) {
                     mob::attack(game, *pose, name, target, strike).await?
                 } else {
-                    pending_strike = game.attack(
-                        id,
-                        target,
-                        strike.damage_against(0)?,
-                        strike.impact_against(0),
-                    );
+                    pending_strike = game
+                        .attack(
+                            id,
+                            target,
+                            strike.damage_against(0)?,
+                            strike.impact_against(0),
+                        )
+                        .map(|receipt| (target, receipt));
                     false
                 };
                 if hit {

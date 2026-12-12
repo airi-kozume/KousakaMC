@@ -292,9 +292,12 @@ impl World {
                 if m.flags & 1 != 0 {
                     return result;
                 }
-                if m.aggro {
+                if let Some(order) = self.wolf_orders.get(&m.id) {
+                    enemy = nearest(16., &|p| p.id == order.target);
+                    damage = 4;
+                } else if m.aggro {
                     enemy = nearest(16., &opponent);
-                    damage = 2;
+                    damage = if m.owner.is_empty() { 2 } else { 4 };
                 } else if !m.owner.is_empty() {
                     target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
                         nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
