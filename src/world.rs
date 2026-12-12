@@ -902,8 +902,8 @@ impl World {
                             y: cy as u8,
                             z: cz,
                         });
-                        // Thin doors and mounted blocks do not occupy a whole voxel.
-                        if matches!(id, 64 | 71 | 101 | 102 | 106) || Self::partial_shape(id) {
+                        // Thin panes and mounted blocks do not occupy a whole voxel.
+                        if matches!(id, 101 | 102 | 106) || Self::partial_shape(id) {
                             continue;
                         }
                         if let Some((bottom, top)) = ground::motion::extent(id, m)

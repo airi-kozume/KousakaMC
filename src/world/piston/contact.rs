@@ -40,6 +40,7 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
 
 // Stationary compound shapes are checked one box at a time.
 fn static_boxes(
+    world: &World,
     p: BlockPos,
     id: u16,
     meta: u8,
@@ -48,6 +49,30 @@ fn static_boxes(
     let Some((low, high)) = bounds(p, id, meta) else {
         return false;
     };
+    if matches!(id, 64 | 71) {
+        // Both halves occupy the same edge. The lower half stores facing and
+        // open state, while the upper half selects the direction of rotation.
+        let lower = meta & 8 == 0;
+        let other = p
+            .adjacent(u8::from(lower))
+            .map(|q| world.block(q))
+            .filter(|&(block, m)| block == id && (m ^ meta) & 8 != 0)
+            .map_or(0, |(_, m)| m);
+        let (base, hinge) = if lower { (meta, other) } else { (other, meta) };
+        let edge = match (base & 4, hinge & 1) {
+            (0, _) => base & 3,
+            (_, 0) => (base + 1) & 3,
+            _ => (base + 3) & 3,
+        };
+        let axis = if edge & 1 == 0 { 0 } else { 2 };
+        let (mut lo, mut hi) = (low, high);
+        if edge < 2 {
+            hi[axis] -= 13. / 16.;
+        } else {
+            lo[axis] += 13. / 16.;
+        }
+        return intersects(lo, hi);
+    }
     if matches!(id, 53 | 67 | 108 | 109 | 114) {
         // A continuous half slab and a half-width step. Inversion exchanges
         // their vertical halves while leaving the facing axis unchanged.
@@ -120,7 +145,7 @@ impl World {
         mut intersects: impl FnMut([f64; 3], [f64; 3]) -> bool,
     ) -> bool {
         let (id, meta) = self.block(p);
-        if id != 36 && static_boxes(p, id, meta, &mut intersects) {
+        if id != 36 && static_boxes(self, p, id, meta, &mut intersects) {
             return true;
         }
         // The upper half block of a closed gate extends into the cell above.
@@ -147,7 +172,10 @@ impl World {
 
     // Recheck only shapes measured against player movement packets.
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
-        matches!(id, 43 | 44 | 53 | 67 | 96 | 107 | 108 | 109 | 114 | 118)
+        matches!(
+            id,
+            43 | 44 | 53 | 64 | 67 | 71 | 96 | 107 | 108 | 109 | 114 | 118
+        )
     }
 
     pub(in crate::world) fn partial_floor(&self, [x, y, z]: [f64; 3], inset: f64) -> Option<f64> {
@@ -167,7 +195,7 @@ impl World {
                     if !Self::partial_shape(id) {
                         continue;
                     }
-                    static_boxes(p, id, meta, |lo, hi| {
+                    static_boxes(self, p, id, meta, |lo, hi| {
                         if x + radius > lo[0]
                             && x - radius < hi[0]
                             && y + 1.8 - inset > lo[1]

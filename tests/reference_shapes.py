@@ -9,6 +9,20 @@ def run(port, player):
     with closing(type(player)(port, "Watcher")) as witness:
         witness.wait(lambda: witness.position is not None)
         witness.pump(0.6)
+        if witness.block((2, 4, 2))[0] in (64, 71):
+            faces = {}
+            for (kind, _, _), (x, y, z), _ in witness.drops.values():
+                i = (int(x) - 2) // 3 + ((int(z) - 2) // 3) * 4
+                faces.setdefault(i, {})[kind - 263] = int(y * 32)
+            print("faces", sorted(faces.items()), flush=True)
+            edges = [0, 1, 2, 3, 1, 2, 3, 0, 0, 1, 2, 3, 3, 0, 1, 2]
+            for i, edge in enumerate(edges):
+                assert faces[i] == {
+                    side: 196 if side == edge else 132 for side in range(4)
+                }
+            if witness.block((2, 4, 2))[0] == 64:
+                pair(player, witness)
+            return
         heights = {}
         for stack, pos, _ in witness.drops.values():
             x, y, z = pos
@@ -100,3 +114,53 @@ def run(port, player):
         assert witness.entity_positions[player.entity] == (80, int(top * 32), 80)
         step((2.5, top - 0.0624, 2.5), False)
         step((2.5, top - 0.0626, 2.5), True)
+
+
+def pair(a, b):
+    def step(x, z, rejected=False):
+        count = len(a.corrections)
+        a.move(x, 4.0, z)
+        a.pump(0.2)
+        b.pump(0.12)
+        assert len(a.corrections) == count + int(rejected)
+        print(
+            "walk",
+            x,
+            z,
+            len(a.corrections),
+            b.entity_positions.get(a.entity),
+            flush=True,
+        )
+
+    for x, z in [
+        (6.5, 0.5),
+        (10.5, 0.5),
+        (14.5, 0.5),
+        (14.5, 4.5),
+        (14.5, 8.5),
+        (15.5, 12.5),
+    ]:
+        step(x, z)
+    a.select(324)
+    for x in 16, 15:
+        a.use((x, 3, 14), 1, 324)
+        b.wait(lambda: b.block((x, 4, 14))[0] == 64)
+        b.wait(lambda: b.block((x, 5, 14))[0] == 64)
+        assert b.block((x, 5, 14)) == (64, 24 - x)
+        assert b.block((x, 4, 14)) == (64, 1)
+        print("pair", x, b.block((x, 4, 14)), b.block((x, 5, 14)), flush=True)
+    step(15.5, 13.5)
+    step(15.5, 14.125, True)
+    for x, y in [(15, 5), (16, 4)]:
+        a.use((x, y, 14), 2, 324)
+        b.pump(0.25)
+        assert b.block((x, 4, 14)) == (64, 5)
+        print("open", x, b.block((x, 4, 14)), b.block((x, 5, 14)), flush=True)
+    for x, z in [
+        (16.0, 14.125),
+        (16.0, 14.5),
+        (15.4251, 14.5),
+        (15.4249, 14.5),
+        (16.0, 15.5),
+    ]:
+        step(x, z, x == 15.4249)

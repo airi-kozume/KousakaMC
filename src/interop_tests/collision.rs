@@ -367,3 +367,141 @@ async fn climb_over_a_chunk_edge_then_walk_under_an_inverted_stair_and_resume() 
     })
     .await?
 }
+
+fn door_grid(dir: &Path, kind: u8) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut blocks = Vec::new();
+    let mut items = Vec::new();
+    for i in 0u8..16 {
+        let x = 2 + 3 * i32::from(i % 4);
+        let z = 2 + 3 * i32::from(i / 4);
+        blocks.push((p(x, 4, z), kind, i & 7));
+        blocks.push((p(x, 5, z), kind, 8 | (i >> 3)));
+        for side in 0..4 {
+            let mut pos = [f64::from(x) + 0.5, 7., f64::from(z) + 0.5];
+            let axis = if side % 2 == 0 { 0 } else { 2 };
+            pos[axis] += if side < 2 { -0.1876 } else { 0.1876 };
+            items.push(encounters::native_mob(
+                "Item",
+                pos,
+                &[
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(263 + side, 1, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&blocks)?;
+    supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+    supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, items)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_SHAPES") {
+        export_region_fixture(dir, &Path::new(&out).join(kind.to_string()))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn door_ledge_follows_both_halves_in_all_wood_and_iron_states() -> Result<()> {
+    let faces = [0, 1, 2, 3, 1, 2, 3, 0, 0, 1, 2, 3, 3, 0, 1, 2];
+    for kind in [64, 71] {
+        timeout(Duration::from_secs(14), async {
+            let dir = tempfile::tempdir()?;
+            door_grid(dir.path(), kind)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Builder").await?;
+            tokio::time::sleep(Duration::from_millis(1700)).await;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            for peer in [&mut a, &mut b] {
+                for side in 0..4 {
+                    let drops = peer.observed_drops(263 + side).await?;
+                    assert_eq!(drops.len(), 16);
+                    let mut heights = [0; 16];
+                    for (id, _, _) in drops {
+                        let [x, y, z] = peer.movement[&id];
+                        let i = (x / 32 - 2) / 3 + (z / 32 - 2) / 3 * 4;
+                        heights[i as usize] = y;
+                    }
+                    assert_eq!(
+                        heights,
+                        faces.map(|face| if face == side { 196 } else { 132 }),
+                        "kind {kind} side {side}"
+                    );
+                }
+            }
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn paired_wood_doors_swing_clear_across_a_chunk_boundary_and_restart() -> Result<()> {
+    timeout(Duration::from_secs(19), async {
+        let dir = tempfile::tempdir()?;
+        let w = World::open(dir.path())?;
+        supplies(&w, "builder", [15.5, 4., 12.5], &[])?;
+        supplies(&w, "watcher", [16.5, 4., 12.5], &[])?;
+        drop(w);
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.select(324, 0).await?;
+        for (x, hinge) in [(16, 8), (15, 9)] {
+            a.use_face(x, 3, 14, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 14], 64, 1).await?;
+                peer.expect_change([x, 5, 14], 64, hinge).await?;
+            }
+        }
+        let start = a.corrections;
+        a.step([15.5, 4., 13.5], true).await?;
+        b.mob_position(a.entity, |p| p[2] == 432).await?;
+        a.step([15.5, 4., 14.125], true).await?;
+        a.fence().await?;
+        assert_eq!(a.corrections, start + 1);
+        for (x, y, hinge) in [(15, 5, 9), (16, 4, 8)] {
+            a.use_face(x, y, 14, 2).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 14], 64, 5).await?;
+                peer.expect_change([x, 5, 14], 64, hinge).await?;
+            }
+        }
+        for (x, z, count) in [
+            (16., 14.125, 1),
+            (16., 14.5, 1),
+            (15.4251, 14.5, 1),
+            (15.4249, 14.5, 2),
+            (16., 15.5, 2),
+            (16., 14.5, 2),
+        ] {
+            a.step([x, 4., z], true).await?;
+            a.fence().await?;
+            assert_eq!(a.corrections, start + count, "at {x} {z}");
+            b.mob_position(a.entity, |p| {
+                p[0] == (x * 32.) as i32 && p[2] == (z * 32.) as i32
+            })
+            .await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Builder", "Watcher"] {
+            let peer = Peer::join(game.addr, name).await?;
+            assert_eq!(peer.entry_y, 4.);
+            for (x, hinge) in [(16, 8), (15, 9)] {
+                assert_eq!(peer.at(x, 4, 14).meta, 5);
+                assert_eq!(peer.at(x, 5, 14).meta, hinge);
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
