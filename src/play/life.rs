@@ -181,6 +181,7 @@ impl Game {
 pub(crate) enum Cause {
     Melee,
     Projectile,
+    SmallFireball,
     Blast,
     FireContact,
     Cactus,
@@ -208,7 +209,10 @@ impl Damage {
         self
     }
     pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
-        matches!(self.cause, Cause::FireContact | Cause::Burning) && state.potency(12) > 0
+        matches!(
+            self.cause,
+            Cause::FireContact | Cause::Burning | Cause::SmallFireball
+        ) && state.potency(12) > 0
     }
 }
 impl Cause {
@@ -223,7 +227,12 @@ impl Cause {
     fn wears_armor(self) -> bool {
         matches!(
             self,
-            Self::Melee | Self::Projectile | Self::Blast | Self::FireContact | Self::Cactus
+            Self::Melee
+                | Self::Projectile
+                | Self::SmallFireball
+                | Self::Blast
+                | Self::FireContact
+                | Self::Cactus
         )
     }
 }
@@ -613,7 +622,7 @@ impl Survival {
                 Cause::FireContact | Cause::Burning => Some(1),
                 Cause::Fall => Some(2),
                 Cause::Blast => Some(3),
-                Cause::Projectile => Some(4),
+                Cause::Projectile | Cause::SmallFireball => Some(4),
                 _ => None,
             };
             let ward = crate::inventory::armor::ward(&next.slots[5..9], special)?;

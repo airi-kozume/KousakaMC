@@ -160,20 +160,44 @@ async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> 
     .await?
 }
 
-async fn hostile_encounter(kind: u8, retaliates: bool, projectile: Option<u8>) -> Result<()> {
+async fn hostile_encounter(
+    kind: u8,
+    retaliates: bool,
+    projectile: Option<u8>,
+    difficulty: u8,
+    fireproof: bool,
+) -> Result<()> {
     timeout(Duration::from_secs(18), async {
         let dir = tempfile::tempdir()?;
         let mut kit = PlayerState::empty();
         kit.slots[36] = Some(Item::new(383, 1, i16::from(kind)));
         kit.life.food = 17;
+        if fireproof {
+            kit.slots[37] = Some(Item::new(373, 1, 8195));
+        }
         survival::fixture(dir.path(), vec![("walker", kit)])?;
-        let game = Running::with_operators(dir.path(), &["Walker"]).await?;
+        let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.world = dir.path().to_owned();
+        cfg.operators = vec!["Walker".into()];
+        cfg.view_distance = 2;
+        cfg.spawn_protection = 0;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = false;
+        cfg.difficulty = difficulty;
+        let game = Running::listen(cfg).await?;
         let mut a = Peer::join(game.addr, "Walker").await?;
         let mut b = Peer::join(game.addr, "Watcher").await?;
         b.travel([-6.5, 4., 8.5], false).await?;
         b.fence().await?;
         a.chat("/time set 15500").await?;
         a.fence().await?;
+        if fireproof {
+            environment::held(&mut a, 1, 373, 8195).await?;
+            a.use_face(-1, 255, -1, 255).await?;
+            a.active_potion(12).await?;
+            b.field(a.entity, 8, 14981690).await?;
+            environment::held(&mut a, 0, 383, i16::from(kind)).await?;
+        }
         tokio::time::sleep(Duration::from_millis(3100)).await;
         a.use_face(11, 3, 8, 1).await?;
         let m = a.mob().await?;
@@ -189,9 +213,25 @@ async fn hostile_encounter(kind: u8, retaliates: bool, projectile: Option<u8>) -
             let o = a.object(object, m.id).await?;
             assert_eq!(b.object(object, m.id).await?, o);
             assert_ne!(o.motion, Some([0; 3]));
+            if fireproof {
+                for p in [&mut a, &mut b] {
+                    p.wait_destroyed(o.id).await?;
+                }
+                tokio::time::sleep(Duration::from_millis(650)).await;
+                a.fence().await?;
+                b.fence().await?;
+                assert_eq!(a.vitals.unwrap().0, 20);
+                assert!(!b.statuses.contains(&(a.entity, 2)));
+                assert_eq!(b.fields[&a.entity][&0] & 1, 0);
+                return game.stop().await;
+            }
         }
         let hp = a.health().await?.0;
         assert!(hp < 20, "species {kind}");
+        if kind == 61 {
+            assert_eq!(hp, [20, 17, 15, 13][difficulty as usize]);
+            b.field_matches(a.entity, 0, |v| v & 1 != 0).await?;
+        }
         b.status(a.entity, if hp == 0 { 3 } else { 2 }).await?;
         eprintln!("species {kind}, victim health {hp}, observer confirmed");
         game.stop().await
@@ -202,21 +242,29 @@ async fn hostile_encounter(kind: u8, retaliates: bool, projectile: Option<u8>) -
 #[tokio::test]
 async fn hostile_spiders_and_silverfish_hunt_a_player() -> Result<()> {
     for kind in [52, 59, 60] {
-        hostile_encounter(kind, false, None).await?;
+        hostile_encounter(kind, false, None, 1, false).await?;
     }
     Ok(())
 }
 #[tokio::test]
 async fn wolves_and_pigmen_retaliate_after_a_hit() -> Result<()> {
     for kind in [95, 57] {
-        hostile_encounter(kind, true, None).await?;
+        hostile_encounter(kind, true, None, 1, false).await?;
     }
     Ok(())
 }
 #[tokio::test]
 async fn nether_mobs_shoot_distinct_fireballs() -> Result<()> {
     for (kind, obj) in [(61, 64), (56, 63)] {
-        hostile_encounter(kind, false, Some(obj)).await?;
+        hostile_encounter(kind, false, Some(obj), 1, false).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn blaze_volley_follows_difficulty_unless_the_player_drinks_fire_resistance() -> Result<()> {
+    for (difficulty, fireproof) in [(2, false), (3, false), (2, true)] {
+        hostile_encounter(61, false, Some(64), difficulty, fireproof).await?;
     }
     Ok(())
 }

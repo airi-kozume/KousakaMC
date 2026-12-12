@@ -1572,7 +1572,7 @@ def walking_cadence(peers, mob):
         assert 80 <= statistics.median(intervals) <= 230, intervals
 
 
-def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None, daylight=None):
+def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None, daylight=None, blaze_impact=None, difficulty=None):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -1586,10 +1586,20 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
         victim.wait(lambda: len(victim.corrections) >= 2)
         x, z = keeper.position
         keeper.move(x+.5, 4, z+.5)
-        victim.move(x+(4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 9.5), 4, z+.5)
+        victim.move(x+(4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 5.5 if blaze_impact else 9.5), 4, z+.5)
         if sample_walk:
             victim.pump(.2)
             victim.move(x+16.5, 4, z+.5)
+        if blaze_impact=="protected":
+            keeper.send(bytes([3])+string("/gamemode Walker 1"))
+            victim.wait(lambda:victim.mode==1)
+            victim.select(373, damage=8195)
+            victim.pump(.3)
+            keeper.send(bytes([3])+string("/gamemode Walker 0"))
+            victim.wait(lambda:victim.mode==0)
+            victim.use((-1,255,-1),255,373,damage=8195)
+            victim.wait(lambda:victim.potion_events)
+            keeper.wait(lambda:keeper.potion_colors.get(victim.entity)==14981690)
         keeper.pump(3.2)
         keeper.select(383, damage=species)
         keeper.use((x+2,3,z), 1, 383, species)
@@ -1640,6 +1650,20 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
             shot=next(o for o in keeper.objects.values() if o[0]==obj)
             assert any(o==shot for o in victim.objects.values())
             print("Species",species,"observed object",shot,"shooter",mob,flush=True)
+            if blaze_impact:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(lambda p:p.pump(2),(keeper,victim)))
+                shots=[e for e,o in keeper.objects.items() if o[:2]==(64,mob)]
+                assert shots and all(victim.objects.get(e)==keeper.objects[e] for e in shots)
+                print("Volley",shots,"health",victim.health_events,"flags",keeper.flags.get(victim.entity),"status",keeper.status.get(victim.entity),flush=True)
+                if blaze_impact=="protected":
+                    assert victim.health[0]==20 and victim.entity not in keeper.status,"possible melee interference, repeat trial"
+                    assert not any(eid==victim.entity and f&1 for eid,f in keeper.flag_events)
+                else:
+                    assert len(victim.health_events)>1,"volley missed, repeat trial"
+                    assert victim.health_events[1][1]==(20,17,15,13)[difficulty],"possible melee interference, repeat trial"
+                    assert any(eid==victim.entity and f&1 for eid,f in keeper.flag_events)
+                    assert keeper.status.get(victim.entity)==2
             return
         if species == 50:
             keeper.wait(lambda: keeper.mobs[mob][2][16] == (1,))
@@ -2221,6 +2245,7 @@ def main():
     args.add_argument("--dispenser-origin", type=int, nargs=2, default=(1032,1032),metavar=("X","Z"))
     args.add_argument("--dispenser-world",type=Path)
     args.add_argument("--export-dispenser",type=Path)
+    args.add_argument("--dispenser-fireproof",action="store_true")
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume"))
@@ -2305,6 +2330,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
+    args.add_argument("--blaze-impact",choices=("control","protected"))
     args.add_argument("--spider-day",choices=("dusk","provoke"))
     args.add_argument("--venom",action="store_true",help="observe the first spider bite")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
@@ -2388,10 +2414,14 @@ def main():
         args.error("--export-nether requires a Nether trial and a new destination")
     if options.export_primed and (not options.primed or options.export_primed.exists()):
         args.error("--export-primed requires a TNT trial and a new destination")
+    if options.dispenser_fireproof and options.dispenser!="target":
+        args.error("--dispenser-fireproof requires --dispenser target")
     if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
         args.error("--export-dispenser requires a dispenser trial and a new destination")
     if options.spider_day and not options.venom:
         args.error("--spider-day requires --venom")
+    if options.blaze_impact and (options.mob_encounter!="blaze" or options.difficulty==0):
+        args.error("--blaze-impact requires --mob-encounter blaze and nonzero difficulty")
     if options.venom and (options.mob_encounter not in ("spider","cave-spider") or options.difficulty==0):
         args.error("--venom requires --mob-encounter spider or cave-spider and non-Peaceful difficulty")
     jar = options.jar.resolve()
@@ -2492,7 +2522,7 @@ def main():
         if options.dispenser:
             if options.dispenser_world: shutil.copytree(options.dispenser_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
-            stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5))
+            stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof)
         if options.shape_world:
             shutil.copytree(options.shape_world,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
@@ -2958,7 +2988,7 @@ def main():
                     elif options.walk_cadence:
                         mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None, daylight=options.spider_day)
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None, daylight=options.spider_day, blaze_impact=options.blaze_impact, difficulty=options.difficulty)
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:

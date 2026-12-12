@@ -87,6 +87,22 @@ def run(port, actor, string, trial, item, data, origin):
                 b.wait(lambda:bool(b.effects));return
             b.pump(1. if trial in ("impact","target") else .55)
             if trial=="target":
+                if item in (262,385):
+                    shot=next(k for k in b.objects if k not in old_objects)
+                    actor.wait(lambda:shot in actor.destroyed)
+                    b.wait(lambda:shot in b.destroyed)
+                    actor.pump(.3)
+                    b.pump(1.1)
+                    assert actor.objects[shot]==b.objects[shot]
+                    resistant=actor.potion_colors.get(b.entity)==14981690
+                    print("Impact",shot,"Fire Resistance",resistant,"status",actor.status.get(b.entity),"flags",actor.flags.get(b.entity),flush=True)
+                    if item==385 and resistant:
+                        assert b.health[0]==20 and b.entity not in actor.status
+                        assert not actor.flags.get(b.entity,0)&1
+                    else:
+                        assert b.health[0]<20 and actor.status.get(b.entity)==2
+                        if item==385:
+                            assert b.health_events[1][1]==15 and actor.flags[b.entity]&1
                 print("Target health",b.health,"health history",b.health_events,"metadata",b.potion_colors,flush=True)
             print("After trigger",i,"slot",b.slots.get((wb,4)),"effects",b.effects,
                   "events",b.block_events,"effect times",b.effect_times,"drops",[(k,v) for k,v in b.drops.items() if k not in old_drops],

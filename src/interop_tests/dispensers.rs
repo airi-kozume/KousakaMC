@@ -246,6 +246,15 @@ async fn reopen_a_native_trap_and_let_the_other_player_release_its_saved_stock()
 
 #[tokio::test]
 async fn two_survivors_stock_a_trap_fire_an_arrow_and_fire_charge_and_hatch_a_pig() -> Result<()> {
+    survival_trap(false).await
+}
+
+#[tokio::test]
+async fn fire_resistance_stops_fire_charges_but_not_dispenser_arrows() -> Result<()> {
+    survival_trap(true).await
+}
+
+async fn survival_trap(fireproof: bool) -> Result<()> {
     use crate::{config::Mode, world::World};
     timeout(Duration::from_secs(20), async {
         let dir = tempfile::tempdir()?;
@@ -263,7 +272,12 @@ async fn two_survivors_stock_a_trap_fire_an_arrow_and_fire_charge_and_hatch_a_pi
                     (383, 1, 90),
                 ],
             )?;
-            environment::supplies(&w, "scout", [12.5, 4., 9.5], &[])?;
+            environment::supplies(
+                &w,
+                "scout",
+                [12.5, 4., 9.5],
+                if fireproof { &[(373, 1, 8195)] } else { &[] },
+            )?;
         }
         let game = Running::start(dir.path()).await?;
         let mut a = Peer::join(game.addr, "Ranger").await?;
@@ -276,6 +290,12 @@ async fn two_survivors_stock_a_trap_fire_an_arrow_and_fire_charge_and_hatch_a_pi
         a.use_face(9, 3, 10, 1).await?;
         b.change_at([9, 4, 10], 69).await?;
         a.hotbar = -1;
+        if fireproof {
+            environment::held(&mut b, 0, 373, 8195).await?;
+            b.use_face(-1, 255, -1, 255).await?;
+            b.active_potion(12).await?;
+            a.field(b.entity, 8, 14981690).await?;
+        }
         tokio::time::sleep(Duration::from_millis(3100)).await;
         for (slot, stock, hp) in [
             (38, (262, 1, 0), 18),
@@ -298,12 +318,31 @@ async fn two_survivors_stock_a_trap_fire_an_arrow_and_fire_charge_and_hatch_a_pi
                 let shot = a.object_at(kind, pos).await?;
                 assert_eq!(shot, b.object_at(kind, pos).await?);
                 let target = b.entity;
-                for p in [&mut a, &mut b] {
-                    p.status(target, 2).await?;
+                if fireproof && kind == 64 {
+                    for p in [&mut a, &mut b] {
+                        p.wait_destroyed(shot.id).await?;
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                        p.fence().await?;
+                        assert!(!p.statuses.contains(&(target, 2)));
+                        assert_eq!(
+                            p.fields
+                                .get(&target)
+                                .and_then(|f| f.get(&0))
+                                .copied()
+                                .unwrap_or_default()
+                                & 1,
+                            0
+                        );
+                    }
+                    assert_eq!(b.vitals.unwrap().0, 18);
+                } else {
+                    for p in [&mut a, &mut b] {
+                        p.status(target, 2).await?;
+                    }
+                    b.fence().await?;
+                    assert_eq!(b.vitals.unwrap().0, hp);
                 }
-                b.fence().await?;
-                assert_eq!(b.vitals.unwrap().0, hp);
-                if kind == 64 {
+                if kind == 64 && !fireproof {
                     for p in [&mut a, &mut b] {
                         p.field_matches(target, 0, |v| v & 1 != 0).await?;
                     }

@@ -290,11 +290,16 @@ impl World {
                             && !matches!(shot.kind, 61 | 62 | 75)
                             && shot.splash.is_none()
                         {
+                            let cause = if shot.kind == 64 {
+                                crate::play::Cause::SmallFireball
+                            } else {
+                                crate::play::Cause::Projectile
+                            };
                             out.hits.push((
                                 p.id,
                                 Hit {
                                     receipt: None,
-                                    damage: crate::play::Cause::Projectile
+                                    damage: cause
                                         .hit(if let Some(arrow) = &shot.arrow {
                                             let amount = shot.impact_damage()?;
                                             if arrow.shooter.is_empty() {
@@ -310,8 +315,12 @@ impl World {
                                             self.hostile_damage(normal)
                                         } else if shot.kind == 60 {
                                             2
-                                        } else if shot.kind == 64 && shot.owner == 0 {
-                                            5
+                                        } else if shot.kind == 64 {
+                                            if shot.owner == 0 {
+                                                5
+                                            } else {
+                                                self.hostile_damage(5)
+                                            }
                                         } else {
                                             4
                                         })

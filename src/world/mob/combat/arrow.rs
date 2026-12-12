@@ -51,11 +51,7 @@ impl Projectile {
         let Some(arrow) = &self.arrow else {
             return crate::play::WeaponImpact {
                 skeleton_arrow: self.skeleton_arrow,
-                fire: if self.kind == 64 && self.owner == 0 {
-                    100
-                } else {
-                    0
-                },
+                fire: if self.kind == 64 { 100 } else { 0 },
                 ..Default::default()
             };
         };
