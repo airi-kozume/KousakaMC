@@ -142,7 +142,13 @@ impl Terrain {
                 }
                 let village_floor = villages.iter().any(|v| v.distance(x, z) <= 21);
                 let idx = ((z - oz) * 16 + x - ox) as usize;
-                c.biomes[idx] = biome;
+                c.biomes[idx] = if self.wetland(x, z, h, biome)
+                    && !villages.iter().any(|v| v.distance(x, z) <= 32)
+                {
+                    6
+                } else {
+                    biome
+                };
                 let top = h.max(SEA);
                 c.height_map[idx] = top + 1;
                 while c.sections.len() <= top as usize / 16 {
@@ -201,6 +207,7 @@ impl Terrain {
         self.clay(&mut c);
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
+        self.lily_pads(&mut c);
         self.cave_mushrooms(&mut c);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
@@ -315,6 +322,29 @@ impl Terrain {
                         }
                     }
                 }
+            }
+        }
+    }
+
+    fn wetland(self, x: i32, z: i32, h: i32, biome: i8) -> bool {
+        matches!(biome, 1 | 4)
+            && (SEA - 3..=SEA + 4).contains(&h)
+            && self.noise(x, z, 112, 0x5357414d50) > 0.39
+    }
+
+    fn lily_pads(self, c: &mut Column) {
+        for i in 0..256 {
+            if c.biomes[i] != 6 {
+                continue;
+            }
+            let x = c.x * 16 + i as i32 % 16;
+            let z = c.z * 16 + i as i32 / 16;
+            let p = BlockPos { x, y: SEA as u8, z };
+            if Draw(self.hash(x, z, 0x4c494c59)).next(28) == 0
+                && c.read(p) == (9, 0)
+                && c.read(p.adjacent(1).unwrap()).0 == 0
+            {
+                put(c, x, SEA + 1, z, 111, 0);
             }
         }
     }

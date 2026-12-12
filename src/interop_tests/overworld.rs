@@ -1458,3 +1458,45 @@ async fn potters_mine_a_generated_clay_bed_and_revisit_the_flooded_pit() -> Resu
     })
     .await?
 }
+
+#[tokio::test]
+async fn pickers_find_a_wild_lily_pad_and_revisit_the_cleared_water() -> Result<()> {
+    timeout(Duration::from_secs(40), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "picker", [505.5, 63., 240.5], &[])?;
+            environment::supplies(&w, "helper", [505.5, 63., 241.5], &[])?;
+        }
+        for first in [true, false] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Picker").await?;
+            let mut b = join(&game, "Helper").await?;
+            for peer in [&a, &b] {
+                assert_eq!(peer.biome(503, 240), 6);
+                let water = peer.at(503, 62, 240);
+                assert_eq!((water.id, water.meta), (9, 0));
+                assert_eq!(peer.at(503, 63, 240).id, if first { 111 } else { 0 });
+            }
+            if first {
+                a.dig(503, 63, 240).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([503, 63, 240], 0, 0).await?;
+                    peer.expect_change([503, 62, 240], 9, 0).await?;
+                }
+                assert_eq!(
+                    a.spawned_item((111, 1, 0)).await?,
+                    b.spawned_item((111, 1, 0)).await?
+                );
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

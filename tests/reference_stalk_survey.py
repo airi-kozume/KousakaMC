@@ -1,4 +1,4 @@
-"""Count naturally generated clay, mushrooms, cactus and sugar cane on a shared view."""
+"""Count naturally generated lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +18,8 @@ def survey(a, b):
     cells = Counter()
     plants = Counter()
     beds = Counter()
+    pads = Counter()
+    pad_positions = set()
     samples = []
     examples = {}
     lights = Counter()
@@ -31,7 +33,7 @@ def survey(a, b):
                 continue
             offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
             section = data[offset : offset + 4096]
-            for species in (39, 40, 81, 82, 83):
+            for species in (39, 40, 81, 82, 83, 111):
                 other = b.columns[cx, cz][1][offset : offset + 4096]
                 assert section.count(species) == other.count(species)
                 i = section.find(bytes([species]))
@@ -43,6 +45,13 @@ def survey(a, b):
                     )
                     i = section.find(bytes([species]), i + 1)
                     soil = a.block((x, y - 1, z))[0]
+                    if species == 111:
+                        assert a.block((x, y, z)) == b.block((x, y, z))
+                        support = a.block((x, y - 1, z))
+                        assert support == b.block((x, y - 1, z))
+                        pads[data[-256 + x % 16 + 16 * (z % 16)], y, support] += 1
+                        pad_positions.add((x, y, z))
+                        continue
                     if species == 82:
                         assert b.block((x, y, z))[0] == species
                         top = a.block((x, y + 1, z))[0]
@@ -109,3 +118,9 @@ def survey(a, b):
         flush=True,
     )
     print("Clay (biome, over, under)", beds, "sample", samples, flush=True)
+    pairs = sum(
+        (x + dx, y, z + dz) in pad_positions
+        for x, y, z in pad_positions
+        for dx, dz in [(0, 1), (1, 0)]
+    )
+    print("Pads (biome, y, support)", pads, "adjacent pairs", pairs, flush=True)
