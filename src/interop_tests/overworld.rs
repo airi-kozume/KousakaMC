@@ -7,6 +7,7 @@ use crate::{
     world::{BlockPos, World},
 };
 
+mod habitat;
 mod settlement;
 const SEED: i64 = 12613;
 async fn start(dir: &Path) -> Result<Running> {

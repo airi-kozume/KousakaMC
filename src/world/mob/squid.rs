@@ -67,6 +67,13 @@ impl World {
             }
             let x = cx * 16 + random.next(16);
             let z = cz * 16 + random.next(16);
+            // The original left homogeneous Mushroom Island and Shore
+            // tanks empty. In mixed tanks a school can extend across
+            // the border, so restrict its origin, not each member.
+            let index = (x.rem_euclid(16) + 16 * z.rem_euclid(16)) as usize;
+            if matches!(self.columns[&(cx, cz)].level.biomes[index], 14 | 15) {
+                continue;
+            }
             let mut group = 0;
             for i in 0..12 {
                 let p = if i == 0 {

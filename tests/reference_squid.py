@@ -9,7 +9,7 @@ from reference_plots import write_fields
 from reference_weather import stage_level
 
 
-def stage(world, mode):
+def stage(world, mode, biomes=bytes([1]) * 256):
     stage_level(world, "dry")
     # Keep world time out of phase with the first 400 server ticks.
     level = world / "level.dat"
@@ -33,7 +33,7 @@ def stage(world, mode):
                 i = 256*((lo-1)%16)
                 cells[i:i+256] = bytes([1])*256
             upper[cx, cz] = (lo//16, cells)
-    write_fields(world, plots, upper=upper)
+    write_fields(world, plots, upper=upper, biomes=biomes)
 
 
 def census(a, b, periods):
