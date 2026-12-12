@@ -120,7 +120,12 @@ impl<P> Server<P> {
 
     #[cfg(test)]
     pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
-        self.game.replay_hostile_spawns(seed)
+        self.game.replay_group(seed, true)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replay_passive_spawns(&self, seed: u64) -> Result<()> {
+        self.game.replay_group(seed, false)
     }
 
     async fn dimension(

@@ -2419,6 +2419,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    args.add_argument("--wolf-census", type=int, metavar="SEED")
     args.add_argument("--cat-census", choices=("both", "animals", "monsters"))
     mode.add_argument("--forest", type=int, nargs=2, metavar=("X", "Z"))
     mode.add_argument("--wild-stalks", type=int, nargs=2, metavar=("X","Z"))
@@ -2455,6 +2456,8 @@ def main():
     options = args.parse_args()
     if options.slime_pads is not None:
         options.slime_census = True
+    if options.wolf_census is not None and (not options.forest or options.cat_census):
+        args.error("--wolf-census requires --forest without --cat-census")
     if options.cat_census and not (options.cat_grounds or options.forest):
         args.error("--cat-census requires --forest or --cat-grounds")
     if options.cat_grounds and not options.cat_census:
@@ -2852,7 +2855,7 @@ def main():
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"level-seed={options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters').lower()}\n"
             f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
@@ -3257,6 +3260,10 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.wolf_census is not None:
+                        from reference_wolves import census
+                        with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
+                            census(player, watcher)
                     elif options.cat_census:
                         from reference_wildcats import census
                         with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:

@@ -1920,3 +1920,76 @@ async fn explorers_share_natural_ocelot_births_on_generated_jungle_grass() -> Re
     })
     .await?
 }
+
+async fn observe_pack(center: [f64; 3], biome: u8) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    {
+        let mut w = World::open_generated(
+            dir.path(),
+            Some(Mode::Survival),
+            Generator::Overworld,
+            Some(SEED),
+        )?;
+        w.save_time(6000)?;
+        for name in ["scout", "tracker"] {
+            environment::supplies(&w, name, center, &[])?;
+        }
+    }
+    let game = start(dir.path()).await?;
+    let mut a = join(&game, "Scout").await?;
+    let mut b = join(&game, "Tracker").await?;
+    game.state.upgrade().unwrap().replay_passive_spawns(19)?;
+    let mut first = std::collections::BTreeMap::new();
+    let mut second = std::collections::BTreeMap::new();
+    for (peer, pack) in [(&mut a, &mut first), (&mut b, &mut second)] {
+        let mut snow = false;
+        for _ in 0..4 {
+            let m = peer.mob().await?;
+            let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+            let feet = peer.at(x, y as u8, z).id;
+            assert_eq!(m.kind, 95, "seed 19 at {center:?}, birth ({x},{y},{z})");
+            assert_eq!(
+                (m.meta[&12], m.meta[&16], m.meta[&17], m.meta[&18]),
+                (0, 0, 0, 8)
+            );
+            assert_eq!(biome, peer.biome(x, z));
+            assert_eq!(peer.at(x, y as u8 - 1, z).id, 2);
+            assert!(matches!(feet, 0 | 31 | 78));
+            snow |= feet == 78;
+            pack.insert(m.id, [x, y, z]);
+        }
+        assert_eq!(snow, biome == 19);
+    }
+    assert_eq!(first, second);
+    assert_eq!(first.len(), 4);
+    for axis in [0, 1, 2] {
+        let values = first.values().map(|p| p[axis]);
+        assert!(values.clone().max().unwrap() - values.min().unwrap() <= 8);
+    }
+    if biome == 19 {
+        assert!(first.values().any(|p| p[0] < 352));
+        assert!(first.values().any(|p| p[0] >= 352));
+    }
+    game.stop().await?;
+    let saved = pets::native_pets(dir.path(), "Wolf")?;
+    assert_eq!(saved.len(), 4);
+    let game = start(dir.path()).await?;
+    let mut c = join(&game, "Tracker").await?;
+    for _ in 0..4 {
+        let m = c.mob().await?;
+        assert_eq!(
+            (m.kind, m.meta[&16], m.meta[&17], m.meta[&18]),
+            (95, 0, 0, 8)
+        );
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn forest_and_taiga_packs_arrive_together_and_stay_wild_on_restart() -> Result<()> {
+    timeout(Duration::from_secs(80), async {
+        observe_pack([638.5, 77., 997.5], 4).await?;
+        observe_pack([329.5, 85., -397.5], 19).await
+    })
+    .await?
+}

@@ -10,6 +10,7 @@ mod following;
 mod hook;
 mod lightning;
 mod loot;
+mod packs;
 mod pets;
 mod pigmen;
 mod potion;
@@ -1470,6 +1471,9 @@ impl World {
             .count();
         let budget = (limit * players.len()).saturating_sub(count).min(4);
         if budget == 0 {
+            return Ok(());
+        }
+        if !hostile && self.spawn_forest_pack(players, day, seed, budget)? {
             return Ok(());
         }
         let mut random = [0u8; 64];

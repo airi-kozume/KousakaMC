@@ -310,16 +310,17 @@ impl Game {
             .collect()
     }
     #[cfg(test)]
-    pub(crate) fn replay_hostile_spawns(&self, seed: u64) -> Result<()> {
+    pub(crate) fn replay_group(&self, seed: u64, hostile: bool) -> Result<()> {
         for game in self.dimensions() {
             let players = game.living_players();
             if !players.is_empty() {
-                game.world.lock().unwrap().frequent_group(
-                    &players,
-                    game.age.load(std::sync::atomic::Ordering::Relaxed),
-                    true,
-                    seed,
-                )?;
+                let mut w = game.world.lock().unwrap();
+                let day = game.age.load(std::sync::atomic::Ordering::Relaxed);
+                if hostile {
+                    w.frequent_group(&players, day, true, seed)?;
+                } else {
+                    w.spawn_group(&players, day, false, seed)?;
+                }
             }
         }
         Ok(())
