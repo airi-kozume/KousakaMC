@@ -4,6 +4,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Village families | Courtship, spare shelter capacity, baby professions and cooldowns | [Paired native ages and cross-chunk births](tests/settlement-evidence.md#villager-courtship). Long-term village growth remains under study. |
 | Village defenders | Loaded villages with shaded wooden entrances can acquire wild iron golems | [Original census controls and two-player Rust tests](tests/settlement-evidence.md). Population thresholds, settlement merging and spawn frequency remain provisional. |
 | Village population | Cottage residents, working smithies, libraries, chapels and butcher shops in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
 | Mushroom coasts | Mycelium islands, shores, giant mushrooms and native herds | [Original terrain and grass trials, paired shearing and restart](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
@@ -12,8 +13,8 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Dragon egg | Survival movement, Creative removal, falling and torch collection | [Six original paired courses](tests/falling-blocks.md#dragon-egg) and Rust restarts. Offset probabilities and search limits remain provisional. |
 | Mines | Webbed galleries with active cave-spider cages | [Original surveys, imported Rust cage, paired mining and restart](tests/shaft-nests.md). Frequency and layout are estimates. |
 | Strongholds | Stone variants and infested masonry in new complexes | [Paired original census and Rust mining across restart](tests/colony.md#stronghold-stone). One sampled complex, independent layouts. |
-| Biomes | Desert Hills, Forest Hills, Extreme Hills Edge and Beach | [Ridge trials](tests/RIDGES.md) and [coastal harvesting](tests/COAST.md). Shapes and distribution differ. |
-| Trains | Cart contact on straight rails and slopes | [Paired cart courses](tests/powered-grades.md). Curves and off-rail contact under review. |
+| Biomes | Desert Hills, Forest Hills, Extreme Hills Edge, Beach, River, Frozen River and Frozen Ocean | [Ridge trials](tests/RIDGES.md) and [coastal harvesting](tests/COAST.md). Shapes and distribution differ. |
+| Trains | Cart contact on straight rails, slopes and land | [Paired cart courses](tests/powered-grades.md). Curves and mixed vehicle contact under review. |
 | Boats | Per-axis speed caps and release at the previous seat after a collision | [Original four-lane course and crash observations](tests/boat-turn-evidence.md). Genuine rider checks pending. |
 | Falling blocks | Web capture, release and boat contact | [Paired original and Rust courses](tests/falling-blocks.md). Native fractional boat heights can affect contact. |
 | Rail vehicles | Inclined exits and cobweb contact | [Transport comparisons](tests/web-contact.md). Complex train interactions remain open. |
