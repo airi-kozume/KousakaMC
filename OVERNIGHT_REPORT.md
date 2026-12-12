@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 11, wild ocelot approaches are live
+
+Build `4d7111a` includes bystander selection in `cdd9feb` and close movement sensitivity. Keep raw fish selected and stand still as a wild ocelot approaches. A small step or turn can scare it away. For a genuine 1.2.5 check, try moving while the cat is distant, then again within five blocks. Turn back toward your previous facing and wait for the cat to return. [Reference comparisons](COMPATIBILITY.md#ocelot-taming-and-cat-commands)
+
+Linux and Windows each passed 306 regular tests with four optional fixtures excluded. Two further Linux network tests in `e366c66` and `9337963` covered pitch, cumulative movements and distance. Eight multiplayer scenarios passed across four seeds starting with 121155. [Release logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/approach)
+
+All three servers were empty. The stopped worlds matched their [backups](/home/peridot/kousaka-backups/ocelot-approach-20261211-234715-5zoswwrg), and all running executable hashes match the release. Windows reached generated Survival at **127.0.0.1:25567** and **192.168.68.71:25567**. Both routes rejected an unjoined Ely.by session. These checks originated on the Windows host. A separate LAN device and a genuine authenticated client were unavailable.
+
 ## December 11, kittens and inherited coats are live
 
 Build `6cc32d7` lets a standing tame cat breed with another fed adult, including a seated partner. Both sitting prevents courtship. A kitten starts standing with 10 health and inherits its initiating parent's owner and coat. The original and Kousaka servers each reopened a family saved by the other. In three original mixed-owner trials and the additional network regression in `799c972`, feeding both parents did not override the initiating parent's ownership. [Kitten evidence](COMPATIBILITY.md#kitten-births)
@@ -8,7 +16,7 @@ Linux passed 303 regular tests. Windows passed 302 regular tests from the same r
 
 All three Ely.by servers stopped empty and their worlds matched the new backups. The running binaries match the release. Windows reached Survival at **127.0.0.1:25567** and **192.168.68.71:25567** and rejected an unjoined session on each route. The LAN check originated on Windows. [Stopped backups](/home/peridot/kousaka-backups/kittens-20261211-232924-muy35g1g) · [Running binaries](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-kittens/running-binaries.log)
 
-For a genuine-client check, feed two tame cats raw fish while both sit. Stand one with an empty hand, watch for a kitten with that parent's coat and reconnect to check the family. The newer wild ocelot bystander fix is still in qualification.
+For a genuine-client check, feed two tame cats raw fish while both sit. Stand one with an empty hand, watch for a kitten with that parent's coat and reconnect to check the family.
 
 ## December 11, wolf families and ocelot taming are live
 
