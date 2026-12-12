@@ -17,7 +17,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaSprings")]
     pub(super) springs: i8,
     #[serde(skip)]
-    pub(super) prior_springs: u16,
+    pub(super) prior_springs: [u16; 2],
     #[serde(default, rename = "KousakaMines")]
     pub(super) mines: i8,
     #[serde(skip)]
@@ -47,8 +47,8 @@ impl Features {
         prior_canopies: [0; 8],
         legacy_neighbors: 0,
         ravines: 1,
-        springs: 1,
-        prior_springs: 0,
+        springs: 2,
+        prior_springs: [0; 2],
         mines: 1,
         prior_mines: 0,
         residents: 3,
@@ -63,7 +63,7 @@ impl Features {
         legacy_neighbors: 0,
         ravines: 0,
         springs: 0,
-        prior_springs: 0,
+        prior_springs: [0; 2],
         mines: 0,
         prior_mines: 0,
         residents: 0,
@@ -72,7 +72,10 @@ impl Features {
         fortresses: 0,
     };
     pub(super) fn spring_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.springs >= 1 && Self::clear_of_legacy(key, x, z, self.prior_springs, 16)
+        self.springs >= 1 && Self::clear_of_legacy(key, x, z, self.prior_springs[0], 16)
+    }
+    pub(super) fn pond_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.springs >= 2 && Self::clear_of_legacy(key, x, z, self.prior_springs[1], 16)
     }
     pub(super) fn nest_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.mines >= 1 && Self::clear_of_legacy(key, x, z, self.prior_mines, 5)
@@ -180,8 +183,10 @@ impl World {
                             *mask |= bit;
                         }
                     }
-                    if other.springs == 0 {
-                        f.prior_springs |= bit;
+                    for (revision, mask) in f.prior_springs.iter_mut().enumerate() {
+                        if other.springs <= revision as i8 {
+                            *mask |= bit;
+                        }
                     }
                     if other.mines == 0 {
                         f.prior_mines |= bit;

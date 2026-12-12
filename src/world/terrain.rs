@@ -9,6 +9,7 @@ mod island;
 mod jungle;
 mod marsh;
 mod nether;
+mod ponds;
 mod springs;
 mod stronghold;
 pub(super) use features::Features;
@@ -292,6 +293,7 @@ impl Terrain {
             site.build(&mut c, self, features.strongholds)?;
         }
         self.springs(&mut c, &villages, features);
+        self.pond(&mut c, &villages, features);
         if features.winter != 0 {
             winter::cover(&mut c);
         }

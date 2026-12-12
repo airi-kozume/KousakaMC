@@ -3139,3 +3139,90 @@ async fn two_cavers_gather_a_wall_spring_and_see_the_stream_drain() -> Result<()
 async fn two_cavers_scoop_a_lava_spring_lighting_the_next_cell() -> Result<()> {
     gather_spring(true).await
 }
+
+async fn collect_pond(lava: bool) -> Result<()> {
+    timeout(Duration::from_secs(65), async {
+        let (x, y, z, id, area, bucket) = if lava {
+            (-141i32, 97u8, 184i32, 11, 82, 327)
+        } else {
+            (-221, 30, 120, 9, 59, 326)
+        };
+        let dir = tempfile::tempdir()?;
+        let origin = [f64::from(x) + 0.5, f64::from(y) + 1., f64::from(z) + 0.5];
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_PONDS") {
+                w.view(
+                    1,
+                    (x.div_euclid(16), z.div_euclid(16)),
+                    2,
+                    &Default::default(),
+                )?;
+                export_region_fixture(
+                    dir.path(),
+                    &Path::new(&dest).join(if lava { "lava" } else { "water" }),
+                )?;
+            }
+            environment::supplies(&w, "dipper", origin, &[(325, 1, 0)])?;
+            environment::supplies(&w, "watcher", [origin[0], origin[1], origin[2] - 2.], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Dipper").await?;
+        let mut b = join(&game, "Watcher").await?;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            let mut count = 0;
+            for i in 0..16 {
+                for k in 0..16 {
+                    let v = p.at(x.div_euclid(16) * 16 + i, y, z.div_euclid(16) * 16 + k);
+                    if v.id == id {
+                        assert_eq!(v.meta, 0);
+                        count += 1;
+                    }
+                }
+            }
+            assert_eq!(count, area);
+            let at = p.at(x + 1, y, z);
+            assert_eq!(at.id, id);
+            assert_eq!(at.light, if lava { 15 } else { 0 });
+            assert_eq!(p.at(x + 1, y + 1, z).id, 0);
+            assert_eq!(p.at(x + 1, y - 1, z).id, 1);
+        }
+        environment::aim_bucket(&mut a, 58., 325).await?;
+        let hit = [x + 1, y.into(), z];
+        for p in [&mut a, &mut b] {
+            p.expect_change(hit, 0, 0).await?;
+            p.expect_change(hit, if lava { 10 } else { 8 }, if lava { 2 } else { 1 })
+                .await?;
+            if !lava {
+                p.expect_change(hit, 8, 0).await?;
+            }
+            p.expect_change(hit, id as u8, if lava { 2 } else { 0 })
+                .await?;
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Dipper").await?;
+        c.fence().await?;
+        assert_eq!(c.initial_inventory[36], Some((bucket, 1, 0)));
+        let surface = c.at(x + 1, y, z);
+        assert_eq!(surface.id, id);
+        assert_eq!(surface.meta, if lava { 2 } else { 0 });
+        assert_eq!(c.at(x + 2, y, z).meta, 0);
+        game.stop().await
+    })
+    .await?
+}
+#[tokio::test]
+async fn pond_water_restores_a_source_when_miners_fill_a_bucket() -> Result<()> {
+    collect_pond(false).await
+}
+#[tokio::test]
+async fn pond_lava_remains_a_flow_after_a_bucket_is_taken() -> Result<()> {
+    collect_pond(true).await
+}

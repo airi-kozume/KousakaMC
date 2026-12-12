@@ -2476,6 +2476,7 @@ def main():
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
     mode.add_argument("--lava-drain", type=Path)
+    mode.add_argument("--pond-world", type=Path)
     mode.add_argument("--spring-world", type=Path)
     mode.add_argument("--spring-survey", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--swamp-survey", type=int, nargs=2, metavar=("X","Z"))
@@ -2718,6 +2719,13 @@ def main():
         if options.lava_drain:
             shutil.copytree(options.lava_drain, world / "world")
             stage_visitors(world / "world", (6,5,8), offsets=(.5,2.5))
+        if options.pond_world:
+            shutil.copytree(options.pond_world, world / "world")
+            assert options.pond_world.name in ("lava", "water")
+            lava = options.pond_world.name == "lava"
+            x, y, z = (-141,98,184) if lava else (-221,31,120)
+            stage_visitors(world/"world", (x,y,z), offsets=(.5,), names=("QA",), equipment=[(0,325,0,0)])
+            stage_visitors(world/"world", (x,y,z-2), offsets=(.5,), names=("Watcher",))
         if options.spring_world:
             shutil.copytree(options.spring_world, world / "world")
             assert options.spring_world.name in ("lava", "water")
@@ -3491,6 +3499,10 @@ def main():
                         from reference_drain import watch
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             watch(player, watcher)
+                    elif options.pond_world:
+                        from reference_springs import dip
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            dip(player, watcher, lava, string)
                     elif options.spring_world:
                         from reference_springs import gather
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

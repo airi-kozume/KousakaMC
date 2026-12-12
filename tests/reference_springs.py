@@ -89,11 +89,42 @@ def survey(a, b):
             )
             pools[fam, top // 10] += 1
             agree["pool", all(a.block(q) == b.block(q) for q in component)] += 1
-            print("pool", fam, p, sorted(ys.items()), "wall", wall, "ceiling", ceiling)
+            surface = [q for q in component if q[1] == top]
+            width = max(q[0] for q in surface) - min(q[0] for q in surface) + 1
+            depth = max(q[2] for q in surface) - min(q[2] for q in surface) + 1
+            roof = Counter()
+            for x, y, z in surface:
+                h = 0
+                while h < 12 and cell(x, y + h + 1, z)[0] == 0:
+                    h += 1
+                roof[h] += 1
+            floor = Counter(
+                cell(x, y - 1, z)[0]
+                for x, y, z in component
+                if (x, y - 1, z) not in component
+            )
+            print(
+                "pool",
+                fam,
+                p,
+                sorted(ys.items()),
+                "extent",
+                width,
+                depth,
+                "headroom",
+                dict(roof),
+                "wall",
+                dict(wall),
+                "floor",
+                dict(floor),
+            )
     print("springs", springs)
     print("pools", pools)
     print("agree", agree)
-    assert not any(n for (section, ok), n in agree.items() if not ok)
+    # Native light can change between the two chunk snapshots even with
+    # unchanged water. Report that observation and separately require the
+    # same source blocks. The imported fixture has a fixed lighting check.
+    assert not agree["spring", False] and not agree["pool", False], agree
 
 
 def gather(a, b, lava, string):
@@ -113,6 +144,8 @@ def gather(a, b, lava, string):
         if lava:
             peer.wait(lambda: peer.block((0, 15, 100)), seconds=20)
             print("Across seam", light(peer, 0, 15, 100), flush=True)
+            assert light(peer, *mouth) == [15, 0]
+            assert light(peer, 0, 15, 100) == [7, 0]
     if lava:
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda peer: peer.pump(20), (a, b)))
@@ -136,3 +169,45 @@ def gather(a, b, lava, string):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(watch, (a, b)))
     assert results[0] == results[1], results
+
+
+def dip(a, b, lava, string):
+    """Replay the two bucket actions on exported lakes."""
+    import struct
+
+    source = (-140, 97, 184) if lava else (-220, 30, 120)
+    for peer in (a, b):
+        peer.wait(lambda: peer.position and peer.block(source), seconds=20)
+        assert peer.block(source) == (11 if lava else 9, 0)
+        peer.watched_blocks.add(source)
+        print("Source", source, light(peer, *source), flush=True)
+    # On these imports, a cold server took about 15 s to react to the
+    # first fluid change for either material. Let that queue clear.
+    for peer in (a, b):
+        peer.pump(15)
+        print("Warm-up", len(peer.columns), peer.time, flush=True)
+    if a.mode != 0:
+        a.send(b"\x03" + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+    a.send(b"\x0c" + struct.pack(">ffB", -90, 58, 1))
+    a.use((-1, 255, -1), 255, 325)
+    a.wait(lambda: a.slots.get((0, 36)) == (327 if lava else 326, 1, 0))
+
+    def watch(peer):
+        peer.pump(8)
+        history = [
+            (round(t - peer.block_events[0][0], 2), v)
+            for t, p, v in peer.block_events
+            if p == source
+        ]
+        state = peer.block(source)
+        print("Refill", source, history, state, flush=True)
+        expected = (
+            [(0, 0), (10, 2), (11, 2)] if lava else [(0, 0), (8, 1), (8, 0), (9, 0)]
+        )
+        assert [v for _, v in history] == expected, history
+        return state
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        states = list(pool.map(watch, (a, b)))
+    assert states[0] == states[1], states
