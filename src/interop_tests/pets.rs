@@ -1082,3 +1082,148 @@ async fn firing_an_arrow_at_a_player_does_not_send_the_archers_wolf() -> Result<
     }
     Ok(())
 }
+
+async fn pet_escape(cat: bool, obstructed: bool) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            if cat { "Ozelot" } else { "Wolf" },
+            [12.5, 4., 8.5],
+            &[
+                ("Owner", Value::String("Keeper".into())),
+                ("Health", Value::Short(10)),
+                ("CatType", Value::Byte(2)),
+                ("Sitting", Value::Byte(1)),
+            ],
+        )],
+    )?;
+    {
+        let mut world = World::open(dir)?;
+        let mut blocks: Vec<_> = (-5..=15)
+            .flat_map(|x| (4..=12).map(move |z| (p(x, 3, z), 1, 0)))
+            .collect();
+        for (x, z) in [(11, 8), (13, 8), (12, 7), (12, 9)] {
+            for y in 4..=5 {
+                blocks.push((p(x, y, z), 1, 0));
+            }
+        }
+        if obstructed {
+            blocks.push((p(-2, 4, 6), 1, 0));
+        }
+        world.fixture_blocks(&blocks)?;
+        supplies(&world, "keeper", [10.5, 4., 8.5], &[])?;
+        supplies(&world, "watcher", [10.5, 4., 11.5], &[])?;
+    }
+    let start = [400, 128, 272];
+    let landing = [-48, 128, if obstructed { 240 } else { 208 }];
+    let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let id = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, id);
+    for (seated, x) in [(true, -1.5), (false, 0.55)] {
+        if !seated {
+            a.travel([10.5, 4., 8.5], false).await?;
+            a.use_entity(id).await?;
+            for peer in [&mut a, &mut b] {
+                peer.field(id, 16, 4).await?;
+            }
+        }
+        a.travel([x, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.movement[&id], start);
+        }
+    }
+    a.step([0.5, 4., 8.5], true).await?;
+    for peer in [&mut a, &mut b] {
+        loop {
+            let (packet, entity, pos) = peer.next_movement().await?;
+            if entity == id && pos != start {
+                assert_eq!((packet, pos), (0x22, landing));
+                break;
+            }
+        }
+    }
+    game.stop().await?;
+    let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+    let mut late = Peer::join(game.addr, "Watcher").await?;
+    let pet = late.mob().await?;
+    assert_eq!(pet.pos, landing);
+    assert_eq!(pet.meta[&16], 4);
+    assert_eq!(late.text_fields[&(pet.id, 17)], "Keeper");
+    game.stop().await
+}
+
+#[tokio::test]
+async fn an_enclosed_wolf_teleports_across_a_chunk_at_twelve_blocks_then_reopens() -> Result<()> {
+    timeout(Duration::from_secs(13), pet_escape(false, false)).await?
+}
+
+#[tokio::test]
+async fn an_enclosed_cat_skips_the_obstructed_landing_cell_and_reopens() -> Result<()> {
+    timeout(Duration::from_secs(13), pet_escape(true, true)).await?
+}
+
+#[tokio::test]
+async fn a_wolf_walks_at_sixteen_blocks_and_waits_for_a_safe_distant_landing() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        encounters::seed_entities(
+            dir,
+            vec![encounters::native_mob(
+                "Wolf",
+                [12.5, 4., 8.5],
+                &[
+                    ("Owner", Value::String("Keeper".into())),
+                    ("Health", Value::Short(20)),
+                ],
+            )],
+        )?;
+        {
+            let mut world = World::open(dir)?;
+            let mut blocks: Vec<_> = (-17..=15)
+                .flat_map(|x| (4..=12).map(move |z| (p(x, 3, z), 1, 0)))
+                .collect();
+            for dx in -2i32..=2 {
+                for dz in -2i32..=2 {
+                    if dx.abs().max(dz.abs()) == 2 {
+                        blocks.push((p(-9 + dx, 4, 8 + dz), 1, 0));
+                    }
+                }
+            }
+            world.fixture_blocks(&blocks)?;
+            supplies(&world, "keeper", [10.5, 4., 8.5], &[])?;
+            supplies(&world, "watcher", [10.5, 4., 11.5], &[])?;
+        }
+        let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let id = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, id);
+        a.travel([-3.5, 4., 8.5], false).await?;
+        for peer in [&mut a, &mut b] {
+            let pos = peer.mob_position(id, |pos| pos[0] < 390).await?;
+            assert!(pos[0] > 300);
+        }
+        a.travel([-8.5, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert!(peer.movement[&id][0] > 250);
+        }
+        a.travel([-13.5, 4., 8.5], false).await?;
+        for peer in [&mut a, &mut b] {
+            assert_eq!(
+                peer.mob_position(id, |pos| pos[0] < 0).await?,
+                [-496, 128, 208]
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}

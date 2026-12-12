@@ -1,4 +1,4 @@
-//! Young livestock approach an adult of their own species without requiring food.
+//! Following an adult of the same species or a tame animal’s owner.
 use super::{Mob, World, combat::distance};
 
 #[derive(Clone, Copy)]
@@ -65,5 +65,56 @@ impl World {
             return None;
         }
         Some((parent.id, route.destination))
+    }
+}
+
+impl World {
+    /// Return a fallback position only when the pet cannot walk to its owner.
+    pub(super) fn pet_fallback(&self, pet: &Mob, owner: [f64; 3]) -> Option<[f64; 3]> {
+        let gap = distance(pet.pos, owner);
+        if gap <= 3. || !(1.0..254.).contains(&owner[1]) {
+            return None;
+        }
+        // On level ground the original walks at sixteen blocks, but a
+        // two-high enclosure forces a teleport already at twelve.
+        if gap <= 16. {
+            let [x, y, z] = pet.pos.map(f64::floor);
+            if [(1., 0.), (-1., 0.), (0., 1.), (0., -1.)]
+                .into_iter()
+                .any(|(dx, dz)| {
+                    [0., 1., -1.]
+                        .into_iter()
+                        .any(|dy| self.can_stand(pet, x + dx + 0.5, y + dy, z + dz + 0.5))
+                })
+            {
+                return None;
+            }
+        }
+        if gap < 12. {
+            return Some(pet.pos);
+        }
+        let [x, y, z] = owner.map(f64::floor);
+        for dx in -2i32..=2 {
+            for dz in -2i32..=2 {
+                if dx.abs().max(dz.abs()) != 2 {
+                    continue;
+                }
+                let feet = super::BlockPos {
+                    x: x as i32 + dx,
+                    y: y as u8,
+                    z: z as i32 + dz,
+                };
+                let pos = [feet.x as f64 + 0.5, y, feet.z as f64 + 0.5];
+                if self.contains(feet)
+                    && super::opacity(self.block(feet.adjacent(0)?).0) == 15
+                    && self.block(feet).0 == 0
+                    && self.block(feet.adjacent(1)?).0 == 0
+                    && self.can_stand(pet, pos[0], y, pos[2])
+                {
+                    return Some(pos);
+                }
+            }
+        }
+        Some(pet.pos)
     }
 }

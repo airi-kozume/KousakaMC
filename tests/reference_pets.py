@@ -170,7 +170,66 @@ def sample(port, actor, count):
         print("TAMING",json.dumps(dict(attempts=trials,total=sum(trials),successes=count,rate=count/sum(trials))),flush=True)
 
 
-def wolf(port, actor, string, creative, healing=False, angry=False, food=None, feeder="owner", defense=None):
+def follow_owner(actor, watcher, eid, use, follow, gap):
+    px, py, pz = watcher.mobs[eid][1]
+    peers = actor, watcher
+    wx, wz = px//32, pz//32
+    actor.move(wx-1.5, 4., wz+.5)
+    if follow == "obstructed":
+        # Cover the first landing cell before the pet is told to stand.
+        actor.select(1, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (1,64,0))
+        for d in range(4,int(gap)+1,4):
+            actor.move(wx-d+.5,4.,wz+.5)
+        actor.move(px/32-gap,4.,pz/32)
+        tile = (int((px/32-gap)//1)-2,3,wz-2)
+        actor.use(tile,1,1)
+        actor.wait(lambda: actor.changes.get((tile[0],4,tile[2])) == (1,0))
+        for d in reversed(range(4,int(gap)+1,4)):
+            actor.move(wx-d+.5,4.,wz+.5)
+        actor.move(wx-1.5,4.,wz+.5)
+    if follow in ("blocked","obstructed"):
+        actor.select(1, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (1,64,0))
+        # The fish approach can leave a cat straddling two block cells.
+        xs = range((px-10)//32-wx, (px+10)//32-wx+1)
+        zs = range((pz-10)//32-wz, (pz+10)//32-wz+1)
+        actor.move(wx+xs.start-1.5,4.,wz+.5)
+        walls = [(dx,dz) for dx in xs for dz in (zs.start-1,zs.stop)]
+        walls += [(dx,dz) for dx in (xs.stop,xs.start-1) for dz in zs]
+        for dx,dz in walls:
+            for y in (3,4):
+                actor.use((wx+dx,y,wz+dz),1,1)
+                actor.wait(lambda: actor.changes.get((wx+dx,y+1,wz+dz)) == (1,0))
+    actor.send(bytes([16])+struct.pack(">h",2))
+    if follow != "seated":
+        use(actor)
+        for peer in peers:
+            peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+    for peer in peers:
+        peer.trace_entity = eid
+        peer.movement_samples.clear()
+    start = time.monotonic()
+    for d in range(5,int(gap),4):
+        actor.move(px/32-d,4.,pz/32)
+    actor.move(px/32-gap,4.,pz/32)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda p:p.pump(3), peers))
+    for peer in peers:
+        trace = [(round(t-start,2),op,((xx-px)/32,(yy-py)/32,(zz-pz)/32)) for t,op,(xx,yy,zz) in peer.movement_samples]
+        print("Follow", follow, gap, (px,py,pz), peer.mobs[eid][1], trace, flush=True)
+        jumps = [pos for _,op,pos in peer.movement_samples if op == 34]
+        if follow == "seated" or (follow != "open" and gap < 12):
+            assert not jumps
+        elif follow != "open" or gap > 16:
+            first_x = int((px/32-gap)//1)-2
+            first_z = wz-2 + int(follow == "obstructed")
+            assert jumps and jumps[0][1] == 128 and abs(jumps[0][0] - (first_x*32+16)) <= 1 and abs(jumps[0][2] - (first_z*32+16)) <= 1, jumps
+        else:
+            assert not jumps and peer.mobs[eid][1][0] < px-32
+
+
+def wolf(port, actor, string, creative, healing=False, angry=False, food=None, feeder="owner", defense=None, follow=None, gap=14.):
     with closing(type(actor)(port, "Watcher")) as watcher:
         for peer in (actor, watcher):
             peer.wait(lambda: peer.position is not None)
@@ -243,6 +302,8 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
         assert actor.slots.get((0,36)) == ((352,expected,0) if expected else None)
         actor.send(bytes([16])+struct.pack(">h",1))
         px,py,pz=watcher.mobs[eid][1]
+        if follow:
+            return follow_owner(actor,watcher,eid,use,follow,gap)
         watcher.move(px/32,py/32,pz/32+1.5)
         if defense:
             peers = actor, watcher
@@ -445,7 +506,7 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
             assert actor.slots.get((0,37)) == ((319,3,0) if creative else None)
 
 
-def ocelot(port, actor, string, creative):
+def ocelot(port, actor, string, creative, follow=None, gap=14.):
     """Wait for a wild ocelot to approach a stationary player with raw fish."""
     with closing(type(actor)(port, "Watcher")) as watcher:
         peers = (actor, watcher)
@@ -503,6 +564,8 @@ def ocelot(port, actor, string, creative):
         assert coat in (1, 2, 3)
         for peer in peers:
             assert peer.mobs[eid][2][16][0] == 5 and peer.mobs[eid][2][18][0] == coat
+        if follow:
+            return follow_owner(actor,watcher,eid,use,follow,gap)
         px, py, pz = watcher.mobs[eid][1]
         watcher.move(px/32, py/32, pz/32+1.5)
         use(watcher)

@@ -2073,6 +2073,8 @@ def main():
     mode.add_argument("--cat-family-import", type=Path)
     mode.add_argument("--breed-wolves", choices=("same-owner", "different-owners", "one-sitting", "both-sitting"))
     args.add_argument("--export-pets", type=Path)
+    args.add_argument("--pet-follow", choices=("blocked", "open", "seated", "obstructed"))
+    args.add_argument("--follow-distance", type=float, default=14.)
     args.add_argument("--wolf-defense", choices=("guard", "seated", "assist", "seated-assist", "zombie", "seated-zombie", "seated-spider", "seated-skeleton", "pig", "seated-pig", "arrow", "seated-arrow", "arrow-assist", "seated-arrow-assist", "arrow-pig", "seated-arrow-pig"))
     args.add_argument("--wolf-healing", action="store_true")
     args.add_argument("--wolf-angry", action="store_true")
@@ -2238,6 +2240,8 @@ def main():
         args.error("--export-pets requires a pet trial and a new destination")
     if options.melee_movement == "stronger" and (options.melee_weapon != [276,16,0] or options.melee_mob or options.armor_trial):
         args.error("stronger requires a duel with --melee-weapon 276 16 0")
+    if options.pet_follow and ("creative" not in (options.tame_wolf, options.tame_ocelot) or options.wolf_samples or options.wolf_healing or not 6 <= options.follow_distance <= 30):
+        args.error("--pet-follow requires creative wolf or ocelot taming with a distance from 6 to 30")
     if options.wolf_defense and (options.tame_wolf != "survival" or options.wolf_healing or options.wolf_angry or options.wolf_food):
         args.error("--wolf-defense requires a separate Survival taming trial")
     if options.wolf_healing and not options.tame_wolf:
@@ -2531,13 +2535,13 @@ def main():
                         lure(port, player, string, options.ocelot_lure, options.lure_step, options.lure_turn, options.lure_pen, options.lure_return, options.lure_pitch, options.lure_steps, options.lure_gap)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
-                        ocelot(port, player, string, options.tame_ocelot == "creative")
+                        ocelot(port, player, string, options.tame_ocelot == "creative", options.pet_follow, options.follow_distance)
                     elif options.tame_wolf:
                         from reference_pets import wolf, sample
                         if options.wolf_samples:
                             sample(port, player, options.wolf_samples)
                         else:
-                            wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry, options.wolf_food, options.wolf_feeder, options.wolf_defense)
+                            wolf(port, player, string, options.tame_wolf == "creative", options.wolf_healing, options.wolf_angry, options.wolf_food, options.wolf_feeder, options.wolf_defense, options.pet_follow, options.follow_distance)
                     elif options.wolf_import:
                         from reference_pets import resume
                         resume(port, player)

@@ -154,6 +154,7 @@ impl World {
         };
         let mut target = None;
         let mut away = false;
+        let mut follow_owner = false;
         let mut stop = 1.;
         let mut speed = 0.14;
         let mut reach = 1.5;
@@ -305,11 +306,7 @@ impl World {
                     enemy = nearest(16., &opponent);
                     damage = if m.owner.is_empty() { 2 } else { 4 };
                 } else if !m.owner.is_empty() {
-                    target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
-                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
-                            .map(|p| (p.id, p.pos))
-                    });
-                    stop = 2.;
+                    follow_owner = true;
                 } else {
                     quarry = nearby_mob(12., &|k| k == 91);
                     damage = 2;
@@ -356,11 +353,7 @@ impl World {
                         }
                     }
                 } else {
-                    target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
-                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
-                            .map(|p| (p.id, p.pos))
-                    });
-                    stop = 2.;
+                    follow_owner = true;
                 }
             }
             120 => {
@@ -371,6 +364,27 @@ impl World {
                 }
             }
             _ => return result,
+        }
+        if follow_owner {
+            if let Some(mate) = m.mate(mobs) {
+                target = Some((mate.id, mate.pos));
+                stop = 2.;
+            } else if let Some(owner) = players
+                .iter()
+                .find(|p| p.name.eq_ignore_ascii_case(&m.owner))
+            {
+                if ticks > 0
+                    && let Some(pos) = self.pet_fallback(m, owner.pos)
+                {
+                    result.pos = pos;
+                    result.watch = Some((owner.id, owner.pos));
+                    return result;
+                }
+                target = Some((owner.id, owner.pos));
+                stop = 3.;
+            } else {
+                return result;
+            }
         }
         if self.creative {
             enemy = None;
