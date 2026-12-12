@@ -165,6 +165,7 @@ mod records;
 mod redstone;
 mod repairs;
 mod shearing;
+mod siege;
 mod signs;
 mod slabs;
 mod snow_edits;

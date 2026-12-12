@@ -898,7 +898,7 @@ impl World {
         });
         enum Strike {
             Damage(i16),
-            Retaliation(i16, i32, Pose),
+            Melee(i16, i32, Pose),
             Swing(i16, i32, Pose),
             Exposure,
         }
@@ -1275,8 +1275,8 @@ impl World {
                             };
                             let strike = if mob.kind == 99 {
                                 Strike::Swing(damage, mob.id, source)
-                            } else if retaliating {
-                                Strike::Retaliation(damage, mob.id, source)
+                            } else if retaliating || mob.kind == 54 {
+                                Strike::Melee(damage, mob.id, source)
                             } else {
                                 Strike::Damage(damage)
                             };
@@ -1333,7 +1333,7 @@ impl World {
             let (amount, attacker) = match strike {
                 Strike::Exposure => (1, None),
                 Strike::Damage(n) => (n, None),
-                Strike::Retaliation(n, id, pose) => (n, Some(MobAttacker::Entity(id, pose))),
+                Strike::Melee(n, id, pose) => (n, Some(MobAttacker::Entity(id, pose))),
                 Strike::Swing(n, id, pose) => (n, Some(MobAttacker::IronGolem(id, pose))),
             };
             if let Some((k, i, m)) = self.locate_mob(id)
@@ -1349,7 +1349,7 @@ impl World {
                     },
                 )?
             {
-                if matches!(strike, Strike::Exposure | Strike::Retaliation(..))
+                if matches!(strike, Strike::Exposure | Strike::Melee(..))
                     && m.health <= i32::from(amount)
                 {
                     let mut hurt = vec![0x26];

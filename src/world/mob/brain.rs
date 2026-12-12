@@ -244,11 +244,9 @@ impl World {
             }
             54 => {
                 enemy = nearest(16., &|_| true);
-                damage = if enemy.is_some() && !self.creative {
-                    4
-                } else {
-                    3
-                };
+                // Villagers lose four health even on Easy. The player damage
+                // path applies its own difficulty scaling.
+                damage = 4;
                 if self.creative || enemy.is_none() {
                     quarry = nearby_mob(16., &|k| k == 120);
                 }
