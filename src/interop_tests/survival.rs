@@ -49,7 +49,7 @@ async fn multiplayer_combat_drops_loot_and_respawns_with_the_reference_vitals() 
         let mut a = Peer::join(game.addr, "Fighter").await?;
         let mut b = Peer::join(game.addr, "Defender").await?;
         let mut w = Peer::join(game.addr, "Referee").await?;
-        w.travel([12.5, 4., 8.5], false).await?;
+        w.travel([16.5, 4., 8.5], false).await?;
         let target = b.entity;
         tokio::time::sleep(Duration::from_millis(3150)).await;
         a.attack(target).await?;
@@ -79,8 +79,10 @@ async fn multiplayer_combat_drops_loot_and_respawns_with_the_reference_vitals() 
         }
         let loot = a.spawned_item((264, 1, 0)).await?;
         assert_eq!(w.spawned_item((264, 1, 0)).await?.0, loot.0);
-        // Dead players cannot reclaim the stack.
-        a.travel([8.5, 4., 9.3], false).await?;
+        // Follow the scattered item until it lands. Dead players cannot reclaim it.
+        let [x, _, z] = a.mob_position(loot.0, |p| p[1] == 132).await?;
+        a.travel([f64::from(x) / 32., 4., f64::from(z) / 32.], false)
+            .await?;
         let owner = a.entity;
         for peer in [&mut a, &mut w] {
             peer.collected(loot.0, owner).await?;
@@ -656,6 +658,78 @@ async fn normal_spares_the_last_health_point_and_hard_requires_respawn() -> Resu
     timeout(Duration::from_secs(22), async {
         hunger_trial(2, [10, 9, 1]).await?;
         hunger_trial(3, [10, 9, 0]).await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> {
+    timeout(Duration::from_secs(26), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut victim = PlayerState::empty();
+            victim.life.health = 1;
+            for slot in &mut victim.slots[36..45] {
+                *slot = Some(Item::new(264, 1, 0));
+            }
+            w.save_player(
+                "carrier",
+                &Pose {
+                    pos: [15.5, 4., 8.5],
+                    look: [0., 0.],
+                },
+                &victim,
+            )?;
+            environment::supplies(&w, "fighter", [14.5, 4., 8.5], &[(276, 1, 0)])?;
+            environment::supplies(&w, "watcher", [24.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        game.state.upgrade().unwrap().seed_scatter(121217);
+        let mut a = Peer::join(game.addr, "Fighter").await?;
+        let mut b = Peer::join(game.addr, "Carrier").await?;
+        let mut w = Peer::join(game.addr, "Watcher").await?;
+        tokio::time::sleep(Duration::from_millis(3200)).await;
+        a.attack(b.entity).await?;
+        assert_eq!(b.health().await?.0, 0);
+        w.status(b.entity, 3).await?;
+        let mut velocities = std::collections::BTreeSet::new();
+        let mut ids = vec![];
+        for _ in 0..9 {
+            let item = a.spawned_item((264, 1, 0)).await?;
+            ids.push(item.0);
+            assert_eq!(item.1, [496, 170, 272]);
+            let [x, y, z] = a.drop_velocity[&item.0];
+            assert_eq!(y, 25);
+            assert!(i32::from(x).pow(2) + i32::from(z).pow(2) <= 4096);
+            velocities.insert((x, z));
+        }
+        for _ in 0..9 {
+            let (id, pos) = w.spawned_item((264, 1, 0)).await?;
+            assert!(ids.contains(&id));
+            assert_eq!(pos, [496, 170, 272]);
+            assert_eq!(w.drop_velocity[&id], a.drop_velocity[&id]);
+        }
+        assert_eq!(velocities.len(), 9);
+        a.travel([5.5, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_millis(1750)).await;
+        w.fence().await?;
+        let mut landed: Vec<_> = ids.iter().map(|id| w.movement[id]).collect();
+        landed.sort();
+        assert!(landed.first().unwrap()[0] < 512 && landed.last().unwrap()[0] >= 512);
+        assert!(landed.iter().all(|p| p[1] == 132));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut w = Peer::join(game.addr, "Watcher").await?;
+        let mut saved: Vec<_> = w
+            .observed_drops(264)
+            .await?
+            .into_iter()
+            .map(|v| v.2)
+            .collect();
+        saved.sort();
+        assert_eq!(saved, landed);
+        game.stop().await
     })
     .await?
 }

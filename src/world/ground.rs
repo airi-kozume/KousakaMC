@@ -325,7 +325,8 @@ impl World {
         experience: i32,
     ) -> Result<()> {
         let [x, y, z] = pose.pos;
-        let pos = [x, y + if thrown { 1.32 } else { 0.25 }, z];
+        let pos = [x, y + 1.32, z];
+        let orb_origin = [x, y + 0.25, z];
         let key = column(pos);
         ensure!(self.load(key)?, "unavailable drop column");
         let mut chunk = self.columns[&key].clone();
@@ -334,7 +335,11 @@ impl World {
             let motion = if thrown {
                 motion::toss(pose.look)?
             } else {
-                [0.; 3]
+                // Both observers saw the same outward launch and +25 Y byte.
+                let angle =
+                    f64::from(self.scatter_rng.next(65536)) * std::f64::consts::TAU / 65536.;
+                let speed = f64::from(self.scatter_rng.next(65536)) / 131072.;
+                [angle.cos() * speed, 0.2, angle.sin() * speed]
             };
             inserted.push((
                 chunk.level.append_drop(pos, &item, 40, motion)?,
@@ -345,7 +350,7 @@ impl World {
         let mut orbs = vec![];
         for value in experience::split(experience) {
             let motion = experience::release_motion()?;
-            let index = chunk.level.append_orb(pos, value, motion)?;
+            let index = chunk.level.append_orb(orb_origin, value, motion)?;
             orbs.push((index, value, motion));
         }
         let record = match player {
@@ -355,7 +360,7 @@ impl World {
         self.save_transaction([&chunk], record)?;
         self.columns.insert(key, chunk);
         for (index, value, motion) in orbs {
-            self.register_orb(index, pos, value, motion);
+            self.register_orb(index, orb_origin, value, motion);
         }
         for (index, item, motion) in inserted {
             self.register_drop(key, index, pos, item, 40, motion);

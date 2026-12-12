@@ -2333,6 +2333,7 @@ def main():
     mode.add_argument("--heat", action="store_true")
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
+    mode.add_argument("--scatter",action="store_true")
     mode.add_argument("--terrain", action="store_true")
     mode.add_argument("--local-admin", choices=("open", "listed", "spawn"), nargs="?", const="open",
                       help="exercise local moderation with an initially open or white-listed reference server")
@@ -2900,6 +2901,9 @@ def main():
                         ravine_trial(port, player, tuple(options.cage))
                     elif options.dungeon:
                         dungeon_trial(port, player, tuple(options.cage))
+                    elif options.scatter:
+                        from reference_scatter import trial
+                        trial(port,player,string)
                     elif options.respawn:
                         respawn_transition(port, player)
                     elif options.spawn_light:

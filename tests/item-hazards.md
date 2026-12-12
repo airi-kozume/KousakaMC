@@ -13,3 +13,16 @@ Two observers track 20 native diamond entities falling from Y=60. The columns ar
 On Java the first and last cactus removals were 2.95 seconds apart. Fire took about 1.5 seconds between those same rows. Lava removed health 1 on contact, followed by the remaining rows about one tick later. The two players agreed on the disappearance of all 12 exposed stacks. All eight controls remained. On the original, the next movement sample after landing had packed Y=132 on grass and 162 on cactus. The earlier Rust rebound after a high fall repeatedly interrupted contact.
 
 Kousaka applies one point per cactus tick, two for fire, and contact plus sustained damage in lava. The original trial with artificially high lava health showed intermittent contact and a surviving health-60 stack. Lava propulsion, partial-height liquids and stacks crossing multiple hazards remain uncertain. The change covers loose items only. The Rust test checks the individual removal packets and verifies the surviving controls for a late visitor and both players after restart. Native Health is updated with motion.
+
+## Death scatter
+
+Run `python3 tests/reference_gameplay.py "$JAR" --scatter` in an isolated original world.
+Three runs with nine individual diamonds each gave both peers the same stack IDs,
+positions and launch bytes. Feet at Y 4 produced packed Y 170, vertical byte 25
+and horizontal magnitudes between 2 and 62.65. The Rust model samples an
+independent angle and speed below 0.5 for each stack. The exact distribution
+and random sequence remain unverified. XP orbs retain their separate origin.
+
+`cargo test --locked -- scatters_nine multiplayer_combat_drops recover_the_death_drop`
+includes a seeded kill at X 15.5 with an observer, landing in two chunks,
+restart comparison, and a collecting survivor who follows the moving drop.
