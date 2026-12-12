@@ -26,6 +26,7 @@
 | Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. [Mushroom plots](tests/MUSHROOMS.md) cover shade, spread, giant growth, drops and stew. Check spread probabilities. |
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 | Meadows | Bone meal, flowers, tall grass, grass and mycelium spread | [Original plots and multiplayer replays](tests/MEADOW.md) cover harvesting, glass, stone, cross-chunk growth and restart. Measure exact light thresholds. |
+| Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Check native imported burn totals. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 
