@@ -1626,7 +1626,12 @@ impl World {
             }
             let surface = col.height_map[horiz];
             // Choose an actual floor below the open surface on alternate hostile trials.
-            let y = if nether || hostile && !end && trial % 2 == 1 {
+            let y = if !hostile {
+                let Some(height) = ecology::pasture(self, col, x, z, surface) else {
+                    continue;
+                };
+                height
+            } else if nether || !end && trial % 2 == 1 {
                 let mut candidates = Vec::new();
                 for y in 1..surface.min(253) {
                     let p = BlockPos { x, y: y as u8, z };
@@ -1655,31 +1660,24 @@ impl World {
                 continue;
             }
             let feet = BlockPos { x, y: y as u8, z };
-            let floor = self.block(feet.adjacent(0).unwrap()).0;
-            if (end && floor != 121)
-                || (kind == 58
-                    && self
-                        .block(BlockPos {
-                            y: feet.y + 2,
-                            ..feet
-                        })
-                        .0
-                        != 0)
-                || self.block(feet).0 != 0
-                || self.block(feet.adjacent(1).unwrap()).0 != 0
-                || if hostile {
-                    opacity(floor) != 15
-                } else {
-                    floor != 2
+            if hostile {
+                let floor = self.block(feet.adjacent(0).unwrap()).0;
+                if (end && floor != 121)
+                    || opacity(floor) != 15
+                    || self.block(feet).0 != 0
+                    || self.block(feet.adjacent(1).unwrap()).0 != 0
+                    || (kind == 58
+                        && self
+                            .block(BlockPos {
+                                y: feet.y + 2,
+                                ..feet
+                            })
+                            .0
+                            != 0)
+                    || (!nether && kind != 55 && col.brightness(feet, day) > 7)
+                {
+                    continue;
                 }
-            {
-                continue;
-            }
-            // Open-air grass in both noon and midnight island trials
-            // produced adults. Use the sky channel before the night penalty.
-            let light = col.brightness(feet, if island { 6000 } else { day });
-            if (!nether && hostile && kind != 55 && light > 7) || (!hostile && light < 9) {
-                continue;
             }
             // Later animal passes need lit grass even in a mushroom biome.
             // Mycelium only supports the herds seeded with fresh terrain.

@@ -5,6 +5,42 @@ use anyhow::{Context, Result};
 use fastnbt::Value;
 use std::collections::BTreeMap;
 
+/// Java observers saw grazing animals under open midnight skies and on
+/// grass below a glowstone ceiling. Check both unattenuated light channels.
+pub(super) fn pasture(
+    world: &World,
+    col: &super::Column,
+    x: i32,
+    z: i32,
+    surface: i32,
+) -> Option<i32> {
+    (1..=surface.min(252)).rev().find(|&y| {
+        let p = BlockPos { x, y: y as u8, z };
+        if col.read(p.adjacent(0).unwrap()).0 != 2
+            || col.read(p.adjacent(1).unwrap()).0 != 0
+            || col.brightness(p, 6000) < 9
+        {
+            return false;
+        }
+        match col.read(p) {
+            (0, _) => true,
+            // A herd can extend from open terrain into low vegetation
+            // or thin snow. Four blocks is an estimated search radius.
+            (31, _) | (37 | 78, 0) => (-4..=4).any(|dx| {
+                (-4..=4).any(|dz| {
+                    let q = BlockPos {
+                        x: x + dx,
+                        z: z + dz,
+                        ..p
+                    };
+                    world.contains(q) && world.block(q).0 == 0
+                })
+            }),
+            _ => false,
+        }
+    })
+}
+
 fn random() -> Result<u32> {
     getrandom::u32().map_err(|_| anyhow::anyhow!("random source unavailable"))
 }

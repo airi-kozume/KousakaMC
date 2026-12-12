@@ -2486,6 +2486,11 @@ def main():
     mode.add_argument("--shaft-survey", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--ridges", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island", type=int, nargs=3, metavar=("SEED","X","Z"))
+    mode.add_argument("--pasture", choices=(
+        "1-grass-day", "1-grass-night", "1-dirt-night", "1-mix-day", "1-roof8-night",
+        "1-roof9-night", "1-cover-night", "1-cover-day", "12-cover-day", "1-tall-night",
+        "12-snow-night", "1-flowers-day", "4-grass-night", "12-patch-day", "12-patch-night",
+    ))
     mode.add_argument("--island-pasture", choices=("14", "15", "14-mycelium", "14-night", "1"))
     args.add_argument("--no-herds", action="store_true", help="disable animals during the --island survey")
     mode.add_argument("--squid-tank", metavar="LOW-HIGH", help="water heights in one section, optionally suffixed -open, -flow, or -disabled")
@@ -2737,9 +2742,12 @@ def main():
         if options.winter_shore:
             shutil.copytree(options.winter_shore, world / "world")
             stage_visitors(world / "world", (-233,63,72), offsets=(.5,-.5))
-        if options.island_pasture:
-            import reference_islands
-            reference_islands.stage(world / "world", options.island_pasture)
+        if options.island_pasture or options.pasture:
+            if options.pasture:
+                import reference_pasture as pasture
+            else:
+                import reference_islands as pasture
+            pasture.stage(world / "world", options.pasture or options.island_pasture)
             stage_visitors(world / "world", (1128,4,1128), offsets=(.5,1.5))
         if options.squid_tank or options.squid_census:
             import reference_squid
@@ -3061,7 +3069,7 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed={1 if options.smithy or options.library else options.shaft_survey[0] if options.shaft_survey else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={10 if options.end_trial == 'dragon-contact' else 8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
+            f"view-distance={10 if options.end_trial == 'dragon-contact' else 8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.pasture or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
@@ -3530,9 +3538,9 @@ def main():
                         from reference_ridges import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             survey(player, watcher, coast=bool(options.coast))
-                    elif options.island_pasture:
+                    elif options.pasture or options.island_pasture:
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
-                            reference_islands.observe(player, watcher)
+                            pasture.observe(player, watcher)
                     elif options.island:
                         from reference_islands import census
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

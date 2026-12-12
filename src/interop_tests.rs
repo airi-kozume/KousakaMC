@@ -1089,6 +1089,7 @@ async fn a_lamp_relights_the_neighboring_chunk_and_resumes_four_tick_switch_off(
 }
 
 mod overworld;
+mod pasture;
 
 mod environment;
 mod lilies;
