@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, crafting, brewing and construction are live
+
+Build `0918644` adds 43 workbench cases checked on Java, inventory repairs, furnace fuel totals, brewing transfers and splash recipes, cake sharing, milk returns, cauldrons, food effects, gates, trapdoors, slab joins, stair orientations and horizontal water currents. Rods can be cast and reeled on this build. Timed catches, mob hooks, clay beds and later collision work are in the next integration batch.
+
+Linux and Windows each passed 419 tests with four optional save fixtures skipped. The previous Windows build exposed an observer waiting on chat before both hulls had arrived. The fixed test waits for the matching spawn. Seeds 121163, 829283886, 940019637 and 549477776 each passed the courtyard, house and three-restart Survival food stand. [Traces and release logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/banquet-release) include the exact revision.
+
+All three services were empty. Stopped worlds matched the [backup](/home/peridot/kousaka-backups/banquet-20261212-012716-2etj7szu). The three processes matched SHA-256 `b45d091ccfedea80c0a59431083473fde20cdeddaf0bde8c79b619aa884fb1f4`. Windows reached 127.0.0.1:25567 and 192.168.68.71:25567. Both endpoints rejected an unverified Ely.by session. A second physical device and a genuine client still need checks.
+
+Try joining two matching slabs, filling a cauldron and withdrawing three bottles, eating part of a cake while hungry and returning after reconnect. Imported brewing timers remain a known discrepancy. See [compatibility evidence](COMPATIBILITY.md) for reference trials, test coverage and uncertainties.
+
 ## December 12, meadows, furnaces and boat movement are live
 
 Build `32d66aa` adds seeded cane and cactus (`2e778fc`), cave mushrooms (`90482fe`), mushroom plots and stew (`34be2a3`), meadow growth (`16ae29b`), grass and mycelium spread (`002b07f`), dye mixes and white wool coloring (`4c31541`). New wild plants appear in new terrain. Existing columns remain in place. The generator samples sites independently and does not reproduce original seed layouts. Brown mushrooms can differ by one level of block light.
