@@ -24,6 +24,7 @@
 | Boat collisions | Paired hull separation and breakage | Original comparisons and multiplayer checks passed. Check continuous turns and currents. |
 | Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Check exact ignition rates. |
 | Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. Mushroom farming is next. |
+| Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 

@@ -1290,3 +1290,64 @@ async fn explorers_follow_the_existing_world_frontier_to_an_untouched_frozen_cov
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_foragers_harvest_wild_cane_and_cactus_then_revisit_the_shore() -> Result<()> {
+    timeout(Duration::from_secs(40), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            // A desert bank on seed 12613. No block or plant fixture.
+            environment::supplies(&w, "grower", [-211.5, 64., -266.5], &[])?;
+            environment::supplies(&w, "helper", [-207.5, 63., -259.5], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Grower").await?;
+        let mut b = join(&game, "Helper").await?;
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(-211, 63, -267).id, 12);
+            assert_eq!(peer.at(-209, 62, -260).id, 12);
+            assert_eq!(peer.at(-209, 62, -259).id, 9);
+            for dy in 0..3 {
+                assert_eq!(peer.at(-211, 64 + dy, -267).id, 81);
+                assert_eq!(peer.at(-209, 63 + dy, -260).id, 83);
+            }
+        }
+        a.dig(-211, 64, -267).await?;
+        a.dig_status(-211, 64, -267, 2).await?;
+        for (x, y, z, kind) in [(-211, 64, -267, 81), (-209, 63, -260, 338)] {
+            if kind == 338 {
+                b.dig(x, y, z).await?;
+            }
+            for peer in [&mut a, &mut b] {
+                for dy in 0..3 {
+                    peer.expect_change([x, i32::from(y) + dy, z], 0, 0).await?;
+                }
+            }
+            for _ in 0..3 {
+                assert_eq!(
+                    a.spawned_item((kind, 1, 0)).await?,
+                    b.spawned_item((kind, 1, 0)).await?
+                );
+            }
+        }
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let a = join(&game, "Grower").await?;
+        let b = join(&game, "Helper").await?;
+        for peer in [&a, &b] {
+            for dy in 0..3 {
+                assert_eq!(peer.at(-211, 64 + dy, -267).id, 0);
+                assert_eq!(peer.at(-209, 63 + dy, -260).id, 0);
+            }
+            assert_eq!(peer.at(-209, 62, -259).id, 9);
+        }
+        game.stop().await
+    })
+    .await?
+}

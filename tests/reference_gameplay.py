@@ -2231,6 +2231,7 @@ def main():
     mode.add_argument("--local-admin", choices=("open", "listed", "spawn"), nargs="?", const="open",
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
+    mode.add_argument("--wild-stalks", type=int, nargs=2, metavar=("X","Z"))
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
                       help="survey two explorers' copy of fresh terrain near these coordinates")
     mode.add_argument("--population", action="store_true")
@@ -2352,8 +2353,8 @@ def main():
         if options.winter_shore:
             shutil.copytree(options.winter_shore, world / "world")
             stage_visitors(world / "world", (-233,63,72), offsets=(.5,-.5))
-        if options.winter_terrain:
-            x,z = options.winter_terrain
+        if options.winter_terrain or options.wild_stalks:
+            x,z = options.winter_terrain or options.wild_stalks
             stage_visitors(world / "world", (x,100,z), offsets=(.5,1.5))
         if options.weather:
             import reference_weather
@@ -2508,9 +2509,9 @@ def main():
         if options.starvation:
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.wild_stalks or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes else "QA\n")
         if options.local_admin == "listed":
@@ -2758,6 +2759,10 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.wild_stalks:
+                        from reference_stalk_survey import survey
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            survey(player, watcher)
                     elif options.winter_terrain:
                         from reference_winter import landscape
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

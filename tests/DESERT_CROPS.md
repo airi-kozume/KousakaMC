@@ -18,4 +18,10 @@ Run `cargo test --locked interop_tests::desert_crops`. Four two-player Survival 
 * Replacing water breaks cane on the next relevant neighbor update or random tick. A premature cactus mining finish returns a correction with its current age before completion.
 * Bare skin and iron armor take different damage on contact. An observer checks the hurt events, and the saved outfit retains the expected wear.
 
-The model uses the native 4-bit age and existing section random ticks. Exact timing distributions, interactions with unusual non-solid neighbors, unloaded borders, item destruction, mob contact, naturally generated patches and genuine-client rendering remain open.
+The model uses the native 4-bit age and existing section random ticks. Exact timing distributions, interactions with unusual non-solid neighbors, unloaded borders, item destruction, mob contact, full natural distribution and genuine-client rendering remain open.
+
+### Wild plants
+
+Run `python3 tests/reference_gameplay.py "$JAR" --wild-stalks 2500 -600` against the original dedicated server on disposable seed 12529. Two observers compared 86 shared columns. They found ten cacti one to three blocks tall and nine sugar cane stands two to four blocks tall. All grew on sand, with adjacent water at soil level for each cane. Other survey locations included grass banks near 640, -800 and an independent observation of underground cane on dirt.
+
+The Rust generator decorates fresh sand only. It uses local water checks and avoids cactus placements that would need an unloaded neighbor. It does not reproduce the original random sequence, patch sizes, underground plants or all beach placements. Existing columns are preserved. On seed 12613 the two_foragers network scenario starts beside untouched three-high plants at (-211,64,-267) and (-209,63,-260). Both players verify the plants, six drops and cleared sites across restart.

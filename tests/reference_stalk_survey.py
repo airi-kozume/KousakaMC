@@ -1,0 +1,77 @@
+"""Count naturally generated cactus and sugar cane on a shared view."""
+
+from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
+
+
+def survey(a, b):
+    def arrive(peer):
+        peer.wait(
+            lambda: peer.position is not None and len(peer.columns) >= 60, seconds=25
+        )
+        peer.pump(1.5)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(arrive, (a, b)))
+    shared = a.columns.keys() & b.columns.keys()
+    assert len(shared) >= 40, len(shared)
+    cells = Counter()
+    plants = Counter()
+    examples = {}
+    for cx, cz in sorted(shared):
+        mask, data = a.columns[cx, cz]
+        assert data[-256:] == b.columns[cx, cz][1][-256:]
+        assert mask == b.columns[cx, cz][0]
+        cells.update(data[-256:])
+        for sy in range(16):
+            if not mask & (1 << sy):
+                continue
+            offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
+            section = data[offset : offset + 4096]
+            for species in (81, 83):
+                other = b.columns[cx, cz][1][offset : offset + 4096]
+                assert section.count(species) == other.count(species)
+                i = section.find(bytes([species]))
+                while i >= 0:
+                    x, y, z = (
+                        16 * cx + i % 16,
+                        16 * sy + i // 256,
+                        16 * cz + (i // 16) % 16,
+                    )
+                    i = section.find(bytes([species]), i + 1)
+                    soil = a.block((x, y - 1, z))[0]
+                    if soil == species:
+                        continue
+                    height = 0
+                    while a.block((x, y + height, z))[0] == species:
+                        assert b.block((x, y + height, z))[0] == species
+                        height += 1
+                    neighbors = [
+                        a.block((x + dx, y - 1, z + dz))
+                        for dx, dz in [(1, 0), (-1, 0), (0, 1), (0, -1)]
+                    ]
+                    wet = (
+                        None
+                        if None in neighbors
+                        else any(p[0] in (8, 9) for p in neighbors)
+                    )
+                    key = (
+                        species,
+                        data[-256 + x % 16 + 16 * (z % 16)],
+                        soil,
+                        height,
+                        wet,
+                    )
+                    plants[key] += 1
+                    examples.setdefault(species, (x, y, z))
+    print(
+        "Shared",
+        len(shared),
+        "biomes",
+        cells,
+        "plants",
+        plants,
+        "examples",
+        examples,
+        flush=True,
+    )

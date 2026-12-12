@@ -196,6 +196,7 @@ impl Terrain {
         }
         self.veins(&mut c);
         self.vegetation(&mut c, &villages, features);
+        self.stalks(&mut c, &villages);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
         for village in villages {
@@ -278,6 +279,56 @@ impl Terrain {
             }
         }
     }
+    fn stalks(self, c: &mut Column, villages: &[structures::Village]) {
+        // Independent draws keep decoration stable across exploration order.
+        // Sample the actual sand and water after caves and trees are present.
+        for i in 0..256 {
+            let y = c.height_map[i] - 1;
+            let desert = c.biomes[i] == 2;
+            if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 12 | 13) {
+                continue;
+            }
+            let x = c.x * 16 + i as i32 % 16;
+            let z = c.z * 16 + i as i32 / 16;
+            let mut rng = Draw(self.hash(x, z, 0x5354414c4b));
+            let cane = y == SEA && rng.next(if desert { 20 } else { 65 }) == 0;
+            let cactus = desert && rng.next(320) == 0;
+            if !(cane || cactus) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                continue;
+            }
+            let base = BlockPos { x, y: y as u8, z };
+            if c.read(base).0 != 12 {
+                continue;
+            }
+            // Only use a water neighbor actually present in this column. A
+            // previously explored adjoining shore may have been drained.
+            let sides = || (2..6).filter_map(|face| base.adjacent(face));
+            let (id, height) = if cane && sides().any(|p| inside(c, p.x, p.z) && c.read(p).0 == 9) {
+                (83, 2 + rng.next(3))
+            } else if cactus
+                && sides()
+                    .all(|p| inside(c, p.x, p.z) && p.adjacent(1).is_some_and(|q| c.read(q).0 == 0))
+            {
+                let range = 1 + rng.next(3);
+                (81, 1 + rng.next(range))
+            } else {
+                continue;
+            };
+            if (1..=height).all(|dy| {
+                c.read(BlockPos {
+                    x,
+                    y: (y + dy) as u8,
+                    z,
+                })
+                .0 == 0
+            }) {
+                for dy in 1..=height {
+                    put(c, x, y + dy, z, id, 0);
+                }
+            }
+        }
+    }
+
     fn vegetation(self, c: &mut Column, villages: &[structures::Village], features: Features) {
         let (ox, oz) = (c.x * 16, c.z * 16);
         for gz in (oz - 2).div_euclid(5)..=(oz + 17).div_euclid(5) {
