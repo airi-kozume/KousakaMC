@@ -202,7 +202,14 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if id == 54 && clicked != 0 && self.block(target).0 == 0 {
+                    if matches!(id, 81 | 83) {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && self.stalk_supported(target, id.into(), &[])
+                        {
+                            changes.push(Change::new(target, id, 0));
+                        }
+                    } else if id == 54 && clicked != 0 && self.block(target).0 == 0 {
                         let neighbors: Vec<_> = (2..6)
                             .filter_map(|f| target.adjacent(f))
                             .filter(|&q| self.block(q).0 == 54)
@@ -715,14 +722,20 @@ impl World {
     pub(super) fn commit_blocks(
         &mut self,
         changes: &[Change],
-        effects: Effects<'_>,
+        mut effects: Effects<'_>,
     ) -> Result<Updates> {
+        let detached = self.detached_stalks(changes, &mut effects);
         let collapse = self.portal_collapses(changes)?;
         let combined;
-        let changes = if collapse.is_empty() {
+        let changes = if collapse.is_empty() && detached.is_empty() {
             changes
         } else {
-            combined = changes.iter().copied().chain(collapse).collect::<Vec<_>>();
+            combined = changes
+                .iter()
+                .copied()
+                .chain(collapse)
+                .chain(detached)
+                .collect::<Vec<_>>();
             &combined
         };
         let mut staged = BTreeMap::new();
@@ -852,6 +865,10 @@ impl World {
                 }
             }
             next.level.set(pos, id, meta);
+            if matches!(id, 81 | 83) && old_id == u16::from(id) {
+                // Age updates on the original server are silent until the next chunk snapshot.
+                continue;
+            }
             if id == 84 && old_id != 84 {
                 next.level.put_tile(pos, super::jukebox::tile(pos));
             }

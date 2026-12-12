@@ -2069,6 +2069,7 @@ def main():
     mode.add_argument("--ravine", type=Path, metavar="WORLD", help="sample a tall cave cross section from two clients")
     mode.add_argument("--dungeon", type=Path, metavar="WORLD", help="observe a spawner in a copy of an explored save")
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
+    mode.add_argument("--desert-crops", choices=("farm","contact","armor","growth"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
     mode.add_argument("--stem-fire", action="store_true")
@@ -2453,6 +2454,13 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
+        if options.desert_crops:
+            if options.desert_crops=="growth":
+                from reference_desert_crops import stage
+                stage(world/"world")
+            (world/"world").mkdir(exist_ok=True)
+            armor = [(100+i, 309-i, 0, 0) for i in range(4)] if options.desert_crops=="armor" else ()
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,-1.5),equipment=armor)
         if options.enchanted_tool:
             (world/"world").mkdir(exist_ok=True)
             tool,effect,level,_=options.enchanted_tool
@@ -2722,6 +2730,9 @@ def main():
                     elif options.stems:
                         from reference_stems import stems
                         stems(port, player, string)
+                    elif options.desert_crops:
+                        from reference_desert_crops import trial
+                        trial(port, player, string, options.desert_crops)
                     elif options.garden:
                         garden_trial(port,player)
                     elif options.fluids:
@@ -2793,6 +2804,9 @@ def main():
                     except subprocess.TimeoutExpired:
                         proc.kill()
                         proc.wait()
+            if options.desert_crops=="growth":
+                from reference_desert_crops import read_stalks
+                read_stalks(world/"world")
             if options.export_weather:
                 shutil.copytree(world / "world", options.export_weather)
             if options.export_breeding:

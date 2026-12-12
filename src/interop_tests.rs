@@ -104,6 +104,7 @@ mod breeding;
 mod brewing;
 mod cold_harvest;
 mod courtyard;
+mod desert_crops;
 mod dimensions;
 mod dispensers;
 mod dragon;

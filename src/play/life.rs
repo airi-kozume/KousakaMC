@@ -118,6 +118,7 @@ pub(super) struct Contact {
     pub(super) submerged: bool,
     lava: bool,
     flame: bool,
+    cactus: bool,
 }
 impl Game {
     pub(super) async fn contact(&self, pose: Pose) -> Result<Contact> {
@@ -157,6 +158,7 @@ impl Game {
                             }
                             10 | 11 if y + 0.001 < surface => contact.lava = true,
                             51 => contact.flame = true,
+                            81 => contact.cactus = true,
                             65 | 106
                                 if cx == x.floor() as i32
                                     && cy == y.floor() as i32
@@ -181,6 +183,7 @@ pub(crate) enum Cause {
     Projectile,
     Blast,
     FireContact,
+    Cactus,
     Burning,
     Drowning,
     Starvation,
@@ -214,7 +217,7 @@ impl Cause {
     fn wears_armor(self) -> bool {
         matches!(
             self,
-            Self::Melee | Self::Projectile | Self::Blast | Self::FireContact
+            Self::Melee | Self::Projectile | Self::Blast | Self::FireContact | Self::Cactus
         )
     }
 }
@@ -423,6 +426,8 @@ impl Survival {
                 Some(Cause::Drowning.hit(2))
             } else if contact.flame && !fireproof {
                 Some(Cause::FireContact.hit(1))
+            } else if contact.cactus {
+                Some(Cause::Cactus.hit(1))
             } else if !fireproof
                 && !contact.wet
                 && !contact.rain

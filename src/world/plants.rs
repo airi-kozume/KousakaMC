@@ -235,6 +235,7 @@ impl World {
                         changes.push(Change::new(p, 9, 0));
                     }
                 }
+                81 | 83 => self.tick_stalk(p, id, m, &mut changes, &mut effects),
                 115 if self.dimension == super::Dimension::Nether && m < 3 && rng.next(10) == 0 => {
                     changes.push(Change::new(p, 115, m + 1));
                 }

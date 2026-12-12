@@ -16,7 +16,11 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
         return None;
     }
     let [x, y, z] = [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
-    Some(([x, y + bottom, z], [x + 1., y + top, z + 1.]))
+    let inset = if id == 81 { 1. / 16. } else { 0. };
+    Some((
+        [x + inset, y + bottom, z + inset],
+        [x + 1. - inset, y + top, z + 1. - inset],
+    ))
 }
 
 impl Moving {
