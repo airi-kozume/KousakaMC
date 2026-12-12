@@ -492,6 +492,13 @@ async fn difficulty_trial(difficulty: u8, kind: i16, damage: i16) -> Result<()> 
     let mob = a.mob().await?;
     assert_eq!(mob.kind, kind as u8);
     assert_eq!(b.mob().await?.id, mob.id);
+    // Stop after the first cave spider bite, before the first poison pulse.
+    let hits = if kind == 59 { 1 } else { 2 };
+    let venom = match (kind, difficulty) {
+        (59, 2) => 140,
+        (59, 3) => 300,
+        _ => 0,
+    };
     if difficulty == 0 {
         for peer in [&mut a, &mut b] {
             peer.wait_destroyed(mob.id).await?;
@@ -500,17 +507,32 @@ async fn difficulty_trial(difficulty: u8, kind: i16, damage: i16) -> Result<()> 
             assert!(!peer.saw_drop(287) && !peer.saw_drop(367));
         }
     } else {
-        for n in 1..=2 {
+        for n in 1..=hits {
             assert_eq!(a.health().await?.0, 20 - damage * n);
             b.status(a.entity, 2).await?;
         }
     }
+    a.fence().await?;
+    if venom > 0 {
+        assert_eq!(a.potions.get(&(a.entity, 19)), Some(&(0, venom)));
+        b.field(a.entity, 8, 5149489).await?;
+    } else {
+        assert!(!a.potions.contains_key(&(a.entity, 19)));
+    }
+    assert!(b.potions.is_empty());
     game.stop().await?;
     let game = Running::listen(start()?).await?;
     let mut late = Peer::join(game.addr, "Walker").await?;
     assert_eq!(late.difficulty, difficulty);
     assert_eq!(late.hotbar, -1);
-    assert_eq!(late.vitals.unwrap().0, 20 - 2 * damage);
+    assert_eq!(late.vitals.unwrap().0, 20 - hits * damage);
+    if venom > 0 {
+        let (level, remaining) = late.active_potion(19).await?;
+        assert_eq!(level, 0);
+        assert!((1..=venom).contains(&remaining));
+        let mut observer = Peer::join(game.addr, "Newcomer").await?;
+        observer.field(late.entity, 8, 5149489).await?;
+    }
     if difficulty == 0 {
         late.fence().await?;
         assert!(late.movement.is_empty());
@@ -523,8 +545,19 @@ async fn difficulty_trial(difficulty: u8, kind: i16, damage: i16) -> Result<()> 
 #[tokio::test]
 async fn peaceful_removes_egg_monsters_for_both_players_without_drops_or_hits() -> Result<()> {
     timeout(Duration::from_secs(18), async {
-        for kind in [52, 54] {
+        for kind in [52, 54, 59] {
             difficulty_trial(0, kind, 0).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn cave_spider_venom_depends_on_difficulty_and_survives_restart() -> Result<()> {
+    timeout(Duration::from_secs(42), async {
+        for (difficulty, damage) in [(1, 2), (2, 2), (3, 3)] {
+            difficulty_trial(difficulty, 59, damage).await?;
         }
         Ok::<_, anyhow::Error>(())
     })

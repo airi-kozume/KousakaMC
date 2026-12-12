@@ -1570,7 +1570,7 @@ def walking_cadence(peers, mob):
         assert 80 <= statistics.median(intervals) <= 230, intervals
 
 
-def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7):
+def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -1594,6 +1594,18 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7):
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if venom is not None:
+            victim.wait(lambda:victim.health and victim.health[0]<20,seconds=16)
+            keeper.wait(lambda:keeper.status.get(victim.entity)==2)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p:p.pump(.25),(keeper,victim)))
+            duration=(0,0,140,300)[venom] if species==59 else 0
+            print("Bite",species,venom,victim.health,victim.potion_events,keeper.potion_colors,flush=True)
+            assert victim.health[0]==(17 if venom==3 else 18)
+            assert victim.potion_events==([(victim.entity,19,0,duration)] if duration else [])
+            assert keeper.potion_colors.get(victim.entity,0)==(5149489 if duration else 0)
+            assert not keeper.potion_events
+            return
         if sample_walk:
             walking_cadence((keeper, victim), mob)
             return
@@ -2270,6 +2282,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
+    args.add_argument("--venom",action="store_true",help="observe the first spider bite")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
@@ -2353,6 +2366,8 @@ def main():
         args.error("--export-primed requires a TNT trial and a new destination")
     if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
         args.error("--export-dispenser requires a dispenser trial and a new destination")
+    if options.venom and (options.mob_encounter not in ("spider","cave-spider") or options.difficulty==0):
+        args.error("--venom requires --mob-encounter spider or cave-spider and non-Peaceful difficulty")
     jar = options.jar.resolve()
     if hashlib.sha1(jar.read_bytes()).hexdigest() != "d8321edc9470e56b8ad5c67bbd16beba25843336":
         raise ValueError("This reference test expects the original 1.2.5 server")
@@ -2911,7 +2926,7 @@ def main():
                     elif options.walk_cadence:
                         mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range)
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None)
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:

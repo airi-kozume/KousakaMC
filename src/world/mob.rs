@@ -1060,13 +1060,18 @@ impl World {
                                 52 | 54 | 59 => self.hostile_damage(amount),
                                 _ => amount,
                             };
+                            let damage =
+                                crate::play::Cause::Melee.hit(amount).with_attacker(mob.id);
+                            let damage = match (mob.kind, self.difficulty) {
+                                (59, 2) => damage.with_poison(140),
+                                (59, 3) => damage.with_poison(300),
+                                _ => damage,
+                            };
                             out.hits.push((
                                 id,
                                 crate::play::Hit {
                                     receipt: None,
-                                    damage: crate::play::Cause::Melee
-                                        .hit(amount)
-                                        .with_attacker(mob.id),
+                                    damage,
                                     source: decision.pos,
                                     impulse: None,
                                     weapon: Default::default(),

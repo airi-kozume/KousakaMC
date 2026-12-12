@@ -196,10 +196,15 @@ pub(crate) struct Damage {
     amount: i16,
     cause: Cause,
     attacker: Option<i32>,
+    poison_ticks: i32,
 }
 impl Damage {
     pub(crate) fn with_attacker(mut self, id: i32) -> Self {
         self.attacker = (id > 0).then_some(id);
+        self
+    }
+    pub(crate) fn with_poison(mut self, ticks: i32) -> Self {
+        self.poison_ticks = ticks;
         self
     }
     pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
@@ -212,6 +217,7 @@ impl Cause {
             amount,
             cause: self,
             attacker: None,
+            poison_ticks: 0,
         }
     }
     fn wears_armor(self) -> bool {
@@ -619,16 +625,29 @@ impl Survival {
         } else {
             amount
         };
-        let mut wear_packets = Vec::new();
+        let mut updates = Vec::new();
         for slot in 5..9 {
             if state.slots[slot] != next.slots[slot] {
-                wear_packets.extend(crate::inventory::slot_packet(
+                updates.extend(crate::inventory::slot_packet(
                     slot as i16,
                     next.slots[slot].as_ref(),
                 ));
             }
         }
         next.life.health = next.life.health.saturating_sub(amount).max(0);
+        // Save venom with a successful, nonlethal hit. Rejected attacks
+        // during login protection or the hurt interval never reach this point.
+        let poisoned = hit.poison_ticks > 0 && next.life.health > 0;
+        if poisoned {
+            updates.extend(next.add_effect(
+                actor,
+                Effect {
+                    id: 19,
+                    amplifier: 0,
+                    duration: hit.poison_ticks,
+                },
+            ));
+        }
         let previous_effects = state.effects.clone();
         let shooter = hit
             .attacker
@@ -656,9 +675,12 @@ impl Survival {
             Ok::<_, anyhow::Error>(next)
         })
         .await??;
+        if poisoned {
+            updates.extend(game.update_color(actor, state.potion_color()));
+        }
         if overlapping && state.life.health > 0 {
             let mut packet = state.life.packet();
-            packet.extend(wear_packets);
+            packet.extend(updates);
             return Ok(packet);
         }
         let mut status = vec![0x26];
@@ -673,7 +695,7 @@ impl Survival {
         );
         game.player_event(actor, status.clone());
         status.extend(state.life.packet());
-        status.extend(wear_packets);
+        status.extend(updates);
         if state.life.health == 0 {
             if let Some(a) = game.avatars.lock().unwrap().get_mut(&actor) {
                 a.alive = false;
