@@ -97,6 +97,7 @@ impl Mob {
         };
         let variant = match kind {
             50 => u8::from(num("powered") != 0),
+            61 => u8::from(matches!(num("KousakaBurst"), -1 | 1..=3)),
             55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
             91 => num("Color") as u8 & 15 | if num("Sheared") != 0 { 16 } else { 0 },
             98 => num("CatType") as u8,
@@ -216,8 +217,8 @@ impl Mob {
                 out.push(80);
                 out.extend(self.health.to_be_bytes());
             }
-            52 | 56 | 59 | 61 => out.extend([16, 0]),
-            55 | 62 | 91 => out.extend([16, self.variant]),
+            52 | 56 | 59 => out.extend([16, 0]),
+            55 | 61 | 62 | 91 => out.extend([16, self.variant]),
             58 => out.extend([16, 0, 17, 0]),
             90 => out.extend([16, u8::from(self.saddle)]),
             95 | 98 => {
@@ -250,7 +251,7 @@ impl Mob {
         (
             self.fire,
             self.swelling,
-            if matches!(self.kind, 50 | 91) {
+            if matches!(self.kind, 50 | 61 | 91) {
                 self.variant
             } else {
                 self.flags
@@ -284,7 +285,7 @@ impl Mob {
         if self.kind == 50 {
             p.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]);
         }
-        if self.kind == 91 {
+        if matches!(self.kind, 61 | 91) {
             p.extend([16, self.variant]);
         }
         if self.kind == 98 {
@@ -1058,7 +1059,7 @@ impl World {
                     match decision.action {
                         Some(Action::Melee(id, amount)) => {
                             let amount = match mob.kind {
-                                52 | 54 | 59 => self.hostile_damage(amount),
+                                52 | 54 | 59 | 61 => self.hostile_damage(amount),
                                 _ => amount,
                             };
                             let damage =
@@ -1080,22 +1081,35 @@ impl World {
                             ));
                             cooldown = 20;
                         }
-                        Some(Action::Shoot(target, kind)) => {
-                            self.shoot(&mob, target, kind, &mut out);
-                            cooldown = match kind {
-                                60 => 60,
-                                63 => 60,
-                                64 => {
-                                    let burst =
-                                        t.get("KousakaBurst").and_then(Value::as_i64).unwrap_or(0);
+                        Some(Action::Shoot(target, 64)) => {
+                            // Melee shares AttackTime but leaves the charge and
+                            // any remaining shots intact until the target retreats.
+                            // Older saves already count shots fired (0, 1, 2).
+                            // -1 means charging and 3 means just fired the last shot.
+                            let step = t.get("KousakaBurst").and_then(Value::as_i64).unwrap_or(0);
+                            cooldown = match step {
+                                -1 | 1 | 2 => {
+                                    self.shoot(&mob, target, 64, &mut out);
                                     t.insert(
                                         "KousakaBurst".into(),
-                                        Value::Byte(((burst + 1) % 3) as i8),
+                                        Value::Byte(step.max(0) as i8 + 1),
                                     );
-                                    if burst < 2 { 10 } else { 100 }
+                                    6
                                 }
-                                _ => 50,
+                                3 => {
+                                    t.remove("KousakaBurst");
+                                    100
+                                }
+                                _ => {
+                                    t.insert("KousakaBurst".into(), Value::Byte(-1));
+                                    60
+                                }
                             };
+                            changed = true;
+                        }
+                        Some(Action::Shoot(target, kind)) => {
+                            self.shoot(&mob, target, kind, &mut out);
+                            cooldown = if matches!(kind, 60 | 63) { 60 } else { 50 };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
                             strikes.push((id, damage));

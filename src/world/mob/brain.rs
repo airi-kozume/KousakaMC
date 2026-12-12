@@ -480,6 +480,11 @@ impl World {
             return result;
         }
         let d = distance(result.pos, t);
+        if m.kind == 61 && d < 2. {
+            ranged = None;
+            reach = 2.;
+            damage = 6;
+        }
         if damage > 0 {
             damage = (damage + 3 * m.potency(5) - 2 * m.potency(18)).max(0);
         }

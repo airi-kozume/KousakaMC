@@ -1586,11 +1586,17 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
         victim.wait(lambda: len(victim.corrections) >= 2)
         x, z = keeper.position
         keeper.move(x+.5, 4, z+.5)
-        victim.move(x+(4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 5.5 if blaze_impact else 9.5), 4, z+.5)
+        switch = blaze_impact in ("charge", "volley", "last")
+        if blaze_impact:
+            import reference_blaze
+            offset = 3.75 if blaze_impact=="melee" else 6.5 if switch else 5.5
+        else:
+            offset = 4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 9.5
+        victim.move(x+offset, 4, z+.5)
         if sample_walk:
             victim.pump(.2)
             victim.move(x+16.5, 4, z+.5)
-        if blaze_impact=="protected":
+        if switch or blaze_impact=="protected":
             keeper.send(bytes([3])+string("/gamemode Walker 1"))
             victim.wait(lambda:victim.mode==1)
             victim.select(373, damage=8195)
@@ -1601,12 +1607,16 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
             victim.wait(lambda:victim.potion_events)
             keeper.wait(lambda:keeper.potion_colors.get(victim.entity)==14981690)
         keeper.pump(3.2)
+        if switch:
+            reference_blaze.shelter(keeper, victim, x, z)
         keeper.select(383, damage=species)
         keeper.use((x+2,3,z), 1, 383, species)
         start = ((x+2)*32+16, 128, z*32+16)
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if switch or blaze_impact=="melee":
+            return reference_blaze.observe(keeper,victim,mob,blaze_impact,difficulty)
         if daylight:
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(lambda p:p.pump(4),(keeper,victim)))
@@ -2335,7 +2345,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
-    args.add_argument("--blaze-impact",choices=("control","protected"))
+    args.add_argument("--blaze-impact",choices=("control","protected","melee","charge","volley","last"))
     args.add_argument("--spider-day",choices=("dusk","provoke"))
     args.add_argument("--venom",action="store_true",help="observe the first spider bite")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))

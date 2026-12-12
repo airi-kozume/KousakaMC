@@ -29,3 +29,16 @@ Use the dispenser target command with item 385 and add `--armor-piece 298 1 4 --
 | Fire Protection IV and Projectile Protection IV | 1, 2, 1 |
 
 The six-player Rust test fires the same dispenser at each target, checks matching object packets, the operator's hurt and fire observations, first-hit health and wear on both pieces. Before correction the Fire Protection pair took four. With both protection types participating in the existing shared capped roll, this equipment gives one or two damage in the Rust model. The observed samples support that model. They do not establish the original distribution or bounds.
+
+## Blaze melee and interruption of fireball volleys
+
+Use the two-player original server harness with `--mob-encounter blaze --blaze-impact melee --difficulty 2` and repeat at 1 and 3. At 1.25 blocks Walker took 4, 6 or 9 damage on Easy, Normal or Hard with no burning. Extended open-field trials measured hits roughly one second apart. At 1.95 blocks the first attack was melee. At 2.05 it began a charge. The Rust server chooses melee below two blocks. These samples do not establish the exact edge in unusual vertical positions.
+
+With difficulty 2, use `--blaze-impact charge`, `volley` and `last`. Walker drinks Fire Resistance and approaches during the initial charge, after shot one or after shot three. Walker retreats on taking a hit. The players observe metadata index 16 and object 64. The alcove reduces drift, but the original blaze can leave melee range and invalidate a trial. Relative times varied slightly with tick and packet timing.
+
+* Charging took about three seconds. A target that approached during this time was hit for six when the charge finished. The first fireball followed one second after melee.
+* In the middle of a volley, the blaze hit Walker when the next shot would have fired. The remaining two shots followed one second and 1.3 seconds later. Taking a melee hit left the charge indicator on.
+* Immediately after the last shot, melee could still interrupt before the charge cleared. Retreat then delayed clearing by about one second.
+* Uninterrupted shots were about 0.3 seconds apart. The charge flag cleared shortly after shot three. The next charge began about five seconds after clearing the flag.
+
+Rust TCP tests cover repeated close attacks at three difficulties, a protected interruption, retreat, three matching fireball objects, both charge transitions, the subsequent cooldown and a restart during charge. Saved `KousakaBurst` values 0, 1 and 2 each have a two-client migration test. They resume three, two and one pending shots respectively. The new values −1 and 3 represent the initial charge and the short interval after the third shot. This continuity is a Rust save policy. No claim is made about original Java restart behavior, exact aim or vertical movement.

@@ -160,6 +160,45 @@ async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> 
     .await?
 }
 
+async fn prepare_encounter(
+    dir: &Path,
+    kind: u8,
+    difficulty: u8,
+    fireproof: bool,
+) -> Result<(Running, Peer, Peer)> {
+    let mut kit = PlayerState::empty();
+    kit.slots[36] = Some(Item::new(383, 1, i16::from(kind)));
+    kit.life.food = 17;
+    if fireproof {
+        kit.slots[37] = Some(Item::new(373, 1, 8195));
+    }
+    survival::fixture(dir, vec![("walker", kit)])?;
+    let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+    cfg.world = dir.to_owned();
+    cfg.operators = vec!["Walker".into()];
+    cfg.view_distance = 2;
+    cfg.spawn_protection = 0;
+    cfg.spawn_animals = false;
+    cfg.spawn_monsters = false;
+    cfg.difficulty = difficulty;
+    let game = Running::listen(cfg).await?;
+    let mut a = Peer::join(game.addr, "Walker").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    b.travel([-6.5, 4., 8.5], false).await?;
+    b.fence().await?;
+    a.chat("/time set 15500").await?;
+    a.fence().await?;
+    if fireproof {
+        environment::held(&mut a, 1, 373, 8195).await?;
+        a.use_face(-1, 255, -1, 255).await?;
+        a.active_potion(12).await?;
+        b.field(a.entity, 8, 14981690).await?;
+        environment::held(&mut a, 0, 383, i16::from(kind)).await?;
+    }
+    tokio::time::sleep(Duration::from_millis(3100)).await;
+    Ok((game, a, b))
+}
+
 async fn hostile_encounter(
     kind: u8,
     retaliates: bool,
@@ -169,36 +208,8 @@ async fn hostile_encounter(
 ) -> Result<()> {
     timeout(Duration::from_secs(18), async {
         let dir = tempfile::tempdir()?;
-        let mut kit = PlayerState::empty();
-        kit.slots[36] = Some(Item::new(383, 1, i16::from(kind)));
-        kit.life.food = 17;
-        if fireproof {
-            kit.slots[37] = Some(Item::new(373, 1, 8195));
-        }
-        survival::fixture(dir.path(), vec![("walker", kit)])?;
-        let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
-        cfg.world = dir.path().to_owned();
-        cfg.operators = vec!["Walker".into()];
-        cfg.view_distance = 2;
-        cfg.spawn_protection = 0;
-        cfg.spawn_animals = false;
-        cfg.spawn_monsters = false;
-        cfg.difficulty = difficulty;
-        let game = Running::listen(cfg).await?;
-        let mut a = Peer::join(game.addr, "Walker").await?;
-        let mut b = Peer::join(game.addr, "Watcher").await?;
-        b.travel([-6.5, 4., 8.5], false).await?;
-        b.fence().await?;
-        a.chat("/time set 15500").await?;
-        a.fence().await?;
-        if fireproof {
-            environment::held(&mut a, 1, 373, 8195).await?;
-            a.use_face(-1, 255, -1, 255).await?;
-            a.active_potion(12).await?;
-            b.field(a.entity, 8, 14981690).await?;
-            environment::held(&mut a, 0, 383, i16::from(kind)).await?;
-        }
-        tokio::time::sleep(Duration::from_millis(3100)).await;
+        let (game, mut a, mut b) =
+            prepare_encounter(dir.path(), kind, difficulty, fireproof).await?;
         a.use_face(11, 3, 8, 1).await?;
         let m = a.mob().await?;
         assert_eq!((m.kind, b.mob().await?.id), (kind, m.id));
@@ -265,6 +276,147 @@ async fn nether_mobs_shoot_distinct_fireballs() -> Result<()> {
 async fn blaze_volley_follows_difficulty_unless_the_player_drinks_fire_resistance() -> Result<()> {
     for (difficulty, fireproof) in [(2, false), (3, false), (2, true)] {
         hostile_encounter(61, false, Some(64), difficulty, fireproof).await?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn blaze_melee_hits_at_three_difficulties_without_fire() -> Result<()> {
+    for (difficulty, damage) in [(1, 4), (2, 6), (3, 9)] {
+        timeout(Duration::from_secs(15), async {
+            let dir = tempfile::tempdir()?;
+            let (game, mut a, mut b) = prepare_encounter(dir.path(), 61, difficulty, false).await?;
+            a.travel([10.25, 4., 8.5], false).await?;
+            a.use_face(11, 3, 8, 1).await?;
+            let m = a.mob().await?;
+            assert_eq!((m.kind, m.id), (61, b.mob().await?.id));
+            assert_eq!(m.meta[&16], 0);
+            for n in 1..=2 {
+                // A melee hit can arrive before the first mob snapshot.
+                if a.vitals.unwrap().0 == 20 - (n - 1) * damage {
+                    a.health().await?;
+                }
+                assert_eq!(a.vitals.unwrap().0, 20 - n * damage);
+                b.status(a.entity, 2).await?;
+            }
+            b.fence().await?;
+            assert!(b.objects.is_empty());
+            assert!(
+                b.fields
+                    .get(&a.entity)
+                    .and_then(|f| f.get(&0))
+                    .is_none_or(|flags| flags & 1 == 0)
+            );
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn blaze_charge_waits_for_melee_then_resumes_its_volley_and_cools_down() -> Result<()> {
+    timeout(Duration::from_secs(28), async {
+        let dir = tempfile::tempdir()?;
+        let (game, mut a, mut b) = prepare_encounter(dir.path(), 61, 2, true).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let m = a.mob().await?;
+        assert_eq!((m.kind, m.id), (61, b.mob().await?.id));
+        a.field(m.id, 16, 1).await?;
+        b.field(m.id, 16, 1).await?;
+        a.travel([10.25, 4., 8.5], false).await?;
+        a.fence().await?;
+        // Stepping close during the charge does not grant an immediate attack.
+        tokio::time::sleep(Duration::from_millis(1250)).await;
+        a.fence().await?;
+        assert_eq!(a.vitals.unwrap().0, 20);
+        assert_eq!(a.health().await?.0, 14);
+        b.status(a.entity, 2).await?;
+        assert!(b.objects.is_empty());
+        a.travel([7.5, 4., 8.5], false).await?;
+        a.fence().await?;
+        for p in [&mut a, &mut b] {
+            p.field(m.id, 16, 0).await?;
+            assert_eq!(p.objects.len(), 3);
+            assert!(p.objects.iter().all(|o| o.kind == 64 && o.owner == m.id));
+        }
+        assert_eq!(a.objects, b.objects);
+        assert_eq!(a.vitals.unwrap().0, 14);
+        a.travel([10.25, 4., 8.5], false).await?;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        a.fence().await?;
+        assert_eq!(a.vitals.unwrap().0, 14);
+        assert_eq!(a.health().await?.0, 8);
+        b.status(a.entity, 2).await?;
+        assert_eq!(b.objects.len(), 3);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn restart_mid_charge_shows_the_charged_blaze_and_one_complete_volley() -> Result<()> {
+    timeout(Duration::from_secs(23), async {
+        let dir = tempfile::tempdir()?;
+        let (game, mut a, mut b) = prepare_encounter(dir.path(), 61, 1, true).await?;
+        a.use_face(11, 3, 8, 1).await?;
+        let id = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, id);
+        a.field(id, 16, 1).await?;
+        b.field(id, 16, 1).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Walker").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let m = a.mob().await?;
+        let seen = b.mob().await?;
+        assert_eq!(
+            (m.kind, m.id, m.meta[&16], seen.meta[&16]),
+            (61, seen.id, 1, 1)
+        );
+        for p in [&mut a, &mut b] {
+            p.field(m.id, 16, 0).await?;
+            assert_eq!(p.objects.len(), 3);
+            assert!(p.objects.iter().all(|o| o.kind == 64 && o.owner == m.id));
+        }
+        assert_eq!(a.objects, b.objects);
+        assert_eq!(a.vitals.unwrap().0, 20);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn previous_blaze_saves_resume_only_the_remaining_fireballs() -> Result<()> {
+    use fastnbt::Value;
+    for fired in 0..=2 {
+        timeout(Duration::from_secs(14), async {
+            let dir = tempfile::tempdir()?;
+            let blaze = native_mob(
+                "Blaze",
+                [11.5, 4., 8.5],
+                &[
+                    ("AttackTime", Value::Short(20)),
+                    ("KousakaBurst", Value::Byte(fired)),
+                ],
+            );
+            seed_entities(dir.path(), vec![blaze])?;
+            let game =
+                Running::configured(dir.path(), &[], Some(crate::config::Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Walker").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            let m = a.mob().await?;
+            assert_eq!(b.mob().await?.id, m.id);
+            assert_eq!(m.meta[&16], i32::from(fired != 0));
+            for p in [&mut a, &mut b] {
+                p.field(m.id, 16, 1).await?;
+                p.field(m.id, 16, 0).await?;
+                assert_eq!(p.objects.len(), 3 - fired as usize);
+            }
+            assert_eq!(a.objects, b.objects);
+            game.stop().await
+        })
+        .await??;
     }
     Ok(())
 }
