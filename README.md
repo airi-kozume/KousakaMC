@@ -88,6 +88,10 @@ wsl.exe -d Ubuntu -- systemctl --user start kousaka-overworld.service
 py tools/wsl_lan_relay.py 192.168.68.71/22 --listen-port 25567 --server-port 25567
 ```
 
+## Fire spread
+
+The sample configuration explicitly enables `fire_spread`. A flame can burn a nearby wooden wall and ignite TNT. Before using the sample with an existing save, back up the world and inspect fireplaces or set `fire_spread = false`. Older files that omit this setting and launches without a settings file keep spread disabled. Fire can still hurt players and creatures.
+
 ## Local console and operators
 
 Type `list`, `say <message>`, `time set <ticks>`, `time add <ticks>`, `toggledownfall`, `kick <player> [reason]` or `stop` in the server terminal. Players can use `/list` and `/help`. Use `op <player>` and `deop <player>` to change operator privileges during play. The default operator list is empty. A kick saves the player's inventory and permits a later reconnect. The world clock resumes from the historical `Time` field in level.dat after a clean shutdown.

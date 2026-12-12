@@ -643,6 +643,14 @@ Kousaka’s five multiplayer scenarios cover a passenger riding a pushed cart, a
 
 A six-track save isolated the native motion threshold. The original moved carts imported at +4, +10 and −10 blocks per tick. Carts at +10.0001, −10.0001 and +10¹⁰⁰ stayed in place. Kousaka now preserves each finite component through ±10 and resets larger magnitudes to zero on load. The wire velocity and physical rail travel have separate limits. [Original observations](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-trains/lanes-records.txt)
 
+## Note blocks
+
+Two players exercised crafting, pitch wrap, muted tuning, manual strikes, Survival drops, power changes and playback across a chunk boundary. Original-server comparisons cover 59 supporting materials, the 64-block cutoff and native Music saves in both directions. See the [trials and commands](tests/music-evidence.md). Actual sound and particles in a genuine client, same-tick ordering and remaining instruments still need verification.
+
+## Combustible blocks
+
+With `fire_spread = true`, scheduled flames can consume nearby fuel, light air near other fuel and prime TNT. Two players verified spread across a seam, light, persisted timers, manual extinguishing, rain and explosions. The [original trials](tests/fire-evidence.md) cover six layouts including nonflammable controls. Probabilities remain estimates. Older configurations omit the setting and keep spread disabled. Lava ignition, humidity and exact aging remain open.
+
 ## Local moderation
 
 Three Kousaka protocol players built a glass wall, lost one player to a name ban and verified that a mixed-case login was rejected. After a clean restart a promoted witness pardoned the builder, who returned to the same inventory and removed the glass. Additional clients exercised demotion, IP bans, whitelist reload and a failed settings write. Local commands update the selected server configuration atomically. [Network trials](src/interop_tests/admin.rs)

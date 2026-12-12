@@ -149,9 +149,12 @@ async fn omitted_spread_setting_protects_existing_wooden_builds() -> Result<()> 
     timeout(Duration::from_secs(14), async {
         let tmp = tempfile::tempdir()?;
         hearth(tmp.path(), 5, 5)?;
-        let settings = include_str!("../../server.example.toml").replace("fire_spread = true", "");
+        let settings = include_str!("../../server.example.toml")
+            .replace("fire_spread = true", "")
+            .replace("spawn_protection = 16", "");
         let mut cfg: Config = toml::from_str(&settings)?;
         assert!(!cfg.fire_spread);
+        assert_eq!(cfg.spawn_protection, 0);
         cfg.world = tmp.path().to_owned();
         cfg.view_distance = 2;
         cfg.spawn_animals = false;

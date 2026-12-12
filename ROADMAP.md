@@ -19,8 +19,8 @@
 | --- | --- | --- |
 | Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Combined release and genuine-client checks remain. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Compare growth, placement, support and drops. Check shared crops after restart. |
-| Fire | Spread through combustible blocks | Compare burn patterns, weather and extinguishing. Verify existing configurations preserve homes before any rollout. |
-| Note blocks | Tuning, instruments and redstone playback | Compare manual and powered playback, obstruction and native persistence. |
+| Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Check migration with combined settings before rollout. |
+| Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Check interactions with spawn permissions and genuine sound playback. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 
@@ -40,7 +40,7 @@ Players can now travel through an activated stronghold portal, explore the centr
 
 Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Thrown eyes now guide players toward eligible strongholds, including after a save during flight. Remaining stronghold work includes additional room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
 
-Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Continue with spread through combustible blocks, ignition from nearby lava, fire resistance, armor and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
+Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Opt-in fire spread and fire-primed TNT have reference and observer coverage. Continue with ignition from nearby lava, humidity, material probabilities and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
 
 Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Continue with branching canopy variants, giant-tree vines and additional crops. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
 
