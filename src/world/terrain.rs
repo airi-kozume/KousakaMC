@@ -208,6 +208,7 @@ impl Terrain {
         self.vegetation(&mut c, &villages, features);
         self.stalks(&mut c, &villages);
         self.lily_pads(&mut c);
+        self.hanging_vines(&mut c);
         self.cave_mushrooms(&mut c);
         self.mines(&mut c)?;
         self.dungeon(&mut c)?;
@@ -328,6 +329,42 @@ impl Terrain {
 
     fn wetland(self, x: i32, z: i32, h: i32, biome: i8) -> bool {
         biome == 1 && (SEA - 3..=SEA + 4).contains(&h) && self.noise(x, z, 112, 0x5357414d50) > 0.39
+    }
+
+    fn hanging_vines(self, c: &mut Column) {
+        // Decorate exposed leaves after every local canopy has been built.
+        // Never attach to a guessed leaf in an already explored neighbor.
+        for i in 0..256 {
+            if c.biomes[i] != 6 {
+                continue;
+            }
+            let x = c.x * 16 + i as i32 % 16;
+            let z = c.z * 16 + i as i32 / 16;
+            let mut rng = Draw(self.hash(x, z, 0x56494e45));
+            let top = c.sections.last().map_or(0, |s| s.y as u8 * 16 + 15);
+            for y in (SEA as u8 + 1..=top).rev() {
+                let p = BlockPos { x, y, z };
+                if c.read(p).0 != 18 {
+                    continue;
+                }
+                for (face, mask) in super::interaction::VINE_WALLS {
+                    let Some(mut cell) = p.adjacent(face) else {
+                        continue;
+                    };
+                    if !inside(c, cell.x, cell.z) || rng.next(5) != 0 {
+                        continue;
+                    }
+                    let len = 1 + rng.next(5);
+                    for _ in 0..len {
+                        if cell.y == 0 || c.read(cell).0 != 0 {
+                            break;
+                        }
+                        c.set(cell, 106, mask);
+                        cell.y -= 1;
+                    }
+                }
+            }
+        }
     }
 
     fn lily_pads(self, c: &mut Column) {
@@ -454,6 +491,7 @@ impl Terrain {
                     continue;
                 }
                 let tree = r.next(match b {
+                    1 if self.wetland(x, z, h, b) => 8,
                     4 => 3,
                     12 | 13 => 180,
                     _ => 27,

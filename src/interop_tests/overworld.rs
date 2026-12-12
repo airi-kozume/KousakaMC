@@ -1500,3 +1500,49 @@ async fn pickers_find_a_wild_lily_pad_and_revisit_the_cleared_water() -> Result<
     })
     .await?
 }
+
+#[tokio::test]
+async fn swamp_foragers_shear_a_wild_vine_and_leave_the_upper_strand() -> Result<()> {
+    timeout(Duration::from_secs(36), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "picker", [509.5, 65., 245.5], &[(359, 1, 0)])?;
+            environment::supplies(&w, "helper", [505.5, 63., 241.5], &[])?;
+        }
+        for first in [true, false] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Picker").await?;
+            let mut b = join(&game, "Helper").await?;
+            for peer in [&a, &b] {
+                assert_eq!(peer.biome(503, 240), 6);
+                assert_eq!(peer.at(503, 63, 240).id, 111);
+                assert_eq!(peer.at(508, 66, 245).id, 106);
+                let cut = peer.at(508, 65, 245);
+                assert_eq!((cut.id, cut.meta), if first { (106, 1) } else { (0, 0) });
+            }
+            if first {
+                a.dig(508, 65, 245).await?;
+                tokio::time::sleep(Duration::from_millis(410)).await;
+                a.dig_status(508, 65, 245, 2).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([508, 65, 245], 0, 0).await?;
+                }
+                assert_eq!(
+                    a.spawned_item((106, 1, 0)).await?,
+                    b.spawned_item((106, 1, 0)).await?
+                );
+            } else {
+                assert_eq!(a.initial_inventory[36], Some((359, 1, 1)));
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

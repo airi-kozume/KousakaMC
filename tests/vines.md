@@ -14,3 +14,9 @@ KOUSAKA_QA_VINES="$OUT/start" cargo test --locked hanging_vines
 python3 tests/reference_gameplay.py "$JAR" --vine-world "$OUT/start" --export-vines "$OUT/saved"
 python3 tests/reference_gameplay.py "$JAR" --vine-world "$OUT/saved"
 ```
+
+## Wild vines
+
+The two-player Java survey `--wild-stalks 512 256` found 365 swamp strands one to five blocks long and four six-block strands. Common reported supports were leaves, or a matching vine overhead beside air. A second survey at (1600,0) included jungle vines. On new Kousaka swamp banks, oak leaves support hanging strands sampled up to five blocks at a time, clipped by intervening blocks. Only confirmed leaves in the local column are used. Density, long strands, spreading and jungle coverage remain incomplete.
+
+Two Rust players on seed 12613 found a wild pad and a strand by the same inlet. They sheared the bottom at (508,65,245) and checked the remaining strand, drop and shears wear across restart.

@@ -17,7 +17,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Bakery | Milk bucket returns, cookies and six servings of cake | [Original trials and four gameplay scenarios](tests/BAKERY.md) cover both crafting paths, hunger and support loss. |
 | Cauldrons | Water bucket fills, glass bottle withdrawals and mining | [Two observers and returning players](tests/CAULDRONS.md) verify level, inventory and pick drops. [Basin collision](tests/hinge-collision-evidence.md) checked. Overflow remains unverified. |
 | Panes and bars | Neighbor-dependent collision, drops and mining speed | [Original grids and paired Survival checks](tests/PANES.md) include independent hinge and stair rechecks. |
-| Vines | Wall attachment, support chains and harvesting | [Java trials and Rust multiplayer](tests/vines.md) include metadata, shears and hand controls. Multi-face import tested on Rust. |
+| Vines | Wall attachment, support chains and harvesting | [Java trials and Rust multiplayer](tests/vines.md) include metadata, shears and hand controls. Multi-face import independently matched Java, with a separate Rust wild harvest. |
 | Ladders | Wall placement, removal and mining | [Java timing and paired Rust checks](tests/ladder-mounts.md) include the four-way fallback and Survival restart. |
 | Door collision | Both halves, paired hinges and open clearance | [Java landing and movement probes](tests/hinge-collision-evidence.md) and a two-player restart course passed. |
 | Gate and trapdoor metadata | Placement, opening, direction, support loss and redstone | [Original and paired Rust trials](tests/GATES.md) check direction and powered restart. [Gate and trapdoor shapes](tests/hinge-collision-evidence.md) checked against original corrections. |

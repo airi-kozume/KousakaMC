@@ -1,4 +1,4 @@
-"""Count naturally generated lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
+"""Count naturally generated vines, lily pads, clay, mushrooms, cactus and sugar cane on a shared view."""
 
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
@@ -18,6 +18,8 @@ def survey(a, b):
     cells = Counter()
     plants = Counter()
     beds = Counter()
+    vines = Counter()
+    vine_lengths = Counter()
     pads = Counter()
     pad_positions = set()
     samples = []
@@ -33,7 +35,7 @@ def survey(a, b):
                 continue
             offset = (mask & ((1 << sy) - 1)).bit_count() * 4096
             section = data[offset : offset + 4096]
-            for species in (39, 40, 81, 82, 83, 111):
+            for species in (39, 40, 81, 82, 83, 106, 111):
                 other = b.columns[cx, cz][1][offset : offset + 4096]
                 assert section.count(species) == other.count(species)
                 i = section.find(bytes([species]))
@@ -45,6 +47,22 @@ def survey(a, b):
                     )
                     i = section.find(bytes([species]), i + 1)
                     soil = a.block((x, y - 1, z))[0]
+                    if species == 106:
+                        pos = (x, y, z)
+                        assert a.block(pos) == b.block(pos)
+                        biome = data[-256 + x % 16 + 16 * (z % 16)]
+                        meta = a.block(pos)[1]
+                        for bit, dx, dz in [(1, 0, 1), (2, -1, 0), (4, 0, -1), (8, 1, 0)]:
+                            if meta & bit:
+                                wall = a.block((x + dx, y, z + dz))
+                                if wall is not None:
+                                    vines[biome, wall[0], a.block((x, y + 1, z))[0]] += 1
+                        if soil != 106:
+                            n = 1
+                            while y + n < 256 and a.block((x, y + n, z))[0] == 106:
+                                n += 1
+                            vine_lengths[biome, n] += 1
+                        continue
                     if species == 111:
                         assert a.block((x, y, z)) == b.block((x, y, z))
                         support = a.block((x, y - 1, z))
@@ -124,3 +142,4 @@ def survey(a, b):
         for dx, dz in [(0, 1), (1, 0)]
     )
     print("Pads (biome, y, support)", pads, "adjacent pairs", pairs, flush=True)
+    print("Vines (biome, support, above)", vines, "lengths", vine_lengths, flush=True)
