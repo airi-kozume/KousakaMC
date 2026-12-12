@@ -185,8 +185,13 @@ pub(crate) enum Cause {
 pub(crate) struct Damage {
     amount: i16,
     cause: Cause,
+    mob: Option<i32>,
 }
 impl Damage {
+    pub(crate) fn with_attacker(mut self, id: i32) -> Self {
+        self.mob = Some(id);
+        self
+    }
     pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
         matches!(self.cause, Cause::FireContact | Cause::Burning) && state.potency(12) > 0
     }
@@ -196,6 +201,7 @@ impl Cause {
         Damage {
             amount,
             cause: self,
+            mob: None,
         }
     }
     fn wears_armor(self) -> bool {
@@ -505,7 +511,10 @@ impl Survival {
             }
             let extra = hit.amount - self.peak_melee;
             self.peak_melee = hit.amount;
-            Cause::Melee.hit(extra)
+            Damage {
+                amount: extra,
+                ..hit
+            }
         } else {
             self.hurt_until = Some(now + Duration::from_millis(500));
             self.peak_melee = if hit.cause == Cause::Melee {
@@ -561,6 +570,9 @@ impl Survival {
                 w.die(&pose, &name, &mut next)?;
             } else {
                 w.save_player(&name, &pose, &next)?;
+                if let Some(id) = hit.mob {
+                    w.defend_owner(&name, id);
+                }
             }
             Ok::<_, anyhow::Error>(next)
         })

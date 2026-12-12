@@ -185,7 +185,7 @@ impl World {
                             p.id,
                             crate::play::Hit {
                                 receipt: None,
-                                damage: crate::play::Cause::Melee.hit(2),
+                                damage: crate::play::Cause::Melee.hit(2).with_attacker(mob.id),
                                 source: [center[0], feet, center[2]],
                                 impulse: None,
                                 weapon: Default::default(),

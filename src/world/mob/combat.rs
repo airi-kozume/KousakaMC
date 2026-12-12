@@ -294,8 +294,8 @@ impl World {
                                 p.id,
                                 Hit {
                                     receipt: None,
-                                    damage: crate::play::Cause::Projectile.hit(
-                                        if let Some(arrow) = &shot.arrow {
+                                    damage: crate::play::Cause::Projectile
+                                        .hit(if let Some(arrow) = &shot.arrow {
                                             let amount = shot.impact_damage()?;
                                             if arrow.shooter.is_empty() {
                                                 amount / 2 + 1
@@ -308,8 +308,8 @@ impl World {
                                             5
                                         } else {
                                             4
-                                        },
-                                    ),
+                                        })
+                                        .with_attacker(shot.owner),
                                     source: std::array::from_fn(|a| shot.pos[a] - shot.velocity[a]),
                                     impulse: None,
                                     weapon: shot.weapon_impact(),

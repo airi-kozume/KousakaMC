@@ -293,7 +293,13 @@ impl World {
                     return result;
                 }
                 if let Some(order) = self.wolf_orders.get(&m.id) {
-                    enemy = nearest(16., &|p| p.id == order.target);
+                    if order.target >= 1 << 30 {
+                        quarry = mobs
+                            .iter()
+                            .find(|n| n.id == order.target && n.health > 0 && self.sees(m, n.pos));
+                    } else {
+                        enemy = nearest(16., &|p| p.id == order.target);
+                    }
                     damage = 4;
                 } else if m.aggro {
                     enemy = nearest(16., &opponent);

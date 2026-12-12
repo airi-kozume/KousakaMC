@@ -828,3 +828,87 @@ async fn only_a_standing_wolf_joins_a_fight_started_by_its_owner() -> Result<()>
     }
     Ok(())
 }
+
+async fn defend_against_mob(species: &str, kind: u8, seated: bool) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    encounters::seed_entities(
+        dir,
+        vec![
+            encounters::native_mob(
+                "Wolf",
+                [12.5, 4., 8.5],
+                &[
+                    ("Health", Value::Short(20)),
+                    ("Owner", Value::String("Keeper".into())),
+                    ("Sitting", Value::Byte(i8::from(seated))),
+                ],
+            ),
+            encounters::native_mob("Pig", [12.5, 4., 10.5], &[("Health", Value::Short(10))]),
+            encounters::native_mob(species, [5.5, 4., 8.5], &[("Health", Value::Short(8))]),
+        ],
+    )?;
+    {
+        let mut world = World::open(dir)?;
+        world.fixture_blocks(
+            &(3..=15)
+                .flat_map(|x| (4..=14).map(move |z| (p(x, 3, z), 1, 0)))
+                .collect::<Vec<_>>(),
+        )?;
+        supplies(&world, "keeper", [10.5, 4., 8.5], &[])?;
+        supplies(&world, "watcher", [14.5, 4., 12.5], &[])?;
+        world.save_time(15500)?;
+    }
+    let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let mut ids = HashMap::new();
+    for peer in [&mut a, &mut b] {
+        for _ in 0..3 {
+            let mob = peer.mob().await?;
+            assert_eq!(*ids.entry(mob.kind).or_insert(mob.id), mob.id);
+        }
+        seen(peer, ids[&95], if seated { 5 } else { 4 }, 20, "Keeper").await?;
+    }
+    let enemy = ids[&kind];
+    assert!(a.health().await?.0 < 20);
+    b.status(a.entity, 2).await?;
+    for peer in [&mut a, &mut b] {
+        seen(peer, ids[&95], 4, 20, "Keeper").await?;
+        peer.status(enemy, 2).await?;
+        peer.status(enemy, 3).await?;
+        assert!(!peer.statuses.iter().any(|(id, _)| *id == ids[&90]));
+        seen(peer, ids[&95], if seated { 5 } else { 4 }, 20, "Keeper").await?;
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn sitting_and_standing_wolves_defend_against_a_zombie() -> Result<()> {
+    for seated in [true, false] {
+        timeout(
+            Duration::from_secs(16),
+            defend_against_mob("Zombie", 54, seated),
+        )
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_sitting_wolf_defends_against_a_skeleton_after_its_arrow_hurts_the_owner() -> Result<()> {
+    timeout(
+        Duration::from_secs(18),
+        defend_against_mob("Skeleton", 51, true),
+    )
+    .await?
+}
+
+#[tokio::test]
+async fn a_sitting_wolf_defends_against_a_leaping_spider() -> Result<()> {
+    timeout(
+        Duration::from_secs(18),
+        defend_against_mob("Spider", 52, true),
+    )
+    .await?
+}

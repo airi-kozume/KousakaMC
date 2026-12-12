@@ -757,9 +757,17 @@ impl World {
             mobs.iter().any(|m| {
                 m.id == *id
                     && m.health > 0
-                    && players
-                        .iter()
-                        .any(|p| p.id == order.target && combat::distance(m.pos, p.pos) < 16.)
+                    && if order.target >= 1 << 30 {
+                        mobs.iter().any(|n| {
+                            n.id == order.target
+                                && n.health > 0
+                                && combat::distance(m.pos, n.pos) < 16.
+                        })
+                    } else {
+                        players
+                            .iter()
+                            .any(|p| p.id == order.target && combat::distance(m.pos, p.pos) < 16.)
+                    }
             })
         });
         self.ocelot_lures.retain(|id, _| {
@@ -1024,7 +1032,9 @@ impl World {
                                 id,
                                 crate::play::Hit {
                                     receipt: None,
-                                    damage: crate::play::Cause::Melee.hit(amount),
+                                    damage: crate::play::Cause::Melee
+                                        .hit(amount)
+                                        .with_attacker(mob.id),
                                     source: decision.pos,
                                     impulse: None,
                                     weapon: Default::default(),

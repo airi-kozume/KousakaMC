@@ -178,7 +178,9 @@ pub(in crate::world) struct WolfOrder {
 }
 impl WolfOrder {
     pub(super) fn apply(&self, wolf: &mut super::Mob) {
-        wolf.flags |= 2;
+        if self.target < 1 << 30 {
+            wolf.flags |= 2;
+        }
         if self.defend {
             wolf.flags &= !1;
         }
@@ -186,6 +188,40 @@ impl WolfOrder {
 }
 
 impl World {
+    pub(crate) fn defend_owner(&mut self, owner: &str, attacker: i32) {
+        if attacker < 1 << 30 {
+            return;
+        }
+        let Some((_, _, enemy)) = self.locate_mob(attacker) else {
+            return;
+        };
+        if enemy.health <= 0
+            || matches!(enemy.kind, 50 | 56)
+            || enemy.owner.eq_ignore_ascii_case(owner)
+        {
+            return;
+        }
+        let guards: Vec<_> = self
+            .loaded_mobs()
+            .filter(|wolf| {
+                wolf.kind == 95
+                    && wolf.health > 0
+                    && wolf.owner.eq_ignore_ascii_case(owner)
+                    && distance(wolf.pos, enemy.pos) < 16.
+            })
+            .map(|wolf| wolf.id)
+            .collect();
+        for id in guards {
+            self.wolf_orders.insert(
+                id,
+                WolfOrder {
+                    target: attacker,
+                    defend: true,
+                },
+            );
+        }
+    }
+
     pub(crate) fn alert_wolves(
         &mut self,
         players: &[super::MobPlayer],

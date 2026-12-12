@@ -236,12 +236,39 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
         watcher.move(px/32,py/32,pz/32+1.5)
         if defense:
             peers = actor, watcher
-            actor.send(bytes([3])+string("/gamemode Watcher 0"))
-            watcher.wait(lambda: watcher.mode == 0)
             if not defense.startswith("seated"):
                 use(actor)
                 for peer in peers:
                     peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+            species = {"zombie":54, "spider":52, "skeleton":51}.get(defense.removeprefix("seated-"))
+            if species:
+                actor.send(bytes([3])+string("/op Watcher"))
+                actor.send(bytes([3])+string("/time set 15500"))
+                actor.wait(lambda: 15500 <= actor.time < 16000)
+                time.sleep(3.5)
+                for peer in peers:
+                    peer.status_events = []
+                start = ((x-1)*32+16, 128, z*32+16)
+                watcher.select(383, damage=species)
+                watcher.use((x-1,3,z), 1, 383, species)
+                actor.wait(lambda: any(m[:2] == (species, start) for m in actor.mobs.values()))
+                enemy = next(i for i, m in actor.mobs.items() if m[:2] == (species, start))
+                watcher.wait(lambda: enemy in watcher.mobs)
+                actor.wait(lambda: actor.health and actor.health[0] < 20, seconds=15)
+                def observe_defense(peer):
+                    peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+                    peer.wait(lambda: any(i == enemy and status == 2 for _, i, status in peer.status_events), seconds=10)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(observe_defense, peers))
+                for peer in peers:
+                    print("Wolf response", defense, peer.entity, peer.health_events, peer.mobs[eid], peer.status_events, enemy, flush=True)
+                    assert peer.mobs[eid][2][16][0] == 4
+                    assert peer.mobs[eid][2][17] == "QA"
+                    events = [(i, s) for _, i, s in peer.status_events]
+                    assert events.index((actor.entity, 2)) < events.index((enemy, 2))
+                return
+            actor.send(bytes([3])+string("/gamemode Watcher 0"))
+            watcher.wait(lambda: watcher.mode == 0)
             attacker, victim = peers if defense.endswith("assist") else (watcher, actor)
             time.sleep(3.5)
             attacker.send(bytes([7])+struct.pack(">iiB",attacker.entity,victim.entity,1))
