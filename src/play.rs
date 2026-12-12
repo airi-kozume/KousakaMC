@@ -1514,7 +1514,7 @@ async fn play_loop(
                     let changed = tokio::task::spawn_blocking(move || {
                         let mut w = world.lock().unwrap();
                         let changed = if let Some(events) =
-                            w.use_on_wolf(target, pos, &owner, &mut inv, selected)?
+                            w.use_on_pet((id, target), pos, &owner, &mut inv, selected)?
                         {
                             state.mob_events(&mut w, events);
                             true

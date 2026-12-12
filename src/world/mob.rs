@@ -285,6 +285,11 @@ impl Mob {
         if self.kind == 91 {
             p.extend([16, self.variant]);
         }
+        if self.kind == 98 {
+            p.extend([16, self.flags, 145]);
+            crate::protocol::put_string(&mut p, &self.owner);
+            p.extend([18, self.variant]);
+        }
         if self.kind == 95 {
             p.extend([16, self.flags, 145]);
             crate::protocol::put_string(&mut p, &self.owner);
@@ -618,7 +623,7 @@ impl World {
         if attacker.is_some() && tag.get("HurtTime").and_then(Value::as_i64).unwrap_or(0) > 0 {
             return Ok(None);
         }
-        if matches!(mob.kind, 90..=93 | 95 | 96) {
+        if matches!(mob.kind, 90..=93 | 95 | 96 | 98) {
             tag.insert("InLove".into(), Value::Int(0));
             self.mating_since.remove(&mob.id);
         }
@@ -843,7 +848,7 @@ impl World {
                 t.insert("Age".into(), Value::Int(mob.age));
                 changed = true;
             }
-            if mob.love > 0 && matches!(mob.kind, 90..=93 | 95 | 96) {
+            if mob.love > 0 && matches!(mob.kind, 90..=93 | 95 | 96 | 98) {
                 mob.love = if mob.age == 0 {
                     (i64::from(mob.love) - dt).max(0) as i32
                 } else {

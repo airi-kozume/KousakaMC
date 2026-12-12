@@ -311,3 +311,82 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 list(pool.map(lambda p:p.pump(.5),[actor,watcher]))
             print("Fed at full health",actor.mobs[eid][2],watcher.mobs[eid][2],actor.slots.get((0,37)),flush=True)
             assert actor.slots.get((0,37)) == ((319,3,0) if creative else None)
+
+
+def ocelot(port, actor, string, creative):
+    """Wait for a wild ocelot to approach a stationary player with raw fish."""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = (actor, watcher)
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) > 1)
+        x, z = actor.position
+        actor.move(x+.5, 4., z+.5)
+        watcher.move(x-4.5, 4., z+.5)
+        actor.select(349, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (349,64,0))
+        actor.select(383, damage=98)
+        actor.use((x+4, 3, z), 1, 383, damage=98)
+        actor.send(bytes([16]) + struct.pack(">h", 1))
+        if not creative:
+            actor.send(bytes([3]) + string("/gamemode QA 0"))
+            actor.wait(lambda: actor.mode == 0)
+        actor.wait(lambda: any(m[0] == 98 for m in actor.mobs.values()))
+        eid = next(e for e,m in actor.mobs.items() if m[0] == 98)
+        watcher.wait(lambda: eid in watcher.mobs)
+
+        def use(peer):
+            peer.send(bytes([7]) + struct.pack(">iiB", peer.entity, eid, 0))
+
+        def distance():
+            px, _, pz = actor.mobs[eid][1]
+            return ((px/32-x-.5)**2 + (pz/32-z-.5)**2)**.5
+
+        print("Wild", actor.mobs[eid], distance(), "creative", creative, flush=True)
+        use(actor)
+        actor.pump(.2)
+        print("Far use", actor.slots.get((0,37)), actor.status.get(eid), distance(), flush=True)
+        assert actor.slots[0,37] == (349,64,0) and eid not in actor.status
+        actor.wait(lambda: distance() < 2.8, seconds=20)
+        for attempt in range(1, 65):
+            for peer in peers:
+                peer.status.pop(eid, None)
+            use(actor)
+            for peer in peers:
+                peer.wait(lambda: eid in peer.status, seconds=3)
+            print("Fish", attempt, distance(), actor.status[eid], watcher.status[eid], flush=True)
+            assert actor.status[eid] == watcher.status[eid]
+            if actor.status[eid] == 7:
+                break
+            assert actor.status[eid] == 6
+        else:
+            raise AssertionError("No cat after 64 fish")
+        for peer in peers:
+            peer.wait(lambda: peer.mobs[eid][2][17] == "QA")
+            peer.pump(.3)
+        print("Tamed", actor.mobs[eid], watcher.mobs[eid], actor.slots.get((0,37)), flush=True)
+        assert actor.slots.get((0,37)) == (349, 64-attempt, 0)
+        coat = actor.mobs[eid][2][18][0]
+        assert coat in (1, 2, 3)
+        for peer in peers:
+            assert peer.mobs[eid][2][16][0] == 5 and peer.mobs[eid][2][18][0] == coat
+        px, py, pz = watcher.mobs[eid][1]
+        watcher.move(px/32, py/32, pz/32+1.5)
+        use(watcher)
+        for peer in peers:
+            peer.pump(.3)
+            assert peer.mobs[eid][2][16][0] == 5
+        actor.send(bytes([16]) + struct.pack(">h", 2))
+        for _ in range(2):
+            before = actor.mobs[eid][2][16][0]
+            use(actor)
+            for peer in peers:
+                peer.wait(lambda: peer.mobs[eid][2][16][0] != before, seconds=3)
+            print("Command", actor.mobs[eid], watcher.mobs[eid], flush=True)
+        actor.send(bytes([16]) + struct.pack(">h", 1))
+        use(actor)
+        actor.pump(.5)
+        print("Owned fish", actor.mobs[eid], actor.slots.get((0,37)), flush=True)
+        assert actor.slots[0,37] == (349, 64-attempt-int(not creative), 0)
+        assert actor.mobs[eid][2][16][0] == 5

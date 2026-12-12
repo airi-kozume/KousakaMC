@@ -2056,6 +2056,7 @@ def main():
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
     mode.add_argument("--young-follow", type=Path)
+    mode.add_argument("--tame-ocelot", choices=("survival", "creative"))
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
     mode.add_argument("--wolf-import", type=Path)
     mode.add_argument("--wolf-family-import", type=Path)
@@ -2205,8 +2206,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
-    if options.export_pets and (options.export_pets.exists() or not (options.tame_wolf or options.wolf_import or options.wolf_family_import or options.breed_wolves)):
-        args.error("--export-pets requires --tame-wolf and a new destination")
+    if options.export_pets and (options.export_pets.exists() or not (options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.breed_wolves)):
+        args.error("--export-pets requires a pet trial and a new destination")
     if options.wolf_healing and not options.tame_wolf:
         args.error("--wolf-healing requires --tame-wolf")
     if options.wolf_angry and (options.tame_wolf != "survival" or options.wolf_healing):
@@ -2490,6 +2491,9 @@ def main():
                     elif options.young_follow:
                         from reference_following import observe
                         observe(port, player, options.follow_lead)
+                    elif options.tame_ocelot:
+                        from reference_pets import ocelot
+                        ocelot(port, player, string, options.tame_ocelot == "creative")
                     elif options.tame_wolf:
                         from reference_pets import wolf, sample
                         if options.wolf_samples:

@@ -1,4 +1,4 @@
-//! Wolf ownership and inventory changes are committed together in native records.
+//! Pet ownership and inventory changes are committed together in native records.
 use super::{MobEvents, PlayerState, Pose, Result, Value, World, combat::distance};
 
 fn meat(item: i16) -> Option<i32> {
@@ -13,18 +13,18 @@ fn meat(item: i16) -> Option<i32> {
 }
 
 impl World {
-    pub(crate) fn use_on_wolf(
+    pub(crate) fn use_on_pet(
         &mut self,
-        target: i32,
+        (actor, target): (i32, i32),
         pose: Pose,
         name: &str,
         inventory: &mut PlayerState,
         slot: usize,
     ) -> Result<Option<MobEvents>> {
-        let Some((key, index, wolf)) = self.locate_mob(target) else {
+        let Some((key, index, pet)) = self.locate_mob(target) else {
             return Ok(None);
         };
-        if wolf.kind != 95 || wolf.health <= 0 || distance(wolf.pos, pose.pos) >= 6. {
+        if !matches!(pet.kind, 95 | 98) || pet.health <= 0 || distance(pet.pos, pose.pos) >= 6. {
             return Ok(None);
         }
         let item = inventory.slots[slot].as_ref().map(|s| s.id);
@@ -35,8 +35,24 @@ impl World {
         };
         let mut status = None;
         let consume;
-        if wolf.owner.is_empty() {
-            if item != Some(352) || wolf.aggro {
+        if pet.kind == 98 && pet.owner.is_empty() {
+            if item != Some(349)
+                || distance(pet.pos, pose.pos) >= 3.
+                || self.mob_targets.get(&pet.id) != Some(&actor)
+            {
+                return Ok(None);
+            }
+            consume = true;
+            if self.pet_rng.next(3) == 0 {
+                tag.insert("Owner".into(), Value::String(name.to_owned()));
+                tag.insert("Sitting".into(), Value::Byte(1));
+                tag.insert("CatType".into(), Value::Int(1 + self.pet_rng.next(3)));
+                status = Some(7);
+            } else {
+                status = Some(6);
+            }
+        } else if pet.owner.is_empty() {
+            if item != Some(352) || pet.aggro {
                 return Ok(None);
             }
             consume = true;
@@ -51,25 +67,34 @@ impl World {
             } else {
                 status = Some(6);
             }
-        } else if let Some(healing) = item.and_then(meat) {
-            if wolf.health < 20 {
+        } else if pet.kind == 98 && item == Some(349) {
+            if pet.age != 0 {
+                return Ok(None);
+            }
+            tag.insert("InLove".into(), Value::Int(600));
+            consume = true;
+        } else if pet.kind == 95
+            && let Some(healing) = item.and_then(meat)
+        {
+            if pet.health < 20 {
                 tag.insert(
                     "Health".into(),
-                    Value::Short((wolf.health + healing).min(20) as i16),
+                    Value::Short((pet.health + healing).min(20) as i16),
                 );
-            } else if wolf.age == 0 {
+            } else if pet.age == 0 {
                 tag.insert("InLove".into(), Value::Int(600));
             } else {
                 return Ok(None);
             }
             consume = true;
-        } else if wolf.owner.eq_ignore_ascii_case(name) {
-            tag.insert("Sitting".into(), Value::Byte(i8::from(wolf.flags & 1 == 0)));
+        } else if pet.owner.eq_ignore_ascii_case(name) {
+            tag.insert("Sitting".into(), Value::Byte(i8::from(pet.flags & 1 == 0)));
             consume = false;
         } else {
             return Ok(None);
         }
-        if consume && !self.creative {
+        // Original Creative players also spend fish on wild ocelots.
+        if consume && (!self.creative || pet.kind == 98 && pet.owner.is_empty()) {
             let held = next.slots[slot].as_mut().unwrap();
             held.count -= 1;
             if held.count == 0 {
@@ -84,13 +109,15 @@ impl World {
             )),
         )?;
         self.columns.insert(key, chunk);
-        self.mob_targets.remove(&wolf.id);
+        if status != Some(6) {
+            self.mob_targets.remove(&pet.id);
+        }
         self.revision += 1;
         *inventory = next;
         let mut events = MobEvents::default();
         if let Some(status) = status {
             let mut packet = vec![0x26];
-            packet.extend(wolf.id.to_be_bytes());
+            packet.extend(pet.id.to_be_bytes());
             packet.push(status);
             events.packets.push((key, packet));
         }

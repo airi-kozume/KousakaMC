@@ -440,3 +440,105 @@ async fn a_neighbor_can_heal_but_cannot_command_or_take_the_owned_wolf() -> Resu
     })
     .await?
 }
+
+async fn tame_ocelot(mode: Mode) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            "Ozelot",
+            [15.5, 4., 8.5],
+            &[
+                ("Health", Value::Short(10)),
+                ("Age", Value::Int(0)),
+                ("CatType", Value::Int(0)),
+                ("Owner", Value::String(String::new())),
+                ("Sitting", Value::Byte(0)),
+            ],
+        )],
+    )?;
+    {
+        let mut w = World::open(dir)?;
+        w.fixture_blocks(
+            &(5..=20)
+                .flat_map(|x| (4..=12).map(move |z| (p(x, 3, z), 1, 0)))
+                .collect::<Vec<_>>(),
+        )?;
+        supplies(&w, "keeper", [10.5, 4., 8.5], &[(349, 4, 0)])?;
+        supplies(&w, "neighbor", [9.5, 4., 9.5], &[])?;
+        supplies(&w, "visitor", [10.5, 4., 7.5], &[])?;
+    }
+    let game = Running::configured(dir, &[], Some(mode)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Neighbor").await?;
+    let cat = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, cat);
+    a.use_entity(cat).await?;
+    a.fence().await?;
+    assert!(
+        !a.statuses
+            .iter()
+            .any(|(id, s)| *id == cat && matches!(s, 6 | 7))
+    );
+    for peer in [&mut a, &mut b] {
+        peer.mob_position(cat, |pos| pos[0] < 13 * 32).await?;
+    }
+    for (success, status, count) in [(false, 6, 3), (true, 7, 2)] {
+        roll(&game, success);
+        a.use_entity(cat).await?;
+        assert_eq!(inventory(&mut a).await?[36], Some((349, count, 0)));
+        for peer in [&mut a, &mut b] {
+            peer.status(cat, status).await?;
+        }
+    }
+    a.field_matches(cat, 18, |v| (1..=3).contains(&v)).await?;
+    let coat = a.fields[&cat][&18];
+    for peer in [&mut a, &mut b] {
+        seen(peer, cat, 5, coat, "Keeper").await?;
+    }
+    b.use_entity(cat).await?;
+    b.fence().await?;
+    let mut visitor = Peer::join(game.addr, "Visitor").await?;
+    assert_eq!(visitor.mob().await?.id, cat);
+    seen(&mut visitor, cat, 5, coat, "Keeper").await?;
+    held(&mut a, 1, -1, 0).await?;
+    for flags in [4, 5] {
+        a.use_entity(cat).await?;
+        inventory(&mut a).await?;
+        for peer in [&mut a, &mut b, &mut visitor] {
+            seen(peer, cat, flags, coat, "Keeper").await?;
+        }
+    }
+    held(&mut a, 0, 349, 0).await?;
+    a.use_entity(cat).await?;
+    let remaining = if matches!(mode, Mode::Creative) { 2 } else { 1 };
+    assert_eq!(inventory(&mut a).await?[36], Some((349, remaining, 0)));
+    game.stop().await?;
+    let saved = breeding::records(dir)?;
+    assert!(saved[0]["InLove"].as_i64().unwrap() > 0);
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0]["CatType"].as_i64(), Some(i64::from(coat)));
+    assert_eq!(saved[0]["Owner"], Value::String("Keeper".into()));
+    assert_eq!(saved[0]["Sitting"].as_i64(), Some(1));
+    let game = Running::configured(dir, &[], Some(mode)).await?;
+    for who in ["Keeper", "Neighbor"] {
+        let mut peer = Peer::join(game.addr, who).await?;
+        if who == "Keeper" {
+            assert_eq!(peer.initial_inventory[36], Some((349, remaining, 0)));
+        }
+        let cat = peer.mob().await?.id;
+        seen(&mut peer, cat, 5, coat, "Keeper").await?;
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn survival_ocelot_approaches_before_taming_and_keeps_its_coat() -> Result<()> {
+    timeout(Duration::from_secs(15), tame_ocelot(Mode::Survival)).await?
+}
+
+#[tokio::test]
+async fn creative_ocelot_taming_also_spends_raw_fish() -> Result<()> {
+    timeout(Duration::from_secs(15), tame_ocelot(Mode::Creative)).await?
+}
