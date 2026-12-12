@@ -215,7 +215,11 @@ impl World {
             }
             54 => {
                 enemy = nearest(16., &|_| true);
-                damage = 3;
+                damage = if enemy.is_some() && !self.creative {
+                    4
+                } else {
+                    3
+                };
                 if self.creative || enemy.is_none() {
                     quarry = nearby_mob(16., &|k| k == 120);
                 }

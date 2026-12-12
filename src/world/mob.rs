@@ -745,6 +745,17 @@ impl World {
         self.revision += 1;
         Ok(Some((key, packet)))
     }
+    // Normal base damage for the observed attackers. This adjustment applies to
+    // hits on players only, so a zombie fighting a villager keeps its own damage.
+    fn hostile_damage(&self, amount: i16) -> i16 {
+        match self.difficulty {
+            0 => 0,
+            1 => amount / 2 + 1,
+            3 => amount + amount / 2,
+            _ => amount,
+        }
+    }
+
     pub fn step_mobs(
         &mut self,
         ticks: u32,
@@ -808,12 +819,17 @@ impl World {
             };
             let number = |name: &str| t.get(name).and_then(Value::as_i64).unwrap_or(0);
             let dt = i64::from(ticks);
-            if mob.health <= 0 {
+            let peaceful = self.difficulty == 0 && matches!(mob.kind, 50..=62);
+            if peaceful || mob.health <= 0 {
                 let age = number("DeathTime") + dt;
                 if mob.kind == 63 && self.dimension == super::Dimension::End {
                     self.dragon_death(index, &mob, t, age, ticks, &mut out)?;
-                } else if age >= 20 {
-                    let xp = number("KousakaDeathExperience").clamp(0, i64::from(i16::MAX)) as i32;
+                } else if peaceful || age >= 20 {
+                    let xp = if peaceful {
+                        0
+                    } else {
+                        number("KousakaDeathExperience").clamp(0, i64::from(i16::MAX)) as i32
+                    };
                     if xp > 0 {
                         let mut effects = super::interaction::Effects::default();
                         effects.remove_entity = Some((key, index));
@@ -1040,6 +1056,10 @@ impl World {
                 if cooldown == 0 {
                     match decision.action {
                         Some(Action::Melee(id, amount)) => {
+                            let amount = match mob.kind {
+                                52 | 54 | 59 => self.hostile_damage(amount),
+                                _ => amount,
+                            };
                             out.hits.push((
                                 id,
                                 crate::play::Hit {

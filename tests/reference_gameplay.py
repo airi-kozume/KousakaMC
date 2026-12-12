@@ -183,7 +183,7 @@ class ReferencePlayer:
             self.entity, = self.unpack(">i")
             self.text()
             self.text()
-            self.mode, self.login_dimension, *_ = self.unpack(">iiBBB")
+            self.mode, self.login_dimension, self.difficulty, *_ = self.unpack(">iiBBB")
         elif packet == 3:
             self.chats.append(self.text())
         elif packet == 5:
@@ -1313,7 +1313,7 @@ def population(player):
     monsters={m[0] for m in player.mobs.values() if m[0] in (50,51,52,54)}
     print(f"Natural flat Overworld population near {x},{z}: animals {animals}, night monsters {monsters}",flush=True)
 
-def zombie_survival(port, keeper):
+def zombie_survival(port, keeper, difficulty, species):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -1329,21 +1329,32 @@ def zombie_survival(port, keeper):
         walker.move(x + 8.5, 4, z + .5)
         walker.trace_entity = walker.entity
         keeper.pump(3.2)
-        keeper.select(383, damage=54)
-        keeper.use((x + 2, 3, z), 1, 383, 54)
+        keeper.select(383, damage=species)
+        keeper.use((x + 2, 3, z), 1, 383, species)
         start = ((x + 2) * 32 + 16, 128, z * 32 + 16)
-        keeper.wait(lambda: any(m[:2] == (54, start) for m in keeper.mobs.values()))
-        zombie = next(i for i, m in keeper.mobs.items() if m[:2] == (54, start))
-        walker.wait(lambda: zombie in walker.mobs)
-        keeper.wait(lambda: keeper.mobs[zombie][1][0] >= start[0] + 64, seconds=12)
+        assert keeper.difficulty == walker.difficulty == difficulty
+        if difficulty == 0:
+            for peer in keeper, walker:
+                peer.wait(lambda: any(m[:2] == (species, start) for m in peer.mob_spawns.values()))
+                eid = next(i for i,m in peer.mob_spawns.items() if m[:2] == (species, start))
+                peer.wait(lambda: eid in peer.destroyed)
+                print("Peaceful removed", species, eid, flush=True)
+            assert walker.health[0] == 20
+            return
+        keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
+        attacker = next(i for i, m in keeper.mobs.items() if m[:2] == (species, start))
+        walker.wait(lambda: attacker in walker.mobs)
+        keeper.wait(lambda: keeper.mobs[attacker][1][0] >= start[0] + 64, seconds=12)
         walker.wait(lambda: walker.health and walker.health[0] < 20, seconds=12)
         first = walker.health[0]
         first_hit = time.monotonic()
         keeper.wait(lambda: keeper.status.get(walker.entity) == 2)
         walker.wait(lambda: walker.health[0] < first, seconds=8)
-        print("Zombie hit interval", round(time.monotonic()-first_hit, 3), "victim track", walker.hurt_motion, flush=True)
-        assert (first, walker.health[0]) == (17, 14), (first, walker.health)
-        print(f"Easy Survival zombie {zombie} pursued Walker across level ground. "
+        print("Mob hit interval", round(time.monotonic()-first_hit, 3), "victim track", walker.hurt_motion, flush=True)
+        hit = ((0,3,4,6) if species == 54 else (0,2,2,3))[difficulty]
+        assert (first, walker.health[0]) == (20-hit,20-2*hit), (first, walker.health)
+        print("Observed", species, difficulty, first, walker.health[0], flush=True)
+        print(f"Difficulty {difficulty} mob {attacker} pursued Walker across level ground. "
               f"Observer saw hurt, health 20 -> {first} -> {walker.health[0]}", flush=True)
     finally:
         walker.close()
@@ -1689,7 +1700,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False, starving=False):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1700,9 +1711,15 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
     root = world / "players"
     root.mkdir(parents=True, exist_ok=True)
     for name,offset in zip(names,offsets):
+        initial = target_health if name=="Watcher" else 20
+        if starving:
+            initial = {"QA":11, "Watcher":10, "Hungry":1}[name]
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
-                  named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",target_health if name=="Watcher" else 20)) + named(3,"playerGameType",struct.pack(">i",1)))
+                  named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",initial)) +
+                  named(3,"playerGameType",struct.pack(">i",int(not starving))))
+        if starving:
+            fields+=named(3,"foodLevel",struct.pack(">i",0))+named(5,"foodSaturationLevel",struct.pack(">f",0.))
         if (blindness and name=="QA") or (target_fireproof and name=="Watcher"):
             effect = named(1,"Id",bytes([15 if name=="QA" else 12])) + named(1,"Amplifier",bytes([0])) + named(3,"Duration",struct.pack(">i",1600 if name=="QA" else 6000)) + bytes(1)
             fields += named(9,"ActiveEffects",struct.pack(">Bi",10,1)+effect)
@@ -2215,6 +2232,9 @@ def main():
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
                       help="survey two explorers' copy of fresh terrain near these coordinates")
     mode.add_argument("--population", action="store_true")
+    args.add_argument("--difficulty", type=int, choices=range(4), default=1)
+    args.add_argument("--attacker", type=int, choices=(52,54), default=54)
+    mode.add_argument("--starvation", action="store_true")
     mode.add_argument("--zombie-survival", action="store_true")
     mode.add_argument("--walk-cadence", action="store_true")
     mode.add_argument("--knockback", action="store_true")
@@ -2475,9 +2495,11 @@ def main():
         with socket.socket() as s:
             s.bind(("127.0.0.1", 0))
             port = s.getsockname()[1]
+        if options.starvation:
+            stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else 1}\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes else "QA\n")
@@ -2497,7 +2519,23 @@ def main():
                     time.sleep(.1)
                 player = ReferencePlayer(port, "Keeper" if options.wolf_import or options.wolf_family_import or options.cat_family_import else "QA")
                 try:
-                    if options.local_admin:
+                    if options.starvation:
+                        with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher, contextlib.closing(ReferencePlayer(port,"Hungry")) as hungry:
+                            peers = player, watcher, hungry
+                            for peer in peers:
+                                peer.wait(lambda: peer.health is not None)
+                                print("Initial",peer.difficulty,peer.entity,peer.mode,peer.health,flush=True)
+                            with ThreadPoolExecutor(max_workers=3) as pool:
+                                list(pool.map(lambda p:p.pump(5.5),peers))
+                            for peer in peers:
+                                print("Starvation",peer.entity,peer.health,peer.health_events,peer.status,flush=True)
+                            hp = tuple(peer.health[0] for peer in peers)
+                            assert all(peer.difficulty == options.difficulty and peer.health[1] == 0 for peer in peers)
+                            if options.difficulty == 0:
+                                assert all(v > initial for v, initial in zip(hp, (11,10,1))),hp
+                            else:
+                                assert hp == {1:(10,10,1),2:(10,9,1),3:(10,9,0)}[options.difficulty], hp
+                    elif options.local_admin:
                         from reference_admin import trial
                         trial(port, player, string, world, options.local_admin)
                     elif options.weather:
@@ -2727,7 +2765,7 @@ def main():
                     elif options.world_entry:
                         world_entry(player)
                     elif options.zombie_survival:
-                        zombie_survival(port, player)
+                        zombie_survival(port, player, options.difficulty, options.attacker)
                     elif options.population:
                         population(player)
                     elif options.pig_samples:

@@ -169,6 +169,7 @@ pub struct Game {
     give_players: Vec<String>,
     spawn_protection: u32,
     pub creative: bool,
+    pub(crate) difficulty: u8,
     pub level_type: &'static str,
     containers: broadcast::Sender<(ContainerUpdate, Option<i32>)>,
     age: std::sync::atomic::AtomicI64,
@@ -176,7 +177,12 @@ pub struct Game {
     pub stop: tokio::sync::watch::Sender<bool>,
 }
 impl Game {
-    pub fn new(world: World, cfg: &crate::config::Config, parent: Option<&Arc<Game>>) -> Arc<Self> {
+    pub fn new(
+        mut world: World,
+        cfg: &crate::config::Config,
+        parent: Option<&Arc<Game>>,
+    ) -> Arc<Self> {
+        world.difficulty = cfg.difficulty;
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {
             peers: Arc::clone(&peers),
@@ -186,7 +192,8 @@ impl Game {
             level_type: world.level_type(),
             distance: cfg.view_distance,
             spawn_animals: cfg.spawn_animals,
-            spawn_monsters: cfg.spawn_monsters,
+            spawn_monsters: cfg.spawn_monsters && cfg.difficulty != 0,
+            difficulty: cfg.difficulty,
             fire_spread: cfg.fire_spread,
             containers: broadcast::channel(256).0,
             age: parent
@@ -1090,7 +1097,7 @@ pub async fn run(
             if transferred {
                 init.push(9);
                 init.extend((state.dimension as i32).to_be_bytes());
-                init.extend([1, u8::from(state.creative)]);
+                init.extend([state.difficulty, u8::from(state.creative)]);
                 init.extend(256u16.to_be_bytes());
                 put_string(&mut init, state.level_type);
             }

@@ -69,6 +69,7 @@ impl MobView {
         if self.seen.is_empty()
             && self.crystals.is_empty()
             && let Ok(mut world) = game.world.try_lock()
+            && game.difficulty != 0
             && !world.has_mobs(view)
             && world.visible_crystals(view).next().is_none()
         {
@@ -147,6 +148,20 @@ impl MobView {
                 }
             }
             next.insert(mob.id, current);
+        }
+        // Peaceful may discard a hostile egg spawn before either player's
+        // next snapshot. Both packets are still visible on the original.
+        if game.difficulty == 0 {
+            for (id, birth) in births {
+                if matches!(birth.kind, 50..=62)
+                    && !next.contains_key(&id)
+                    && !self.seen.contains_key(&id)
+                {
+                    out.extend(birth.spawn());
+                    out.push(0x1d);
+                    out.extend(id.to_be_bytes());
+                }
+            }
         }
         for id in self.seen.keys().filter(|id| !next.contains_key(id)) {
             out.push(0x1d);

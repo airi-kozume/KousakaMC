@@ -65,16 +65,17 @@ impl Life {
     pub fn exert(&mut self, amount: f32) {
         self.exhaustion = (self.exhaustion + amount).min(40.);
     }
-    fn advance(&mut self, ticks: u32) -> bool {
+    fn advance(&mut self, ticks: u32, difficulty: u8) -> (bool, bool) {
+        let mut starving = false;
         let old = (self.health, self.food, self.saturation);
         if self.health <= 0 {
-            return false;
+            return (false, false);
         }
         while self.exhaustion > 4. {
             self.exhaustion -= 4.;
             if self.saturation > 0. {
                 self.saturation = (self.saturation - 1.).max(0.);
-            } else {
+            } else if difficulty != 0 {
                 self.food = (self.food - 1).max(0);
             }
         }
@@ -85,14 +86,19 @@ impl Life {
                 if self.food >= 18 && self.health < 20 {
                     self.health += 1;
                     self.exert(3.);
-                } else if self.food == 0 && self.health > 10 {
-                    self.health -= 1;
+                } else if self.food == 0 {
+                    let floor = match difficulty {
+                        3 => 0,
+                        2 => 1,
+                        _ => 10,
+                    };
+                    starving = self.health > floor;
                 }
             }
         } else {
             self.food_ticks = 0;
         }
-        old != (self.health, self.food, self.saturation)
+        (old != (self.health, self.food, self.saturation), starving)
     }
 }
 pub(super) fn air_packet(actor: i32, air: i16) -> Vec<u8> {
@@ -177,6 +183,7 @@ pub(crate) enum Cause {
     FireContact,
     Burning,
     Drowning,
+    Starvation,
     Fall,
     Magic,
     Void,
@@ -261,6 +268,7 @@ impl Hit {
 }
 pub(super) struct Survival {
     last: Instant,
+    peaceful_ticks: u32,
     hurt_until: Option<Instant>,
     peak_melee: i16,
     armor_remainder: i16,
@@ -273,6 +281,7 @@ impl Default for Survival {
     fn default() -> Self {
         Self {
             last: Instant::now(),
+            peaceful_ticks: 0,
             armor_remainder: 0,
             peak_melee: 0,
             hurt_until: Some(Instant::now() + Duration::from_secs(3)),
@@ -330,8 +339,30 @@ impl Survival {
         let now = Instant::now();
         let ticks = (now - self.last).as_millis() / 50;
         self.last += Duration::from_millis(ticks as u64 * 50);
-        let mut changed = !game.creative && state.life.advance(ticks as u32);
         let mut out = Vec::new();
+        let mut changed = false;
+        if !game.creative && ticks > 0 && state.life.health > 0 {
+            if game.difficulty == 0 {
+                self.peaceful_ticks += ticks as u32;
+                if self.peaceful_ticks >= 20 {
+                    let healing = (self.peaceful_ticks / 20).min(20) as i16;
+                    self.peaceful_ticks %= 20;
+                    changed = state.life.health < 20;
+                    state.life.health = (state.life.health + healing).min(20);
+                }
+            }
+            let (updated, starving) = state.life.advance(ticks as u32, game.difficulty);
+            changed |= updated;
+            if starving {
+                out.extend(
+                    self.damage(game, actor, name, pose, state, Cause::Starvation.hit(1))
+                        .await?,
+                );
+                if !out.is_empty() {
+                    changed = false;
+                }
+            }
+        }
         if !game.creative && ticks > 0 && state.life.health > 0 {
             let contact = game.contact(pose).await?;
             if contact.wet {
@@ -536,7 +567,7 @@ impl Survival {
         } else {
             hit.amount
         };
-        let amount = if amount > 0 && hit.cause != Cause::Void {
+        let amount = if amount > 0 && !matches!(hit.cause, Cause::Void | Cause::Starvation) {
             let special = match hit.cause {
                 Cause::FireContact | Cause::Burning => Some(1),
                 Cause::Fall => Some(2),
@@ -746,7 +777,7 @@ impl Game {
         // column while it is dead, then release the camera directly at its feet.
         out.push(9);
         out.extend(0i32.to_be_bytes());
-        out.extend([1, u8::from(self.creative)]);
+        out.extend([self.difficulty, u8::from(self.creative)]);
         out.extend(256u16.to_be_bytes());
         super::put_string(&mut out, self.level_type);
         out.extend(spawn.correction());

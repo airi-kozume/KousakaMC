@@ -369,6 +369,7 @@ pub struct World {
     new_terrain: HashSet<Coord>,
     feature_cells: HashMap<Coord, terrain::Features>,
     pub creative: bool,
+    pub(crate) difficulty: u8,
     level: Value,
     pub revision: u64,
     pub spawn: [i32; 3],
@@ -584,6 +585,7 @@ impl World {
             },
             flat: dimension != Dimension::End
                 && data.get("generatorName") == Some(&Value::String("flat".into())),
+            difficulty: 1,
             creative: mode.map_or_else(
                 || data.get("GameType") != Some(&Value::Int(0)),
                 |m| m.creative(),

@@ -26,5 +26,7 @@ give_players = []
 # Overworld spawn radius in blocks. Operators can build inside the square.
 # Set to 0 to disable. Older files without this option keep unrestricted building.
 spawn_protection = 16
+# 0 Peaceful, 1 Easy, 2 Normal, 3 Hard. Difficulty support is partial.
+difficulty = 1
 # New worlds default to Creative. Existing worlds use level.dat unless overridden.
 # game_mode = "survival"

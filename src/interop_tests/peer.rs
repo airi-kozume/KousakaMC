@@ -80,6 +80,7 @@ pub(super) struct Peer {
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
     pub(super) mode: i32,
+    pub(super) difficulty: u8,
     pub(super) initial_inventory: Vec<Stack>,
     pub(super) initial_time: i64,
     pub(super) weather: Vec<(u8, u8)>,
@@ -130,7 +131,8 @@ impl Peer {
         assert_eq!(text(&mut s).await?, level_type);
         let mode = s.read_i32().await?;
         assert_eq!(s.read_i32().await?, dimension);
-        skip(&mut s, 3).await?;
+        let difficulty = s.read_u8().await?;
+        skip(&mut s, 2).await?;
         assert_eq!(s.read_u8().await?, 6);
         skip(&mut s, 12).await?;
         assert_eq!(s.read_u8().await?, 0xca);
@@ -235,6 +237,7 @@ impl Peer {
             signs,
             chunks,
             mode,
+            difficulty,
             vitals,
             weather,
             lightning: Vec::new(),
@@ -1367,7 +1370,7 @@ impl Peer {
     pub(super) async fn arrive(&mut self, dimension: i32, kind: &str) -> Result<()> {
         self.packet(9).await?;
         assert_eq!(self.socket.read_i32().await?, dimension);
-        assert_eq!(self.socket.read_u8().await?, 1);
+        assert_eq!(self.socket.read_u8().await?, self.difficulty);
         assert_eq!(i32::from(self.socket.read_u8().await?), self.mode);
         assert_eq!(self.socket.read_u16().await?, 256);
         assert_eq!(text(&mut self.socket).await?, kind);

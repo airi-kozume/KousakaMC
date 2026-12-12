@@ -462,3 +462,164 @@ async fn distant_respawn_has_a_floor_before_the_camera_and_ignores_inflight_move
     })
     .await?
 }
+
+async fn difficulty_trial(difficulty: u8, kind: i16, damage: i16) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let mut walker = PlayerState::empty();
+    walker.life.food = 17;
+    walker.slots[36] = Some(Item::new(383, 1, kind));
+    fixture(tmp.path(), vec![("walker", walker)])?;
+    let start = || -> Result<Config> {
+        let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.world = tmp.path().to_owned();
+        cfg.difficulty = difficulty;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = false;
+        cfg.view_distance = 2;
+        cfg.operators = vec!["Walker".into()];
+        Ok(cfg)
+    };
+    let game = Running::listen(start()?).await?;
+    let mut a = Peer::join(game.addr, "Walker").await?;
+    let mut b = Peer::join(game.addr, "Observer").await?;
+    assert_eq!((a.difficulty, b.difficulty), (difficulty, difficulty));
+    b.travel([-4.5, 4., 8.5], false).await?;
+    b.fence().await?;
+    a.chat("/time set 15500").await?;
+    a.fence().await?;
+    a.use_face(11, 3, 8, 1).await?;
+    a.travel([17.5, 4., 8.5], false).await?;
+    let mob = a.mob().await?;
+    assert_eq!(mob.kind, kind as u8);
+    assert_eq!(b.mob().await?.id, mob.id);
+    if difficulty == 0 {
+        for peer in [&mut a, &mut b] {
+            peer.wait_destroyed(mob.id).await?;
+            peer.fence().await?;
+            assert_eq!(peer.vitals.unwrap().0, 20);
+            assert!(!peer.saw_drop(287) && !peer.saw_drop(367));
+        }
+    } else {
+        for n in 1..=2 {
+            assert_eq!(a.health().await?.0, 20 - damage * n);
+            b.status(a.entity, 2).await?;
+        }
+    }
+    game.stop().await?;
+    let game = Running::listen(start()?).await?;
+    let mut late = Peer::join(game.addr, "Walker").await?;
+    assert_eq!(late.difficulty, difficulty);
+    assert_eq!(late.hotbar, -1);
+    assert_eq!(late.vitals.unwrap().0, 20 - 2 * damage);
+    if difficulty == 0 {
+        late.fence().await?;
+        assert!(late.movement.is_empty());
+    } else {
+        assert_eq!(late.mob().await?.kind, kind as u8);
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn peaceful_removes_egg_monsters_for_both_players_without_drops_or_hits() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        for kind in [52, 54] {
+            difficulty_trial(0, kind, 0).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn normal_and_hard_zombie_hits_survive_a_restart() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        difficulty_trial(2, 54, 4).await?;
+        difficulty_trial(3, 54, 6).await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn spider_hits_at_three_difficulties_match_the_original() -> Result<()> {
+    timeout(Duration::from_secs(42), async {
+        for (difficulty, damage) in [(1, 2), (2, 2), (3, 3)] {
+            difficulty_trial(difficulty, 52, damage).await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+async fn hunger_trial(difficulty: u8, expected: [i16; 3]) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let hungry = |health| {
+        let mut state = PlayerState::empty();
+        state.life.health = health;
+        state.life.food = 0;
+        state.life.saturation = 0.;
+        state
+    };
+    fixture(
+        tmp.path(),
+        vec![
+            ("walker", hungry(11)),
+            ("builder", hungry(10)),
+            ("miner", hungry(1)),
+        ],
+    )?;
+    let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+    cfg.world = tmp.path().to_owned();
+    cfg.spawn_animals = false;
+    cfg.spawn_monsters = false;
+    cfg.view_distance = 2;
+    cfg.difficulty = difficulty;
+    let game = Running::listen(cfg).await?;
+    let mut a = Peer::join(game.addr, "Walker").await?;
+    let mut b = Peer::join(game.addr, "Builder").await?;
+    let mut c = Peer::join(game.addr, "Miner").await?;
+    let ids = [a.entity, b.entity, c.entity];
+    tokio::time::sleep(Duration::from_millis(4350)).await;
+    for (peer, hp) in [&mut a, &mut b, &mut c].into_iter().zip(expected) {
+        peer.fence().await?;
+        let (actual, food, _) = peer.vitals.unwrap();
+        assert_eq!(food, 0);
+        if difficulty == 0 {
+            assert!((hp..=hp + 1).contains(&actual), "{actual} vs {hp}");
+        } else {
+            assert_eq!(actual, hp, "difficulty {difficulty}");
+        }
+        assert!(peer.statuses.contains(&(ids[0], 2)));
+        assert_eq!(peer.statuses.contains(&(ids[1], 2)), difficulty != 1);
+    }
+    if difficulty == 3 {
+        a.status(c.entity, 3).await?;
+        let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
+        utf(&mut request, "flat");
+        c.socket.write_all(&request).await?;
+        c.packet(9).await?;
+        assert_eq!(c.socket.read_i32().await?, 0);
+        assert_eq!(c.socket.read_u8().await?, 3);
+        assert_eq!(c.socket.read_u8().await?, 0);
+        assert_eq!(c.socket.read_u16().await?, 256);
+        assert_eq!(text(&mut c.socket).await?, "flat");
+        assert_eq!(c.health().await?.0, 20);
+    }
+    game.stop().await
+}
+#[tokio::test]
+async fn hungry_players_compare_peaceful_healing_and_easy_starvation() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        hunger_trial(0, [14, 13, 5]).await?;
+        hunger_trial(1, [10, 10, 1]).await
+    })
+    .await?
+}
+#[tokio::test]
+async fn normal_spares_the_last_health_point_and_hard_requires_respawn() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        hunger_trial(2, [10, 9, 1]).await?;
+        hunger_trial(3, [10, 9, 0]).await
+    })
+    .await?
+}

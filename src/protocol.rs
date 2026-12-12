@@ -45,6 +45,7 @@ pub fn login(
     creative: bool,
     level_type: &str,
     dimension: crate::world::Dimension,
+    difficulty: u8,
 ) -> Vec<u8> {
     let mut out = vec![1];
     out.extend(entity.to_be_bytes());
@@ -52,7 +53,7 @@ pub fn login(
     put_string(&mut out, level_type);
     out.extend(i32::from(creative).to_be_bytes());
     out.extend((dimension as i32).to_be_bytes());
-    out.extend([1, 0, max]);
+    out.extend([difficulty, 0, max]);
     out
 }
 

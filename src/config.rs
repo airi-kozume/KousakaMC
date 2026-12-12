@@ -58,12 +58,17 @@ pub struct Config {
     pub give_players: Vec<String>,
     #[serde(default)]
     pub spawn_protection: u32,
+    #[serde(default = "easy")]
+    pub difficulty: u8,
     #[serde(default)]
     pub banned_players: Vec<String>,
     #[serde(default)]
     pub banned_ips: Vec<IpAddr>,
 }
 
+fn easy() -> u8 {
+    1
+}
 fn enabled() -> bool {
     true
 }
@@ -90,6 +95,7 @@ impl Config {
             None => Self::implicit_settings()?,
         };
         let mut config: Self = toml::from_str(&settings)?;
+        ensure!(config.difficulty <= 3, "difficulty must be 0..3");
         let source = path.as_deref().unwrap_or(default);
         config.using_defaults = path.is_none() && !source.try_exists()?;
         config.source = if config.using_defaults {

@@ -302,6 +302,7 @@ async fn connection<P: Provider>(
             game.creative,
             game.level_type,
             game.dimension,
+            game.difficulty,
         ),
     )
     .await?;
