@@ -81,9 +81,10 @@ comparison. No live saves are required.
   survived, while faster hulls striking carts broke. Five boats broke in
   one order and six in the other, yielding three individual planks and two
   individual sticks apiece. All carts survived.
-* On Java the positions of the four carts still moving near newly scattered
+* On Java the positions of the five carts still moving near newly scattered
   planks and sticks varied across repeats. The comparison bounds those stops
-  by one 0.4-block step. Rust checks exact stops without loose-stack collision.
+  by their remaining slide, at most one 0.4-block step. Rust checks the same
+  bounds and requires both observers and a late viewer to agree on positions.
   Both independently observed the same contacts, survivors and part counts.
 * On Java and Rust a stationary hull supported a falling cart even at a
   0.99-block offset. Removing the support under a mounted passenger left
@@ -121,3 +122,33 @@ leaving 0.9599999785423279. Rust checks that coefficient in the saved native
 motion. No prior transient heading is available on reload, so a cart initially
 uses the local track or motion vector. The approach save agreed with the
 fresh launch after the damping fix. A save during impact remains unverified.
+
+### Vehicles encountering dropped items and experience
+
+Export `KOUSAKA_QA_LOOSE_CONTACT` for `cargo test --locked vehicles_meet_diamonds`.
+For each of `flat`, `rail`, `boat`, `moving` and `drop` run
+`python3 tests/reference_gameplay.py <jar> --rails loose-<case> --rail-world <directory>/<case>`.
+Both servers ran all five cases with independent observers and a late arrival.
+Rust also checked the settled positions and visible stacks on clean restart.
+
+* Diamonds and XP orbs stopped approaching carts on grass and on level
+  track, with observed center clearances consistent with a quarter-block item
+  width. Already overlapping vehicles could continue. Four of eight fast
+  hulls broke, producing twelve planks and eight sticks. The original items
+  and orbs remained in the world.
+* The moving diamond case adds a 0.09 velocity along the cart path. Java
+  stopped one cart at packed X 242 instead of 239 for a stationary diamond.
+  Rust can move loose items before the vehicle gets its first viewer, and
+  applies grouped vehicle steps before grouped item steps. For those moving
+  stacks the test bounds contact between the initial face and the end of
+  the grass slide. Exact sub-tick order remains open.
+* Carts landing on a diamond at horizontal offsets up through 0.60 rested
+  at packed Y 147. At 0.62 and beyond they missed and rested at 139. A
+  mounted player dropped onto a centered diamond, collected it and settled
+  at 139. An independent player also observed pickup, and a fresh viewer
+  counted only seven remaining diamonds. The passenger remained seated
+  until manually dismounting. Genuine-client confirmation remains open.
+* A separate three-run Java replay of `boat-first` reproduced a late stop
+  variation at packed X 252 and 253 for the slower cart in row seven.
+  Rust now includes nearby loose objects in vehicle contact and bounds
+  this last slide by its 0.2-block speed. Spawned wreckage positions vary.

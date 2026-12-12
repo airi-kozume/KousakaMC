@@ -15,18 +15,28 @@ impl Neighborhood {
         Self(bins)
     }
 
-    fn within(&self, [x, y, z]: [f64; 3], reach: f64) -> impl Iterator<Item = usize> + '_ {
+    fn columns([x, y, z]: [f64; 3], reach: f64) -> impl Iterator<Item = Coord> {
         let (left, north) = column([x - reach, y, z - reach]);
         let (right, south) = column([x + reach, y, z + reach]);
-        (left..=right).flat_map(move |cx| {
-            (north..=south).flat_map(move |cz| self.0.get(&(cx, cz)).into_iter().flatten().copied())
-        })
+        (left..=right).flat_map(move |cx| (north..=south).map(move |cz| (cx, cz)))
     }
 
-    pub fn obstacles(&self, vehicles: &[Vehicle], i: usize) -> Vec<Obstacle> {
+    fn within(&self, pos: [f64; 3], reach: f64) -> impl Iterator<Item = usize> + '_ {
+        Self::columns(pos, reach).flat_map(|key| self.0.get(&key).into_iter().flatten().copied())
+    }
+
+    pub fn obstacles(&self, world: &World, vehicles: &[Vehicle], i: usize) -> Vec<Obstacle> {
         // Two hull half-widths plus the largest horizontal step this tick.
         let half = half_size(vehicles[i].body);
-        self.within(vehicles[i].pos, 1.9)
+        let pos = vehicles[i].pos;
+        // Both original loose stacks and experience orbs stop a vehicle
+        // at their quarter-block box. Limit this query to the nearby cells.
+        let items = Self::columns(pos, 1.9)
+            .filter_map(|key| world.ground.get(&key))
+            .flatten()
+            .filter(|d| (d.pos[0] - pos[0]).abs() <= 1.9 && (d.pos[2] - pos[2]).abs() <= 1.9)
+            .map(|d| Obstacle::new(d.pos, half, [0.125; 3]));
+        self.within(pos, 1.9)
             .filter_map(|j| {
                 let v = &vehicles[j];
                 if j == i || v.damage > 40 || matches!(v.body, VehicleBody::Boat(h) if h.broken) {
@@ -34,6 +44,7 @@ impl Neighborhood {
                 }
                 Some(Obstacle::new(v.pos, half, half_size(v.body)))
             })
+            .chain(items)
             .collect()
     }
 

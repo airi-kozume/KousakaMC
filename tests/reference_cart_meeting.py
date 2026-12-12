@@ -230,6 +230,8 @@ def mixed(port, driver, boat_first):
                     # The original moving carts sometimes stop early among fresh debris.
                     if boat_first and row in (1, 2):
                         assert carts[row] <= x <= carts[row] + 13
+                    elif boat_first and row == 6:
+                        assert carts[row] <= x <= carts[row] + 7
                     elif not boat_first and row in (4, 5):
                         assert carts[row] - 13 <= x <= carts[row]
                     else:
