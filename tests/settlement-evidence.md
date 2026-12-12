@@ -158,6 +158,11 @@ One pair read 6000 and 5999 while the infant read -23999. The stopped
 native save had six negative and twelve positive age fields. A separate
 save made immediately after a birth contained 5998, 5998 and -23998.
 
+A further 70-second `ages` trial recorded five shared births, five
+negative age fields and ten positive cooldowns on disk. Neither peer
+received entity status packets during the trial. No extra status packet
+for heart particles has been added based on that sample.
+
 In a 270-second `capacity` run, births occurred at plots with two
 villagers and nine houses, and at plots with three villagers and twelve
 houses. None were seen at eight houses. In a 420-second `doors` run,

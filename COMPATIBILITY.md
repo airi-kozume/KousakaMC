@@ -4,6 +4,12 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Village walkthrough | A generated library, roads, well and farm with all five professions | [Three clients in the same village](tests/settlement-evidence.md) on Rust and Java, plus a Rust restart. Other layouts remain under review. |
+| Village patrols | Idle golems return toward occupied villages | [Original distance plots](tests/settlement-evidence.md). Association radius and arrival distance remain estimates. |
+| Siege waves | Optional midnight zombie waves in occupied villages | [Light and population controls](tests/settlement-evidence.md). Disabled by default. Requires monsters and excludes Peaceful. |
+| Animal passengers | Mobs can ride moving carts until displacement, death or unload | [Paired animal courses](tests/animal-traffic.md). Seated villager behavior under review. |
+| Livestock | Later herd attempts use stored light and grass under cover | [Light threshold plots](tests/PASTURE.md). Actual spawn rates remain estimates. |
+| Island habitat | Squid schools start outside mushroom biomes | [Paired tanks and spawner controls](tests/ISLAND_HABITAT.md). Mixed hostile groups remain open. |
 | Player posture | Independent sneaking and sprinting flags | [Three-player trace](PROTOCOL.md). Kousaka also sends current posture to a late arrival. |
 | Village life | Daytime flower displays and child approaches | [Paired daytime and nighttime checks](tests/settlement-evidence.md). Display frequency remains approximate. |
 | Lakes | Enclosed Overworld ponds in newly generated cells | [Bucket and native refill tests](tests/PONDS.md). Placement frequency and shape still differ. |

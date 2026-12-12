@@ -32,6 +32,7 @@ def stage(world, sample):
 
 def observe(a, b, seconds, sample):
     centers = sites(sample)
+    a.status_events, b.status_events = [], []
     arrive_together(a, b)
 
     def site(p):
@@ -68,6 +69,9 @@ def observe(a, b, seconds, sample):
                 seen.add(i)
                 census[center] += 1
     print("Shared births", census, flush=True)
+    for peer in (a, b):
+        events = [(round(t - start, 2), eid, code) for t, eid, code in peer.status_events]
+        print("Family status", peer.entity, events, flush=True)
 
 
 def saved(world):
