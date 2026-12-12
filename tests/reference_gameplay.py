@@ -258,6 +258,7 @@ class ReferencePlayer:
         elif packet == 26:
             eid, x, y, z, value = self.unpack(">iiiih")
             self.orbs[eid] = ((x,y,z), value)
+            self.entity_positions[eid] = (x,y,z)
         elif packet == 60:
             x, y, z, strength, count = self.unpack(">dddfi")
             assert 0 <= count <= 65536
@@ -2336,6 +2337,8 @@ def main():
     mode.add_argument("--item-hazards", type=Path)
     mode.add_argument("--item-slide", type=Path)
     mode.add_argument("--item-lava", type=Path)
+    mode.add_argument("--orb-course", type=Path)
+    args.add_argument("--export-orbs", type=Path)
     mode.add_argument("--overlap-stacks", type=Path)
     mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow","shove","shove-edge","waterfalls","shove-corner"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
@@ -2516,6 +2519,8 @@ def main():
         args.error("cow target trials require --dispenser-item 262 or 385")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
+    if options.export_orbs and (not options.orb_course or options.export_orbs.exists()):
+        args.error("provide --orb-course and a new export directory")
     if options.export_slide and (not options.item_slide or options.export_slide.exists()):
         args.error("--export-slide requires --item-slide and a new destination")
     if options.export_signs and (not options.signs or options.export_signs.exists()):
@@ -2667,6 +2672,9 @@ def main():
             (world/"world").mkdir(exist_ok=True)
             armor=[(103-(item-298)%4,item,effect,level) for item,effect,level in options.armor_piece]
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof,target_equipment=armor)
+        if options.orb_course:
+            shutil.copytree(options.orb_course,world/"world")
+            stage_visitors(world/"world",(2,4,-9),offsets=(.5,3.5,5.5),names=("QA","Watcher","Chief"))
         if options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards:
             shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
@@ -2854,6 +2862,9 @@ def main():
                     elif options.overlap_stacks:
                         import reference_item_hazards
                         reference_item_hazards.overlap(port, player)
+                    elif options.orb_course:
+                        from reference_orbs import survey
+                        survey(port,player)
                     elif options.item_lava:
                         import reference_item_hazards
                         reference_item_hazards.lava(port, player)
@@ -3268,6 +3279,8 @@ def main():
                 shutil.copytree(world / "world", options.export_shearing)
             if options.export_pets:
                 shutil.copytree(world / "world", options.export_pets)
+            if options.export_orbs:
+                shutil.copytree(world / "world",options.export_orbs)
             if options.item_slide and options.export_slide:
                 shutil.copytree(world / "world", options.export_slide)
             if options.export_signs:

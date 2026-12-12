@@ -312,3 +312,203 @@ async fn durable_stack_is_thrown_upward_by_lava_in_view_of_both_builders() -> Re
     })
     .await?
 }
+
+fn orb_course(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = Vec::new();
+    let mut orbs = Vec::new();
+    let mut orb = |value: i16, health, pos| {
+        orbs.push(encounters::native_mob(
+            "XPOrb",
+            pos,
+            &[
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ("Value", Value::Short(value)),
+                ("Fire", Value::Short(if value >= 31 { 120 } else { -1 })),
+                ("Health", Value::Short(health)),
+                ("Age", Value::Short(30)),
+            ],
+        ));
+    };
+    for (i, (x, block)) in [(1, 0), (4, 51), (7, 11), (10, 9), (13, 81)]
+        .into_iter()
+        .enumerate()
+    {
+        for (z, hp) in [(11, 5), (14, 60)] {
+            if block == 81 {
+                terrain.push((p(x, 3, z), 12, 0));
+            }
+            if block == 51 {
+                terrain.push((p(x, 3, z), 87, 0));
+            }
+            if matches!(block, 9 | 11) {
+                for side in 2..6 {
+                    for y in 4..=7 {
+                        terrain.push((p(x, y, z).adjacent(side).unwrap(), 1, 0));
+                    }
+                }
+            }
+            terrain.push((p(x, 4, z), block, 0));
+            orb(
+                i as i16 + if z == 11 { 1 } else { 6 },
+                hp,
+                [f64::from(x) + 0.5, 60., f64::from(z) + 0.5],
+            );
+        }
+    }
+    for (lane, v) in [(1, 11), (4, 12), (7, 13)] {
+        for x in 1..=8 {
+            let meta = match v {
+                11 => x - 1,
+                12 => 8 - x,
+                _ => 0,
+            };
+            terrain.push((p(x, 3, lane), 9, meta as u8));
+        }
+        orb(v, 5, [4.5, 3.25, f64::from(lane) + 0.5]);
+    }
+    orb(14, 5, [12.5, 4.0, 1.5]);
+    for hp in 1..=12 {
+        orb(14 + hp, hp, [7.5, 60., 11.5]);
+    }
+    // Land within .005 of the two observed depth boundaries.
+    for (v, y) in [(27, 59.8725), (28, 59.8825), (29, 59.4225), (30, 59.4325)] {
+        orb(v, 5, [7.5, y, 11.5]);
+    }
+    // Start two samples already burning. Only the submerged one survives.
+    orb(31, 5, [5.5, 3.25, 7.5]);
+    orb(32, 5, [12.5, 4.25, 4.5]);
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("builder", 2.5), ("watcher", 5.5), ("chief", 7.5)] {
+        supplies(&w, name, [x, 4., -8.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, orbs)?;
+
+    Ok(())
+}
+
+const SURVIVORS: [i16; 10] = [1, 4, 6, 8, 9, 11, 12, 13, 14, 31];
+async fn orb_markers(
+    peer: &mut Peer,
+    count: usize,
+) -> Result<std::collections::BTreeMap<i16, i32>> {
+    while peer.orbs.len() < count {
+        peer.packet(0x1a).await?;
+        peer.read_orb().await?;
+    }
+    peer.fence().await?;
+    Ok(peer.orbs.iter().map(|(&id, &(_, v))| (v, id)).collect())
+}
+
+async fn check_orb_landing(peer: &mut Peer, first: bool) -> Result<()> {
+    let markers = orb_markers(peer, SURVIVORS.len()).await?;
+    let left: Vec<_> = markers
+        .iter()
+        .filter_map(|(&v, id)| (!peer.removed.contains(id)).then_some(v))
+        .collect();
+    assert_eq!(left, SURVIVORS);
+    let pos = |v| peer.movement[&markers[&v]];
+    for v in [1, 4, 6, 9, 14] {
+        assert_eq!(pos(v)[1], 132, "orb {v}");
+    }
+    assert_eq!(pos(13), [144, 100, 240]);
+    assert_eq!(pos(31), [176, 100, 240]);
+    assert!(
+        pos(11)[0] > 210 && pos(12)[0] < 76,
+        "{:?} {:?}",
+        pos(11),
+        pos(12)
+    );
+    if first {
+        assert!(
+            peer.velocities
+                .iter()
+                .any(|(id, v)| *id == markers[&8] && v[1] == 1568)
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn orb_hazards_and_currents_survive_a_fresh_viewer_and_restart() -> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        orb_course(dir.path())?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_ORB_COURSE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let ids = orb_markers(&mut a, 32).await?;
+        assert_eq!(ids, orb_markers(&mut b, 32).await?);
+        for peer in [&mut a, &mut b] {
+            for (&v, &id) in &ids {
+                if !SURVIVORS.contains(&v) {
+                    peer.wait_destroyed(id).await?;
+                }
+            }
+            check_orb_landing(peer, true).await?;
+        }
+        let mut late = Peer::join(game.addr, "Chief").await?;
+        check_orb_landing(&mut late, false).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Builder", "Watcher"] {
+            let mut returned = Peer::join(game.addr, name).await?;
+            check_orb_landing(&mut returned, false).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+// A deterministic supplement to the wire test, including a reload while burning.
+#[test]
+fn orb_lava_damage_timing_and_native_fire_match_the_original_course() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    orb_course(dir.path())?;
+    for range in [1..=90, 91..=150] {
+        let mut world = World::open(dir.path())?;
+        let (view, _) = world.view(1, (0, 0), 0, &Default::default())?.unwrap();
+        for tick in range {
+            world.move_drops(1, &[])?;
+            world.age_drops(1)?;
+            let alive = world.visible_drops(&view);
+            // First twelve have 1 through 12 health. Last four are depth controls.
+            for (i, delay) in [0, 1, 1, 2, 13, 23, 26, 27, 28, 40, 41, 42, 1, 14, 2, 1]
+                .into_iter()
+                .enumerate()
+            {
+                let v = 15 + i as i16;
+                assert_eq!(
+                    alive
+                        .iter()
+                        .any(|item| item.is_orb() && item.spawn().ends_with(&v.to_be_bytes())),
+                    tick < 75 + delay,
+                    "v={v} tick={tick}"
+                );
+            }
+        }
+        world.save_time(0)?;
+    }
+    let file = std::fs::File::open(dir.path().join("region/r.0.0.mca"))?;
+    let mut region = fastanvil::Region::from_stream(file)?;
+    let nbt: Value = fastnbt::from_bytes(&region.read_chunk(0, 0)?.unwrap())?;
+    let Value::Compound(root) = nbt else {
+        unreachable!()
+    };
+    let Value::Compound(level) = &root["Level"] else {
+        unreachable!()
+    };
+    let Value::List(list) = &level["Entities"] else {
+        unreachable!()
+    };
+    for (v, hp, fire) in [(8, 44, 95), (31, 5, -1)] {
+        assert!(list.iter().any(|entity| matches!(entity,Value::Compound(t)
+            if t.get("Value")==Some(&Value::Short(v)) && t["Health"]==Value::Short(hp) && t["Fire"]==Value::Short(fire))),"v={v}");
+    }
+    Ok(())
+}

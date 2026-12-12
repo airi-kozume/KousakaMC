@@ -94,6 +94,7 @@ impl World {
                 motion,
                 age: 0,
                 health: 5,
+                orb_fire: -1,
                 delay: 0,
                 webbed: false,
                 lava_impulse: false,

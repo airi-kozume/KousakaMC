@@ -28,6 +28,7 @@ pub struct GroundItem {
     delay: i16,
     age: i16,
     health: i16,
+    orb_fire: i16,
 }
 impl GroundItem {
     pub fn count(&self) -> i8 {
@@ -136,6 +137,7 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         .and_then(Value::as_i64)
         .unwrap_or(0)
         .clamp(0, 32767) as i16;
+    let health = t.get("Health").and_then(Value::as_i64).unwrap_or(5);
     Ok(Some(GroundItem {
         id,
         index,
@@ -144,13 +146,19 @@ fn parse(value: &Value, index: usize, id: i32) -> Result<Option<GroundItem>> {
         webbed: false,
         lava_impulse: false,
         grounded: t.get("OnGround").and_then(Value::as_i64) == Some(1),
-        payload,
         delay,
-        health: t
-            .get("Health")
+        health: if matches!(payload, Payload::Experience(_)) {
+            // Original XPOrb Health stores the signed low byte in a short.
+            i16::from(health as u8)
+        } else {
+            health.clamp(0, i16::MAX as i64) as i16
+        },
+        orb_fire: t
+            .get("Fire")
             .and_then(Value::as_i64)
-            .unwrap_or(5)
-            .clamp(0, i16::MAX as i64) as i16,
+            .unwrap_or(-1)
+            .clamp(-1, i64::from(i16::MAX)) as i16,
+        payload,
         age: t
             .get("Age")
             .and_then(Value::as_i64)
@@ -244,6 +252,7 @@ impl World {
             delay,
             age: 0,
             health: 5,
+            orb_fire: -1,
             motion,
             webbed: false,
             lava_impulse: false,
@@ -386,7 +395,7 @@ impl World {
             for item in items.iter_mut() {
                 item.delay = item.delay.saturating_sub(ticks).max(0);
                 item.age = item.age.saturating_add(ticks);
-                if item.age >= 6000 || (!item.is_orb() && item.health <= 0) {
+                if item.age >= 6000 || item.health <= 0 {
                     expired.push(item.index);
                 } else if let Value::Compound(tag) = &mut entities[item.index] {
                     tag.insert("Age".into(), Value::Short(item.age));

@@ -155,6 +155,37 @@ impl World {
         drag
     }
 
+    // A shallow splash tosses XP up again. A sample that lands well
+    // inside the lava layer takes a second, larger hit before launch.
+    fn orb_exposure(&self, orb: &mut GroundItem) {
+        let [x, y, z] = orb.pos;
+        if self.item_cells(orb.pos).any(|id| matches!(id, 8 | 9)) {
+            orb.orb_fire = -1;
+        }
+        if orb.orb_fire > 0 {
+            if orb.orb_fire % 20 == 0 {
+                orb.health -= 1;
+            }
+            orb.orb_fire -= 1;
+        }
+        if u8::try_from(y.floor() as i32).is_ok_and(|h| {
+            matches!(
+                self.block(BlockPos {
+                    x: x.floor() as i32,
+                    y: h,
+                    z: z.floor() as i32
+                })
+                .0,
+                10 | 11
+            )
+        }) {
+            if (0.275..0.725).contains(&y.fract()) {
+                orb.health -= 4;
+            }
+            orb.lava_impulse = orb.health > 0;
+        }
+    }
+
     pub fn move_drops(&mut self, ticks: u32, players: &[crate::world::MobPlayer]) -> Result<()> {
         if self.ground.is_empty() || ticks == 0 {
             return Ok(());
@@ -180,6 +211,7 @@ impl World {
             for _ in 0..ticks.min(20) {
                 next.lava_impulse = false;
                 if next.is_orb() {
+                    self.orb_exposure(&mut next);
                     let nearest = players
                         .iter()
                         .map(|p| {
@@ -210,13 +242,11 @@ impl World {
                                 matches!(self.block(BlockPos { x, y, z }).0, 10 | 11)
                             });
                     }
-                    // The original first accelerates a dropped stack when its
-                    // lower face enters the water block, even on the channel bed.
-                    let [x, y, z] = next.pos;
-                    let current = self.channel_current([x, y - HALF, z], HALF);
-                    for (v, impulse) in next.motion.iter_mut().zip(current) {
-                        *v += impulse;
-                    }
+                }
+                let [x, y, z] = next.pos;
+                let current = self.channel_current([x, y - HALF, z], HALF);
+                for (v, impulse) in next.motion.iter_mut().zip(current) {
+                    *v += impulse;
                 }
                 next.motion[1] =
                     (next.motion[1] - if next.is_orb() { 0.03 } else { 0.04 }).max(-3.9);
@@ -238,45 +268,58 @@ impl World {
                 } else {
                     next.motion
                 };
+                if next.is_orb() && !next.grounded && displacement[1] <= 0. {
+                    // Some drops start with their center at the mob's feet.
+                    // Resolve a floor inside the lower half before descending.
+                    let [x, y, z] = next.pos;
+                    let down = self.clip_entity([x, y + HALF, z], [HALF; 3], 1, -HALF)?;
+                    next.pos[1] += HALF + down;
+                }
                 for axis in [1, 0, 2] {
                     let v = displacement[axis];
-                    let mut center = next.pos;
-                    if next.is_orb() {
-                        // A mob releases experience at its feet. Keep the lower face at that height.
-                        center[1] += HALF;
-                    }
-                    let traveled = self.clip_entity(center, [HALF; 3], axis, v)?;
+                    let traveled = self.clip_entity(next.pos, [HALF; 3], axis, v)?;
                     next.pos[axis] += traveled;
                     if axis == 1 {
                         next.grounded = traveled != v && v < 0.;
                     }
                     if traveled != v {
-                        next.motion[axis] =
-                            if next.is_orb() && axis == 1 && next.grounded && v < -0.1 {
-                                -v * 0.5
-                            } else {
-                                0.
-                            };
+                        next.motion[axis] = 0.;
                     }
                 }
                 if !next.is_orb() {
                     next.webbed = self.item_contact(next.pos, 30);
-                    if self.item_contact(next.pos, 81) {
+                }
+                if self.item_contact(next.pos, 81) {
+                    next.health -= 1;
+                }
+                let heat = self
+                    .item_cells(next.pos)
+                    .map(|id| match id {
+                        51 => 2,
+                        10 | 11 => 1,
+                        _ => 0,
+                    })
+                    .max()
+                    .unwrap_or(0);
+                if next.is_orb() {
+                    // First contact ignites for eight seconds. Repeated contact
+                    // holds the timer at the same damage phase.
+                    if heat > 0 {
                         next.health -= 1;
+                        next.orb_fire = if next.orb_fire < 0 {
+                            160
+                        } else {
+                            next.orb_fire.saturating_add(1)
+                        };
+                    } else if next.orb_fire == 0 {
+                        next.orb_fire = -1;
                     }
-                    next.health -= self
-                        .item_cells(next.pos)
-                        .map(|id| match id {
-                            51 => 2,
-                            10 | 11 => 1,
-                            _ => 0,
-                        })
-                        .max()
-                        .unwrap_or(0);
-                    if next.health <= 0 {
-                        destroyed = true;
-                        break;
-                    }
+                } else {
+                    next.health -= heat;
+                }
+                if next.health <= 0 {
+                    destroyed = true;
+                    break;
                 }
                 let drag = if next.is_orb() {
                     if next.grounded { 0.588 } else { 0.98 }
@@ -305,6 +348,7 @@ impl World {
                 && original.webbed == next.webbed
                 && original.lava_impulse == next.lava_impulse
                 && original.health == next.health
+                && original.orb_fire == next.orb_fire
             {
                 continue;
             }
@@ -336,7 +380,7 @@ impl World {
             else {
                 continue;
             };
-            let pos = self.pushed_position(contacts, original.pos, [HALF; 3], original.is_orb())?;
+            let pos = self.pushed_position(contacts, original.pos, [HALF; 3], false)?;
             if pos != original.pos {
                 let mut next = original.clone();
                 next.pos = pos;
@@ -370,7 +414,15 @@ impl World {
             Value::List(next.motion.map(Value::Double).to_vec()),
         );
         if next.health != original.health {
-            tag.insert("Health".into(), Value::Short(next.health.max(0)));
+            let health = if next.is_orb() {
+                i16::from(next.health.max(0) as i8)
+            } else {
+                next.health.max(0)
+            };
+            tag.insert("Health".into(), Value::Short(health));
+        }
+        if next.orb_fire != original.orb_fire {
+            tag.insert("Fire".into(), Value::Short(next.orb_fire));
         }
         tag.insert("OnGround".into(), Value::Byte(i8::from(next.grounded)));
         if key == dest {
