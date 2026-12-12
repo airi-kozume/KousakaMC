@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, difficulty, boats and desert farming are live
+
+All three servers are running `bfd1def`. This includes boat collisions (`ac5d9a0`), selectable difficulty and starvation (`6d85645`, `bedf2c7`), skeleton arrow damage (`23cd5ba`), opt-in lava ignition (`41257fa`) and sugar cane and cactus farming (`9d3faac`). Existing saves, Easy difficulty, Ely.by and the disabled spread and spawn restrictions remain in place.
+
+Linux and Windows each passed 358 tests, with four optional native-save fixtures skipped. Two Windows pet scenarios timed out in the first run. Both passed eleven paired repeats and the complete rerun on the same executable. All eight extended multiplayer scenarios passed with seeds 121160, 824290311, 4066277818 and 317013457.
+
+All three profiles were empty. The stopped saves matched the [backup](/home/peridot/kousaka-backups/survival-20261212-004835-jo3r51n7) and all running binaries matched the [qualified build](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/survival-release). The Windows host reached **127.0.0.1:25567** and **192.168.68.71:25567**. Both endpoints rejected an unverified session through Ely.by. A separate LAN device and genuine-client gameplay remain unchecked for this build.
+
+For a client check, plant sugar cane beside water, break a lower segment and collect the falling items. Try placing a solid block beside a cactus. On open water, nudge an empty boat slowly and compare with a full-speed approach. New terrain decorations, revised buoyancy, mushroom farming and furnace changes are still in integration.
+
 ## December 12, farming, note blocks and pet detours are live
 
 Build `a0dd37c` includes melon and pumpkin farming (`8c59a19`), note blocks (`64a0e82`), pet navigation (`7d6bc46`), local spawn permissions (`56f6801`) and opt-in fire spread (`cc24323`). All three live settings files keep spread and spawn restrictions disabled. No world was regenerated.
