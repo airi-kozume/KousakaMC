@@ -355,12 +355,20 @@ impl MapView {
                     let x = usize::from(seen.step);
                     seen.step = (seen.step + 11) % 128;
                     let strip = std::array::from_fn(|z| c.colors[z * 128 + x] as u8);
-                    if seen.sent.get(&x) == Some(&strip) {
-                        continue;
-                    }
+                    // A new holder needs the entire column. Later packets
+                    // cover the first through last changed row, inclusively.
+                    let (start, end) = if let Some(previous) = seen.sent.get(&x) {
+                        let mut changed = (0..128).filter(|&row| previous[row] != strip[row]);
+                        let Some(first) = changed.next() else {
+                            continue;
+                        };
+                        (first, changed.next_back().unwrap_or(first))
+                    } else {
+                        (0, 127)
+                    };
+                    data.extend([0, x as u8, start as u8]);
+                    data.extend(&strip[start..=end]);
                     seen.sent.insert(x, strip);
-                    data.extend([0, x as u8, 0]);
-                    data.extend(strip);
                     break;
                 }
             }

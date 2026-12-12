@@ -43,11 +43,21 @@ On descent the positions reverse. The Java harness checks both sides of
 each threshold and the Rust network course uses whole-block steps one
 through four. The pool is enclosed so water cannot cover the stone steps.
 
+## Changed columns
+
+After the initial transfer, Watcher covers most of an eight-by-eight grass
+patch with stone while QA holds the map. In two Java runs QA received
+`00 40 40 2d`, a single stone pixel at column 64 and row 64. Watcher did
+not receive the map. The Rust clients repeat this edit. A new holder then
+receives all 128 pixels of the edited column. Each holder keeps separate
+progress.
+
 ## Scope
 
-Rust updates scale-three Overworld maps from loaded terrain. It transmits
-complete changed columns. Further comparison is needed for the edges of
+Rust updates scale-three Overworld maps from loaded terrain. After the initial
+transfer, each update spans the first through last changed row of a column.
+Further comparison is needed for the edges of
 exploration, color ties, mixed coastlines and dimensions.
-The original can send shorter ranges inside changed columns. Separate
+Separate
 saved IDs and shared copies are different cases. No genuine-client map
 check has been recorded.

@@ -4,7 +4,9 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
-| Survey maps | Scale-three depth bands and alternating slope shades | [Water and fractional stone trials](tests/maps.md) check the original and both Rust viewers. Coastline mixtures remain open. |
+| Direct mob hits | Observers see hurt before death after armor calculation | [All 23 non-dragon species and two armor controls](tests/lethal-status-evidence.md) on both servers. Indirect hits require their own trials. |
+| Cobweb contact | Boats and derailed carts slow on entry | [Original grids and late observers](tests/web-contact.md). Rail transitions under review. |
+| Survey maps | Water depth, slope shades and partial column updates | [Water and fractional stone trials](tests/maps.md) check the original and both Rust viewers. Coastline mixtures remain open. |
 | Mounted portals | Nether contact begins on dismount | [Boat and cart comparison](tests/vehicle-exit-evidence.md) includes End controls. Cross-world vehicle transport remains out of scope for these checks. |
 | Wolves | Pack response to a nonlethal hit | [Paired wolf trials](tests/WILD_WOLVES.md) check walls, heights and a nearby bystander. Wider pack AI remains open. |
 | Zombie pursuit | Knocking and Hard-only wooden door breach | [Chase trials](tests/zombie-siege-evidence.md) include iron doors and Normal. Path interruption timing is approximate. |

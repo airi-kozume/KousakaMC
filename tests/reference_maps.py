@@ -64,6 +64,25 @@ def trial(port, a, string):
             flush=True,
         )
         print([(i, d, len(p), p[:9].hex()) for i, d, p in a.maps[:18]], flush=True)
+        first = len(a.maps)
+        a.send(b"\x03" + string("/tp Watcher QA"))
+        b.wait(lambda: len(b.corrections) > 1)
+        b.move(x + 4, 4, z + 4)
+        b.pump(.4)
+        b.select(1)
+        surface = {}
+        for dx in range(8):
+            for dz in range(1, 7):
+                if dx in (3, 4) and dz in (3, 4):
+                    continue
+                b.use((x + dx, 3, z + dz), 1, 1)
+                surface[x + dx, 4, z + dz] = (1, 0)
+        b.pump(0.5)
+        changed = bytes([0, 64, 64, 45])
+        a.wait(lambda: any(v == changed for _, _, v in a.maps[first:]), seconds=8)
+        assert sum(b.block(p) == v for p, v in surface.items()) > 32
+        assert not b.maps
+        print("Updated pixel", changed.hex(), flush=True)
         a.send(bytes([16, 0, 7]))
         a.window = None
         a.use(bench, 1, -1)
