@@ -647,6 +647,10 @@ A six-track save isolated the native motion threshold. The original moved carts 
 
 Two Survival players sowed, fertilized, harvested across a chunk seam and returned after restart. A fourth scenario checks a protected farm across a chunk seam. A guest cannot plant or tune until promotion. A new visitor observes the saved stem and pitch after restart. Three dedicated tests cover mature stems, support loss, recipes, Silk Touch and Fortune. On the original server a diamond axe accelerated pumpkin mining and left melon mining at about 1.5 seconds. A second independent run confirmed the distinction. [Growth, loot and mining trials](tests/STEMS.md) describe the observed ranges and remaining probability questions. Genuine-client verification remains open.
 
+## Survival difficulty
+
+Twelve original-server trials and five network scenarios cover all four settings. Health follows the original zombie and spider melee sequences. Peaceful removes hostile egg spawns, and starving players can die on Hard. See [health and protocol evidence](tests/difficulty-evidence.md) for observed thresholds and remaining differences. The live farm release still uses Easy.
+
 ## Note blocks
 
 Two players exercised crafting, pitch wrap, muted tuning, manual strikes, Survival drops, power changes and playback across a chunk boundary. Original-server comparisons cover 59 supporting materials, the 64-block cutoff and native Music saves in both directions. See the [trials and commands](tests/music-evidence.md). Actual sound and particles in a genuine client, same-tick ordering and remaining instruments still need verification.
@@ -655,7 +659,7 @@ Two players exercised crafting, pitch wrap, muted tuning, manual strikes, Surviv
 
 Independent follow-up trials on both servers checked interactions with [note blocks under continuous power](tests/fire-evidence.md) and [stems and mature fruit](tests/STEMS.md). Burning adjacent wool left the crops intact and produced no extra notes.
 
-With `fire_spread = true`, scheduled flames can consume nearby fuel, light air near other fuel and prime TNT. Two players verified spread across a seam, light, persisted timers, manual extinguishing, rain and explosions. The [original trials](tests/fire-evidence.md) cover six layouts including nonflammable controls. Probabilities remain estimates. Older configurations omit the setting and keep spread disabled. Lava ignition, humidity and exact aging remain open.
+With `fire_spread = true`, scheduled flames can consume nearby fuel, light air near other fuel and prime TNT. Two players verified spread across a seam, light, persisted timers, manual extinguishing, rain and explosions. The [original trials](tests/fire-evidence.md) cover six layouts including nonflammable controls. Probabilities remain estimates. Older configurations omit the setting and keep spread disabled. Three lava scenarios check spontaneous ignition, a protective lid, restart and the opt-in. Humidity and exact aging remain open.
 
 ## Local moderation
 

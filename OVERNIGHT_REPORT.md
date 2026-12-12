@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, farming, note blocks and pet detours are live
+
+Build `a0dd37c` includes melon and pumpkin farming (`8c59a19`), note blocks (`64a0e82`), pet navigation (`7d6bc46`), local spawn permissions (`56f6801`) and opt-in fire spread (`cc24323`). All three live settings files keep spread and spawn restrictions disabled. No world was regenerated.
+
+Linux and Windows each passed 340 tests with four optional save fixtures skipped. Eight multiplayer scenarios passed with seeds 121159, 822625786, 3676708113 and 1671181116. In a joint Survival trial a guest could plant and play music after promotion. A new visitor saw the mature melon stem and received the saved note pitch after restart.
+
+All three servers were empty before the restart. Their stopped worlds matched the [backups](/home/peridot/kousaka-backups/farm-20261212-003205-un195ky0). The running binaries matched the [tested release](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure/farm-release). Windows reached **127.0.0.1:25567** and **192.168.68.71:25567** and received the expected Ely.by denial for an unverified session. A separate physical LAN client remains untested.
+
+For a genuine 1.2.5 check, plant both seed types next to watered farmland with open dirt nearby. Fertilize, wait for fruit and harvest twice without breaking the stems. Place a note block on planks, tune it, then trigger it with a lever after reconnecting. Check that a tame wolf or cat follows around a three-wide two-high wall when you walk fourteen blocks away.
+
 ## December 12, pet teleportation and defense against arrows are live
 
 Build `62d5f61` includes `b87adc5`. Standing wolves and cats can leave an enclosure when the owner gets far enough away. Wolves defend their owner against player arrows. To check with a genuine client, stand a tame pet inside a two-high pen. Walk twelve blocks away on level ground with open space nearby. Check for arrival near you, then repeat with the pet seated.

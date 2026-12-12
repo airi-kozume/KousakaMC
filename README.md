@@ -88,9 +88,13 @@ wsl.exe -d Ubuntu -- systemctl --user start kousaka-overworld.service
 py tools/wsl_lan_relay.py 192.168.68.71/22 --listen-port 25567 --server-port 25567
 ```
 
+## Survival difficulty
+
+Set `difficulty` in server.toml and restart. The numeric choices are 0 Peaceful, 1 Easy, 2 Normal and 3 Hard. The default is Easy. Login, respawn, zombie and spider attacks, starvation and Peaceful healing have protocol tests. [Difficulty coverage](tests/difficulty-evidence.md) is partial.
+
 ## Fire spread
 
-The sample configuration explicitly enables `fire_spread`. A flame can burn a nearby wooden wall and ignite TNT. Before using the sample with an existing save, back up the world and inspect fireplaces or set `fire_spread = false`. Older files that omit this setting and launches without a settings file keep spread disabled. Fire can still hurt players and creatures.
+The sample configuration explicitly enables `fire_spread`. A flame can burn a nearby wooden wall and ignite TNT. Settled lava can also light nearby fuel. Before using the sample with an existing save, back up the world and inspect fireplaces or set `fire_spread = false`. Older files that omit this setting and launches without a settings file keep spread disabled. Fire can still hurt players and creatures.
 
 ## Local console and operators
 

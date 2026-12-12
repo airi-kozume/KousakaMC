@@ -17,12 +17,12 @@
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
-| Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Combined release and genuine-client checks remain. |
+| Pet navigation | Follow an owner past a wall on level ground | Both network regressions and the original-server comparison passed. Deployed in a0dd37c. Genuine-client checks remain. |
 | Crops | Melon and pumpkin stems, fruit and harvest | Three [network scenarios](tests/STEMS.md) passed. Independent trials checked axes and Fortune. Genuine-client checks remain. |
-| Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Lava ignition remains open. |
-| Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Check interactions with spawn permissions and genuine sound playback. |
+| Fire | Spread through combustible blocks | Six [reference trials](tests/fire-evidence.md) and five network scenarios passed. Migration tests passed with both legacy settings omitted. Spread is off on the live servers. |
+| Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Spawn permission integration passed. Check genuine sound playback. |
 | Boat collisions | Paired hull separation and breakage | Original comparisons and multiplayer checks passed. Check continuous turns and currents. |
-| Lava | Ignition near fuel | Compare exposed and covered layouts, old settings, flow and restarts. |
+| Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Check exact ignition rates. |
 | Farming | Sugar cane, cactus and mushrooms | Compare growth, support changes, harvesting and contact damage. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
@@ -43,7 +43,7 @@ Players can now travel through an activated stronghold portal, explore the centr
 
 Three independently positioned strongholds per seed now offer an underground library, silverfish cage and twelve-frame End portal in eligible Overworld areas. Players can craft Eyes of Ender and activate a ring. Thrown eyes now guide players toward eligible strongholds, including after a save during flight. Remaining stronghold work includes additional room layouts and historical biome placement. [Stronghold evidence](COMPATIBILITY.md#strongholds-and-end-portal-frames)
 
-Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Opt-in fire spread and fire-primed TNT have reference and observer coverage. Continue with ignition from nearby lava, humidity, material probabilities and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
+Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Opt-in fire spread and fire-primed TNT have reference and observer coverage. Opt-in lava ignition now has observer tests. Continue with humidity, material probabilities and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
 
 Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Melon and pumpkin farming now include growth, harvest and seed recipes. Continue with branching canopy variants, giant-tree vines, sugar cane and cactus. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
 
@@ -84,7 +84,7 @@ Paired beds, wooden and iron doors, mounted torches, a lever powering a door, cr
 
 Standing and wall signs, a subset of two-by-two recipes, inventory click reconciliation, shared single and double chests, and furnace smelting now have network gameplay tests. Furnaces resume after a mid-smelt restart.
 
-Local console commands, named operators, kick, broadcast, list, time control and graceful stop are implemented. The operator/guest multiplayer test verifies command permissions, kick persistence and the world clock across restart. Local operators now manage bans, pardons, IP bans, other operators and whitelist membership from a running server. Three TCP scenarios cover restart, live changes of privilege, a failed save and readmission to a shared build. [Spawn protection](COMPATIBILITY.md#spawn-protection) now covers targeted placement and digging, including live role changes. Indirect edits, difficulty controls and additional permissions remain open. [Moderation comparisons](COMPATIBILITY.md#local-moderation)
+Local console commands, named operators, kick, broadcast, list, time control and graceful stop are implemented. The operator/guest multiplayer test verifies command permissions, kick persistence and the world clock across restart. Local operators now manage bans, pardons, IP bans, other operators and whitelist membership from a running server. Three TCP scenarios cover restart, live changes of privilege, a failed save and readmission to a shared build. [Spawn protection](COMPATIBILITY.md#spawn-protection) now covers targeted placement and digging, including live role changes. Difficulty settings cover login, respawn, zombie and spider melee and starvation. Indirect edits, other difficulty effects and additional permissions remain open. [Moderation comparisons](COMPATIBILITY.md#local-moderation)
 
 Stone buttons and player-operated pressure plates can power a nearby door. Their scheduled checks use the native chunk TileTicks list. A partially elapsed button pulse resumes on restart. The reference runner and the multiplayer suite cover direct door circuits.
 
