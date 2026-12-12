@@ -1,5 +1,15 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 11, wolf ownership and healing are live
+
+Release `f3b85c6` adds bone taming, owner-only sitting commands, angry-wolf taming rejection and meat healing. Survival spends accepted bones and food; Creative preserves them. The original-server comparisons cover seven meats, three food controls, healing by another player, owner injury and a 100-wolf taming sample. Wolves tamed on either server reopened on the other with ownership intact. Network testing also exposed and fixed missing owner and health metadata updates. [Pet compatibility](COMPATIBILITY.md#wolf-taming-sitting-and-healing)
+
+All **295 regular release tests passed on Linux and native Windows**, with two optional fixture tests excluded. The original owned-wolf fixture passed separately, as did six focused pet scenarios, Clippy and eight seeded multiplayer construction scenarios. The interrupted Windows run from the pause was retained; its complete rerun passed. [Qualification and reference evidence](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-pets)
+
+All three Ely.by services stopped empty, their worlds matched fresh backups, and their running executable hashes match the qualified build. Existing worlds and the house are preserved. Windows reached Survival at **127.0.0.1:25567** and **192.168.68.71:25567**, with an unjoined session rejected on both routes. The Ethernet address had changed, so the private LAN relay was restarted for the new address. The LAN-address test ran on Windows; a second physical LAN client remains untested. [World backups](/home/peridot/kousaka-backups/pets-20261211-230154-xxvvp0f8) · [Running binaries](/home/peridot/.local/state/kousaka-mc/qa/2026-12-10-pets/running-binaries.log)
+
+For genuine-client acceptance, tame a wolf with bones, toggle sitting with an empty hand, heal an injured tame wolf with meat and reconnect. Completed wolf breeding is being qualified separately and is **not in this deployed build**. Owner defense, teleporting, more complex pet navigation and new graphical-client acceptance remain open.
+
 ## December 10, youngsters follow the herd
 
 Release `8118014` adds a first pass at young pigs, sheep, cows, chickens and mooshrooms following nearby adults of their own species. Parents on breeding cooldown remain eligible. Eight network scenarios cover chunk crossings, both observers, wheat interruption, late arrival and clean restarts, plus controls for adult animals, different species and the observed horizontal search boundary. Original-server trials covered all five species, the 8.89/8.91-block cow boundary and a replay of Kousaka's exported penned family. Precise movement cadence, complex navigation, long-range target retention and vertical search bounds remain unfinished. [Following evidence](COMPATIBILITY.md#young-livestock-following-adults)
