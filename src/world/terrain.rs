@@ -127,6 +127,7 @@ impl Terrain {
             height_map: IntArray::new(vec![0; 256]),
             extra: Tags::from([
                 ("KousakaRavines".into(), Value::Byte(features.ravines)),
+                ("KousakaMines".into(), Value::Byte(features.mines)),
                 ("KousakaResidents".into(), Value::Byte(features.residents)),
                 ("KousakaWinter".into(), Value::Byte(features.winter)),
                 ("KousakaCanopies".into(), Value::Byte(features.canopies)),
@@ -257,7 +258,7 @@ impl Terrain {
         self.hanging_vines(&mut c);
         self.pumpkin_patches(&mut c, &villages);
         self.cave_mushrooms(&mut c);
-        self.mines(&mut c)?;
+        self.mines(&mut c, features)?;
         self.dungeon(&mut c)?;
         for village in villages {
             village.build(&mut c, raised, features)?;

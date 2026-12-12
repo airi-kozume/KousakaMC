@@ -14,6 +14,10 @@ struct ColumnHeader {
 pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaRavines")]
     pub(super) ravines: i8,
+    #[serde(default, rename = "KousakaMines")]
+    pub(super) mines: i8,
+    #[serde(skip)]
+    pub(super) prior_mines: u16,
     #[serde(default, rename = "KousakaResidents")]
     pub(super) residents: i8,
     #[serde(skip)]
@@ -39,6 +43,8 @@ impl Features {
         prior_canopies: [0; 6],
         legacy_neighbors: 0,
         ravines: 1,
+        mines: 1,
+        prior_mines: 0,
         residents: 3,
         prior_villages: [0; 3],
         strongholds: 2,
@@ -50,11 +56,16 @@ impl Features {
         prior_canopies: [0; 6],
         legacy_neighbors: 0,
         ravines: 0,
+        mines: 0,
+        prior_mines: 0,
         residents: 0,
         prior_villages: [0; 3],
         strongholds: 0,
         fortresses: 0,
     };
+    pub(super) fn nest_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.mines >= 1 && Self::clear_of_legacy(key, x, z, self.prior_mines, 5)
+    }
     pub(super) fn residents_at(self, key: Coord, x: i32, z: i32) -> bool {
         // Skip entire settlements touching a cell generated without residents.
         self.residents >= 1 && Self::clear_of_legacy(key, x, z, self.prior_villages[0], 21)
@@ -123,7 +134,7 @@ impl World {
     pub(in crate::world) fn terrain_features(&mut self, key: Coord) -> Result<Features> {
         let cell = (key.0.div_euclid(CELL), key.1.div_euclid(CELL));
         let mut f = self.cell_features(cell)?;
-        if (f.winter != 0 || f.canopies != 0 || f.residents != 0)
+        if (f.mines != 0 || f.winter != 0 || f.canopies != 0 || f.residents != 0)
             && self.dimension == crate::world::Dimension::Overworld
         {
             for dz in -1..=1 {
@@ -137,6 +148,9 @@ impl World {
                         if other.residents <= revision as i8 {
                             *mask |= bit;
                         }
+                    }
+                    if other.mines == 0 {
+                        f.prior_mines |= bit;
                     }
                     if other.winter == 0 {
                         f.legacy_neighbors |= bit;

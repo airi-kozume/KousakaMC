@@ -2724,3 +2724,74 @@ async fn miners_wake_a_silverfish_from_natural_stronghold_masonry() -> Result<()
     })
     .await?
 }
+
+#[tokio::test]
+async fn shaft_delvers_find_a_webbed_cave_spider_cage_and_disable_it() -> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        let cage = [-112, 37, 88];
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            w.view(1, (-7, 5), 2, &Default::default())?;
+            for (name, z) in [("miner", 70.5), ("witness", 71.5)] {
+                environment::supplies(&w, name, [-102.5, 37., z], &[(278, 1, 0)])?;
+            }
+            if let Some(dest) = std::env::var_os("KOUSAKA_QA_NEST") {
+                export_region_fixture(dir.path(), Path::new(&dest))?;
+            }
+        }
+        let mut cfg: Config = toml::from_str(include_str!("../../server.overworld.toml"))?;
+        cfg.world = dir.path().into();
+        cfg.view_distance = 2;
+        cfg.spawn_animals = false;
+        cfg.spawn_monsters = true;
+        let g = Running::listen(cfg).await?;
+        let mut a = join(&g, "Miner").await?;
+        let mut b = join(&g, "Witness").await?;
+        for peer in [&a, &b] {
+            assert_eq!(peer.cages.get(&cage), Some(&59));
+            assert_eq!(peer.at(-113, 37, 87).id, 85);
+            for x in [-117, -112, -107] {
+                assert_eq!(peer.at(x, 37, 88).id, if x == -112 { 52 } else { 30 });
+            }
+        }
+        // Both have the cage chunk before either crosses the activation radius.
+        for z in 72..=88 {
+            for peer in [&mut a, &mut b] {
+                peer.step([-102.5, 37., z as f64 + 0.5], true).await?;
+            }
+        }
+        async fn witness(peer: &mut Peer, cage: [i32; 3]) -> Result<i32> {
+            peer.world_effect(2004, 0, Some(cage)).await?;
+            loop {
+                let m = peer.mob().await?;
+                if m.kind == 59 {
+                    return Ok(m.id);
+                }
+            }
+        }
+        let (one, two) = tokio::try_join!(witness(&mut a, cage), witness(&mut b, cage))?;
+        assert_eq!(one, two);
+        for x in (-109..=-104).rev() {
+            a.step([x as f64 + 0.5, 37., 88.5], true).await?;
+        }
+        environment::held(&mut a, 0, 278, 0).await?;
+        enchanted_tools::mine(&mut a, cage).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(cage, 0, 0).await?;
+        }
+        g.stop().await?;
+        let g = start(dir.path()).await?;
+        let c = join(&g, "Witness").await?;
+        assert_eq!(c.at(-112, 37, 88).id, 0);
+        assert!(!c.cages.contains_key(&cage));
+        assert_eq!(c.at(-117, 37, 88).id, 30);
+        g.stop().await
+    })
+    .await?
+}

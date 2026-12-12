@@ -209,7 +209,7 @@ impl Terrain {
         sites
     }
 
-    pub(super) fn mines(self, c: &mut Column) -> Result<()> {
+    pub(super) fn mines(self, c: &mut Column, features: super::Features) -> Result<()> {
         let (ox, oz) = (c.x * 16, c.z * 16);
         for gz in (oz - 40).div_euclid(176)..=(oz + 55).div_euclid(176) {
             for gx in (ox - 40).div_euclid(176)..=(ox + 55).div_euclid(176) {
@@ -218,6 +218,20 @@ impl Terrain {
                 let y = 14 + r.next(24);
                 let rotated = r.next(2) == 1;
                 let length = 26 + r.next(12);
+                // The three cross galleries have no tracks. Select at most
+                // one segment, clear of the loot alcoves and main route.
+                let nest = match self.hash(x, z, 0x574542) % 9 {
+                    branch @ 0..=2 => {
+                        let u = (branch as i32 - 1) * 18;
+                        let (nx, nz) = if rotated {
+                            (x - 9, z + u)
+                        } else {
+                            (x + u, z - 9)
+                        };
+                        features.nest_at((c.x, c.z), nx, nz).then_some(u)
+                    }
+                    _ => None,
+                };
                 for pz in oz..oz + 16 {
                     for px in ox..ox + 16 {
                         let (u, v) = if rotated {
@@ -285,6 +299,28 @@ impl Terrain {
                                 facing,
                                 Draw(self.hash(px, pz, 82)),
                             )?;
+                            continue;
+                        }
+                        if nest.is_some_and(|center| (u - center).abs() <= 1)
+                            && (-14..=-4).contains(&v)
+                        {
+                            if v == -9 && offset == 0 {
+                                let p = BlockPos {
+                                    x: px,
+                                    y: (y + 1) as u8,
+                                    z: pz,
+                                };
+                                put(c, 1, 52, 0);
+                                c.put_tile(p, crate::world::mob::spawner::tile(p, "CaveSpider"));
+                                // The overhead web doesn't replace the cage.
+                                put(c, 2, 30, 0);
+                            } else if offset == 0 || v.rem_euclid(5) != 0 {
+                                for dy in 1..=2 {
+                                    if self.hash(px, pz, 0x574542 + dy as u64) % 100 < 35 {
+                                        put(c, dy, 30, 0);
+                                    }
+                                }
+                            }
                             continue;
                         }
                         let choice = self.hash(px, pz, 73);
@@ -397,4 +433,62 @@ mod resident_tests {
         assert!(!w.loaded_mobs().any(|m| m.kind == 120));
         Ok(())
     }
+}
+
+#[test]
+fn older_mine_frontier_excludes_cage_and_webs_on_both_sides() -> Result<()> {
+    use super::Features;
+    use crate::{
+        config::{Generator, Mode},
+        world::{Chunk, World},
+    };
+    let terrain = Terrain { seed: 12613 };
+    let cage = BlockPos {
+        x: 767,
+        y: 19,
+        z: 493,
+    };
+    let east = BlockPos { x: 770, ..cage };
+    assert_eq!(terrain.column(cage.column())?.read(cage), (52, 0));
+    assert_eq!(terrain.column(east.column())?.read(east), (30, 0));
+    for (old, new) in [(cage, east), (east, cage)] {
+        let dir = tempfile::tempdir()?;
+        let mut w = World::open_generated(
+            dir.path(),
+            Some(Mode::Survival),
+            Generator::Overworld,
+            Some(12613),
+        )?;
+        let mut level = terrain.generate(
+            old.column(),
+            true,
+            Features {
+                mines: 0,
+                ..Features::CURRENT
+            },
+        )?;
+        level.extra.remove("KousakaMines");
+        level.set(old, 41, 0);
+        w.save_batch([&Chunk {
+            level,
+            extra: Default::default(),
+        }])?;
+        w.load(new.column())?;
+        w.load(old.column())?;
+        assert_eq!(w.block(old), (41, 0));
+        assert_eq!(
+            w.block(new),
+            terrain
+                .generate(
+                    new.column(),
+                    true,
+                    Features {
+                        mines: 0,
+                        ..Features::CURRENT
+                    }
+                )?
+                .read(new)
+        );
+    }
+    Ok(())
 }
