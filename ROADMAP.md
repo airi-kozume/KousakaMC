@@ -36,6 +36,8 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Shelter | Villagers seek covered wooden entrances at dusk and in rain | [Dusk, desert and iron controls](tests/settlement-evidence.md) and eight connected spectators. Routes through complex buildings remain limited. |
+| Marsh | Shallow-water oaks and clay over dirt in new wetlands | [Native samples, two-player harvesting and chunk order](tests/MARSH.md). Sand-rooted trees and population rates remain open. |
 | Village families | Courtship, spare shelter capacity, baby professions and cooldowns | [Paired native ages and cross-chunk births](tests/settlement-evidence.md#villager-courtship). Long-term village growth remains under study. |
 | Village defenders | Loaded villages with shaded wooden entrances can acquire wild iron golems | [Original census controls and two-player Rust tests](tests/settlement-evidence.md). Population thresholds, settlement merging and spawn frequency remain provisional. |
 | Village population | Cottage residents, working smithies, libraries, chapels and butcher shops in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
@@ -47,7 +49,7 @@ paired protocol clients, original-server comparisons and genuine client checks.
 | Mines | Webbed galleries with active cave-spider cages | [Original surveys, imported Rust cage, paired mining and restart](tests/shaft-nests.md). Frequency and layout are estimates. |
 | Strongholds | Stone variants and infested masonry in new complexes | [Paired original census and Rust mining across restart](tests/colony.md#stronghold-stone). One sampled complex, independent layouts. |
 | Biomes | Desert Hills, Forest Hills, Extreme Hills Edge, Beach, River, Frozen River and Frozen Ocean | [Ridge trials](tests/RIDGES.md) and [coastal harvesting](tests/COAST.md). Shapes and distribution differ. |
-| Trains | Cart contact on straight rails, slopes and land | [Paired cart courses](tests/powered-grades.md). Curves and mixed vehicle contact under review. |
+| Trains | Cart contact on straight rails, slopes, land and against boats | [Paired cart courses](tests/powered-grades.md). Curves and the final step near loose debris remain under review. |
 | Boats | Per-axis speed caps and release at the previous seat after a collision | [Original four-lane course and crash observations](tests/boat-turn-evidence.md). Genuine rider checks pending. |
 | Falling blocks | Web capture, release and boat contact | [Paired original and Rust courses](tests/falling-blocks.md). Native fractional boat heights can affect contact. |
 | Rail vehicles | Inclined exits and cobweb contact | [Transport comparisons](tests/web-contact.md). Complex train interactions remain open. |
