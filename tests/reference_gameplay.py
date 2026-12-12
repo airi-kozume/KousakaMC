@@ -1570,7 +1570,7 @@ def walking_cadence(peers, mob):
         assert 80 <= statistics.median(intervals) <= 230, intervals
 
 
-def mob_encounter(port, keeper, species, sample_walk=False):
+def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
@@ -1583,7 +1583,7 @@ def mob_encounter(port, keeper, species, sample_walk=False):
         victim.wait(lambda: len(victim.corrections) >= 2)
         x, z = keeper.position
         keeper.move(x+.5, 4, z+.5)
-        victim.move(x+(4.5 if species == 50 else 9.5), 4, z+.5)
+        victim.move(x+(4.5 if species == 50 else 2.5+arrow_range if species == 51 else 9.5), 4, z+.5)
         if sample_walk:
             victim.pump(.2)
             victim.move(x+16.5, 4, z+.5)
@@ -2241,6 +2241,7 @@ def main():
     mode.add_argument("--walk-cadence", action="store_true")
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
+    args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
@@ -2774,7 +2775,7 @@ def main():
                     elif options.walk_cadence:
                         mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter])
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range)
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:

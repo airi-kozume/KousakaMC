@@ -83,7 +83,7 @@ async fn skeleton_shoots_a_survival_player_and_burns_in_daylight() -> Result<()>
         let o = a.object(60, m.id).await?;
         assert_eq!(b.object(60, m.id).await?, o);
         assert!(o.motion.unwrap()[0] > 10000);
-        assert_eq!(a.health().await?.0, 18);
+        assert_eq!(a.health().await?.0, 17);
         b.status(a.entity, 2).await?;
         a.chat("/time set 6000").await?;
         a.travel([34.5, 4., 8.5], false).await?;
@@ -992,6 +992,45 @@ async fn three_viewers_track_a_pig_across_a_chunk_edge_and_resume_at_its_saved_p
             assert!(saved.pos[0].abs_diff(p[0]) <= 2 && saved.pos[1] == p[1]);
         }
         game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn skeleton_arrow_damage_on_normal_and_hard_tracks_impact_speed() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        for (difficulty, expected) in [(2, 16), (3, 14)] {
+            let dir = tempfile::tempdir()?;
+            let mut kit = PlayerState::empty();
+            kit.slots[36] = Some(Item::new(383, 1, 51));
+            kit.life.food = 17;
+            survival::fixture(dir.path(), vec![("walker", kit)])?;
+            let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+            cfg.view_distance = 2;
+            cfg.world = dir.path().to_owned();
+            cfg.operators = vec!["Walker".into()];
+            cfg.difficulty = difficulty;
+            cfg.spawn_animals = false;
+            cfg.spawn_monsters = false;
+            let game = Running::listen(cfg).await?;
+            let mut a = Peer::join(game.addr, "Walker").await?;
+            let mut b = Peer::join(game.addr, "Observer").await?;
+            b.travel([-6.5, 4., 8.5], false).await?;
+            a.chat("/time set 15500").await?;
+            a.fence().await?;
+            tokio::time::sleep(Duration::from_millis(3150)).await;
+            a.travel([16.5, 4., 8.5], false).await?;
+            a.use_face(11, 3, 8, 1).await?;
+            let archer = a.mob().await?;
+            assert_eq!(b.mob().await?.id, archer.id);
+            let shot = a.object(60, archer.id).await?;
+            assert_eq!(b.object(60, archer.id).await?, shot);
+            assert!(shot.motion.unwrap()[0] > 12000);
+            assert_eq!(a.health().await?.0, expected);
+            b.status(a.entity, 2).await?;
+            game.stop().await?;
+        }
+        Ok::<_, anyhow::Error>(())
     })
     .await?
 }

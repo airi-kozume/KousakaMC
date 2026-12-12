@@ -302,6 +302,12 @@ impl World {
                                             } else {
                                                 amount
                                             }
+                                        } else if shot.skeleton_arrow {
+                                            // As with unenchanted shafts, use speed at impact.
+                                            let normal = (2. * distance(shot.velocity, [0.; 3]))
+                                                .ceil()
+                                                as i16;
+                                            self.hostile_damage(normal)
                                         } else if shot.kind == 60 {
                                             2
                                         } else if shot.kind == 64 && shot.owner == 0 {

@@ -20,4 +20,10 @@ python3 tests/reference_gameplay.py "$JAR" --starvation --difficulty "$D"
 cargo test --locked interop_tests::survival::
 ```
 
-Five new network tests check both observers' login bytes, creature removal, health, hurt events, saved inventory and a Hard death followed by a respawn retaining difficulty. Existing Easy scenarios remain in the suite. The server suppresses natural hostile spawning and hostile spawners on Peaceful. Hostile removal beyond zombies and spiders, armor interactions, difficulty-dependent projectiles, explosions, other species, cross-dimension effects and genuine-client behavior still need comparison.
+Five new network tests check both observers' login bytes, creature removal, health, hurt events, saved inventory and a Hard death followed by a respawn retaining difficulty. Existing Easy scenarios remain in the suite. The server suppresses natural hostile spawning and hostile spawners on Peaceful. Hostile removal beyond zombies and spiders, armor interactions, other difficulty-dependent projectiles, explosions, other species, cross-dimension effects and genuine-client behavior still need comparison.
+
+## Skeleton arrows
+
+Repeat with `--mob-encounter skeleton --arrow-range 5 --difficulty 2` and vary the range between 5 and 7 and the difficulty between 1, 2 and 3. Twelve original trials gave first-hit damage of 2 or 3 on Easy, 3 or 4 on Normal and 4 or 6 on Hard. Both clients recorded the same projectile ID and the observer saw the victim hurt. The original shot speed and direction varied. The first projectile announced was not necessarily the one that hit.
+
+Kousaka formerly used a constant 2. It now estimates damage by applying the ordinary arrow speed calculation at impact and scaling for difficulty. Its current straight shot at five blocks deals 3, 4 and 6 respectively. The tests check those values, the arrow owner, motion and hurt signal. Exact launch spread and probabilities remain open. These changes leave player bows and dispensers on their own paths.
