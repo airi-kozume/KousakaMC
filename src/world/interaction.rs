@@ -75,6 +75,38 @@ impl World {
         out
     }
 
+    pub(crate) fn eat_cake(
+        &mut self,
+        p: BlockPos,
+        meta: u8,
+        name: &str,
+        pose: &Pose,
+        inventory: &mut PlayerState,
+    ) -> Result<Updates> {
+        let life = &mut inventory.life;
+        if self.creative || life.food >= 20 {
+            return Ok(Updates {
+                correction: self.correction(&[p]),
+                ..Default::default()
+            });
+        }
+        life.food = (life.food + 2).min(20);
+        life.saturation = (life.saturation + 0.4).min(life.food as f32);
+        let health = life.packet();
+        let next = if meta < 5 {
+            Change::new(p, 92, meta + 1)
+        } else {
+            Change::new(p, 0, 0)
+        };
+        let effects = Effects {
+            player: Some((name, Self::player_bytes(pose, inventory)?)),
+            ..Default::default()
+        };
+        let mut update = self.commit_blocks(&[next], effects)?;
+        update.correction.extend(health);
+        Ok(update)
+    }
+
     // Return a broadcast after a committed edit, or an authoritative correction
     // for the acting client after a failed prediction.
     pub fn interact(
@@ -211,7 +243,17 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if matches!(id, 31 | 37 | 38) {
+                    if id == 92 {
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && target.adjacent(0).is_some_and(|below| {
+                                let (base, m) = self.block(below);
+                                super::ground::motion::extent(base, m).is_some()
+                            })
+                        {
+                            changes.push(Change::new(target, 92, 0));
+                        }
+                    } else if matches!(id, 31 | 37 | 38) {
                         if clicked != 0
                             && self.block(target).0 == 0
                             && target
@@ -558,7 +600,7 @@ impl World {
                     continue;
                 };
                 let (id, meta) = self.planned(changes, q);
-                if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 104 | 105 | 115)
+                if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
                     || matches!(id, 50 | 69 | 75 | 76 | 77) && mount_face(meta) == Some(face)
                     || matches!(id, 55 | 70 | 72 | 93 | 94) && face == 1
                     || super::rail::track(id)

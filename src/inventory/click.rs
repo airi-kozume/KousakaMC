@@ -148,7 +148,17 @@ fn craft(
             if let Some(v) = slot {
                 v.count -= 1;
                 if v.count == 0 {
-                    *slot = None;
+                    // Milk buckets go back to the first free hotbar cells,
+                    // then the main inventory. Retain overflow in the grid.
+                    *slot = if v.id == 335 {
+                        let mut bucket = Some(Item::new(325, 1, 0));
+                        let (main, hotbar) = bag.split_at_mut(27);
+                        into_slots(&mut bucket, hotbar, false);
+                        into_slots(&mut bucket, main, false);
+                        bucket
+                    } else {
+                        None
+                    };
                 }
             }
         }

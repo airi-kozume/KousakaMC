@@ -389,13 +389,13 @@ class ReferencePlayer:
             packet += struct.pack(">h", -1)
         self.send(packet)
 
-    def click(self, w, slot, seq, predicted, right=False):
+    def click(self, w, slot, seq, predicted, right=False, shift=False):
         self.actions.append(("click", w, slot, seq, predicted))
         stack = struct.pack(">h", -1) if predicted is None else struct.pack(">hbh", *predicted)
         if predicted is not None and tagged_item(predicted[0]):
             tag = self.slot_tags.get((w,slot))
             stack += struct.pack(">h", len(tag) if tag is not None else -1) + (tag or b"")
-        self.send(b"\x66" + struct.pack(">BhBhB", w, slot, right, seq, 0) + stack)
+        self.send(b"\x66" + struct.pack(">BhBhB", w, slot, right, seq, shift) + stack)
         self.wait(lambda: (w, seq) in self.acks)
         assert self.acks[w, seq] == 1, self.actions
 
@@ -2075,6 +2075,7 @@ def main():
     mode.add_argument("--bench", action="store_true")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
+    mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--meadow",choices=("grow","flowers"))
     mode.add_argument("--mushroom-room", action="store_true")
@@ -2487,6 +2488,9 @@ def main():
                 from reference_mushrooms import stage
             stage(world/"world")
             stage_visitors(world/"world",(1064,4,1064),offsets=(.5,2.5))
+        if options.bakery:
+            from reference_bakery import stage
+            stage(world/"world", stage_visitors, options.bakery)
         if options.dyes:
             from reference_dyes import kit
             (world/"world").mkdir(exist_ok=True)
@@ -2782,6 +2786,9 @@ def main():
                     elif options.mushroom_spread:
                         from reference_mushrooms import spread
                         spread(port, player)
+                    elif options.bakery:
+                        from reference_bakery import trial
+                        trial(port, player, string, options.bakery)
                     elif options.dyes:
                         from reference_dyes import trial
                         trial(port, player, string, options.dyes)

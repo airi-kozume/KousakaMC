@@ -752,9 +752,13 @@ impl Game {
         self: &Arc<Self>,
         actor: Builder<'_>,
         p: BlockPos,
-        face: Option<u8>,
-        mined: Option<(u16, u8)>,
+        edit: BlockEdit,
     ) -> Result<(Vec<u8>, Option<BlockPos>, Option<Container>, bool)> {
+        let (face, mined) = match edit {
+            BlockEdit::Use(face) => (Some(face), None),
+            BlockEdit::Mine(block) => (None, block),
+            BlockEdit::Bite(_) => (Some(1), None),
+        };
         let world = self.world.clone();
         let Builder {
             name,
@@ -813,15 +817,19 @@ impl Game {
                 feet: pose.pos,
                 in_reach: pose.reaches(p),
             };
-            let clicked =
-                if face.is_some_and(|f| f < 6) && action.in_reach && world.load(p.column())? {
-                    world.block(p).0
-                } else {
-                    0
-                };
-            let bed = clicked == 26;
-            let mut updates = if face == Some(255)
-                && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
+            let target =
+                (face.is_some_and(|f| f < 6) && action.in_reach && world.load(p.column())?)
+                    .then(|| world.block(p));
+            // A stale dig-start may never activate a replacement block.
+            if let BlockEdit::Bite(meta) = edit
+                && target != Some((92, meta))
+            {
+                return Ok(((Vec::new(), None, None, false), inv));
+            }
+            let bed = matches!(target, Some((26, _)));
+            let mut updates = if let Some((92, meta)) = target {
+                world.eat_cake(p, meta, &name, &pose, &mut inv)?
+            } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
             {
                 world.cast_eye(&pose, &name, &mut inv, selected)?
             } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 374)
@@ -833,7 +841,7 @@ impl Game {
                 Default::default()
             } else if face == Some(255) && held.0 != 111 {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
-            } else if clicked == 25 {
+            } else if matches!(target, Some((25, _))) {
                 world.tune_note(p)?;
                 Default::default()
             } else if let Some(update) =
@@ -933,6 +941,11 @@ struct Builder<'a> {
     selected: usize,
     inventory: &'a mut PlayerState,
 }
+enum BlockEdit {
+    Use(u8),
+    Mine(Option<(u16, u8)>),
+    Bite(u8),
+}
 struct Mining {
     pos: BlockPos,
     block: (u16, u8),
@@ -954,8 +967,7 @@ async fn finish_dig(
                 ..builder
             },
             p,
-            None,
-            material,
+            BlockEdit::Mine(material),
         )
         .await?;
     game.equip(id, builder.inventory, builder.selected);
@@ -1987,9 +1999,33 @@ async fn play_loop(
                 if status == 0 {
                     let received = Instant::now();
                     mining = None;
-                    let Some(block) = game.material(p, *pose, Some(face)).await? else {
+                    let Some(mut block) = game.material(p, *pose, Some(face)).await? else {
                         continue;
                     };
+                    // A hungry player's initial left click takes a slice.
+                    // Continued digging targets the partially eaten block.
+                    if block.0 == 92 && !game.creative && inventory.life.food < 20 {
+                        let (packet, _, _, _) = game
+                            .build(
+                                Builder {
+                                    name,
+                                    pose: *pose,
+                                    selected,
+                                    inventory,
+                                },
+                                p,
+                                BlockEdit::Bite(block.1),
+                            )
+                            .await?;
+                        if packet.is_empty() {
+                            continue;
+                        }
+                        send(out, &packet).await?;
+                        if block.1 >= 5 {
+                            continue;
+                        }
+                        block.1 += 1;
+                    }
                     let ticks = if game.creative {
                         None
                     } else {
@@ -2108,8 +2144,7 @@ async fn play_loop(
                             inventory,
                         },
                         p,
-                        Some(face),
-                        None,
+                        BlockEdit::Use(face),
                     )
                     .await?;
                 game.equip(id, inventory, selected);

@@ -6,7 +6,10 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         .enumerate()
         .filter_map(|(i, v)| v.as_ref().map(|s| (i, s)))
         .collect();
-    if (2..=4).contains(&used.len()) && used.iter().any(|(_, i)| i.id == 351) {
+    if (2..=4).contains(&used.len())
+        && used.iter().all(|(_, i)| matches!(i.id, 35 | 351))
+        && used.iter().any(|(_, i)| i.id == 351)
+    {
         return dye(&used);
     }
     if let [(_, item)] = used.as_slice()
@@ -90,6 +93,9 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         (3, [0, 280, 287, 280, 0, 287, 0, 280, 287] | [287, 280, 0, 287, 0, 280, 287, 280, 0]) => {
             (261, 1)
         }
+        (3, [296, 351, 296]) if used[1].1.damage == 3 => (357, 8),
+        (1, [338]) => (353, 1),
+        (3, [335, 335, 335, 353, 344, 353, 296, 296, 296]) => (354, 1),
         (3, [338, 338, 338]) => (339, 3),
         (1, [339, 339, 339]) => (340, 1),
         (3, [5, 5, 5, 340, 340, 340, 5, 5, 5]) => (47, 1),
