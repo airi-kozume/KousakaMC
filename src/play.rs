@@ -310,6 +310,11 @@ impl Game {
             .collect()
     }
     #[cfg(test)]
+    pub(crate) fn replay_aquatic(&self, seed: u64) -> Result<()> {
+        let players = self.living_players();
+        self.world.lock().unwrap().spawn_squid(&players, seed)
+    }
+    #[cfg(test)]
     pub(crate) fn replay_group(&self, seed: u64, hostile: bool) -> Result<()> {
         for game in self.dimensions() {
             let players = game.living_players();

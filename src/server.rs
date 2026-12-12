@@ -124,6 +124,10 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn replay_aquatic(&self, seed: u64) -> Result<()> {
+        self.game.replay_aquatic(seed)
+    }
+    #[cfg(test)]
     pub(crate) fn replay_passive_spawns(&self, seed: u64) -> Result<()> {
         self.game.replay_group(seed, false)
     }

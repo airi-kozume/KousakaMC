@@ -19,6 +19,7 @@ mod shearing;
 mod siege;
 mod snow;
 pub(super) mod spawner;
+mod squid;
 mod village;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{
@@ -1453,12 +1454,16 @@ impl World {
         animals: bool,
         monsters: bool,
     ) -> Result<()> {
+        let water_pass = self.aquatic_due(day, animals);
         if players.is_empty() {
             return Ok(());
         }
         if self.dimension == super::Dimension::Overworld && animals && clock >= self.next_passive {
             self.next_passive = clock + 400;
             self.spawn_group(players, day, false, super::random::seed()?)?;
+        }
+        if water_pass {
+            self.spawn_squid(players, super::random::seed()?)?;
         }
         if monsters && clock >= self.next_hostile {
             self.next_hostile = clock + 20;
@@ -1492,7 +1497,7 @@ impl World {
         };
         let count = self
             .loaded_mobs()
-            .filter(|m| (m.kind < 90) == hostile)
+            .filter(|m| m.kind != 94 && (m.kind < 90) == hostile)
             .count();
         let budget = (limit * players.len()).saturating_sub(count).min(4);
         if budget == 0 {

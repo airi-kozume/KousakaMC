@@ -2426,6 +2426,9 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--squid-tank", metavar="LOW-HIGH", help="water heights in one section, optionally suffixed -open, -flow, or -disabled")
+    args.add_argument("--squid-periods", type=int, choices=range(1,5), default=1)
+    args.add_argument("--squid-census", action="store_true", help="observe squid at --forest X Z")
     mode.add_argument("--wolf-response", choices=("wild", "owned", "lethal", "pursuit"))
     args.add_argument("--wolf-census", type=int, metavar="SEED")
     args.add_argument("--cat-census", choices=("both", "animals", "monsters"))
@@ -2464,6 +2467,8 @@ def main():
     options = args.parse_args()
     if options.slime_pads is not None:
         options.slime_census = True
+    if options.squid_census and (not options.forest or options.cat_census or options.wolf_census is not None):
+        args.error("--squid-census requires --forest without another census")
     if options.wolf_census is not None and (not options.forest or options.cat_census):
         args.error("--wolf-census requires --forest without --cat-census")
     if options.cat_census and not (options.cat_grounds or options.forest):
@@ -2618,6 +2623,11 @@ def main():
         if options.winter_shore:
             shutil.copytree(options.winter_shore, world / "world")
             stage_visitors(world / "world", (-233,63,72), offsets=(.5,-.5))
+        if options.squid_tank or options.squid_census:
+            import reference_squid
+        if options.squid_tank:
+            reference_squid.stage(world/"world", options.squid_tank)
+            stage_visitors(world/"world",(1128,64,1128),offsets=(.5,1.5))
         if options.wolf_response:
             import reference_wolves
             reference_wolves.stage(world / "world", options.wolf_response)
@@ -2884,7 +2894,7 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed={options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.map_craft or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters').lower()}\n"
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
@@ -3306,6 +3316,9 @@ def main():
                         from reference_winter import visit_shore
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             visit_shore(player,watcher)
+                    elif options.squid_tank or options.squid_census:
+                        with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
+                            reference_squid.census(player,watcher,options.squid_periods)
                     elif options.wolf_response:
                         with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
                             reference_wolves.response(player, watcher, string, options.wolf_response)

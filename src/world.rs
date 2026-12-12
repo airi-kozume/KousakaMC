@@ -382,6 +382,7 @@ pub struct World {
     snowman_approach: HashMap<i32, (i32, i64)>,
     drop_launches: HashMap<i32, HashMap<i32, ground::Launch>>,
     mob_births: HashMap<i32, HashMap<i32, mob::Mob>>,
+    aquatic_period: i64,
     next_passive: i64,
     next_hostile: i64,
     resident: VecDeque<Coord>,
@@ -602,6 +603,11 @@ impl World {
             snowman_approach: HashMap::new(),
             drop_launches: HashMap::new(),
             mob_births: HashMap::new(),
+            aquatic_period: data
+                .get("Time")
+                .and_then(Value::as_i64)
+                .unwrap_or(0)
+                .div_euclid(400),
             next_passive: 0,
             next_hostile: 0,
             resident: VecDeque::new(),

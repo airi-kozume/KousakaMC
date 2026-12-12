@@ -1993,3 +1993,62 @@ async fn forest_and_taiga_packs_arrive_together_and_stay_wild_on_restart() -> Re
     })
     .await?
 }
+
+#[tokio::test]
+async fn squid_schools_swim_across_a_generated_ocean_and_survive_restart() -> Result<()> {
+    timeout(Duration::from_secs(55), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            w.fixture_blocks(&[(environment::p(8, 63, 392), 5, 0)])?;
+            w.save_time(18000)?;
+            for name in ["scout", "tracker", "diver"] {
+                environment::supplies(&w, name, [8.5, 64., 392.5], &[])?;
+            }
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Tracker").await?;
+        game.state.upgrade().unwrap().replay_aquatic(284)?;
+        let mut first = std::collections::BTreeMap::new();
+        let mut second = std::collections::BTreeMap::new();
+        for (peer, shoal) in [(&mut a, &mut first), (&mut b, &mut second)] {
+            for _ in 0..12 {
+                let m = peer.mob().await?;
+                assert_eq!(m.kind, 94);
+                let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+                assert_eq!(peer.at(x, y as u8, z).id, 9);
+                assert!((x - 8).pow(2) + (y - 64).pow(2) + (z - 392).pow(2) >= 24 * 24);
+                shoal.insert(m.id, m.pos);
+            }
+        }
+        assert_eq!(first, second);
+        for y in [46, 51, 62] {
+            assert_eq!(first.values().filter(|p| p[1] == y * 32).count(), 4);
+        }
+        game.state.upgrade().unwrap().replay_aquatic(315)?;
+        let (&id, &birth) = first.iter().find(|(_, p)| p[1] == 51 * 32).unwrap();
+        for peer in [&mut a, &mut b] {
+            let moved = peer
+                .mob_position(id, |p| p != birth)
+                .await?
+                .map(|v| v.div_euclid(32));
+            assert_eq!(peer.at(moved[0], moved[1] as u8, moved[2]).id, 9);
+        }
+        game.stop().await?;
+        assert_eq!(pets::native_pets(dir.path(), "Squid")?.len(), 12);
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Diver").await?;
+        let m = c.mob().await?;
+        assert_eq!(m.kind, 94);
+        let [x, y, z] = m.pos.map(|v| v.div_euclid(32));
+        assert_eq!(c.at(x, y as u8, z).id, 9);
+        game.stop().await
+    })
+    .await?
+}
