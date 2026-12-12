@@ -146,3 +146,35 @@ offline region inspection after shutdown kept its file open while
 the next server instance tried to replace that region. The isolated
 build with only the reader lifetime fixed passed eight consecutive
 Windows repeats. No file replacement or permission behavior changed.
+
+## Villager courtship
+
+Use `python3 tests/reference_gameplay.py "$JAR" --villager-watch 105 --villager-sample ages`.
+In a Java run with nine pairs of adult farmers at 21-door plots, two
+peers saw six newborns from 13.22 to 94.83 seconds after beginning
+observation. Both saw the same child professions 0, 2, 1, 1, 4 and 4.
+The first parent ages could still read zero as the spawn packet arrived.
+One pair read 6000 and 5999 while the infant read -23999. The stopped
+native save had six negative and twelve positive age fields. A separate
+save made immediately after a birth contained 5998, 5998 and -23998.
+
+In a 270-second `capacity` run, births occurred at plots with two
+villagers and nine houses, and at plots with three villagers and twelve
+houses. None were seen at eight houses. In a 420-second `doors` run,
+two sheltered plots with 21 doors and five villagers reached seven,
+including one whose only roof blocks were five steps from each door.
+The iron, symmetric and six-step controls produced no child. These are
+samples, and ticking at the edge of a player's view may be incomplete.
+
+Rust estimates capacity at 35 percent of recognized houses rounded
+down. It uses a 300-tick courtship after a probabilistic search.
+Timing, mate selection, line of sight, threat cancellation and the
+uniform distribution over professions are estimates. Both adult ages
+and the infant are saved together. The pair itself is transient.
+In `village_families` two Creative visitors spawned adults across a
+chunk seam, added a ninth roof and triggered a seeded search.
+One run removed the roof during courtship and saw no child.
+The other observed the newborn and both cooldowns, added three more
+roofs to isolate the cooldown from capacity, and verified ages,
+profession and continued refusal to pair after a clean restart.
+These trials use simulated protocol clients.

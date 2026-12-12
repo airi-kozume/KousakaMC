@@ -129,6 +129,10 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn replay_village_pair(&self, seed: u64) -> Result<bool> {
+        self.game.replay_village_pair(seed)
+    }
+    #[cfg(test)]
     pub(crate) fn replay_guardians(&self, seed: u64) -> Result<bool> {
         self.game.replay_guardians(seed)
     }

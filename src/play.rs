@@ -312,6 +312,15 @@ impl Game {
             .collect()
     }
     #[cfg(test)]
+    pub(crate) fn replay_village_pair(&self, seed: u64) -> Result<bool> {
+        let players = self.living_players();
+        let mut world = self.world.lock().unwrap();
+        let clock = self.ticks.load(std::sync::atomic::Ordering::Relaxed);
+        let mobs = world.loaded_mobs().collect::<Vec<_>>();
+        world.village_families(&mobs, &players, 1, clock, seed)?;
+        Ok(world.has_village_pair())
+    }
+    #[cfg(test)]
     pub(crate) fn replay_guardians(&self, seed: u64) -> Result<bool> {
         let players = self.living_players();
         let mut world = self.world.lock().unwrap();

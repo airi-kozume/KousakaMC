@@ -405,6 +405,11 @@ impl World {
                     target = Some((z.id, z.pos));
                     away = true;
                     speed = 0.2;
+                } else if let Some((id, _)) = self.villager_pairs.get(&m.id)
+                    && let Some(other) = mobs.iter().find(|n| n.id == *id)
+                {
+                    target = Some((other.id, other.pos));
+                    speed = 0.08;
                 }
             }
             _ => return result,

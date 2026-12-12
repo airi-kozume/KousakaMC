@@ -37,7 +37,11 @@ def sites(sample):
 
 def stage(world, sample):
     disabled = sample != "controls"
-    reach = 10 if disabled else 7
+    stage_plots(world, sites(sample), disabled)
+
+
+def stage_plots(world, centers, open_yard):
+    reach = 10 if open_yard else 7
     plots = {}
     mobs = defaultdict(list)
     # Prepopulate the surveyed area to prevent a second naturally generated
@@ -58,8 +62,8 @@ def stage(world, sample):
         if block == 1:
             heights[col] = max(y + 1, heights[col])
 
-    for (x, z), (doors, n, distance, design) in sites(sample).items():
-        for radius in ((15,) if disabled else (3, 15)):
+    for (x, z), (doors, n, distance, design) in centers.items():
+        for radius in ((15,) if open_yard else (3, 15)):
             for i in range(-radius, radius + 1):
                 for sign in (-1, 1):
                     for y in (4, 5):

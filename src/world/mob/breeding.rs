@@ -116,35 +116,50 @@ impl World {
                 child.insert("Color".into(), Value::Byte((parent.variant & 15) as i8));
                 child.insert("Sheared".into(), Value::Byte(0));
             }
-            let newborn = Mob::from_tag(&child).unwrap();
-            let child_key = column(newborn.pos);
-            let mut staged = BTreeMap::new();
-            for key in [first_key, second_key, child_key] {
-                staged
-                    .entry(key)
-                    .or_insert_with(|| self.columns[&key].clone());
-            }
-            for (key, index) in [(first_key, first_index), (second_key, second_index)] {
-                let Value::Compound(tag) =
-                    &mut staged.get_mut(&key).unwrap().level.entities()?[index]
-                else {
-                    unreachable!()
-                };
-                tag.insert("Age".into(), Value::Int(6000));
-                tag.insert("InLove".into(), Value::Int(0));
-            }
-            staged
-                .get_mut(&child_key)
-                .unwrap()
-                .level
-                .entities()?
-                .push(Value::Compound(child));
-            self.save_batch(staged.values())?;
-            self.columns.extend(staged);
-            self.record_birth(child_key, newborn);
+            self.commit_birth(
+                [(first_key, first_index), (second_key, second_index)],
+                child,
+            )?;
             self.mating_since.remove(&first.id);
             self.mating_since.remove(&second.id);
         }
+        Ok(())
+    }
+
+    // Commit both cooldowns and the newborn in one save, even across a chunk seam.
+    pub(super) fn commit_birth(
+        &mut self,
+        parents: [(Coord, usize); 2],
+        child: super::Tags,
+    ) -> Result<()> {
+        let [(first_key, _), (second_key, _)] = parents;
+        let newborn = Mob::from_tag(&child).unwrap();
+        let child_key = column(newborn.pos);
+        let mut staged = BTreeMap::new();
+        for key in [first_key, second_key, child_key] {
+            staged
+                .entry(key)
+                .or_insert_with(|| self.columns[&key].clone());
+        }
+        for (key, index) in parents {
+            let Value::Compound(tag) = &mut staged.get_mut(&key).unwrap().level.entities()?[index]
+            else {
+                unreachable!()
+            };
+            tag.insert("Age".into(), Value::Int(6000));
+            if newborn.kind != 120 {
+                tag.insert("InLove".into(), Value::Int(0));
+            }
+        }
+        staged
+            .get_mut(&child_key)
+            .unwrap()
+            .level
+            .entities()?
+            .push(Value::Compound(child));
+        self.save_batch(staged.values())?;
+        self.columns.extend(staged);
+        self.record_birth(child_key, newborn);
         Ok(())
     }
 }

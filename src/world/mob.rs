@@ -864,21 +864,24 @@ impl World {
         self.close_passages(clock, &mut out)?;
         if players.is_empty() {
             self.zombie_chases.clear();
+            self.villager_pairs.clear();
             return Ok(out);
         }
         self.grazing_since
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
-        if ticks > 0
-            && self.dimension == super::Dimension::Overworld
-            && mobs
+        if ticks > 0 && self.dimension == super::Dimension::Overworld {
+            let residents = mobs
                 .iter()
                 .filter(|m| m.kind == 120 && m.health > 0)
-                .nth(15)
-                .is_some()
-        {
-            self.village_guardian(&mobs, players, ticks, super::random::seed()?)?;
+                .count();
+            if residents >= 16 {
+                self.village_guardian(&mobs, players, ticks, super::random::seed()?)?;
+            }
+            if residents >= 2 || !self.villager_pairs.is_empty() {
+                self.village_families(&mobs, players, ticks, clock, super::random::seed()?)?;
+            }
         }
         // Like other AI targets, retaliation belongs only to these live entity IDs.
         self.iron_opponents.retain(|id, name| {
