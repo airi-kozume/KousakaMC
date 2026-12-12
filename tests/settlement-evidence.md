@@ -178,3 +178,39 @@ The other observed the newborn and both cooldowns, added three more
 roofs to isolate the cooldown from capacity, and verified ages,
 profession and continued refusal to pair after a clean restart.
 These trials use simulated protocol clients.
+
+## Shelter at dusk and in rain
+
+`python3 tests/reference_gameplay.py "$JAR" --shelter dusk` puts seven
+villagers outdoors in separate lanes. Two observers tracked every
+villager through a wooden door into a room on the original server.
+In a sunset trial some wandered inside earlier, but most turned toward
+the entrances around 12550 and all seven were indoors by 12639.
+The `night` and `rain` samples also showed all seven entering. The
+`desert` trial confirmed the same response during global rain despite
+the dry biome. Exploratory `clear` and `open` (unroofed) controls showed
+occasional crossings from wandering. The `iron` control stayed outside.
+
+Rust uses estimated hours 12540 through 23459 and the global Overworld
+rain flag. Searches for one-sided shelter use the same wooden door
+assessment as the village census. The search spans up to 16 blocks at
+the villager's level across loaded columns. Searches are staggered
+and successful choices last at most 200 ticks. Villagers approach a
+visible entrance and use the existing crossing and closing behavior.
+Wandering, obstructions, long journeys over uneven terrain and precise
+dawn timing remain approximate.
+
+`village_shelter` includes eight simulated players watching a time
+change and two watching a rain command in a desert. All observe five
+villagers entering, paired sounds and the doors closing, with iron
+and roofless controls. A returning observer checks the villagers'
+positions and closed doors after restart. Visual timing in a genuine
+client remains unverified.
+
+Three optimized Linux runs of `cargo test --release -- --ignored
+--nocapture profile_dusk` with 64 villagers, 32 entrances and eight
+player views placed 61 villagers under shelter by step 240. Over 240
+mob updates per run, median time was 0.35–0.42 ms, p95 was 2.22–2.58
+ms, p99 was 3.91–4.85 ms and the slowest step was 6.57 ms. This times
+`step_mobs` alone on a shared host. The separate optimized TCP test
+observed all five entrances close at 5.15 seconds on eight connections.

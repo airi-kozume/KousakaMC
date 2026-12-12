@@ -2,6 +2,7 @@
 mod census;
 mod family;
 mod guardian;
+mod shelter;
 use super::{BlockPos, Mob, MobEvents, World, combat::cell};
 use crate::{
     protocol::world_effect,

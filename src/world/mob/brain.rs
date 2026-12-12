@@ -482,6 +482,13 @@ impl World {
             speed = 0.16;
             stop = 0.;
             door.waypoint(m.pos)
+        } else if m.kind == 120
+            && target.is_none()
+            && let Some(inside) = self.shelter_goal(m, day, clock, ticks)
+        {
+            speed = 0.15;
+            stop = 0.;
+            inside
         } else if let Some((id, pos)) = target {
             if !away {
                 result.watch = Some((id, pos));

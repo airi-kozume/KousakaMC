@@ -186,6 +186,7 @@ mod vehicle_exits;
 mod village_doors;
 mod village_families;
 mod village_guardians;
+mod village_shelter;
 mod weather;
 mod winter;
 mod wolf_breeding;

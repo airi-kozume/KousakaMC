@@ -26,21 +26,22 @@ impl World {
         Some(shaded)
     }
 
-    fn house(&self, p: BlockPos) -> bool {
+    pub(super) fn inside_face(&self, p: BlockPos) -> Option<u8> {
         let (64, meta @ 0..=7) = self.block(p) else {
-            return false;
+            return None;
         };
-        if !p
-            .adjacent(1)
-            .is_some_and(|upper| matches!(self.block(upper), (64, 8 | 9)))
-        {
-            return false;
+        if !matches!(self.block(p.adjacent(1)?), (64, 8 | 9)) {
+            return None;
         }
         // The lower half's orientation gives the normal even when swung open.
         let face = if meta & 1 == 0 { 4 } else { 2 };
-        self.shelter(p, face)
-            .zip(self.shelter(p, face + 1))
-            .is_some_and(|(a, b)| a != b)
+        let a = self.shelter(p, face)?;
+        let b = self.shelter(p, face + 1)?;
+        (a != b).then_some(face + u8::from(a < b))
+    }
+
+    fn house(&self, p: BlockPos) -> bool {
+        self.inside_face(p).is_some()
     }
 
     pub(super) fn census(&self, anchor: BlockPos, mobs: &[Mob]) -> Option<Census> {

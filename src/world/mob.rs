@@ -865,8 +865,11 @@ impl World {
         if players.is_empty() {
             self.zombie_chases.clear();
             self.villager_pairs.clear();
+            self.village_shelter.clear();
             return Ok(out);
         }
+        self.village_shelter
+            .retain(|_, (_, _, expires)| clock < *expires);
         self.grazing_since
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();
