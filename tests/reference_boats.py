@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 from reference_gameplay import string
 
 
-def run(port, driver, trial, origin, thrust=.02):
+def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
     if trial == "recipe":
         from reference_enchanting import recipes
 
@@ -43,6 +43,18 @@ def run(port, driver, trial, origin, thrust=.02):
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
         witness.move(x - 1.5, y, z + 2.5)
+        if trial == "immersion":
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(.85), (driver, witness)))
+            for peer in driver, witness:
+                samples = [(i, v[2], peer.entity_positions[i], peer.boat_velocities[i])
+                           for i, v in peer.objects.items() if v[0] == 1]
+                print("immersed", samples, flush=True)
+                assert len(samples) == 8
+                for i, start, now, motion in samples:
+                    assert start[0] < now[0] and start[2] == now[2]
+                    assert any(vy != 0 for _, vy, _ in motion)
+            return
         if trial == "nudge":
             for peer in driver, witness:
                 peer.wait(lambda: sum(v[0] == 1 for v in peer.objects.values()) == 2)
@@ -177,6 +189,52 @@ def run(port, driver, trial, origin, thrust=.02):
         if trial == "float":
             witness.pump(8.0)
             print("idle boat samples", witness.movement_samples, flush=True)
+        if trial == "turn":
+            board()
+            driver.wait(lambda: (driver.entity, boat) in driver.mounts)
+            driver.vehicle_input = (0., 0.)
+            driver.pump(.3)
+            for peer in driver, witness:
+                peer.trace_entity = boat
+                peer.body_looks.clear()
+                peer.movement_samples.clear()
+                peer.boat_velocities.clear()
+            send = driver.send
+            strokes = []
+
+            def turn(packet):
+                if packet[0] == 11:
+                    dx, _, _, dz = struct.unpack_from(">dddd", packet, 1)
+                    if dx or dz:
+                        strokes.append((time.monotonic(), dx, dz))
+                        if len(strokes) == 40:
+                            driver.vehicle_input = (0., thrust if turn_ticks > 0 else -thrust)
+                        if len(strokes) == 40 + abs(turn_ticks):
+                            driver.vehicle_input = (0., 0.)
+                send(packet)
+
+            driver.send = turn
+            driver.vehicle_input = (thrust, 0.)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(4.2), (driver, witness)))
+            assert len(strokes) == 40 + abs(turn_ticks)
+            for peer in driver, witness:
+                path = [(round(t-strokes[0][0], 3), op, pos)
+                        for t, op, pos in peer.movement_samples if t >= strokes[0][0]]
+                print("turn", json.dumps(dict(count=len(strokes), path=path,
+                      velocity=peer.boat_velocities.get(boat), look=peer.body_looks)), flush=True)
+                if thrust == .01568:
+                    xx, _, zz = path[-1][2]
+                    assert xx > 18*32 and (zz - 304) * turn_ticks > 0
+                    angles = [a for a, _ in peer.body_looks]
+                    tail = angles[angles.index(128):]
+                    assert all(abs(a-b) >= 4 for a,b in zip(tail, tail[1:]))
+                    if turn_ticks in (-1, 1):
+                        assert tail == [128] and path[-1][1] == 31
+                    if turn_ticks == 32:
+                        assert 156 <= tail[-1] <= 174
+            assert driver.body_looks == witness.body_looks
+            return
         if trial == "speed":
             board()
             driver.wait(lambda: (driver.entity, boat) in driver.mounts)

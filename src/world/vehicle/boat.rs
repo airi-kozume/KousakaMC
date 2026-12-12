@@ -127,10 +127,22 @@ impl Vehicle {
             return Ok(());
         };
         let old = self.pos;
-        let water = world.water_surface(old)?;
-        self.motion[1] += water.map_or(-0.04, |top| {
-            ((top + 0.19 - old[1]) * 0.18).clamp(-0.04, 0.04)
+        // Pond trials with the surface at Y=4 show five changes of lift at
+        // 3.945, 4.065, 4.185, 4.305 and 4.425. A fully immersed hull has
+        // a gentler upward impulse and loses half its downward momentum.
+        let wet = world.water_surface(old)?.map_or(0, |top| {
+            (0..5)
+                .filter(|&i| old[1] < top + 0.425 - 0.12 * f64::from(i))
+                .count()
         });
+        if wet == 5 {
+            if self.motion[1] < 0. {
+                self.motion[1] *= 0.5;
+            }
+            self.motion[1] += 0.007;
+        } else {
+            self.motion[1] += 0.016 * wet as f64 - 0.04;
+        }
         let input = std::mem::take(&mut hull.input);
         if self.rider.is_some() {
             self.motion[0] += input[0] * 0.2;

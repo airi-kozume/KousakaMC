@@ -82,7 +82,13 @@ impl MovingObject {
                     let (last_pos, last_yaw) = v.get_mut();
                     let delta: [i32; 3] = std::array::from_fn(|i| pos[i] - last_pos[i]);
                     let moved = delta.iter().any(|n| n.abs() >= minimum);
-                    let turned = self.yaw != *last_yaw;
+                    // The original sends position alone while a boat's accumulated
+                    // heading change stays below four protocol angle units.
+                    let turned = if self.kind == 1 {
+                        (self.yaw.wrapping_sub(*last_yaw) as i8).unsigned_abs() >= 4
+                    } else {
+                        self.yaw != *last_yaw
+                    };
                     let packet = match (moved, turned) {
                         (false, false) => continue,
                         (false, true) => 0x20,

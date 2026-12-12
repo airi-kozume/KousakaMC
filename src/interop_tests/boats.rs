@@ -399,23 +399,25 @@ async fn a_stone_wall_breaks_fast_boats_and_stops_slow_boats() -> Result<()> {
     .await?
 }
 
+fn still_pond(dir: &Path, bank: i32) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut water = Vec::new();
+    for x in bank + 1..=26 {
+        for z in 0..16 {
+            for y in [2, 3] {
+                water.push((p(x, y, z), 9, 0));
+            }
+        }
+    }
+    w.fixture_blocks(&water)?;
+    supplies(&w, "sailor", [f64::from(bank) + 0.5, 4., 9.5], &[])?;
+    supplies(&w, "mate", [f64::from(bank) - 1.5, 4., 11.5], &[])
+}
+
 fn paired_boats(dir: &Path, bank: i32, x: f64, pairs: &[(f64, f64, f64, f64)]) -> Result<()> {
     use fastnbt::Value;
     let mut fleet = Vec::new();
-    {
-        let mut w = World::open(dir)?;
-        let mut water = Vec::new();
-        for x in bank + 1..=26 {
-            for z in 0..16 {
-                for y in [2, 3] {
-                    water.push((p(x, y, z), 9, 0));
-                }
-            }
-        }
-        w.fixture_blocks(&water)?;
-        supplies(&w, "sailor", [f64::from(bank) + 0.5, 4., 9.5], &[])?;
-        supplies(&w, "mate", [f64::from(bank) - 1.5, 4., 11.5], &[])?;
-    }
+    still_pond(dir, bank)?;
     for &(z, gap, dz, speed) in pairs {
         for (x, z, v) in [(x, z, speed), (x + gap, z + dz, 0.)] {
             fleet.push(encounters::native_mob(
@@ -607,4 +609,145 @@ async fn diagonal_hulls_separate_on_both_axes_and_almost_coincident_hulls_stay_s
         game.stop().await
     })
     .await?
+}
+
+#[tokio::test]
+async fn observers_compare_seven_immersion_depths_and_a_descending_hull() -> Result<()> {
+    use fastnbt::Value;
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        still_pond(dir.path(), -1)?;
+        let heights = [3.65, 3.9, 4., 4.1, 4.2, 4.3, 4.5, 3.65];
+        let fleet = heights
+            .into_iter()
+            .enumerate()
+            .map(|(lane, y)| {
+                let vy = if lane == 7 { -0.1 } else { 0. };
+                encounters::native_mob(
+                    "Boat",
+                    [8., y, 1. + 2. * lane as f64],
+                    &[
+                        (
+                            "Motion",
+                            Value::List([0.1, vy, 0.].map(Value::Double).to_vec()),
+                        ),
+                        ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ],
+                )
+            })
+            .collect();
+        encounters::seed_entities(dir.path(), fleet)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_IMMERSION") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let (mut a, mut b) = tokio::try_join!(
+            Peer::join(game.addr, "Sailor"),
+            Peer::join(game.addr, "Mate")
+        )?;
+        tokio::time::sleep(Duration::from_millis(850)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let mut sampled = 0;
+            for hull in peer.objects.iter().filter(|o| o.kind == 1) {
+                let lane = (hull.pos[2] / 64) as usize;
+                assert!(peer.movement[&hull.id][0] > hull.pos[0]);
+                for (_, [vx, vy, vz]) in peer.velocities.iter().filter(|(id, _)| *id == hull.id) {
+                    // The unpowered horizontal drift identifies the actual tick,
+                    // independent of where the client joined the simulation.
+                    let expected = match vx {
+                        784 => [103, 103, 355, 118, -118, -118, -592, -102],
+                        776 => [151, 151, 398, 173, -51, -173, -745, 4],
+                        768 => [197, 197, 439, 225, 11, -225, -769, 57],
+                        760 => [240, 369, 478, 275, 71, -275, -669, 108],
+                        _ => continue,
+                    };
+                    assert_eq!(
+                        (*vy, *vz),
+                        (expected[lane], 0),
+                        "lane {lane} at horizontal velocity {vx}"
+                    );
+                    sampled |= 1 << lane;
+                }
+            }
+            assert_eq!(sampled, 0xff);
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+async fn turn_course(turn_ticks: usize) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    harbor(dir.path())?;
+    let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+    let mut rider = Peer::join(game.addr, "Sailor").await?;
+    let mut observer = Peer::join(game.addr, "Mate").await?;
+    aim_bucket(&mut rider, 28., 333).await?;
+    let boat = observer.object(1, 0).await?;
+    rider.use_entity(boat.id).await?;
+    rider.mounted(boat.id).await?;
+    let mut cadence = tokio::time::interval(Duration::from_millis(50));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    for step in 0..40 + turn_ticks {
+        cadence.tick().await;
+        if step < 40 {
+            paddle(&mut rider, 0.01568, 0.).await?;
+        } else {
+            paddle(&mut rider, 0., 0.01568).await?;
+        }
+    }
+    tokio::time::sleep(Duration::from_millis(170)).await;
+    paddle(&mut rider, 0., 0.).await?;
+    let mut angles = Vec::new();
+    for peer in [&mut rider, &mut observer] {
+        let mut looks = Vec::new();
+        let mut coasted = false;
+        loop {
+            let (packet, id, pos) = peer.next_movement().await?;
+            if id != boat.id {
+                continue;
+            }
+            if packet == 0x21 {
+                let [yaw, pitch] = peer.looks[&id];
+                assert_eq!(pitch, 0);
+                looks.push(yaw);
+            }
+            if pos[2] > 304 && packet == 0x1f {
+                coasted = true;
+            }
+            if (turn_ticks == 1 && pos[2] >= 306) || (turn_ticks > 1 && pos[2] >= 366) {
+                assert!(pos[0] > 18 * 32, "lost eastward momentum at {pos:?}");
+                break;
+            }
+        }
+        let east = looks
+            .iter()
+            .position(|yaw| *yaw == 128)
+            .expect("initially faces east");
+        let turn = &looks[east..];
+        if turn_ticks == 1 {
+            assert!(coasted);
+            assert_eq!(turn, [128], "small changes remain below the yaw threshold");
+        } else {
+            assert!(
+                turn.windows(2).all(|pair| pair[1] >= pair[0] + 4),
+                "{turn:?}"
+            );
+            assert!((156..=174).contains(turn.last().unwrap()), "{turn:?}");
+        }
+        angles.push(looks);
+    }
+    assert_eq!(angles[0], angles[1]);
+    game.stop().await
+}
+
+#[tokio::test]
+async fn continuous_east_then_south_input_turns_the_hull_while_preserving_momentum() -> Result<()> {
+    timeout(Duration::from_secs(14), turn_course(32)).await?
+}
+
+#[tokio::test]
+async fn one_final_southward_input_changes_motion_without_an_extra_look_packet() -> Result<()> {
+    timeout(Duration::from_secs(14), turn_course(1)).await?
 }
