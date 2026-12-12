@@ -44,6 +44,10 @@ impl World {
         false
     }
     pub(super) fn can_stand(&self, mob: &Mob, x: f64, y: f64, z: f64) -> bool {
+        self.clear_step(mob, [x, y, z], [x, y, z])
+    }
+
+    fn clear_step(&self, mob: &Mob, from: [f64; 3], [x, y, z]: [f64; 3]) -> bool {
         if !(1.0..254.).contains(&y) {
             return false;
         }
@@ -68,8 +72,24 @@ impl World {
                     return false;
                 }
                 for cy in feet.y..=(y + 2. * h).floor() as u8 {
-                    if self.any_collision_box(BlockPos { y: cy, ..feet }, |lo, hi| {
-                        overlaps_footprint(lo, hi) && y < hi[1] && y + 2. * h > lo[1]
+                    let block = BlockPos { y: cy, ..feet };
+                    if self.any_collision_box(block, |lo, hi| {
+                        if !overlaps_footprint(lo, hi) || y >= hi[1] || y + 2. * h <= lo[1] {
+                            return false;
+                        }
+                        // A plate can release while the closing door still
+                        // overlaps the mob. A level step may only reduce that
+                        // overlap. Entry and stationary spawn checks stay solid.
+                        if from[1] == y && matches!(self.block(block).0, 64 | 71) {
+                            let depth = |x: f64, z: f64| {
+                                (x + w - lo[0])
+                                    .min(hi[0] + w - x)
+                                    .min(z + w - lo[2])
+                                    .min(hi[2] + w - z)
+                            };
+                            return depth(x, z) >= depth(from[0], from[2]);
+                        }
+                        true
                     }) {
                         return false;
                     }
@@ -125,7 +145,7 @@ impl World {
             }
             for rise in [0., 1., -1.] {
                 let p = [pos[0] + x, pos[1] + rise, pos[2] + z];
-                if self.can_stand(m, p[0], p[1], p[2]) {
+                if self.clear_step(m, pos, p) {
                     return p;
                 }
             }

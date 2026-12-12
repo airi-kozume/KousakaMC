@@ -244,3 +244,40 @@ async fn a_thrown_diamond_holds_a_wooden_plate_and_pigs_operate_stone() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_pig_can_walk_clear_when_a_plate_releases_the_door_across_its_flank() -> Result<()> {
+    use environment::{p, supplies};
+    timeout(Duration::from_secs(8), async {
+        let dir = tempfile::tempdir()?;
+        // Recorded on tick 43 of the thrown-diamond plate scenario. The
+        // pig is north of the plate trigger but its flank still overlaps
+        // the north edge of the closing door by just over 0.08 block.
+        let origin = [8.91152663120695, 4., 11.63052768527113];
+        encounters::seed_entities(dir.path(), vec![encounters::native_mob("Pig", origin, &[])])?;
+        {
+            let mut world = crate::world::World::open(dir.path())?;
+            world.fixture_blocks(&[
+                (p(8, 4, 12), 70, 0),
+                (p(9, 4, 12), 71, 1),
+                (p(9, 5, 12), 71, 8),
+            ])?;
+            supplies(&world, "farmhand", [11.5, 4., 6.5], &[])?;
+            supplies(&world, "keeper", [2.5, 4., 18.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Farmhand").await?;
+        let mut b = Peer::join(game.addr, "Keeper").await?;
+        let pig = a.mob().await?;
+        assert_eq!(b.mob().await?.id, pig.id);
+        assert_eq!(pig.pos, origin.map(|n| (n * 32.).floor() as i32));
+        a.select(296, 0).await?;
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(pig.id, |pos| pos[0] >= 9 * 32 && pos[2] < 11 * 32)
+                .await?;
+            assert!(!peer.queued_change([9, 4, 12], 71));
+        }
+        game.stop().await
+    })
+    .await?
+}
