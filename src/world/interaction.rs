@@ -606,7 +606,15 @@ impl World {
                     }
                 }
                 let held = s.inventory.slots[s.selected].as_ref();
-                if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
+                if clicked == 71 && meta & 8 != 0 {
+                    // Breaking the upper iron panel detaches the lower one.
+                    // Java releases an item there even with an empty hand.
+                    if let Some(base) = p.adjacent(0)
+                        && matches!(self.block(base), (71, m) if m & 8 == 0)
+                    {
+                        effects.drops.push((base, Item::new(330, 1, 0)));
+                    }
+                } else if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
                     if matches!((clicked, item.id), (80, 332) | (43, 44) | (82, 337)) {
                         effects.drops.extend(
                             (0..item.count).map(|_| (p, Item::new(item.id, 1, item.damage))),

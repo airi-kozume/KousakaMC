@@ -28,3 +28,46 @@ def trial(port, a, string):
             drops = sorted(v[0] for v in peer.drops.values() if v[0][0] == 337)
             print("Clay", pos, drops, flush=True)
             assert drops == [(337, 1, 0)] * 4
+
+
+def masonry(port, a, string, tool):
+    import time
+
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in a, b:
+            peer.wait(lambda: peer.position is not None)
+        a.send(b"\x03" + string("/tp Watcher QA"))
+        b.wait(lambda: len(b.corrections) > 1)
+        x, z = a.position
+        cells = [(x + 3, 4, z + dz) for dz in (-2, -1, 0, 1, 2)]
+        for (px, _, pz), item in zip(cells, (87, 45, 19, 330, 330)):
+            a.select(item)
+            a.use((px, 3, pz), 1, item)
+        for peer in a, b:
+            peer.wait(lambda: all((peer.block(p) or (-1,))[0] == bid
+                                   for p, bid in zip(cells, (87,45,19,71,71))))
+        if tool:
+            a.select(tool, slot=37)
+        a.send(bytes([16,0,1]))
+        a.send(b"\x03" + string("/gamemode QA 0"))
+        a.wait(lambda: a.mode == 0)
+        for n, pos in enumerate(cells):
+            if n == 4:
+                pos = pos[0], 5, pos[2]
+            before = [set(peer.drops) for peer in (a, b)]
+            started = time.monotonic()
+            a.dig(pos)
+            a.send(b"\x0e" + struct.pack(">BiBiB", 2, *pos, 1))
+            a.wait(lambda: a.block(pos) == (0, 0), seconds=31)
+            elapsed = time.monotonic() - started
+            b.expect({pos: (0, 0)})
+            expected = (87, 45, 19, 330, 330)[n]
+            wanted = [(expected, 1, 0)] if tool or n in (2, 4) else []
+            for peer, old in zip((a, b), before):
+                peer.pump(.25)
+                found = [v for k, v in peer.drops.items() if k not in old]
+                print(tool, n, pos, round(elapsed, 3), peer.entity, found, flush=True)
+                assert [v[0] for v in found] == wanted
+                if n >= 3:
+                    assert peer.block(cells[n]) == (0, 0)
+                    assert peer.block((pos[0], 5, pos[2])) == (0, 0)

@@ -106,3 +106,99 @@ async fn masons_recover_both_sandstone_variants_after_a_restart() -> Result<()> 
     })
     .await?
 }
+
+#[tokio::test]
+async fn diamond_pick_mines_masonry_and_both_iron_panels() -> Result<()> {
+    masonry(278, [2, 8, 18, 19, 19]).await
+}
+
+#[tokio::test]
+async fn wooden_pick_mines_masonry_and_both_iron_panels() -> Result<()> {
+    masonry(270, [6, 30, 18, 75, 75]).await
+}
+
+#[tokio::test]
+async fn bare_hands_recover_only_the_sponge_and_the_detached_lower_door() -> Result<()> {
+    masonry(0, [40, 200, 18, 500, 500]).await
+}
+
+async fn masonry(tool: i16, ticks: [u32; 5]) -> Result<()> {
+    use super::environment::{held, p, supplies};
+    use crate::{
+        config::Mode,
+        inventory::Item,
+        world::{World, break_ticks},
+    };
+    timeout(Duration::from_secs(100), async {
+        let dir = tempfile::tempdir()?;
+        let kit = [(tool, 1, 0)];
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(13, 4, 6), 87, 0),
+                (p(14, 4, 6), 45, 0),
+                (p(15, 4, 6), 19, 0),
+                (p(16, 4, 6), 71, 0),
+                (p(16, 5, 6), 71, 8),
+                (p(17, 4, 6), 71, 0),
+                (p(17, 5, 6), 71, 9),
+            ])?;
+            supplies(
+                &w,
+                "mason",
+                [15.5, 4., 9.5],
+                if tool == 0 { &[] } else { &kit },
+            )?;
+            supplies(&w, "helper", [16.5, 4., 9.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Mason").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        let pick = (tool != 0).then(|| Item::new(tool, 1, 0));
+        if tool != 0 {
+            held(&mut a, 0, tool, 0).await?;
+        }
+        for (i, block) in [87, 45, 19, 71, 71].into_iter().enumerate() {
+            let x = 13 + i as i32;
+            let y = if i == 4 { 5 } else { 4 };
+            assert_eq!(break_ticks(block, pick.as_ref()), Some(ticks[i]));
+            enchanted_tools::mine(&mut a, [x, y, 6]).await?;
+            let started = tokio::time::Instant::now();
+            tokio::try_join!(
+                a.expect_change([x, y, 6], 0, 0),
+                b.expect_change([x, y, 6], 0, 0)
+            )?;
+            assert!(
+                started.elapsed() + Duration::from_millis(120)
+                    >= Duration::from_millis(u64::from(ticks[i]) * 50)
+            );
+            if block == 71 {
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([x, 9 - y, 6], 0, 0).await?;
+                }
+            }
+            let id = if block == 71 { 330 } else { block as i16 };
+            if tool != 0 || matches!(i, 2 | 4) {
+                let item = (id, 1, 0);
+                let drop = a.spawned_item(item).await?;
+                assert_eq!(drop, b.spawned_item(item).await?);
+                assert_eq!(drop.1[1].div_euclid(32), 4);
+            } else {
+                tokio::time::sleep(Duration::from_millis(200)).await;
+                for peer in [&mut a, &mut b] {
+                    peer.fence().await?;
+                    assert!(!peer.saw_drop(id));
+                }
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let b = Peer::join(game.addr, "Helper").await?;
+        for x in 13..=17 {
+            assert_eq!(b.at(x, 4, 6).id, 0);
+            assert_eq!(b.at(x, 5, 6).id, 0);
+        }
+        game.stop().await
+    })
+    .await?
+}
