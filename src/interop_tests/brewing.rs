@@ -163,6 +163,9 @@ async fn two_alchemists_compare_corruption_duration_strength_and_splash_batches(
             (7, 376, [16389, 16417, 16450], [24588, 24616, 24650]),
             (8, 331, [8225, 8229, 8233], [8257, 8261, 8265]),
             (9, 348, [8193, 8194, 8195], [8225, 8226, 8195]),
+            (6, 376, [16384, 16416, 16448], [24584, 24616, 24648]),
+            (11, 289, [24588, 8197, 24586], [24588, 16389, 24586]),
+            (12, 289, [24588, 24584, 24586], [24588, 24584, 24586]),
             (10, 289, [0, 16, 8197], [0, 16, 16389]),
         ];
         for (x, reagent, inputs, _) in rows {
@@ -209,11 +212,11 @@ async fn two_alchemists_compare_corruption_duration_strength_and_splash_batches(
         tokio::try_join!(wait_for_splash(&mut a, wa), wait_for_splash(&mut b, wb))?;
         a.socket.write_all(&[0x65, wa]).await?;
         b.socket.write_all(&[0x65, wb]).await?;
-        for (x, _, _, expected) in rows {
+        for (x, reagent, inputs, expected) in rows {
             for p in [&mut a, &mut b] {
                 let (w, s) = p.open_container([x, 4, 7], 5, 4).await?;
                 assert_eq!(&s[..3], &expected.map(|m| Some((373, 1, m))));
-                assert_eq!(s[3], None);
+                assert_eq!(s[3], (inputs == expected).then_some((reagent, 1, 0)));
                 p.socket.write_all(&[0x65, w]).await?;
             }
         }

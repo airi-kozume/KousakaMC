@@ -29,7 +29,9 @@ pub(crate) fn mix(damage: i16, reagent: i16) -> Option<i16> {
         d if matches!(d & 0x6000, 0x2000 | 0x4000 | 0x6000) => {
             let kind = d & 15;
             match reagent {
-                289 if d & 0x2000 != 0 => (d & !0x2000) | 0x4000,
+                // Corrupted splash potions can carry both high flags. They
+                // stay unchanged even in a batch with a drinkable potion.
+                289 if d & 0x6000 == 0x2000 => (d & !0x2000) | 0x4000,
                 331 if matches!(kind,1..=4|8..=10) || d & 32 != 0 && matches!(kind, 5 | 12) => {
                     (d & !32) | 64
                 }
@@ -40,6 +42,7 @@ pub(crate) fn mix(damage: i16, reagent: i16) -> Option<i16> {
                 }
                 376 => {
                     let new_kind = match kind {
+                        0 if matches!(d, 16384 | 16416 | 16448) => 8,
                         1 | 9 => 8,
                         2 | 3 => 10,
                         4 | 5 => 12,
