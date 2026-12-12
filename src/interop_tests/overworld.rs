@@ -2911,3 +2911,128 @@ async fn frozen_ocean_walkers_open_a_hole_and_mark_it_on_the_far_side_of_a_regio
     })
     .await?
 }
+
+#[tokio::test]
+async fn marsh_foresters_cut_a_shallow_water_oak_and_shear_the_trailing_vine() -> Result<()> {
+    timeout(Duration::from_secs(70), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "logger", [-1153.5, 62., -1358.5], &[(279, 1, 0)])?;
+            environment::supplies(&w, "picker", [-1154.5, 62., -1357.5], &[(359, 1, 0)])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Logger").await?;
+        let mut b = join(&game, "Picker").await?;
+        let cut = [-1152, 64, -1359];
+        let vine = [-1155, 63, -1356];
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.biome(-1152, -1359), 6);
+            assert_eq!(peer.at(-1152, 61, -1359).id, 3);
+            for (dx, dz) in [(-1, 0), (1, 0), (0, -1), (0, 1)] {
+                assert_eq!(peer.at(-1152 + dx, 62, -1359 + dz).id, 9);
+            }
+            for y in 62..=69 {
+                let log = peer.at(-1152, y, -1359);
+                assert_eq!((log.id, log.meta), (17, 0));
+            }
+            for (y, count) in [(67, 46), (68, 45), (69, 21), (70, 21)] {
+                let mut seen = 0;
+                for dx in -3..=3 {
+                    for dz in -3..=3 {
+                        let leaf = peer.at(-1152 + dx, y, -1359 + dz);
+                        if leaf.id == 18 {
+                            assert_eq!(leaf.meta & 7, 0);
+                            seen += 1;
+                        }
+                    }
+                }
+                assert_eq!(seen, count);
+            }
+            let trail = peer.at(-1155, 63, -1356);
+            assert_eq!((trail.id, trail.meta), (106, 8));
+        }
+        environment::held(&mut b, 0, 359, 0).await?;
+        enchanted_tools::mine(&mut b, vine).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(vine, 0, 0).await?;
+        }
+        assert_eq!(
+            a.spawned_item((106, 1, 0)).await?,
+            b.spawned_item((106, 1, 0)).await?
+        );
+        environment::held(&mut a, 0, 279, 0).await?;
+        enchanted_tools::mine(&mut a, cut).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change(cut, 0, 0).await?;
+        }
+        assert_eq!(
+            a.spawned_item((17, 1, 0)).await?,
+            b.spawned_item((17, 1, 0)).await?
+        );
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Logger").await?;
+        c.fence().await?;
+        assert_eq!(c.at(-1152, 64, -1359).id, 0);
+        assert_eq!(c.at(-1152, 62, -1359).id, 17);
+        assert_eq!(c.at(-1153, 70, -1359).id, 18);
+        assert_eq!(c.at(-1155, 64, -1356).id, 106);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn marsh_potters_recover_clay_above_dirt_and_revisit_the_submerged_site() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "potter", [511.5, 62., 229.5], &[(277, 1, 0)])?;
+            environment::supplies(&w, "watcher", [510.5, 62., 229.5], &[])?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Potter").await?;
+        let mut b = join(&game, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.biome(513, 229), 6);
+            assert_eq!(peer.at(513, 60, 229).id, 82);
+            assert_eq!(peer.at(513, 59, 229).id, 3);
+            assert_eq!(peer.at(513, 61, 229).id, 9);
+        }
+        environment::held(&mut a, 0, 277, 0).await?;
+        enchanted_tools::mine(&mut a, [513, 60, 229]).await?;
+        let mut sets = Vec::new();
+        for p in [&mut a, &mut b] {
+            p.expect_change([513, 60, 229], 0, 0).await?;
+            let mut ids = std::collections::BTreeSet::new();
+            for _ in 0..4 {
+                assert!(ids.insert(p.spawned_item((337, 1, 0)).await?.0));
+            }
+            sets.push(ids);
+            p.expect_change([513, 60, 229], 8, 8).await?;
+        }
+        assert_eq!(sets[0], sets[1]);
+        game.stop().await?;
+        let game = start(dir.path()).await?;
+        let mut c = join(&game, "Watcher").await?;
+        c.fence().await?;
+        assert!(matches!(c.at(513, 60, 229).id, 8 | 9));
+        assert_eq!(c.at(513, 59, 229).id, 3);
+        game.stop().await
+    })
+    .await?
+}

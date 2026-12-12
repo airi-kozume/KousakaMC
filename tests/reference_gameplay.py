@@ -2449,6 +2449,7 @@ def main():
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--cat-grounds", type=Path)
+    mode.add_argument("--swamp-survey", type=int, nargs=2, metavar=("X","Z"))
     mode.add_argument("--coast", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--fort-survey",action="store_true")
     mode.add_argument("--shaft-survey", type=int, nargs=3, metavar=("SEED","X","Z"))
@@ -2507,6 +2508,8 @@ def main():
     options = args.parse_args()
     if options.no_herds and not options.island:
         args.error("--no-herds requires --island")
+    if options.swamp_survey:
+        options.forest = options.swamp_survey
     if options.coast:
         options.ridges = options.coast
     if options.shaft_survey:
@@ -3425,6 +3428,10 @@ def main():
                             survey(player, watcher, shafts=True)
                     elif options.fort_survey:
                         from reference_fort import survey
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            survey(player, watcher)
+                    elif options.swamp_survey:
+                        from reference_swamp import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             survey(player, watcher)
                     elif options.ridges:

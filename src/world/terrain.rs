@@ -7,6 +7,7 @@ mod features;
 mod fortress;
 mod island;
 mod jungle;
+mod marsh;
 mod nether;
 mod stronghold;
 pub(super) use features::Features;
@@ -180,12 +181,22 @@ impl Terrain {
                 }
                 let grain = self.hash(x, z, 7);
                 let channel = matches!(biome, 7 | 10 | 11);
-                let sand = if mushroom || channel {
+                let marsh = c.biomes[idx] == 6 && features.marsh_at(key, x, z);
+                let sand = if marsh {
+                    let patch = self.noise(x, z, 11, 0x53414e44);
+                    if h < SEA {
+                        patch > -0.12
+                    } else {
+                        h <= SEA + 1 && patch > 0.65
+                    }
+                } else if mushroom || channel {
                     h < SEA && self.noise(x, z, 11, 0x53414e44) > 0.
                 } else {
                     matches!(biome, 2 | 16 | 17) || h <= SEA + 1
                 };
-                let (soil, sandstone) = if matches!(biome, 16 | 17) {
+                let (soil, sandstone) = if marsh {
+                    (4, 0)
+                } else if matches!(biome, 16 | 17) {
                     self.dune_layers(x, z, grain)
                 } else {
                     (4, 2)
@@ -224,7 +235,7 @@ impl Terrain {
                     } else if y == h {
                         if sand {
                             12
-                        } else if channel && h < SEA {
+                        } else if (marsh || channel) && h < SEA {
                             3
                         } else if mushroom {
                             if h >= SEA { 110 } else { 3 }
@@ -232,7 +243,11 @@ impl Terrain {
                             2
                         }
                     } else if y > h - soil {
-                        if sand { 12 } else { 3 }
+                        if sand && (!marsh || y == h - 1) {
+                            12
+                        } else {
+                            3
+                        }
                     } else if sand && y > h - soil - sandstone {
                         24
                     } else {
@@ -246,9 +261,10 @@ impl Terrain {
             section.recount_ticks();
         }
         self.veins(&mut c);
-        self.clay(&mut c);
+        self.clay(&mut c, features);
         self.vegetation(&mut c, &villages, features);
         self.jungle(&mut c, &villages, features);
+        self.marsh(&mut c, &villages, features);
         if let Some(site) = island {
             site.decorate(&mut c);
         }
@@ -473,7 +489,7 @@ impl Terrain {
         }
     }
 
-    fn clay(self, c: &mut Column) {
+    fn clay(self, c: &mut Column, features: Features) {
         // Draw the same submerged patch on both sides of a column boundary.
         for gz in c.z - 1..=c.z + 1 {
             for gx in c.x - 1..=c.x + 1 {
@@ -501,8 +517,14 @@ impl Terrain {
                         {
                             continue;
                         }
+                        let i = (x.rem_euclid(16) + z.rem_euclid(16) * 16) as usize;
+                        let marsh = c.biomes[i] == 6 && features.marsh_at((c.x, c.z), x, z);
+                        if marsh && (x - cx).pow(2) + (z - cz).pow(2) > 4 {
+                            continue;
+                        }
                         for y in level.min(bed)..=bed {
-                            if c.read(BlockPos { x, y: y as u8, z }).0 == 12 {
+                            let id = c.read(BlockPos { x, y: y as u8, z }).0;
+                            if id == 12 || marsh && id == 3 {
                                 put(c, x, y, z, 82, 0);
                             }
                         }
