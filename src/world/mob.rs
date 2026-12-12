@@ -1128,7 +1128,11 @@ impl World {
                         }
                         Some(Action::Shoot(target, kind)) => {
                             self.shoot(&mob, target, kind, &mut out);
-                            cooldown = if kind == 60 { 60 } else { 50 };
+                            cooldown = match kind {
+                                60 => 60,
+                                61 => 20,
+                                _ => 50,
+                            };
                         }
                         Some(Action::StrikeMob(id, damage)) => {
                             strikes.push((id, Strike::Damage(damage)));

@@ -19,7 +19,7 @@ def stage_level(world, scenario):
         number("version", 19133), number("GameType", 1), number("SpawnX", 8),
         number("SpawnY", 4), number("SpawnZ", 8), number("generatorVersion", 0),
         tag(8, "generatorName", b"\x00\x04flat"), tag(8, "LevelName", b"\x00\x07Weather"),
-        tag(4, "Time", struct.pack(">q", 6000)), tag(4, "RandomSeed", struct.pack(">q", 12529)),
+        tag(4, "Time", struct.pack(">q", 18000 if scenario == "golem-duel" else 6000)), tag(4, "RandomSeed", struct.pack(">q", 12529)),
         tag(1, "raining", bytes([rain])), number("rainTime", 140 if scenario == "cycle" else 6000),
         tag(1, "thundering", bytes([scenario in ("storm", "thunder-off", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire")])), number("thunderTime", 30 if scenario.startswith("thunder-") else 7000),
     ]
@@ -88,7 +88,7 @@ def bed(actor, watcher, string, scenario):
     print("After rising", actor.time, actor.reasons, "lightning", actor.lightning, flush=True)
 
 
-def trial(port, actor, string, scenario, directory, console, roof, strike_offset, canopy, wet_species):
+def trial(port, actor, string, scenario, directory, console, roof, strike_offset, canopy, wet_species, golem_trial):
     watcher = type(actor)(port, "Watcher")
     try:
         for peer in (actor, watcher):
@@ -96,6 +96,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
             peer.wait(lambda: peer.position is not None)
             peer.pump(.15)
             print("Arrival", peer.entity, peer.reasons, "first packets", peer.packet_trace[:25], flush=True)
+        if scenario == "golem-duel":
+            import reference_snowman
+            reference_snowman.duel(actor, watcher, *golem_trial)
+            return
         if scenario == "golem-trail":
             import reference_snowman
             reference_snowman.offset_trial(actor, watcher)

@@ -85,7 +85,12 @@ impl Projectile {
         for x in self.pos {
             p.extend(((x * 32.).floor() as i32).to_be_bytes());
         }
-        let data = self.splash.map_or(self.owner, i32::from);
+        // A snowball keeps its shooter for collision checks only.
+        let data = if self.kind == 61 {
+            0
+        } else {
+            self.splash.map_or(self.owner, i32::from)
+        };
         p.extend(data.to_be_bytes());
         if data == 0 {
             if self.kind != 64 {

@@ -2270,9 +2270,12 @@ def main():
     args.add_argument("--storm-iron", action="store_true")
     args.add_argument("--storm-resistance", action="store_true")
     args.add_argument("--weather-site", type=int, default=1032)
+    args.add_argument("--golem-range", type=int, choices=range(3,13), default=6)
+    args.add_argument("--golem-seconds", type=int, choices=range(1,61))
+    args.add_argument("--golem-target", type=int, choices=(50,51,52,54,55,56,57,58,59,60,61,62,92), default=54)
     args.add_argument("--wet-species", type=int, choices=(58, 61, 92, 97), default=61)
     args.add_argument("--weather-roof", type=int, default=0)
-    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "golem-climate", "golem-trail", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
+    mode.add_argument("--weather", choices=("rain", "cycle", "toggle", "sleep", "storm", "samples", "nether", "nether-rain", "thunder-on", "thunder-off", "exposure", "slab", "dry-control", "fields", "sunburn", "lightning", "lightning-life", "lightning-injury", "storm-rescue", "storm-fire", "winter-wet", "winter-clear", "winter-load", "winter-tools", "winter-thaw", "cow-fire", "golem-duel", "golem-climate", "golem-trail", "wet-rain", "wet-water", "ordinary-fuse", "charged-fuse"))
     args.add_argument("--weather-world", type=Path)
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
@@ -2554,6 +2557,10 @@ def main():
                 stage_visitors(world / "world", (34,4,8), offsets=(.5,2.5),equipment=[(1,277,0,0),(2,278,0,0),(3,278,33,1),(4,277,33,1)])
             elif options.weather in ("exposure", "slab", "dry-control"):
                 stage_visitors(world / "world", (options.weather_site,4,8), offsets=(.5,2.5), equipment=[(0,267,20,2)])
+            elif options.weather == "golem-duel":
+                import reference_snowman
+                reference_snowman.stage_duel(world / "world", options.golem_target, options.golem_range)
+                stage_visitors(world / "world", (1031,4,1037-options.golem_range), offsets=(2.5, -1.5))
             elif options.weather == "golem-trail":
                 import reference_snowman
                 reference_snowman.stage_offsets(world / "world")
@@ -2784,7 +2791,7 @@ def main():
                         trial(port, player, string, world, options.local_admin)
                     elif options.weather:
                         import reference_weather
-                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy, options.wet_species)
+                        reference_weather.trial(port, player, string, options.weather, world / "world", proc.stdin, options.weather_roof, options.strike_offset, options.storm_canopy, options.wet_species, (options.golem_target, options.golem_range, options.golem_seconds))
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)

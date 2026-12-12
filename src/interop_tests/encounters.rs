@@ -521,13 +521,13 @@ async fn build_both_golems_then_watch_them_defend_against_a_zombie() -> Result<(
             defenders.push(a.mob().await?);
             b.mob().await?;
         }
-        let snow = defenders.iter().find(|m| m.kind == 97).unwrap().id;
+        assert!(defenders.iter().any(|m| m.kind == 97));
         assert_eq!(a.at(15, 5, 9).id, 0);
         a.select(383, 54).await?;
         a.use_face(17, 3, 9, 1).await?;
         let zombie = a.mob().await?;
         assert_eq!(b.mob().await?.id, zombie.id);
-        assert_eq!(a.object(61, snow).await?, b.object(61, snow).await?);
+        assert_eq!(a.object(61, 0).await?, b.object(61, 0).await?);
         for p in [&mut a, &mut b] {
             p.status(zombie.id, 2).await?;
             p.status(zombie.id, 3).await?;
@@ -1328,6 +1328,66 @@ async fn cave_spiders_wait_for_darkness_or_provocation() -> Result<()> {
             game.stop().await?;
         }
         Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_keepers_see_snowballs_fired_each_second_after_a_pigman_arrives() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        seed_entities(
+            dir.path(),
+            vec![native_mob("SnowMan", [7.5, 4., 11.5], &[])],
+        )?;
+        {
+            let mut w = crate::world::World::open(dir.path())?;
+            let mut walls = Vec::new();
+            for z in [5, 11] {
+                for x in 6..=8 {
+                    for dz in -1..=1 {
+                        if x != 7 || dz != 0 {
+                            walls.push((environment::p(x, 4, z + dz), 20, 0));
+                        }
+                        walls.push((environment::p(x, 6, z + dz), 1, 0));
+                    }
+                }
+            }
+            w.fixture_blocks(&walls)?;
+            environment::supplies(&w, "keeper", [9.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "witness", [5.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Witness").await?;
+        let defender = a.mob().await?;
+        assert_eq!((defender.kind, defender.id), (97, b.mob().await?.id));
+        a.select(383, 50).await?;
+        a.use_face(11, 3, 9, 1).await?;
+        assert_eq!(a.mob().await?.id, b.mob().await?.id);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        for p in [&mut a, &mut b] {
+            p.fence().await?;
+            assert!(!p.objects.iter().any(|o| o.kind == 61));
+        }
+        a.select(383, 57).await?;
+        a.use_face(7, 3, 5, 1).await?;
+        let target = a.mob().await?;
+        assert_eq!((target.kind, target.id), (57, b.mob().await?.id));
+        let start = std::time::Instant::now();
+        for _ in 0..3 {
+            let shot = b.object(61, 0).await?;
+            assert_eq!(shot, a.object(61, 0).await?);
+            assert!(shot.motion.is_none());
+            let v = b.velocity(shot.id).await?;
+            assert_eq!(v, a.velocity(shot.id).await?);
+            assert!(v[2] < 0);
+            for p in [&mut a, &mut b] {
+                p.objects.retain(|o| o.id != shot.id);
+            }
+        }
+        assert!((1.5..4.6).contains(&start.elapsed().as_secs_f32()));
+        game.stop().await
     })
     .await?
 }

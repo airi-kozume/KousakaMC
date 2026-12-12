@@ -339,7 +339,7 @@ impl World {
             97 | 99 => {
                 quarry = nearby_mob(16., &|k| {
                     if m.kind == 97 {
-                        k == 61 || k == 54 || k == 51
+                        matches!(k, 51 | 52 | 54 | 57..=61)
                     } else {
                         matches!(k, 51 | 52 | 54 | 55 | 59 | 60 | 62)
                     }

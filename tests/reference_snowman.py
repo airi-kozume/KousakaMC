@@ -157,3 +157,76 @@ def offset_trial(actor, watcher):
             if z >= 10:
                 expected = 0 if support in (20, 79, 44) else 78
                 assert all(peer.block(c) == (expected, 0) for c in cells)
+
+
+def stage_duel(world, target, distance):
+    from reference_plots import write_fields
+
+    blocks = bytearray(4096)
+    for y, block in enumerate((7, 3, 3, 2)):
+        blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
+    # Window at head height. Shade the target from daylight.
+    for z, forward in (
+        ((13, -1), (13 - distance, 1)) if target in (51, 54, 57, 61) else ()
+    ):
+        for dz in range(-1, 2):
+            for dx in range(-1, 2):
+                cell = (z + dz) * 16 + 7 + dx
+                if dx or dz:
+                    blocks[4 * 256 + cell] = 20
+                    if dx or dz != forward:
+                        blocks[5 * 256 + cell] = 20
+                blocks[6 * 256 + cell] = 1
+    write_fields(
+        world,
+        [(64, 64, blocks, bytes(2048), [4] * 256)],
+        {(64, 64): [snowman(1031.5, 1037.5)]},
+    )
+
+
+def duel(actor, watcher, target, distance, seconds):
+    import time
+
+    for p in (actor, watcher):
+        p.status_events = []
+        p.wait(lambda: any(k == 97 for k, _ in p.births.values()))
+    actor.select(383, damage=target)
+    start = time.monotonic()
+    actor.use((1031, 3, 1037 - distance), 1, 383, target)
+    watcher.wait(lambda: any(k == target for k, _ in watcher.births.values()))
+    mob = next(i for i, (k, _) in watcher.births.items() if k == target)
+    watcher.pump(seconds or (7 if target in (51, 54, 57, 61) else 3.1))
+    actor.pump(0.15)
+    for p in (actor, watcher):
+        print(
+            "Duel",
+            target,
+            "peer",
+            p.entity,
+            "pos",
+            p.mobs.get(mob),
+            "shots",
+            [
+                (
+                    round(p.object_times[i] - start, 3),
+                    kind,
+                    owner,
+                    origin,
+                    p.object_velocities.get(i, velocity),
+                )
+                for i, (kind, owner, origin, velocity) in p.objects.items()
+                if kind in (60, 61, 64)
+            ],
+            "status",
+            [(round(t - start, 3), i, s) for t, i, s in p.status_events],
+            flush=True,
+        )
+
+        shots = [(eid, data) for eid, data in p.objects.items() if data[0] == 61]
+        if distance != 6:
+            continue
+        if target in (51, 52, 54, 57, 58, 59, 60, 61):
+            assert shots and all(data[1] == 0 and data[3] is None for _, data in shots)
+            assert shots[0][0] in p.object_velocities
+        else:
+            assert not shots
