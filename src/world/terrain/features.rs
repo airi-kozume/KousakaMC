@@ -17,7 +17,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaResidents")]
     pub(super) residents: i8,
     #[serde(skip)]
-    pub(super) unpopulated_neighbors: u16,
+    pub(super) prior_villages: [u16; 2],
     #[serde(default, rename = "KousakaStrongholds")]
     pub(in crate::world) strongholds: i8,
     #[serde(default, rename = "KousakaWinter")]
@@ -39,8 +39,8 @@ impl Features {
         prior_canopies: [0; 4],
         legacy_neighbors: 0,
         ravines: 1,
-        residents: 1,
-        unpopulated_neighbors: 0,
+        residents: 2,
+        prior_villages: [0; 2],
         strongholds: 1,
         fortresses: 1,
     };
@@ -51,13 +51,16 @@ impl Features {
         legacy_neighbors: 0,
         ravines: 0,
         residents: 0,
-        unpopulated_neighbors: 0,
+        prior_villages: [0; 2],
         strongholds: 0,
         fortresses: 0,
     };
     pub(super) fn residents_at(self, key: Coord, x: i32, z: i32) -> bool {
         // Skip entire settlements touching a cell generated without residents.
-        self.residents == 1 && Self::clear_of_legacy(key, x, z, self.unpopulated_neighbors, 21)
+        self.residents >= 1 && Self::clear_of_legacy(key, x, z, self.prior_villages[0], 21)
+    }
+    pub(super) fn smithy_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.residents >= 2 && Self::clear_of_legacy(key, x, z, self.prior_villages[1], 21)
     }
     pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.winter != 0 && Self::clear_of_legacy(key, x, z, self.legacy_neighbors, 5)
@@ -119,8 +122,10 @@ impl World {
                     }
                     let other = self.cell_features((cell.0 + dx, cell.1 + dz))?;
                     let bit = 1 << ((dz + 1) * 3 + dx + 1);
-                    if other.residents != 1 {
-                        f.unpopulated_neighbors |= bit;
+                    for (revision, mask) in f.prior_villages.iter_mut().enumerate() {
+                        if other.residents <= revision as i8 {
+                            *mask |= bit;
+                        }
                     }
                     if other.winter == 0 {
                         f.legacy_neighbors |= bit;

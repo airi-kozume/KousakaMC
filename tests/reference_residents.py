@@ -7,7 +7,7 @@ import struct
 import zlib
 
 
-def survey(a, b, string, imported):
+def arrive_together(a, b):
     def arrive(peer):
         peer.wait(
             lambda: peer.position is not None and len(peer.columns) >= 60, seconds=25
@@ -16,6 +16,10 @@ def survey(a, b, string, imported):
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(arrive, (a, b)))
+
+
+def survey(a, b, string, imported):
+    arrive_together(a, b)
     residents = {
         i: meta for i, (kind, _, meta) in a.mobs.items() if kind == 120 and i in b.mobs
     }
@@ -65,3 +69,54 @@ def saved(world):
                 roles[struct.unpack(">i", match[1])[0]] += 1
     print("Saved professions", roles, flush=True)
     assert set(roles) == set(range(5))
+
+
+def smithy(a, b, string, imported):
+    arrive_together(a, b)
+    if imported:
+        chest = (65, 66, 45)
+        furnace = (65, 67, 48)
+        lava = [(67, 66, 49), (68, 66, 49)]
+        bars = [(67, 67, 50), (68, 67, 50)]
+    else:
+        chest = (69, 5, 44)
+        furnace = (67, 6, 45)
+        lava = [(69, 5, 46), (69, 5, 47)]
+        bars = [(68, 6, 48), (69, 6, 48)]
+    shared = [
+        i
+        for i, (k, _, meta) in a.mobs.items()
+        if k == 120 and meta[16] == (3,) and i in b.mobs and b.mobs[i][2][16] == (3,)
+    ]
+    assert shared
+    print("Shared smiths", shared, flush=True)
+    for peer in [a, b]:
+        assert all(peer.block(p) == (11, 0) for p in lava)
+        assert all(peer.block(p)[0] == 101 for p in bars)
+    a.send(bytes([3]) + string("/gamemode QA 0"))
+    a.wait(lambda: (3, 0) in a.reasons)
+    x, y, z = furnace
+    for pos in (chest, furnace, (x, y + 1, z)):
+        seen = []
+        for peer in (a, b):
+            peer.window = None
+            peer.use(pos, 1, -1)
+            peer.wait(
+                lambda: peer.window
+                and (peer.window[0], peer.window[3] - 1) in peer.slots
+            )
+            w, k, _, size = peer.window
+            assert (k, size) == ((0, 27) if pos == chest else (2, 3))
+            seen.append({i: peer.slots[w, i] for i in range(size) if peer.slots[w, i]})
+        assert seen[0] == seen[1], seen
+        print("Both opened", pos, seen[0], flush=True)
+        if pos == chest:
+            slot = min(seen[0])
+            picked = seen[0][slot]
+            a.click(a.window[0], slot, 1, picked, shift=True)
+            b.wait(lambda: b.slots[b.window[0], slot] is None)
+            print("Both saw transfer", picked, flush=True)
+        else:
+            assert seen[0] == ({2: (265, 1, 0)} if imported and pos == furnace else {})
+        for peer in (a, b):
+            peer.send(bytes([101, peer.window[0]]))

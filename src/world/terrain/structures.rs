@@ -1,4 +1,5 @@
 //! Period structures assembled from original layouts in world coordinates.
+mod smithy;
 use super::{Column, Coord, Draw, SEA, Terrain, blend, put, smooth};
 use crate::{
     inventory::Item,
@@ -119,7 +120,7 @@ impl Village {
             // Only the column containing the resident creates the entity.
             let pos = self.at(left + 2, 1, side * 7);
             if pos.column() == (c.x, c.z) && features.residents_at(pos.column(), self.x, self.z) {
-                c.entities()?.push(crate::world::mob::resident(pos));
+                c.entities()?.push(crate::world::mob::resident(pos, 0));
             }
         }
         // An irrigated village wheat plot with a log border.
@@ -380,7 +381,7 @@ mod resident_tests {
             )?;
             w.load(key)?;
             let col = w.columns.get_mut(&key).unwrap();
-            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(1));
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(2));
             let mobs = col.level.entities()?;
             assert_eq!(mobs.len(), 1);
             let Value::Compound(tag) = mobs.pop().unwrap() else {

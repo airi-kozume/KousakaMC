@@ -2123,7 +2123,7 @@ async fn three_cottage_residents_respond_to_survival_players_and_resume_after_re
                     let Value::Compound(level) = &root["Level"] else {
                         unreachable!()
                     };
-                    assert_eq!(level["KousakaResidents"], Value::Byte(1));
+                    assert_eq!(level["KousakaResidents"], Value::Byte(2));
                     let Value::List(entities) = &level["Entities"] else {
                         unreachable!()
                     };
@@ -2197,6 +2197,110 @@ async fn island_foragers_harvest_below_a_giant_cap_across_chunks() -> Result<()>
             game.stop().await?;
         }
         Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_smiths_share_supplies_and_smelt_iron_in_a_fresh_village() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(18),
+            )?;
+            environment::supplies(&w, "smith", [65.5, 66., 46.5], &[])?;
+            environment::supplies(&w, "helper", [64.5, 66., 46.5], &[(15, 1, 0), (263, 1, 0)])?;
+        }
+        let chest = [65, 66, 45];
+        let furnace = [65, 67, 48];
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Smith").await?;
+        let mut b = join(&game, "Helper").await?;
+        let mut smith = None;
+        for peer in [&mut a, &mut b] {
+            assert_eq!(peer.at(65, 66, 45).id, 54);
+            for x in [67, 68] {
+                assert_eq!(peer.at(x, 66, 49).id, 11);
+                assert_eq!(peer.at(x, 67, 50).id, 101);
+                assert_eq!(peer.at(x, 66, 49).light, 15);
+            }
+            let mut roles = Vec::new();
+            for _ in 0..4 {
+                let resident = peer.mob().await?;
+                assert_eq!(resident.kind, 120);
+                let role = resident.meta[&16];
+                roles.push(role);
+                if role == 3
+                    && let Some(earlier) = smith.replace(resident.id)
+                {
+                    assert_eq!(resident.id, earlier);
+                }
+            }
+            roles.sort_unstable();
+            assert_eq!(roles, [0, 0, 0, 3]);
+            let (window, empty) = peer.open_container([65, 68, 48], 2, 3).await?;
+            assert_eq!(empty[..3], [None; 3]);
+            peer.socket.write_all(&[0x65, window]).await?;
+        }
+        let (wa, items) = a.open_container(chest, 0, 27).await?;
+        let (wb, seen) = b.open_container(chest, 0, 27).await?;
+        assert_eq!(items[..27], seen[..27]);
+        assert!((3..=8).contains(&items[..27].iter().flatten().count()));
+        for &(id, count, damage) in items[..27].iter().flatten() {
+            assert!(matches!(id,6|49|257|260|264..=267|297|306..=309));
+            assert!(count > 0 && count <= 7 && damage == 0);
+        }
+        let slot = items[..27].iter().position(Option::is_some).unwrap();
+        let taken = items[slot];
+        assert_eq!(a.click(wa, slot as i16, 1, taken, false).await?.2, taken);
+        assert!(a.click(wa, 54, 2, None, false).await?.0);
+        loop {
+            b.packet(0x68).await?;
+            if b.contents(wb).await?[slot].is_none() {
+                break;
+            }
+        }
+        a.socket.write_all(&[0x65, wa]).await?;
+        b.socket.write_all(&[0x65, wb]).await?;
+        let (wa, _) = a.open_container(furnace, 2, 3).await?;
+        let (wb, _) = b.open_container(furnace, 2, 3).await?;
+        for (i, item) in [(0, 15), (1, 263)] {
+            assert!(
+                b.click(wb, 30 + i, 3 + 2 * i, Some((item, 1, 0)), false)
+                    .await?
+                    .0
+            );
+            assert!(b.click(wb, i, 4 + 2 * i, None, false).await?.0);
+        }
+        let ingot = Some((265, 1, 0));
+        for (peer, w) in [(&mut a, wa), (&mut b, wb)] {
+            peer.expect_change(furnace, 62, 2).await?;
+            loop {
+                peer.packet(0x68).await?;
+                if peer.contents(w).await?[2] == ingot {
+                    break;
+                }
+            }
+        }
+        game.stop().await?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_SMITHY_FIXTURE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = start(dir.path()).await?;
+        let mut a = join(&game, "Smith").await?;
+        let mut b = join(&game, "Helper").await?;
+        assert_eq!(a.hotbar, taken.unwrap().0);
+        let (_, after) = a.open_container(chest, 0, 27).await?;
+        for i in 0..27 {
+            assert_eq!(after[i], if i == slot { None } else { items[i] });
+        }
+        let (_, output) = b.open_container(furnace, 2, 3).await?;
+        assert_eq!(output[..3], [None, None, ingot]);
+        game.stop().await
     })
     .await?
 }

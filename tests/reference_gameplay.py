@@ -2436,6 +2436,8 @@ def main():
     args.add_argument("--wolf-census", type=int, metavar="SEED")
     args.add_argument("--cat-census", choices=("both", "animals", "monsters"))
     mode.add_argument("--forest", type=int, nargs=2, metavar=("X", "Z"))
+    mode.add_argument("--smithy",action="store_true")
+    mode.add_argument("--smithy-import",type=Path)
     mode.add_argument("--resident-import",type=Path)
     mode.add_argument("--resident-census", action="store_true")
     mode.add_argument("--wild-stalks", type=int, nargs=2, metavar=("X","Z"))
@@ -2645,7 +2647,12 @@ def main():
         if options.cat_grounds:
             shutil.copytree(options.cat_grounds, world / "world")
             stage_visitors(world / "world", (8,65,8), offsets=(.5,1.5))
-        if options.resident_import:
+        if options.smithy_import:
+            shutil.copytree(options.smithy_import,world/"world")
+            stage_visitors(world / "world", (65,66,46), offsets=(.5,-.5))
+        elif options.smithy:
+            stage_visitors(world / "world", (68,5,43), offsets=(.5,1.5))
+        elif options.resident_import:
             shutil.copytree(options.resident_import,world/"world")
             stage_visitors(world / "world", (66,72,32), offsets=(.5,2.5))
         elif options.resident_census:
@@ -2908,9 +2915,9 @@ def main():
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed={options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
-            f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
+            f"level-seed={1 if options.smithy else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
+            f"spawn-monsters={str(bool(options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
@@ -3359,6 +3366,10 @@ def main():
                         from reference_forest import survey
                         with contextlib.closing(ReferencePlayer(port,"Watcher")) as watcher:
                             survey(player,watcher)
+                    elif options.smithy or options.smithy_import:
+                        import reference_residents
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            reference_residents.smithy(player, watcher, string, bool(options.smithy_import))
                     elif options.resident_census or options.resident_import:
                         import reference_residents
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

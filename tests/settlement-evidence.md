@@ -34,3 +34,36 @@ right-click and punch behavior. To repeat the transfer, set
 synthetic peers. Population density and the arrangement of houses differ
 from the original village. Specialist buildings and village-wide AI
 remain separate work.
+
+## Blacksmith
+
+On thirteen original flat saves with seeds 12529 and 1 through 12,
+a scan of generated chest records found ten supply chests with three
+to eight occupied slots. Observed items included bread, apples, oak
+saplings, obsidian, iron and gold ingots, diamonds, iron swords,
+pickaxes and all four iron armor pieces. This small sample does not
+establish exact weights, quantity ranges or building frequency.
+
+Run `python3 tests/reference_gameplay.py "$JAR" --smithy` for a fresh
+seed 1 trial. Two peers saw the profession 3 specialist and observed two
+stationary lava blocks and two iron bars. Both saw seven occupied slots at
+(69, 5, 44). The Survival player took two diamonds by shift-click and
+the second viewer observed the emptied slot. Both opened the stacked
+furnaces at (67, 6, 45) and (67, 7, 45). Both were empty.
+
+`KousakaResidents` version 2 adds an independently designed side-street
+smithy to approximately a third of eligible settlements. It keeps all
+previous cottage rules. A revision 1 border test on seed 49 alternates
+which side is pre-existing, verifies an edit to the saved half and
+excludes the entire smithy from the other side. The threshold and
+contents are estimates, not seeded parity with the original.
+
+The Rust trial `two_smiths_share_supplies_and_smelt_iron_in_a_fresh_village`
+uses seed 18. Both Survival peers observed three ordinary adults plus
+one smith, a lit lava basin, the upper furnace and a stocked chest. They
+took an apple and smelted one iron ore in the lower furnace. The hotbar,
+remaining stock and output survived restart. Set
+`KOUSAKA_QA_SMITHY_FIXTURE` to a fresh path during the Rust test, then
+pass that path to the Java harness with `--smithy-import`. Both Java
+observers saw the smith, six remaining stacks and the iron ingot. They
+also transferred a stack of bread and checked the empty upper furnace.

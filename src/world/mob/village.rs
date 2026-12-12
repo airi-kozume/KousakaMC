@@ -7,9 +7,8 @@ use crate::{
 use anyhow::Result;
 use fastnbt::Value;
 
-/// Place an adult villager in a plain cottage. Specialist professions
-/// belong to other buildings. World::index_mobs assigns the runtime ID.
-pub(in crate::world) fn resident(p: BlockPos) -> Value {
+/// Place an adult villager. World::index_mobs assigns the runtime ID.
+pub(in crate::world) fn resident(p: BlockPos, profession: i32) -> Value {
     let species = super::SPECIES
         .iter()
         .find(|s| s.0 == 120)
@@ -20,7 +19,7 @@ pub(in crate::world) fn resident(p: BlockPos) -> Value {
         species,
     );
     fields.remove("KousakaRuntimeId");
-    fields.insert("Profession".into(), Value::Int(0));
+    fields.insert("Profession".into(), Value::Int(profession));
     Value::Compound(fields)
 }
 
