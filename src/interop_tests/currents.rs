@@ -1,7 +1,6 @@
 //! Observe stationary and moving water from the bank and in a channel.
 use super::*;
 use crate::world::World;
-use anyhow::Context;
 use environment::{p, supplies};
 use fastnbt::Value;
 
@@ -104,13 +103,15 @@ async fn flow(shape: &str) -> Result<()> {
         // Board one hull and let the flow carry it without paddling.
         a.step([4.5, 4., 8.5], true).await?;
         a.step([4.5, 4., 4.5], true).await?;
-        a.fence().await?;
-        let boat = a
-            .objects
-            .iter()
-            .find(|o| o.kind == 1 && o.pos[0] == 80)
-            .context("missing southbound hull")?
-            .id;
+        // A chat echo can arrive before the first vehicle update. Board
+        // only after the client has received the actual southbound hull.
+        let boat = loop {
+            if let Some(hull) = a.objects.iter().find(|o| o.kind == 1 && o.pos[0] == 80) {
+                break hull.id;
+            }
+            a.packet(0x17).await?;
+            a.read_object().await?;
+        };
         a.use_entity(boat).await?;
         a.mounted(boat).await?;
         b.field(a.entity, 0, 4).await?;
