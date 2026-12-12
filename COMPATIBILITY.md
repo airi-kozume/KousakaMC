@@ -12,6 +12,8 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Stationary pistons | Extended bases, plates and shafts | [Two independent Java runs](tests/piston-surfaces.md) included the asymmetric west shaft. Moving geometry remains separate. |
 | Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
+| Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. Target selection and ranged attacks remain under comparison. |
+| Plants on sand | Dead bush shearing and direct replacement | [Java inventory checks](tests/MEADOW.md) include shears wear and player reconnect. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Linked signs | Break a fence and remove dependent signs across a chunk boundary. | [Original server read Rust text and removal results](tests/SIGNS.md). Two synthetic players checked retained text. |
 | Ghast defence | Charge, launch, redirect and award kill credit. | [Original and Rust observers](tests/ghast-evidence.md) tracked shots. Direct and excess blast paths have separate armor tests. Precise reach cutoff remains open. |

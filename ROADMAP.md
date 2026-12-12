@@ -25,6 +25,8 @@
 | Stationary pistons | Extended bases, plates and shafts | [Two independent Java runs](tests/piston-surfaces.md) included the asymmetric west shaft. Moving geometry remains separate. |
 | Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
+| Snow golems | Trails, renewal and heat damage by biome | [Reference climate and footprint trials](tests/wet-mob-evidence.md) cover 23 biomes. Target selection and ranged attacks remain under comparison. |
+| Plants on sand | Dead bush shearing and direct replacement | [Java inventory checks](tests/MEADOW.md) include shears wear and player reconnect. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Signs and switches | Cascading sign removal and support checks for levers and buttons | [Java sign reloads](tests/SIGNS.md) and [mounting probes](tests/TORCHES.md). Piston-driven sign removal remains open. |
 | Ghast attacks | Visible charge, launch and reflected kills | [Player and observer comparisons](tests/ghast-evidence.md). Direct hits and excess blast damage tested separately. Further armor combinations remain open. |
