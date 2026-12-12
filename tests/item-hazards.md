@@ -26,3 +26,25 @@ and random sequence remain unverified. XP orbs retain their separate origin.
 `cargo test --locked -- scatters_nine multiplayer_combat_drops recover_the_death_drop`
 includes a seeded kill at X 15.5 with an observer, landing in two chunks,
 restart comparison, and a collecting survivor who follows the moving drop.
+
+## Surface drag
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_SLIDE="$OUT/field" cargo test --locked -- parallel_slide_lanes
+python3 tests/reference_gameplay.py "$JAR" --item-slide "$OUT/field" --export-slide "$OUT/settled"
+```
+
+The initial Rust server stopped all three stacks at packed X 111. In the Java
+save, stacks started at X 2.5 moving east at 0.4 blocks/tick. The stone sample
+stopped at 3.47087 and the ice sample reached 12.59938. Both are consistent
+with retaining 98% of velocity multiplied by 0.6 on stone or 0.98 on ice.
+The soul sand sample reached 2.94154. Its box overlapped two blocks after
+moving. A second run at 0.25 reached 2.82688 while touching one. These two
+observations fit an additional factor of 0.4 per contacted soul sand cell.
+
+Existing Java observers reported slightly different final movement packets
+on the short lanes. Use a fresh viewer's packed item positions and the save
+for distance comparisons. The combined course includes both soul sand cases.
+Packet cadence and very small residual velocities remain approximate.
+This experiment covers loose items only.

@@ -16,7 +16,9 @@ def run(port, a):
                 locations = {
                     int(pos[0]): peer.entity_positions[eid][1]
                     for eid, (stack, pos, _) in peer.drops.items()
-                    if stack[0] == 264 and int(pos[2]) == 12 and eid not in peer.destroyed
+                    if stack[0] == 264
+                    and int(pos[2]) == 12
+                    and eid not in peer.destroyed
                 }
                 print(round(monotonic() - start, 2), locations, flush=True)
         return {
@@ -37,3 +39,51 @@ def run(port, a):
                     assert (removed is None) == (x in (2, 14)), (x, z, removed)
                 assert 2.6 < result[5, 12] - result[5, 3] < 3.4
                 assert 1.2 < result[8, 12] - result[8, 3] < 1.9
+
+
+def slide(port, a):
+    def follow(peer):
+        peer.wait(lambda: len(peer.drops) == 4)
+
+        def lanes():
+            return sorted(
+                (z, x, y)
+                for eid in peer.drops
+                for x, y, z in [peer.entity_positions[eid]]
+            )
+
+        for _ in range(9):
+            peer.pump(1)
+            if peer is a:
+                print(lanes(), flush=True)
+        return lanes()
+
+    with closing(type(a)(port, "Watcher")) as b:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(follow, (a, b))
+        print("Slide", first, second, flush=True)
+        with closing(type(a)(port, "Builder")) as late:
+            late.wait(lambda: len(late.drops) == 4)
+            print(
+                "Rest",
+                sorted(
+                    (z, x, y)
+                    for x, y, z in late.entity_positions.values()
+                    if z in (144, 240, 336, 432)
+                ),
+                flush=True,
+            )
+            expected = [
+                (144, 111, 132),
+                (240, 94, 128),
+                (336, 403, 132),
+                (432, 90, 128),
+            ]
+            assert (
+                sorted(
+                    (z, x, y)
+                    for eid in late.drops
+                    for x, y, z in [late.entity_positions[eid]]
+                )
+                == expected
+            )

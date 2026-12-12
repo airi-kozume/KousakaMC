@@ -128,3 +128,74 @@ async fn controls(peer: &mut Peer) -> Result<()> {
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn parallel_slide_lanes_compare_stone_soul_sand_and_ice() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let mut w = World::open(dir.path())?;
+        let mut terrain = vec![];
+        let mut drops = vec![];
+        for (z, block, y) in [(4, 1, 4.125), (7, 88, 4.), (10, 79, 4.125), (13, 88, 4.)] {
+            for x in 0..16 {
+                terrain.push((p(x, 3, z), block, 0));
+            }
+            drops.push(encounters::native_mob(
+                "Item",
+                [2.5, y, f64::from(z) + 0.5],
+                &[
+                    (
+                        "Motion",
+                        Value::List(
+                            [if z == 13 { 0.25 } else { 0.4 }, 0., 0.]
+                                .map(Value::Double)
+                                .to_vec(),
+                        ),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    (
+                        "Item",
+                        Value::Compound(Item::new(264, 1, 0).native_stack()?),
+                    ),
+                    ("Health", Value::Short(5)),
+                    ("Age", Value::Short(30)),
+                ],
+            ));
+        }
+        w.fixture_blocks(&terrain)?;
+        supplies(&w, "builder", [2.5, 4., 0.5], &[])?;
+        supplies(&w, "watcher", [5.5, 4., 0.5], &[])?;
+        drop(w);
+        encounters::seed_entities(dir.path(), drops)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_SLIDE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let markers = a.expect_drops(264, 4).await?;
+        b.expect_drops(264, 4).await?;
+        tokio::time::sleep(Duration::from_secs(9)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let mut positions: Vec<_> =
+                markers.iter().map(|(id, _, _)| peer.movement[id]).collect();
+            positions.sort_by_key(|pos| pos[2]);
+            assert_eq!(
+                positions.iter().map(|p| p[0]).collect::<Vec<_>>(),
+                [111, 94, 403, 90]
+            );
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut late = Peer::join(game.addr, "Watcher").await?;
+        let mut saved = late.expect_drops(264, 4).await?;
+        saved.sort_by_key(|drop| drop.2[2]);
+        assert_eq!(
+            saved.iter().map(|drop| drop.2[0]).collect::<Vec<_>>(),
+            [111, 94, 403, 90]
+        );
+        game.stop().await
+    })
+    .await?
+}

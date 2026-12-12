@@ -2164,6 +2164,7 @@ def main():
     mode.add_argument("--vines", action="store_true")
     mode.add_argument("--pumpkins", action="store_true")
     mode.add_argument("--vine-world", type=Path)
+    args.add_argument("--export-slide",type=Path)
     args.add_argument("--export-vines", type=Path)
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
@@ -2281,6 +2282,7 @@ def main():
     mode.add_argument("--ladder-world", type=Path)
     mode.add_argument("--shape-world", type=Path)
     mode.add_argument("--item-hazards", type=Path)
+    mode.add_argument("--item-slide", type=Path)
     mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal","turn","immersion","pads","launch","pond-launch","pad-ride","currents","item-flow"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
     args.add_argument("--turn-ticks", type=int, default=32, metavar="TICKS",
@@ -2451,6 +2453,8 @@ def main():
         args.error("cow target trials require --dispenser-item 262 or 385")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
+    if options.export_slide and (not options.item_slide or options.export_slide.exists()):
+        args.error("--export-slide requires --item-slide and a new destination")
     if options.export_signs and (not options.signs or options.export_signs.exists()):
         args.error("--export-signs requires --signs and a new destination")
     if options.signs in ("remove","check") and not options.sign_world:
@@ -2567,8 +2571,8 @@ def main():
             (world/"world").mkdir(exist_ok=True)
             armor=[(103-(item-298)%4,item,effect,level) for item,effect,level in options.armor_piece]
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof,target_equipment=armor)
-        if options.shape_world or options.ladder_world or options.item_hazards:
-            shutil.copytree(options.shape_world or options.ladder_world or options.item_hazards,world/"world")
+        if options.shape_world or options.ladder_world or options.item_slide or options.item_hazards:
+            shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.item_hazards,world/"world")
             stage_visitors(world/"world",(2,4,0),offsets=(.5,3.5))
         if options.boats:
             if options.boat_world:
@@ -2745,6 +2749,9 @@ def main():
                     elif options.dispenser:
                         import reference_dispenser
                         reference_dispenser.run(port,player,string,options.dispenser,options.dispenser_item,options.dispenser_data,options.dispenser_origin,options.armor_piece)
+                    elif options.item_slide:
+                        import reference_item_hazards
+                        reference_item_hazards.slide(port, player)
                     elif options.item_hazards:
                         import reference_item_hazards
                         reference_item_hazards.run(port, player)
@@ -3105,6 +3112,8 @@ def main():
                 shutil.copytree(world / "world", options.export_shearing)
             if options.export_pets:
                 shutil.copytree(world / "world", options.export_pets)
+            if options.item_slide and options.export_slide:
+                shutil.copytree(world / "world", options.export_slide)
             if options.export_signs:
                 shutil.copytree(world / "world", options.export_signs)
             if options.export_vines:

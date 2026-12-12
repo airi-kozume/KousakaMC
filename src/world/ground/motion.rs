@@ -132,6 +132,29 @@ impl World {
         })
     }
 
+    fn stack_drag(&self, [x, y, z]: [f64; 3], grounded: bool) -> f64 {
+        let mut drag = 0.98;
+        if grounded {
+            let below = (y - HALF).floor() as i32 - 1;
+            let ice = u8::try_from(below).is_ok_and(|y| {
+                self.block(BlockPos {
+                    x: x.floor() as i32,
+                    y,
+                    z: z.floor() as i32,
+                })
+                .0 == 79
+            });
+            drag *= if ice { 0.98 } else { 0.6 };
+        }
+        // A stack straddling two soul sand cells loses speed twice.
+        for id in self.item_cells([x, y, z]) {
+            if id == 88 {
+                drag *= 0.4;
+            }
+        }
+        drag
+    }
+
     pub fn move_drops(&mut self, ticks: u32, players: &[crate::world::MobPlayer]) -> Result<()> {
         if self.ground.is_empty() || ticks == 0 {
             return Ok(());
@@ -239,13 +262,19 @@ impl World {
                         break;
                     }
                 }
+                let drag = if next.is_orb() {
+                    if next.grounded { 0.588 } else { 0.98 }
+                } else {
+                    self.stack_drag(next.pos, next.grounded)
+                };
                 for (axis, v) in next.motion.iter_mut().enumerate() {
-                    *v *= if next.grounded && axis != 1 {
-                        0.588
+                    *v *= if axis == 1 { 0.98 } else { drag };
+                    let cutoff = if axis != 1 && drag > 0.9 && next.grounded {
+                        0.0001
                     } else {
-                        0.98
+                        0.001
                     };
-                    if v.abs() < 0.001 {
+                    if v.abs() < cutoff {
                         *v = 0.;
                     }
                 }
