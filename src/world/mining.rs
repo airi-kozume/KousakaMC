@@ -249,6 +249,7 @@ fn harvest_with(
         59 => (if meta == 7 { 296 } else { 295 }, 0),
         18 if tool == 359 => (18, meta & 3),
         31 if tool == 359 => (31, meta),
+        32 if tool == 359 => (32, 0),
         18 | 31 => {
             let roll = getrandom::u32()
                 .map_err(|_| anyhow::anyhow!("plant loot randomness unavailable"))?;

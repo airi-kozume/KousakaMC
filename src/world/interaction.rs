@@ -250,23 +250,36 @@ impl World {
             }
             Some(side) => {
                 let (id, damage) = held;
-                // A block item placed on snow replaces that layer with a
-                // floor click. Doors, beds and signs use the actual face.
-                let on_snow = clicked == 78 && !matches!(id, 26 | 63 | 64 | 68 | 71);
-                let dest = if on_snow { Some(p) } else { p.adjacent(side) };
+                // Snow forces a floor click. Tall grass and dead bushes
+                // keep the clicked face even when replacing the plant.
+                let block_item = !matches!(id, 26 | 63 | 64 | 68 | 71);
+                let on_snow = clicked == 78 && block_item;
+                let on_plant = matches!(clicked, 31 | 32) && block_item && id != 55;
+                let dest = if (on_snow || on_plant) && side <= 5 {
+                    Some(p)
+                } else {
+                    p.adjacent(side)
+                };
                 if let Some(target) = dest
                     && self.load(target.column())?
                 {
-                    let (clicked, side) = if on_snow {
-                        (p.adjacent(0).map_or(0, |q| self.block(q).0), 1)
-                    } else {
+                    if target != p {
                         correct.push(target);
-                        (clicked, side)
+                    }
+                    let side = if on_snow { 1 } else { side };
+                    let support = if target == p {
+                        p.adjacent(side ^ 1).map_or(0, |q| self.block(q).0)
+                    } else {
+                        clicked
                     };
                     let (old, data) = self.block(target);
-                    // Dust replaces a directly clicked layer only. A bed
+                    // Dust replaces directly clicked snow only. A bed
                     // requires empty space even above a solid base.
-                    let occupant = if old == 78 && !matches!(id, 26 | 78) && (id != 55 || on_snow) {
+                    let occupant = if matches!(old, 31 | 32 | 78)
+                        && id != 26
+                        && (id != 55 || on_snow)
+                        && !(old == 78 && id == 78)
+                    {
                         0
                     } else {
                         old
@@ -316,7 +329,7 @@ impl World {
                             changes.push(Change::new(target, id, direction ^ 2));
                         }
                     } else if id == 106 {
-                        if vine_support(clicked)
+                        if vine_support(support)
                             && matches!(occupant, 0 | 8..=11 | 106)
                             && let Some((_, mask)) =
                                 VINE_WALLS.into_iter().find(|(face, _)| *face == side)
@@ -339,7 +352,7 @@ impl World {
                             changes.push(Change::new(target, 65, facing));
                         }
                     } else if id == 96 {
-                        if (2..=5).contains(&side) && supports_door(clicked) && occupant == 0 {
+                        if (2..=5).contains(&side) && supports_door(support) && occupant == 0 {
                             changes.push(Change::new(target, 96, side - 2));
                         }
                     } else if id == 107 {
@@ -361,6 +374,16 @@ impl World {
                             })
                         {
                             changes.push(Change::new(target, 92, 0));
+                        }
+                    } else if id == 32 {
+                        if clicked != 0
+                            && occupant == 0
+                            && old != 32
+                            && target
+                                .adjacent(0)
+                                .is_some_and(|below| self.block(below).0 == 12)
+                        {
+                            changes.push(Change::new(target, 32, 0));
                         }
                     } else if matches!(id, 31 | 37 | 38) {
                         if clicked != 0
@@ -491,7 +514,7 @@ impl World {
                     } else if matches!(id, 69 | 77) {
                         if side != 0
                             && (id != 77 || side != 1)
-                            && super::rail::support(clicked)
+                            && super::rail::support(support)
                             && occupant == 0
                         {
                             let mut mount = [0, 5, 4, 3, 2, 1][side as usize];
@@ -763,7 +786,8 @@ impl World {
                     changes.push(Change::new(q, 0, 0));
                 } else if piston {
                     continue;
-                } else if face == 1 && matches!(id, 6 | 31 | 37..=40 | 59 | 92 | 104 | 105 | 115)
+                } else if face == 1
+                    && matches!(id, 6 | 31 | 32 | 37..=40 | 59 | 92 | 104 | 105 | 115)
                     || super::rail::track(id)
                         && (face == 1 || super::rail::uphill(id, meta) == Some(face ^ 1))
                 {

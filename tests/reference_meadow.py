@@ -26,6 +26,9 @@ def trial(port, a, string, mode):
             a.send(b"\x03" + string("/gamemode QA 0"))
             a.wait(lambda: a.mode == 0)
 
+        if mode == "brush":
+            brush(port,a,b,x,z,both,survival)
+            return
         if mode == "grow":
             a.select(351, count=8, damage=15)
             a.select(359, slot=37)
@@ -139,3 +142,76 @@ def flowers(a, b, x, z, both, survival):
     both(0.4)
     print("Support removal", [v[0] for v in b.drops.values()], flush=True)
     assert (38, 1, 0) in [v[0] for v in b.drops.values()]
+
+
+def brush(port, a, b, x, z, both, survival):
+    def place(base, face, item, damage=0):
+        a.select(item, damage=damage)
+        a.use(base, face, item, damage)
+
+    def remove(p):
+        a.dig(p)
+        for peer in a, b:
+            peer.expect({p: (0, 0)})
+
+    def check(p, expected):
+        both(.24)
+        for peer in a, b:
+            assert peer.block(p) == expected, (p, expected, peer.block(p))
+
+    for plant in (31, 32):
+        layer = x, 4, z + 2
+        floor = x, 3, z + 2
+        west = x - 1, 4, z + 2
+        if plant == 31:
+            place((x-1, 3, z+2), 1, 1)
+            check(west, (1, 0))
+            place(floor, 1, 32)
+            check(layer, (0, 0))
+        else:
+            remove(floor)
+            place((x, 2, z+2), 1, 12)
+            check(floor, (12, 0))
+        meta = int(plant == 31)
+        for clicked, side, item, expected in [
+            (layer, 1, 1, (1, 0)), (layer, 0, 44, (44, 8)),
+            (layer, 5, 50, (50, 1)), (layer, 1, 331, (plant, meta)),
+            (west, 5, 331, (plant, meta)), (layer, 1, 323, (plant, meta)),
+            (west, 5, 323, (68, 5)), (layer, 1, 324, (plant, meta)),
+        ]:
+            place(floor, 1, plant, 1)
+            check(layer, (plant, meta))
+            place(clicked, side, item)
+            check(layer, expected)
+            print(plant, clicked, side, item, expected, flush=True)
+            remove(layer)
+    remove(west)
+    patches = []
+    for xx in (x-1, x, x+1):
+        for zz in (z+2, z+3):
+            p = xx, 4, zz
+            base = xx, 3, zz
+            if a.block(base) != (12, 0):
+                remove(base)
+                place((xx, 2, zz), 1, 12)
+                check(base, (12, 0))
+            place(base, 1, 32)
+            check(p, (32, 0))
+            patches.append(p)
+    a.select(359)
+    a.select(4, slot=37)
+    survival()
+    for i, p in enumerate(patches):
+        if i == 3:
+            a.send(b"\x10\x00\x01")
+        remove(p)
+    both(.5)
+    drops = [{i:v for i,v in peer.drops.items() if v[0][0] == 32} for peer in (a,b)]
+    assert drops[0] == drops[1] and len(drops[0]) == 3, drops
+    assert all(v[0] == (32,1,0) for v in drops[0].values())
+    a.close()
+    b.pump(.5)
+    with closing(type(a)(port, "QA")) as returning:
+        returning.wait(lambda: returning.slots.get((0,36)) is not None)
+        print("Shears after reconnect", returning.slots[0,36], "drops", drops[0], flush=True)
+        assert returning.slots[0,36] == (359,1,0)

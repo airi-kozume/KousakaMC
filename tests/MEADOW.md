@@ -21,3 +21,11 @@ Run `python3 tests/reference_gameplay.py "$JAR" --soil-spread`. On the original 
 Run `cargo test --locked -- gardeners_watch_both`. Two Survival peers watch exposed and glass-covered dirt across X=16. Random tick seeds 12529 through 12568 drive the shared field. The peers check both kinds of soil spreading and dying under stone, protected dirt staying bare and the saved field on return. Generation now counts tickable blocks before structure edits in both the Overworld and Nether. This ensures raw terrain writes and native column reloads use the same eligibility test.
 
 The soil model samples four candidates, up one to down three with one block of lateral reach. Source light nine and destination light four are working thresholds. Exact light cutoffs, vertical reach and rates still need dedicated comparisons. A genuine client has not checked these transitions.
+
+## Dead bushes and replacement clicks
+
+Run `--meadow brush` on the original. Two protocol players tested eight replacement clicks each for tall grass and a dead bush. A click on a plant kept the face when placing a bottom-facing slab or a wall torch, unlike a click on snow. Stone replaced the plant. Dust refused to occupy its cell. A sign mounted on the neighboring wall could replace the plant, though clicking the plant as the sign support failed. A direct door click failed too.
+
+Six dead bushes were placed on sand. The Survival player sheared three and mined the remaining three holding cobblestone. Both observers saw the same three item 32 entities. Reconnecting revealed the shears were still at damage zero. Other probes rejected placement on grass, dirt, stone, sandstone, leaves, glowstone and soul sand. A dead bush item with damage 1 gave a block with metadata zero. Repeated placement over a bush left the Survival count unchanged.
+
+Two new paired Rust scenarios under `interop_tests::meadow::` exercise placement, loss of sand support, shearing, empty-hand mining, failed replacement with dust, orientations and restart state. These cases do not cover all items, full light-driven plant behavior or genuine client rendering.

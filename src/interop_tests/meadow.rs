@@ -179,3 +179,132 @@ async fn keepers_place_flowers_and_ferns_shear_them_and_mix_dyes() -> Result<()>
     })
     .await?
 }
+
+#[tokio::test]
+async fn a_sandy_plot_yields_dead_bushes_only_to_shears() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(14, 3, 8), 12, 0),
+                (p(15, 3, 8), 12, 0),
+                (p(16, 3, 8), 12, 0),
+                (p(17, 3, 8), 12, 0),
+                (p(18, 3, 8), 24, 0),
+            ])?;
+            supplies(&w, "gardener", [15.5, 4., 5.5], &[(32, 8, 1), (277, 1, 0)])?;
+            supplies(&w, "keeper", [17.5, 4., 5.5], &[(359, 1, 0)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Gardener").await?;
+        let mut b = Peer::join(game.addr, "Keeper").await?;
+        for x in [13, 18] {
+            a.use_face(x, 3, 8, 1).await?;
+        }
+        for x in 14..=17 {
+            a.use_face(x, 3, 8, 1).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([x, 4, 8], 32, 0).await?;
+            }
+        }
+        a.use_face(14, 4, 8, 1).await?;
+        held(&mut a, 2, -1, 0).await?;
+        a.dig(14, 4, 8).await?;
+        held(&mut a, 1, 277, 0).await?;
+        enchanted_tools::mine(&mut a, [15, 3, 8]).await?;
+        for peer in [&mut a, &mut b] {
+            for x in [14, 15] {
+                peer.expect_change([x, 4, 8], 0, 0).await?;
+            }
+            peer.spawned_item((12, 1, 0)).await?;
+            assert!(peer.observed_drops(32).await?.is_empty());
+        }
+        b.dig(16, 4, 8).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([16, 4, 8], 0, 0).await?;
+        }
+        let bush = a.spawned_item((32, 1, 0)).await?;
+        assert_eq!(bush, b.spawned_item((32, 1, 0)).await?);
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Gardener").await?;
+        let b = Peer::join(game.addr, "Keeper").await?;
+        assert_eq!(a.initial_inventory[36], Some((32, 4, 1)));
+        assert_eq!(b.initial_inventory[36], Some((359, 1, 0)));
+        for peer in [&a, &b] {
+            for x in 13..=18 {
+                assert_eq!(peer.at(x, 4, 8).id, if x == 17 { 32 } else { 0 });
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn replacing_grass_ferns_and_bushes_keeps_the_clicked_face() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(13, 4, 8), 31, 1),
+                (p(14, 4, 8), 31, 2),
+                (p(15, 4, 8), 1, 0),
+                (p(16, 3, 8), 12, 0),
+                (p(16, 4, 8), 32, 0),
+                (p(17, 3, 8), 12, 0),
+                (p(17, 4, 8), 32, 0),
+                (p(18, 4, 8), 31, 1),
+                (p(15, 4, 9), 1, 0),
+                (p(16, 4, 9), 31, 1),
+            ])?;
+            supplies(
+                &w,
+                "gardener",
+                [15.5, 4., 5.5],
+                &[(44, 2, 0), (1, 2, 0), (50, 1, 0), (331, 1, 0), (323, 1, 0)],
+            )?;
+            supplies(&w, "keeper", [17.5, 4., 5.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Gardener").await?;
+        let mut b = Peer::join(game.addr, "Keeper").await?;
+        held(&mut a, 3, 331, 0).await?;
+        a.use_face(18, 4, 8, 1).await?;
+        a.use_face(15, 4, 8, 5).await?;
+        let placements = [
+            (0, 44, 13, 8, 0, 13, 44, 8),
+            (1, 1, 14, 8, 5, 14, 1, 0),
+            (1, 1, 17, 8, 1, 17, 1, 0),
+            (2, 50, 16, 8, 5, 16, 50, 1),
+            (4, 323, 15, 9, 5, 16, 68, 5),
+        ];
+        for (slot, item, x, z, side, target, id, meta) in placements {
+            held(&mut a, slot, item, 0).await?;
+            a.use_face(x, 4, z, side).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([target, 4, z], id, meta).await?;
+            }
+        }
+        for peer in [&mut a, &mut b] {
+            assert!(peer.observed_drops(295).await?.is_empty());
+            assert!(!peer.saw_drop(32));
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let a = Peer::join(game.addr, "Gardener").await?;
+        let b = Peer::join(game.addr, "Keeper").await?;
+        assert_eq!(a.initial_inventory[39], Some((331, 1, 0)));
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(18, 4, 8).id, 31);
+            for (_, _, _, z, _, x, id, meta) in placements {
+                let block = peer.at(x, 4, z);
+                assert_eq!((block.id, block.meta), (u16::from(id), meta));
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

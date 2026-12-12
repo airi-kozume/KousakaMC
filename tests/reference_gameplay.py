@@ -2195,7 +2195,7 @@ def main():
     mode.add_argument("--repairs", choices=("tools", "armor", "bench"))
     mode.add_argument("--fishing", choices=("cast","water","catch","player","pig"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
-    mode.add_argument("--meadow",choices=("grow","flowers"))
+    mode.add_argument("--meadow",choices=("grow","flowers","brush"))
     mode.add_argument("--mushroom-room", action="store_true")
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
