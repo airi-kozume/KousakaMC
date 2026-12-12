@@ -1,5 +1,13 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, snow, web contact and multiplayer recovery
+
+At 02:24 Eastern all three servers were empty and moved to `d290c5c`. The [verified offline backups](/home/peridot/kousaka-backups/grove-20261212-022445-5x9gcq81) include the unchanged world directories and previous binaries. Each running executable matched SHA-256 `acb08875a325e23cd3c46260eb35a24e788ac305850b2dd4bd1d375b12333a46`. Windows reached **127.0.0.1:25567** and **192.168.68.71:25567**. Both unverified sessions were denied through Ely.by. A second physical LAN machine and a genuine authenticated client remain untested on this build.
+
+Windows and Linux each passed **483 tests** with no skips. Formatting and all-target Clippy passed. All 16 longer multiplayer runs passed from seed 121192, including four new recovery routes. A witness and collector checked nine pickups, the chest deposit and two restarts, then a new visitor verified the combined inventory.
+
+Try placing a block directly on snow, falling into a web from a short height, and growing four jungle saplings together. The build also covers loose items in webs and lava, sliding across ice and soul sand, pushed attachments, pressure plates, direct ghast impacts, and rain damage to vulnerable mobs. See [the roadmap](ROADMAP.md) for subsequent changes still in testing.
+
 ## December 12, fishing, wetlands and creature encounters
 
 At 02:06 Eastern the three empty servers moved to `8a8f234`. Survival uses the existing generated world at **127.0.0.1:25567** from Windows and **192.168.68.71:25567** on the host's LAN interface. Creative remains on 25565 and Survival QA on 25566. All three stopped worlds matched the [backup](/home/peridot/kousaka-backups/ember-20261212-020620-lm_5mmb5). Running binaries matched SHA-256 `42908014b9aedac30cb00779b0907491f6e62d32b7e6089927422d488768ff08`. Windows reached both Survival addresses and Ely.by refused an unverified session on each. A genuine authenticated client and a separate LAN machine have not tested this build.
