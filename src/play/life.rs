@@ -628,7 +628,14 @@ impl Survival {
         }
         let mut status = vec![0x26];
         status.extend(actor.to_be_bytes());
-        status.push(if state.life.health == 0 { 3 } else { 2 });
+        // Both original observers saw hurt, even when starvation was lethal.
+        status.push(
+            if state.life.health == 0 && hit.cause != Cause::Starvation {
+                3
+            } else {
+                2
+            },
+        );
         game.player_event(actor, status.clone());
         status.extend(state.life.packet());
         status.extend(wear_packets);

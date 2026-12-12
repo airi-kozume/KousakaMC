@@ -593,7 +593,10 @@ async fn hunger_trial(difficulty: u8, expected: [i16; 3]) -> Result<()> {
         assert_eq!(peer.statuses.contains(&(ids[1], 2)), difficulty != 1);
     }
     if difficulty == 3 {
-        a.status(c.entity, 3).await?;
+        for witness in [&a, &b] {
+            assert!(witness.statuses.contains(&(c.entity, 2)));
+            assert!(!witness.statuses.contains(&(c.entity, 3)));
+        }
         let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
         utf(&mut request, "flat");
         c.socket.write_all(&request).await?;

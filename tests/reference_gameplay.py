@@ -2536,6 +2536,8 @@ def main():
                                 assert all(v > initial for v, initial in zip(hp, (11,10,1))),hp
                             else:
                                 assert hp == {1:(10,10,1),2:(10,9,1),3:(10,9,0)}[options.difficulty], hp
+                                if options.difficulty == 3:
+                                    assert all(p.status.get(hungry.entity)==2 for p in (player,watcher))
                     elif options.local_admin:
                         from reference_admin import trial
                         trial(port, player, string, world, options.local_admin)
