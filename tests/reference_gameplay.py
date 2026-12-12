@@ -1817,7 +1817,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False, starving=False):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False, starving=False, survival=False):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1834,7 +1834,7 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
         fields = (vector("Pos",6,">ddd",(x+offset,y,z+.5)) +
                   vector("Motion",6,">ddd",(0,0,0)) + vector("Rotation",5,">ff",(0,0)) +
                   named(3,"Dimension",struct.pack(">i",dimension)) + named(2,"Health",struct.pack(">h",initial)) +
-                  named(3,"playerGameType",struct.pack(">i",int(not starving))))
+                  named(3,"playerGameType",struct.pack(">i",int(not starving and not survival))))
         if starving:
             fields+=named(3,"foodLevel",struct.pack(">i",0))+named(5,"foodSaturationLevel",struct.pack(">f",0.))
         if (blindness and name=="QA") or (target_fireproof and name=="Watcher"):
@@ -1901,6 +1901,32 @@ def end_trial(port, player, trial, center):
                 if peer is player:
                     observer.pump(.2)
                     assert not observer.respawns and observer.block(center) == (119, 0)
+            return
+        if trial == "dragon-contact":
+            peers = (player, observer)
+            for peer in peers:
+                assert peer.mode == 0
+                peer.wait(lambda: any(k == 63 for k, _, _ in peer.mobs.values()))
+            boss = next(e for e, (k, _, _) in player.mobs.items() if k == 63)
+            assert observer.mobs[boss][0] == 63
+            player.trace_entity = boss
+            observer.trace_entity = observer.entity
+            start = time.monotonic()
+            last = None
+            while time.monotonic() - start < 65:
+                for peer in peers:
+                    peer.pump(.04)
+                pos = tuple(v / 32 for v in player.mobs[boss][1])
+                state = tuple(p.health[0] if p.health else None for p in peers)
+                if state != last or abs(pos[1] - center[1]) < 6:
+                    print("Contact", player.difficulty, round(time.monotonic() - start, 2),
+                          pos, player.body_looks[-1:], state, observer.hurt_motion[-2:], flush=True)
+                last = state
+                if 0 in state or all(any(h < 20 for _, h in p.health_events) for p in peers):
+                    break
+            hits = [next((h for _, h in p.health_events if h < 20), None) for p in peers]
+            print("First hit health", hits, flush=True)
+            assert 10 in hits and all(h in (None, 10) for h in hits), hits
             return
         if trial in ("dragon-wall","dragon-more"):
             from collections import Counter
@@ -2198,7 +2224,7 @@ def main():
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
-    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon-wall","dragon-more","dragon","dragon-death","dragon-heal"), default="enter")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon-contact","dragon-wall","dragon-more","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--falling-import",type=Path)
     mode.add_argument("--falling-contact",type=Path)
     mode.add_argument("--falling",choices=("sand","gravel","egg","egg-torch","egg-use","egg-dig","egg-creative","egg-builder","torch","slab","water","stack","save"))
@@ -2987,6 +3013,8 @@ def main():
             x, y, z = options.cage
             if options.end_trial == "enter":
                 stage_visitors(world / "world", (x-4,y+1,z), offsets=(1.5,0.5))
+            elif options.end_trial == "dragon-contact":
+                stage_visitors(world / "world", (x,y,z), 1, offsets=(.5,5.5), survival=True)
             elif options.end_trial == "dragon-shot":
                 stage_visitors(world / "world", (0,128,-9), 1, offsets=(.5,5.5))
             elif options.end_trial == "crystal-shot":
@@ -3008,7 +3036,7 @@ def main():
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
             f"level-seed={1 if options.smithy or options.library else options.shaft_survey[0] if options.shaft_survey else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
-            f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
+            f"view-distance={10 if options.end_trial == 'dragon-contact' else 8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.library_import or options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":

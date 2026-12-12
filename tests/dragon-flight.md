@@ -33,3 +33,34 @@ body volumes are approximate. The tests establish material behavior
 and persistence, without requiring a particular trajectory or matching
 the number of cleared blocks. Wing knockback, resistance slowing, other
 materials, block entities and visual effects still need comparisons.
+
+## Dragon head contact
+
+Export the two platforms before running the paired comparison. Use a new
+destination for each export. The original server chooses a fresh path, so a
+65-second trial can end without an approach. The probe reports an error if
+neither peer was hit. Repeat with difficulty 0, 1, 2 or 3.
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_CONTACT="$OUT/contact" cargo test --locked two_survivors_share
+python3 tests/reference_gameplay.py "$JAR" --end "$OUT/contact" --end-trial dragon-contact --at 3 80 7 --difficulty 2
+```
+
+The original starts at (8.5,128,8.5) with two unarmored Survival players on
+End stone at (3.5,80,7.5) and (8.5,80,7.5). Both clients observed the same
+dragon. Each difficulty produced 20 to 10 health on first contact. A Normal
+pass at packed yaw 67 traveled east. At 20.47 and 20.57 seconds the clients
+lost 10 health each, with the second reporting status 2 and a velocity packet.
+Another pass at yaw 239 went toward decreasing X and Z, and hit the first
+player when the latest body position was (4.5,81.72,12.53). These observations
+support a head ahead of the body, with zero yaw facing north. They do not
+establish exact hitbox boundaries.
+
+Rust starts the dragon lower, approaching the second platform from the south
+to keep the pass reproducible. Both observers wait for the other's hurt status
+and check their own status, health, body yaw and position before the body
+reaches the platform. The approach leaves time for both login protection
+periods to expire. An earlier closer setup sometimes measured a second
+pass after health regeneration. The head volume and flight remain estimates.
+The strike uses ordinary melee impulse. Wing forces are still unverified.

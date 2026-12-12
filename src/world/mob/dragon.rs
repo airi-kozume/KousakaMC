@@ -1,9 +1,5 @@
 //! First-pass End flight, vulnerable body parts, crystal healing and the exit fountain.
-use super::{
-    Mob, MobPlayer, Tags, World,
-    brain::{Action, Decision},
-    combat,
-};
+use super::{Mob, MobPlayer, Tags, World, brain::Decision, combat};
 use crate::world::{
     BlockPos, MobEvents,
     interaction::{Change, Effects},
@@ -39,9 +35,9 @@ impl Mob {
             _ => return f64::INFINITY,
         };
         let center = [
-            self.pos[0] - yaw.sin() * forward + yaw.cos() * side,
+            self.pos[0] + yaw.sin() * forward + yaw.cos() * side,
             self.pos[1] + 1.5,
-            self.pos[2] + yaw.cos() * forward + yaw.sin() * side,
+            self.pos[2] - yaw.cos() * forward + yaw.sin() * side,
         ];
         center
             .iter()
@@ -82,27 +78,61 @@ impl World {
         let mut pos = mob.pos;
         let mut yaw = f64::from(mob.yaw).to_radians();
         for _ in 0..ticks.min(20) {
-            let heading = (-(target[0] - pos[0])).atan2(target[2] - pos[2]);
+            let heading = (target[0] - pos[0]).atan2(pos[2] - target[2]);
             yaw += ((heading - yaw + PI).rem_euclid(TAU) - PI).clamp(-0.11, 0.11);
             let next = [
-                pos[0] - 0.64 * yaw.sin(),
+                pos[0] + 0.64 * yaw.sin(),
                 pos[1] + ((target[1] - pos[1]) * 0.08).clamp(-0.48, 0.48),
-                pos[2] + 0.64 * yaw.cos(),
+                pos[2] - 0.64 * yaw.cos(),
             ];
             if !self.columns.contains_key(&combat::column(next)) {
                 break;
             }
             pos = next;
         }
-        let contact = (!self.creative)
-            .then(|| players.iter().find(|p| combat::distance(pos, p.pos) < 4.5))
-            .flatten();
         Decision {
             pos,
             yaw: yaw.to_degrees() as f32,
-            action: contact.map(|p| Action::Melee(p.id, 6)),
+            action: None,
             gaze: None,
             watch: quarry.map(|p| (p.id, p.pos)),
+        }
+    }
+
+    // On the wire dragon yaw zero leads toward -Z. One pass can hurt
+    // several players within a single hurt interval. Let each victim's
+    // own immunity timer handle repeated contacts.
+    pub(super) fn dragon_bite(
+        &self,
+        dragon: i32,
+        pos: [f64; 3],
+        yaw: f32,
+        players: &[MobPlayer],
+        out: &mut MobEvents,
+    ) {
+        if self.creative {
+            return;
+        }
+        let [x, y, z] = pos;
+        let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+        for p in players {
+            let [px, py, pz] = p.pos;
+            if (px - (x + 5. * sin)).abs() < 2.8
+                && (pz - (z - 5. * cos)).abs() < 2.8
+                && py + 1.8 > y - 1.
+                && py < y + 4.
+            {
+                out.hits.push((
+                    p.id,
+                    crate::play::Hit {
+                        receipt: None,
+                        damage: crate::play::Cause::Melee.hit(10).with_attacker(dragon),
+                        source: pos,
+                        impulse: None,
+                        weapon: Default::default(),
+                    },
+                ));
+            }
         }
     }
 
@@ -117,8 +147,8 @@ impl World {
         let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
         let mut changes = Vec::new();
         for (lead, half) in [(0.5, 2.5), (5., 1.5)] {
-            let x = pos[0] - lead * sin;
-            let z = pos[2] + lead * cos;
+            let x = pos[0] + lead * sin;
+            let z = pos[2] - lead * cos;
             for x in (x - half).floor() as i32..=(x + half).floor() as i32 {
                 for z in (z - half).floor() as i32..=(z + half).floor() as i32 {
                     for dy in 0..=3 {

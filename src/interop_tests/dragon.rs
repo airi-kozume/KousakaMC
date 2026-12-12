@@ -388,3 +388,73 @@ async fn dragon_flight_clears_ordinary_materials_but_spares_native_end_blocks() 
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_survivors_share_a_dragon_pass() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let overworld = World::open_mode(dir.path(), Some(Mode::Survival))?;
+        for (name, x) in [("pilot", 8.), ("wing", 9.)] {
+            let mut inv = PlayerState::empty();
+            inv.dimension = Dimension::End;
+            overworld.save_player(
+                name,
+                &Pose {
+                    pos: [x, 80., -56.5],
+                    look: [0.; 2],
+                },
+                &inv,
+            )?;
+        }
+        drop(overworld);
+        {
+            let mut end = World::open_end(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = vec![];
+            for x in 0..16 {
+                for z in 0..16 {
+                    blocks.push((environment::p(x, 79, z), 121, 0));
+                    blocks.push((environment::p(x, 79, z - 64), 121, 0));
+                }
+            }
+            end.fixture_blocks(&blocks)?;
+        }
+        stage_boss(dir.path(), [8.5, 128., 8.5], 200, 0)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_CONTACT") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        stage_boss(dir.path(), [8.5, 80., 8.5], 200, 0)?;
+        let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.world = dir.path().to_owned();
+        cfg.view_distance = 5;
+        cfg.game_mode = Some(Mode::Survival);
+        cfg.spawn_monsters = false;
+        cfg.spawn_animals = false;
+        let g = Running::listen(cfg).await?;
+        let (mut a, mut b) = tokio::try_join!(
+            Peer::join_dimension(g.addr, "Pilot", "default", 1),
+            Peer::join_dimension(g.addr, "Wing", "default", 1)
+        )?;
+        let m = a.mob().await?;
+        assert_eq!(m.kind, 63);
+        assert_eq!(m.id, b.mob().await?.id);
+        let (pilot, wing) = (a.entity, b.entity);
+        tokio::try_join!(a.status(wing, 2), b.status(pilot, 2))?;
+        tokio::try_join!(a.fence(), b.fence())?;
+        for p in [&a, &b] {
+            assert_eq!(
+                p.vitals.unwrap().0,
+                10,
+                "motion {:?}, look {:?}, status {:?}",
+                p.movement.get(&m.id),
+                p.looks.get(&m.id),
+                p.statuses
+            );
+            assert!(p.statuses.contains(&(p.entity, 2)));
+            assert!(p.movement[&m.id][2] > -56 * 32);
+            assert!(p.looks[&m.id][0].wrapping_add(4) < 9);
+        }
+        g.stop().await?;
+        Ok(())
+    })
+    .await?
+}
