@@ -107,3 +107,36 @@ def imported(port, a, prepare):
             inspect("One wall", {lower: (106, 4), upper: (0, 0)})
             a.dig((16, 4, 5))
             inspect("No walls", {lower: (0, 0)})
+
+
+def growth(port, a):
+    from concurrent.futures import ThreadPoolExecutor
+
+    def inspect(peer):
+        peer.wait(lambda: peer.position is not None)
+        peer.pump(18)
+        hanging = set()
+        for x in range(1, 31):
+            for z in (2, 5, 8, 11, 14):
+                for y in (6, 11, 16, 21, 26, 31):
+                    p = (x, y, z)
+                    cell = peer.block(p)
+                    if x % 5 == 0:
+                        assert cell == (1, 0), (p, cell)
+                    elif cell[0] == 106:
+                        hanging.add((p, cell[1]))
+        print("New hanging strands", len(hanging), sorted(hanging)[:6], flush=True)
+        return hanging
+
+    with closing(type(a)(port, "Watcher")) as b:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first, second = pool.map(inspect, (a, b))
+        assert first & second
+        print(
+            "Dual masks",
+            sorted(mask for (_, y, _), mask in first & second if y >= 16),
+            flush=True,
+        )
+        assert all(mask == 4 for (_, y, _), mask in first | second if y < 16)
+        assert all(mask in (1, 4, 5) for (_, y, _), mask in first | second if y >= 16)
+        assert any(y >= 16 for (_, y, _), _ in first & second)

@@ -94,7 +94,7 @@ fn array(len: usize, b: i8) -> ByteArray {
 fn random_tick_block(id: u8) -> bool {
     matches!(
         id,
-        2 | 6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104 | 105 | 110 | 115
+        2 | 6 | 11 | 18 | 39 | 40 | 59 | 60 | 78 | 79 | 81 | 83 | 104..=106 | 110 | 115
     )
 }
 impl Section {

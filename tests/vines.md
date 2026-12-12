@@ -35,3 +35,24 @@ Run `python3 tests/reference_gameplay.py "$JAR" --orchard` to compare both
 Java viewers. Run `cargo test --locked -- plant_four_species` for the
 four-chunk Rust planting. The latter checks single-tree controls, wall masks,
 supporting logs, both players' views and the saved coordinates on restart.
+
+## Hanging growth
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_HANG="$OUT/start" cargo test --locked -- walls_grow_hanging
+python3 tests/reference_gameplay.py "$JAR" --vine-growth "$OUT/start"
+```
+
+In three original-server trials two viewers counted 2, 6 and 4 new strands
+after 18 seconds in a dense single-wall array. All inherited mask 4. Adding
+four more tiers with walls north and south produced 13 and 5 more strands.
+These inherited mask 1, 4 or 5 from the two-wall source. Stone stops remained
+intact. The probe checks the matching coordinates seen by both viewers, since
+the server can keep growing vines between observations.
+
+Rust players watch the same field across a chunk boundary with eight batches
+of 200 random ticks starting at seed 121219. They compare the occupied cells,
+attachment bits and stone controls. A new viewer checks them after restart.
+The frequency is approximate. Horizontal and upward growth, growth into
+existing vines, and sources with three or four faces remain open.

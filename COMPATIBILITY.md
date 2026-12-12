@@ -8,6 +8,9 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Loose items | Ice and soul sand drag, web contact, separate overlapping stacks | [Fresh views and Java saves](tests/item-hazards.md) confirm rest positions. [Web trials](tests/web-contact.md) cover stacks and player falls. |
 | Pressure plates | Stone and wooden support, tool drops and piston travel | [Two players on each server](tests/PLATES.md) checked extension and sticky pull. |
 | Jungle trunks | Vines on giant saplings | [Paired orchard trials](tests/vines.md) checked wall masks and single-tree controls. Exact density remains open. |
+| Hanging vines | One or two attached faces can grow down through air | [Dense wall controls](tests/vines.md) cover inherited masks, stone obstruction and restart. Upward and lateral growth remain open. |
+| Stationary pistons | Extended bases, plates and shafts | [Two independent Java runs](tests/piston-surfaces.md) included the asymmetric west shaft. Moving geometry remains separate. |
+| Snow layers | Placement support, replacement, consumption and piston displacement | [Paired material and face probes](tests/SNOW_EDITS.md) include no-drop controls. |
 | Wet mobs | Water and rain hurt blazes, snow golems and endermen | [Eight reference cases](tests/wet-mob-evidence.md) plus multiplayer injury and reload checks. Enderman escape behavior remains approximate. |
 | Piston attachments | Moving supports, chained signs and direct obstruction | [Mounted block trials](tests/PISTON_MOUNTS.md) compare 24 push and pull combinations plus direct sign obstruction. Vertical payloads remain open. |
 | Linked signs | Break a fence and remove dependent signs across a chunk boundary. | [Original server read Rust text and removal results](tests/SIGNS.md). Two synthetic players checked retained text. |

@@ -260,6 +260,7 @@ impl World {
         fire_spread: bool,
     ) -> Result<Updates> {
         let mut rng = Draw(seed);
+        let mut vine_rng = Draw(super::random::mix(seed ^ 0x56494e45));
         let mut soil_rng = Draw(super::random::mix(seed ^ 0x534f494c));
         let mut positions = BTreeSet::new();
         for (&(cx, cz), chunk) in &self.columns {
@@ -325,6 +326,19 @@ impl World {
                     }
                 }
                 81 | 83 => self.tick_stalk(p, id, m, &mut changes, &mut effects),
+                // Java strands beneath a two-wall vine inherited either face or
+                // both. Sample a subset, leaving the cell empty for a zero mask.
+                106 if p.y > 1 && m != 0 && m.count_ones() <= 2 => {
+                    let below = p.adjacent(0).unwrap();
+                    if self.planned(&changes, below).0 == 0
+                        && vine_rng.next(if m.is_power_of_two() { 12 } else { 8 }) == 0
+                    {
+                        let inherited = m & vine_rng.next(16) as u8;
+                        if inherited != 0 {
+                            changes.push(Change::new(below, 106, inherited));
+                        }
+                    }
+                }
                 115 if self.dimension == super::Dimension::Nether && m < 3 && rng.next(10) == 0 => {
                     changes.push(Change::new(p, 115, m + 1));
                 }

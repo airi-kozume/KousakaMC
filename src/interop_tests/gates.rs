@@ -289,3 +289,83 @@ async fn vines_change_faces_and_only_shears_recover_an_item() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn walls_grow_hanging_strands_above_air_and_stop_at_stone() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::p;
+    timeout(Duration::from_secs(35), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let mut field = vec![];
+            for x in 1..31 {
+                for z in [1, 4, 7, 10, 13] {
+                    for y in [7, 12, 17, 22, 27, 32] {
+                        field.push((p(x, y, z), 1, 0));
+                        if y >= 17 {
+                            field.push((p(x, y, z + 2), 1, 0));
+                        }
+                        field.push((p(x, y, z + 1), 106, if y >= 17 { 5 } else { 4 }));
+                        if x % 5 == 0 {
+                            field.push((p(x, y - 1, z + 1), 1, 0));
+                        }
+                    }
+                }
+            }
+            w.fixture_blocks(&field)?;
+            environment::supplies(&w, "builder", [15.5, 4., 9.5], &[])?;
+            environment::supplies(&w, "watcher", [16.5, 4., 9.5], &[])?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_HANG") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        for seed in 121219..121227 {
+            game.state.upgrade().unwrap().replay_plant_ticks(seed)?;
+        }
+        let mut samples = vec![];
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let mut hanging = vec![];
+            for x in 1..31 {
+                for z in [2, 5, 8, 11, 14] {
+                    for y in [6, 11, 16, 21, 26, 31] {
+                        let v = peer.at(x, y, z);
+                        if x % 5 == 0 {
+                            assert_eq!(v.id, 1);
+                        } else if v.id == 106 {
+                            if y < 16 {
+                                assert_eq!(v.meta, 4);
+                            } else {
+                                assert!(matches!(v.meta, 1 | 4 | 5));
+                            }
+                            hanging.push((x, y, z, v.meta));
+                        }
+                    }
+                }
+            }
+            assert!(hanging.iter().any(|v| v.1 < 16));
+            for mask in [1, 4, 5] {
+                assert!(hanging.iter().any(|v| v.1 >= 16 && v.3 == mask));
+            }
+            samples.push(hanging);
+        }
+        // More growth can happen between fences. The second viewer must
+        // still have every supported face already seen by the first.
+        for sample in &samples[0] {
+            assert!(samples[1].contains(sample));
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let reader = Peer::join(game.addr, "Watcher").await?;
+        for (x, y, z, mask) in samples.remove(0) {
+            let v = reader.at(x, y, z);
+            assert_eq!((v.id, v.meta), (106, mask));
+        }
+        game.stop().await
+    })
+    .await?
+}
