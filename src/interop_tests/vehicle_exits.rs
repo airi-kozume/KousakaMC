@@ -132,3 +132,107 @@ async fn dismount_and_removal_on_fire_lava_and_cactus_center_each_rider() -> Res
     })
     .await?
 }
+
+fn gateway(dir: &Path, boat: bool, end: bool) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut frame = vec![];
+    if end {
+        for x in [1, 2] {
+            frame.push((p(x, 4, 2), 119, 0));
+        }
+    } else {
+        for x in 0..=3 {
+            for y in 3..=7 {
+                let edge = matches!(x, 0 | 3) || matches!(y, 3 | 7);
+                frame.push((p(x, y, 2), if edge { 49 } else { 90 }, 0));
+            }
+        }
+    }
+    w.fixture_blocks(&frame)?;
+    supplies(&w, "driver", [2.5, 4., 4.5], &[])?;
+    supplies(&w, "watcher", [4.5, 4., 4.5], &[])?;
+    drop(w);
+    let name = if boat { "Boat" } else { "Minecart" };
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            name,
+            [2., if boat { 4.301 } else { 4.351 }, 2.5],
+            &[
+                ("Type", Value::Int(0)),
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+            ],
+        )],
+    )?;
+    if let Some(dest) = std::env::var_os("KOUSAKA_QA_VEHICLE_PORTALS") {
+        let portal = if end { "End" } else { "Nether" };
+        export_region_fixture(dir, &Path::new(&dest).join(format!("{name}-{portal}")))?;
+    }
+    Ok(())
+}
+
+async fn portal_ride(boat: bool, end: bool) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    gateway(dir.path(), boat, end)?;
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Driver").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let kind = if boat { 1 } else { 10 };
+    let id = a.object(kind, 0).await?.id;
+    assert_eq!(id, b.object(kind, 0).await?.id);
+    assert_eq!(b.at(2, 4, 2).id, if end { 119 } else { 90 });
+    a.use_entity(id).await?;
+    change_seat(&mut a, &mut b, id, id, [2.5, 4., 4.5]).await?;
+    // Confirm a full position echo inside the portal does not bypass the seat.
+    a.step([2., 4.7, 2.5], false).await?;
+    let mut cadence = tokio::time::interval(Duration::from_millis(50));
+    for _ in 0..if end { 26 } else { 105 } {
+        cadence.tick().await;
+        boats::paddle(&mut a, 0., 0.).await?;
+    }
+    for peer in [&mut a, &mut b] {
+        peer.fence().await?;
+        assert!(!peer.removed.contains(&id));
+        assert!(peer.mounts.is_empty());
+    }
+    assert_ne!(b.fields[&a.entity][&0] & 4, 0);
+    a.use_entity(id).await?;
+    let exit = [2., if boat { 4.6 } else { 4.7 }, 2.5];
+    change_seat(&mut a, &mut b, id, -1, exit).await?;
+    let start = std::time::Instant::now();
+    a.step(exit, false).await?;
+    if end {
+        a.arrive(1, "default").await?;
+    } else {
+        a.arrive(-1, "flat").await?;
+        assert!(start.elapsed() >= Duration::from_millis(3500));
+    }
+    b.fence().await?;
+    assert!(!b.removed.contains(&id));
+    assert_eq!(b.at(2, 4, 2).id, if end { 119 } else { 90 });
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let mut returned = Peer::join(game.addr, "Watcher").await?;
+    let cart = returned.object(kind, 0).await?;
+    assert_eq!((cart.pos[0], cart.pos[2]), (64, 80));
+    game.stop().await
+}
+
+#[tokio::test]
+async fn occupied_mounts_wait_for_dismount_before_nether_entry() -> Result<()> {
+    timeout(Duration::from_secs(65), async {
+        portal_ride(true, false).await?;
+        portal_ride(false, false).await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn occupied_mounts_wait_for_dismount_before_end_entry() -> Result<()> {
+    timeout(Duration::from_secs(42), async {
+        portal_ride(true, true).await?;
+        portal_ride(false, true).await
+    })
+    .await?
+}

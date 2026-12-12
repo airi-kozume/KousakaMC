@@ -78,3 +78,53 @@ def survey(port, driver):
             (forced, expected[block][0 if boat else 1]),
         ]:
             assert all(abs(a - b) < 1e-5 for a, b in zip(pos, (2.5, y + 1.62, y, 2.5)))
+
+
+def portal(port, driver):
+    from time import monotonic
+
+    with closing(type(driver)(port, "Watcher")) as watcher, ThreadPoolExecutor(
+        2
+    ) as pool:
+        for peer in driver, watcher:
+            peer.wait(
+                lambda: len(peer.objects) == 1
+                and peer.position is not None
+                and peer.block((2, 4, 2)) is not None
+            )
+        vehicle = next(iter(driver.objects))
+        tile = driver.block((2, 4, 2))[0]
+        assert tile in (119, 90)
+        end = tile == 119
+        mount = bytes([7]) + struct.pack(">iiB", driver.entity, vehicle, 0)
+        driver.send(mount)
+        driver.wait(lambda: (driver.entity, vehicle) in driver.mounts)
+        driver.vehicle_input = True
+        driver.move(2.0, 4.7, 2.5)
+        list(pool.map(lambda p: p.pump(1.3 if end else 5.2), (driver, watcher)))
+        driver.vehicle_input = False
+        assert driver.mounts == [(driver.entity, vehicle)]
+        assert watcher.flags[driver.entity] & 4
+        assert not driver.respawns and not watcher.respawns
+        assert vehicle not in watcher.destroyed
+        driver.send(mount)
+        driver.wait(lambda: (driver.entity, -1) in driver.mounts)
+        x, _, y, z = driver.corrections[-1]
+        start = monotonic()
+        driver.move(x, y, z)
+        driver.wait(lambda: driver.respawns, seconds=16)
+        elapsed = monotonic() - start
+        assert driver.respawns[-1][0][0] == (1 if end else -1)
+        if not end:
+            assert elapsed > 3.4
+        watcher.pump(0.4)
+        assert not watcher.respawns and vehicle not in watcher.destroyed
+        print(
+            "Vehicle",
+            driver.objects[vehicle][0],
+            "portal",
+            tile,
+            "after dismount",
+            round(elapsed, 2),
+            "seconds",
+        )

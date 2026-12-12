@@ -59,7 +59,7 @@ async fn two_survivors_launch_a_boat_on_water_and_recover_it_after_restart() -> 
     .await?
 }
 
-async fn paddle(peer: &mut Peer, dx: f64, dz: f64) -> Result<()> {
+pub(super) async fn paddle(peer: &mut Peer, dx: f64, dz: f64) -> Result<()> {
     let mut packet = vec![0x0b];
     for value in [dx, -999., -999., dz] {
         packet.extend(value.to_be_bytes());

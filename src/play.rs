@@ -1538,7 +1538,10 @@ async fn play_loop(
                     }
                     if game.dimension != Dimension::End && inventory.life.health > 0 && !awaiting_respawn_position {
                         let inside=game.world.lock().unwrap().touches_nether_portal(pose.pos);
-                        if portal.update(inside) {
+                        // Riding through a frame does not count toward the four
+                        // seconds of contact needed after dismounting.
+                        let on_foot=inside && game.avatars.lock().unwrap()[&id].riding.is_none();
+                        if portal.update(on_foot) {
                             let dest = if game.dimension == Dimension::Nether {Dimension::Overworld} else {Dimension::Nether};
                             return Ok(Some((dest,selected)));
                         }

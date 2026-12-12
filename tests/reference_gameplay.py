@@ -2346,6 +2346,7 @@ def main():
     mode.add_argument("--item-slide", type=Path)
     mode.add_argument("--item-lava", type=Path)
     mode.add_argument("--vehicle-exit",type=Path)
+    mode.add_argument("--vehicle-portal",type=Path)
     mode.add_argument("--orb-course", type=Path)
     args.add_argument("--export-orbs", type=Path)
     mode.add_argument("--overlap-stacks", type=Path)
@@ -2713,9 +2714,10 @@ def main():
             (world/"world").mkdir(exist_ok=True)
             armor=[(103-(item-298)%4,item,effect,level) for item,effect,level in options.armor_piece]
             stage_visitors(world/"world",(options.dispenser_origin[0],4,options.dispenser_origin[1]-2),offsets=(.5,2.5),target_fireproof=options.dispenser_fireproof,target_equipment=armor)
-        if options.vehicle_exit:
-            shutil.copytree(options.vehicle_exit, world/"world")
-            stage_visitors(world/"world",(4,8,2),offsets=(.5,2.5))
+        if options.vehicle_exit or options.vehicle_portal:
+            shutil.copytree(options.vehicle_exit or options.vehicle_portal, world/"world")
+            entry=(4,8,2) if options.vehicle_exit else (2,4,4)
+            stage_visitors(world/"world",entry,offsets=(.5,2.5))
         if options.orb_course:
             shutil.copytree(options.orb_course,world/"world")
             stage_visitors(world/"world",(2,4,-9),offsets=(.5,3.5,5.5),names=("QA","Watcher","Chief"))
@@ -2914,6 +2916,9 @@ def main():
                     elif options.overlap_stacks:
                         import reference_item_hazards
                         reference_item_hazards.overlap(port, player)
+                    elif options.vehicle_portal:
+                        from reference_vehicle_exits import portal
+                        portal(port,player)
                     elif options.vehicle_exit:
                         from reference_vehicle_exits import survey
                         survey(port,player)

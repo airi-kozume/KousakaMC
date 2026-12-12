@@ -35,3 +35,32 @@ The vehicle update now carries the final exit position through removal.
 The tests compare each correction within 0.00001 blocks, check eye height
 and see one removal per player. The observer's exact packet intervals, a
 fall through the void and genuine-client camera behavior remain unverified.
+
+## Portal contact while riding
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_VEHICLE_PORTALS="$OUT" cargo test --locked occupied_mounts
+for course in "$OUT"/*; do
+  python3 tests/reference_gameplay.py "$JAR" --vehicle-portal "$course"
+done
+```
+
+A boat or passenger cart starts inside a lit Nether frame or on two native
+End portal tiles. A player boards, echoes an in-portal position, then sends
+stationary vehicle inputs. The observer checks the rider flag. Neither
+player changes dimension while the driver stays seated. The same driver
+then dismounts inside the portal. The original server sent the dimension
+change after these intervals.
+
+| Vehicle | Seated inside Nether portal | Nether after dismount | End after dismount |
+|---|---:|---:|---:|
+| Boat | 5.2 s | 4.04 s | 0.05 s |
+| Cart | 5.2 s | 4.05 s | 0.05 s |
+
+The earlier Rust Nether timer counted seated contact and sent 0x09 before
+the boat rider got off. Both vehicle cases now wait for a fresh interval
+on foot. The End checks passed on the earlier Rust server too. Each Rust
+scenario also rejoins the observer after restart and verifies the original
+vehicle remains at its Overworld coordinates. These trials cover stationary
+vehicles, without testing graphic effects or exact arrival orientation.
