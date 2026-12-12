@@ -164,6 +164,19 @@ def pads(world):
                     i = (cx - 66) * 2 + x // 8 + 8 * ((cz - 65) * 2 + z // 8)
                     blocks[768 + x + 16 * z] = MATERIALS[i] if i < len(MATERIALS) else 2
             plots.append((cx, cz, blocks, bytes(2048), [4] * 256))
+    for cx in (64, 65):
+        blocks = bytearray(4096)
+        blocks[:768] = bytes([7]) * 256 + bytes([3]) * 512
+        for x in range(16):
+            for z in range(16):
+                pad = (cx - 64) * 2 + x // 8 + 4 * (z // 8)
+                i = (x % 8) + (z % 8) * 8
+                tile = (
+                    [1, 2], [2, 1], [5, 4], [4, 5],
+                    [12, 4], [4, 12], [1, 4, 5, 5], [1, 4, 5],
+                )[pad]
+                blocks[768 + x + 16 * z] = tile[i * len(tile) // 64]
+        plots.append((cx, 65, blocks, bytes(2048), [4] * 256))
     # Two rows give each depth one pixel of either checkerboard parity.
     for cx in range(64, 71):
         blocks = bytearray([1]) * 3840 + bytearray(256)
@@ -197,6 +210,8 @@ def colors(world):
     data = gzip.decompress((world / "data/map_0.dat").read_bytes())
     i = data.index(b"colors") + 10
     for row, expected in [
+        (65, [45, 45, 45, 45]),
+        (66, [45, 45, 53, 45]),
         (71, [50, 50, 49, 49, 49, 49, 48, 49, 48, 48, 48, 48, 48, 48]),
         (72, [50, 49, 50, 49, 49, 48, 49, 48, 48, 48, 48, 48, 48, 48]),
         (74, [45, 45, 45, 46, 45, 46, 45, 46, 45, 46, 46, 46]),

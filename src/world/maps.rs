@@ -206,7 +206,10 @@ fn shade(base: usize, depth: i32, rise: f64, even: bool) -> usize {
 }
 
 fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64, i32)> {
-    let mut counts = [0; 14];
+    // The vote is per block ID, even for IDs sharing a palette color.
+    // Imported extended IDs use the fallback stone color.
+    let mut counts = [0; 256];
+    let mut winner = 0;
     let mut total = 0;
     let mut water = 0;
     for x in x..x + size {
@@ -216,9 +219,15 @@ fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64, i32)> {
             let mut h = col.height_map[p.index() % 256].min(256);
             while h > 0 {
                 p.y = (h - 1) as u8;
-                let base = color(col.read(p).0);
+                let id = u8::try_from(col.read(p).0).unwrap_or(1);
+                let base = color(id.into());
                 if base != 0 {
-                    counts[base] += 1;
+                    counts[id as usize] += 1;
+                    if counts[id as usize] > counts[winner as usize]
+                        || (counts[id as usize] == counts[winner as usize] && id < winner)
+                    {
+                        winner = id;
+                    }
                     total += h;
                     if base == 12 {
                         water += 1;
@@ -236,9 +245,8 @@ fn sample(w: &World, x: i32, z: i32, size: i32) -> Option<(usize, f64, i32)> {
             }
         }
     }
-    let base = (0..14).max_by_key(|&i| counts[i])?;
-    (counts[base] != 0).then_some((
-        base,
+    (winner != 0).then_some((
+        color(winner.into()),
         f64::from(total) / f64::from(size * size),
         water / (size * size),
     ))

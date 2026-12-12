@@ -142,6 +142,28 @@ async fn two_surveyors_read_water_depth_and_stone_relief_at_both_pixel_parities(
                     }
                 }
             }
+            // Swapping the order of two equal areas must not change the result.
+            let tiles: [&[u8]; 8] = [
+                &[1, 2],
+                &[2, 1],
+                &[5, 4],
+                &[4, 5],
+                &[12, 4],
+                &[4, 12],
+                &[1, 4, 5, 5],
+                &[1, 4, 5],
+            ];
+            for (i, tile) in tiles.iter().enumerate() {
+                for cell in 0..64 {
+                    let x = -24 + (i % 4) as i32 * 8 + cell % 8;
+                    let z = -16 + (i / 4) as i32 * 8 + cell / 8;
+                    blocks.push((
+                        environment::p(x, 3, z),
+                        tile[cell as usize * tile.len() / 64],
+                        0,
+                    ));
+                }
+            }
             // Paired stone pixels gain and lose one through four layers.
             for i in 0..8 {
                 for dx in 0..8 {
@@ -191,6 +213,7 @@ async fn two_surveyors_read_water_depth_and_stone_relief_at_both_pixel_parities(
                     }
                     id == 0
                         && v.starts_with(&[0, 60 + i as u8, 0])
+                        && (i >= 4 || v[64..66] == [45, if i == 2 { 53 } else { 45 }])
                         && v[68] == near[i]
                         && v[69] == far[i]
                         && (i == 8 || v[70..74] == [44, up[i], 45, down[i]])

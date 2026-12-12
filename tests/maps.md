@@ -43,6 +43,15 @@ On descent the positions reverse. The Java harness checks both sides of
 each threshold and the Rust network course uses whole-block steps one
 through four. The pool is enclosed so water cannot cover the stone steps.
 
+## Mixed materials
+
+Two Java runs and both Rust clients checked eight extra pads. Equal parts
+stone and grass, cobblestone and planks, or cobblestone and sand chose the
+lower block ID regardless of layout. In a pad containing 16 stone, 16
+cobblestone and 32 planks, the wood won. The two stone-colored materials
+count separately. A pad with 22 stone, 21 cobblestone and 21 planks
+returned the stone color.
+
 ## Changed columns
 
 After the initial transfer, Watcher covers most of an eight-by-eight grass
@@ -57,7 +66,7 @@ progress.
 Rust updates scale-three Overworld maps from loaded terrain. After the initial
 transfer, each update spans the first through last changed row of a column.
 Further comparison is needed for the edges of
-exploration, color ties, mixed coastlines and dimensions.
+exploration, mixed coastlines and dimensions.
 Separate
 saved IDs and shared copies are different cases. No genuine-client map
 check has been recorded.
