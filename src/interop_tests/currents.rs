@@ -708,11 +708,54 @@ async fn webbed_vehicles_slow_on_contact_and_fall_after_release() -> Result<()> 
     .await?
 }
 
-fn rail_end(dir: &Path, elevated: bool) -> Result<()> {
+#[derive(Clone, Copy, PartialEq)]
+enum RailEnd {
+    Web,
+    Steps,
+    Incline,
+    Landing,
+}
+
+fn rail_end(dir: &Path, course: RailEnd) -> Result<()> {
+    let elevated = course == RailEnd::Steps;
     let mut w = World::open(dir)?;
     let mut terrain = vec![];
     let mut fleet = vec![];
     for z in (0..16).step_by(2) {
+        if course == RailEnd::Landing {
+            for x in [1, 2, 3, 4, 5, 10, 11, 12, 13, 14] {
+                terrain.push((p(x, 4, z), 66, 1));
+            }
+            let height = [4.5, 5.999, 6., 6.04, 7., 8., 16., 32.][(z / 2) as usize];
+            for (x, speed) in [(2.5, 0.22), (13.5, -0.22)] {
+                fleet.push(web_vehicle(
+                    "Minecart",
+                    [x, height, f64::from(z) + 0.5],
+                    speed,
+                    0,
+                ));
+            }
+            continue;
+        }
+        if course == RailEnd::Incline {
+            for x in 1..=3 {
+                terrain.push((p(x, 4, z), 66, 1));
+            }
+            for x in [5, 6, 7, 12, 13, 14] {
+                terrain.push((p(x, 4, z), 1, 0));
+                if x >= 12 {
+                    terrain.push((p(x, 5, z), 66, 1));
+                }
+            }
+            for x in [4, 11] {
+                terrain.push((p(x, 4, z), 66, 2));
+            }
+            let speed = [0.25, 0.30, 0.24, 0.28, 0.32, 0.36, 0.40, 0.44][(z / 2) as usize];
+            for (x, y, v) in [(3.5, 4.5, speed), (12.5, 5.5, -speed)] {
+                fleet.push(web_vehicle("Minecart", [x, y, f64::from(z) + 0.5], v, 0));
+            }
+            continue;
+        }
         for x in [1, 2, 3, 4, 11, 12, 13, 14] {
             if elevated {
                 terrain.push((p(x, 10, z), 1, 0));
@@ -757,13 +800,18 @@ fn rail_end(dir: &Path, elevated: bool) -> Result<()> {
     if let Some(out) = std::env::var_os("KOUSAKA_QA_WEB_RAILS") {
         export_region_fixture(
             dir,
-            &Path::new(&out).join(if elevated { "steps" } else { "web" }),
+            &Path::new(&out).join(match course {
+                RailEnd::Web => "web",
+                RailEnd::Steps => "steps",
+                RailEnd::Incline => "incline",
+                RailEnd::Landing => "landing",
+            }),
         )?;
     }
     Ok(())
 }
 
-async fn rail_stops(peer: &mut Peer, ids: &[i32], elevated: bool) -> Result<()> {
+async fn rail_stops(peer: &mut Peer, ids: &[i32], course: RailEnd) -> Result<()> {
     let endpoints = [
         (146, 144),
         (345, 139),
@@ -784,7 +832,15 @@ async fn rail_stops(peer: &mut Peer, ids: &[i32], elevated: bool) -> Result<()> 
     ];
     peer.fence().await?;
     for (i, &id) in ids.iter().enumerate() {
-        let (x, y) = if elevated {
+        let (x, y) = if course == RailEnd::Incline {
+            let x = [
+                168, 327, 173, 322, 166, 330, 169, 327, 173, 328, 176, 319, 183, 324, 181, 323,
+            ][i];
+            (x, if i % 2 == 0 { 171 } else { 139 })
+        } else if course == RailEnd::Landing {
+            let east = [197, 197, 198, 197, 197, 196, 195, 212][i / 2];
+            (if i % 2 == 0 { east } else { 511 - east }, 139)
+        } else if course == RailEnd::Steps {
             let east = [177, 179, 179, 180, 180, 181, 181, 181][i / 2];
             (
                 if i % 2 == 0 { east } else { 511 - east },
@@ -805,26 +861,38 @@ async fn rail_stops(peer: &mut Peer, ids: &[i32], elevated: bool) -> Result<()> 
 #[tokio::test]
 async fn leading_edge_of_cart_catches_a_web_before_the_rail_ends() -> Result<()> {
     timeout(Duration::from_secs(35), async {
-        for elevated in [false, true] {
+        for course in [
+            RailEnd::Web,
+            RailEnd::Steps,
+            RailEnd::Incline,
+            RailEnd::Landing,
+        ] {
             let dir = tempfile::tempdir()?;
-            rail_end(dir.path(), elevated)?;
+            rail_end(dir.path(), course)?;
             let game = Running::start(dir.path()).await?;
             let mut a = Peer::join(game.addr, "Driver").await?;
             let mut b = Peer::join(game.addr, "Watcher").await?;
             let ids = web_ids(&mut a).await?;
             assert_eq!(ids, web_ids(&mut b).await?);
-            tokio::time::sleep(Duration::from_secs(3)).await;
+            if course == RailEnd::Landing {
+                // The Y=32 launch settles within six millionths of a packed
+                // position boundary. Its last visible step takes 65 ticks.
+                a.mob_position(ids[14], |pos| pos == [212, 139, 464])
+                    .await?;
+            } else {
+                tokio::time::sleep(Duration::from_secs(3)).await;
+            }
             let mut c = Peer::join(game.addr, "Chief").await?;
             assert_eq!(ids, web_ids(&mut c).await?);
             for peer in [&mut a, &mut b, &mut c] {
-                rail_stops(peer, &ids, elevated).await?;
+                rail_stops(peer, &ids, course).await?;
             }
             game.stop().await?;
             let game = Running::start(dir.path()).await?;
             for name in ["Driver", "Watcher"] {
                 let mut peer = Peer::join(game.addr, name).await?;
                 let ids = web_ids(&mut peer).await?;
-                rail_stops(&mut peer, &ids, elevated).await?;
+                rail_stops(&mut peer, &ids, course).await?;
             }
             game.stop().await?;
         }

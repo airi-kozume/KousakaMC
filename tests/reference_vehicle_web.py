@@ -70,12 +70,47 @@ def rails(port, driver):
         assert ids == markers(watcher)
         list(pool.map(lambda p: p.pump(4.2), [driver, watcher]))
         elevated = driver.objects[ids[0]][2][1] > 300
+        inclined = driver.block((4, 4, 0)) == (66, 2)
+        landing = driver.block((5, 4, 0)) == (66, 1)
+        if landing:
+            endpoints = []
+            for east in [197, 197, 198, 197, 197, 196, 195, 212]:
+                endpoints.extend(((east, 139), (511 - east, 139)))
+        if inclined:
+            xs = [
+                168,
+                327,
+                173,
+                322,
+                166,
+                330,
+                169,
+                327,
+                173,
+                328,
+                176,
+                319,
+                183,
+                324,
+                181,
+                323,
+            ]
+            endpoints = [(x, 171 if i % 2 == 0 else 139) for i, x in enumerate(xs)]
         if elevated:
             endpoints = []
             for row, east in enumerate([177, 179, 179, 180, 180, 181, 181, 181]):
                 y = 363 - 32 * row
                 endpoints.extend(((east, y), (511 - east, y)))
         for peer in driver, watcher:
+            if landing:
+                assert peer.entity_positions[ids[0]][0] > 192
+                assert peer.entity_positions[ids[-1]][0] < 320
+                continue
+            if inclined:
+                for i in range(8):
+                    assert peer.entity_positions[ids[2 * i]][1] >= 165
+                    assert peer.entity_positions[ids[2 * i + 1]][1] < 145
+                continue
             if elevated:
                 assert peer.entity_positions[ids[0]][1] >= 360
                 assert peer.entity_positions[ids[-1]][1] < 150
@@ -87,6 +122,6 @@ def rails(port, driver):
         with closing(type(driver)(port, "Chief")) as late:
             assert ids == markers(late)
             grid = [late.objects[i][2] for i in ids]
-            print("Web rail stops", grid)
+            print("Rail stops", grid)
             for i, (x, y) in enumerate(endpoints):
                 assert grid[i] == (x, y, 16 + 64 * (i // 2)), (i, grid[i])

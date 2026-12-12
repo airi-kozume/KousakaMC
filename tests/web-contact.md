@@ -88,3 +88,20 @@ done
 An eastbound cart launched from X=2.5 at 0.20 reached X=4.588403 with the web at X=5. The center remained above the final rail at Y=4.5. Quartering the final horizontal movement after bounding-box contact, then clearing speed, matched both directions. Raising the web by one block let the cart cross the endpoint and settle at X=5.201900, Y=4.35, the same travel as the mirrored unobstructed lane. The 16 cases cover launches between 0.20 and 0.40, including passenger carts, storage carts and unlit engines.
 
 The dry control exposed two extra airborne steps on Kousaka. At the end of level track the original cart leaves the rail with its base at support height. To check this separately, another 16 carts rolled from X=4.95 and X=11.05 at speed 0.20 onto landings zero through seven blocks lower. Java eastbound endpoints ranged from X=5.534000 to X=5.676439. All 32 packed XYZ results matched in fresh snapshots. The existing Java viewers checked elevation because relative packets sometimes displaced their horizontal estimates. Two Rust players checked the same coordinates before and after restart, with a third late viewer before shutdown. Powered engines, occupied carts, slopes and curves were outside these grids.
+
+## Inclined exits and landing on rails
+
+Reuse the export from `leading_edge_of_cart` to run the additional grids.
+
+```sh
+for kind in incline landing
+do
+    python3 tests/reference_gameplay.py "$JAR" --rail-web "$OUT/$kind"
+done
+```
+
+Two opposing lines on Java compared eight empty carts ascending an east-rising rail to eight descending it at launch speeds from 0.24 to 0.44. The ascent from X=3.5 at 0.24 stopped at X=5.194473 on the upper support. The descending cart from X=12.5 stopped at X=10.328544. On departure, using the support height and applying the last grade's acceleration without an additional change for extrapolated elevation reproduced all 16 packed positions. The existing energy adjustment remains active between connected segments.
+
+A second group of 16 started from both sides of level tracks at 0.22. Starting at Y=4.5 or 5.999 gave an eastbound endpoint of X=6.176392. At Y=6 it took one extra airborne step, finishing at X=6.212572. The launch from Y=16 caught the last rail. From Y=32 it overshot the track, landing on grass and finally settling at X=6.625006. Waiting only three seconds in the initial Rust test caught that cart at packed X=211. It crosses into 212 on tick 65. The regression now waits for that packet. The landing comparison needed no additional production change.
+
+These fixtures cover empty passenger carts. They do not establish the equivalent result for occupied or coupled carts.

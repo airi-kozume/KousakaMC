@@ -168,7 +168,8 @@ impl Vehicle {
         let start = track.point(t);
         let mut next = track.point(t + distance / length);
         // A different segment can begin in the neighboring cell in this step.
-        if let Some(other) = Track::at(world, next) {
+        let destination = Track::at(world, next);
+        if let Some(other) = &destination {
             next = other.point(other.along(next));
         }
         let mut center = start;
@@ -195,10 +196,12 @@ impl Vehicle {
             center[axis] = next[axis];
         }
         self.pos = next;
-        // On leaving level track the wheel base is at the support
-        // surface. Keeping the rail center height adds two airborne ticks.
-        if track.span[1] == 0. && Track::at(world, next).is_none() {
-            self.pos[1] = f64::from(track.cell.y) + 0.35;
+        // At either end of a grade, put the wheels on the support
+        // surface. Only a move to another rail exchanges height for speed.
+        let left_track = destination.is_none() && Track::at(world, next).is_none();
+        if left_track {
+            let uphill = track.span[1] * distance > 0.;
+            self.pos[1] = f64::from(track.cell.y) + if uphill { 1.35 } else { 0.35 };
         }
         self.grounded = false;
         if let VehicleBody::Furnace(engine) = &self.body {
@@ -211,7 +214,7 @@ impl Vehicle {
             };
         }
         speed *= if self.rider.is_some() { 0.997 } else { 0.96 };
-        if speed != 0. {
+        if !left_track && speed != 0. {
             speed += speed.signum() * (start[1] - next[1]) * 0.05;
         }
         if track.id == 27 && track.meta & 8 != 0 {
