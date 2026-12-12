@@ -185,11 +185,11 @@ pub(crate) enum Cause {
 pub(crate) struct Damage {
     amount: i16,
     cause: Cause,
-    mob: Option<i32>,
+    attacker: Option<i32>,
 }
 impl Damage {
     pub(crate) fn with_attacker(mut self, id: i32) -> Self {
-        self.mob = Some(id);
+        self.attacker = (id > 0).then_some(id);
         self
     }
     pub(super) fn resisted_by(self, state: &PlayerState) -> bool {
@@ -201,7 +201,7 @@ impl Cause {
         Damage {
             amount,
             cause: self,
-            mob: None,
+            attacker: None,
         }
     }
     fn wears_armor(self) -> bool {
@@ -564,13 +564,26 @@ impl Survival {
         }
         next.life.health = next.life.health.saturating_sub(amount).max(0);
         let previous_effects = state.effects.clone();
+        let shooter = hit
+            .attacker
+            .filter(|&id| id < 1 << 30 && id != actor)
+            .and_then(|id| {
+                game.avatars
+                    .lock()
+                    .unwrap()
+                    .get(&id)
+                    .filter(|p| p.alive)
+                    .map(|p| (id, p.pose.pos))
+            });
         *state = tokio::task::spawn_blocking(move || {
             let mut w = world.lock().unwrap();
             if next.life.health == 0 {
                 w.die(&pose, &name, &mut next)?;
             } else {
                 w.save_player(&name, &pose, &next)?;
-                if let Some(id) = hit.mob {
+                if let Some((id, pos)) = shooter {
+                    w.guard_against_archer(&name, id, pos);
+                } else if let Some(id) = hit.attacker.filter(|&id| id >= 1 << 30) {
                     w.defend_owner(&name, id);
                 }
             }

@@ -913,8 +913,7 @@ async fn a_sitting_wolf_defends_against_a_leaping_spider() -> Result<()> {
     .await?
 }
 
-#[tokio::test]
-async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> {
+async fn pig_hunt(ranged: bool) -> Result<()> {
     timeout(Duration::from_secs(24), async {
         for seated in [true, false] {
             let tmp = tempfile::tempdir()?;
@@ -948,7 +947,16 @@ async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> 
                     }
                 }
                 world.fixture_blocks(&pen)?;
-                supplies(&world, "keeper", [9., 4., 8.5], &[])?;
+                if ranged {
+                    supplies(
+                        &world,
+                        "keeper",
+                        [11.5, 4., 7.5],
+                        &[(261, 1, 0), (262, 2, 0)],
+                    )?;
+                } else {
+                    supplies(&world, "keeper", [9., 4., 8.5], &[])?;
+                }
                 supplies(&world, "watcher", [10.5, 4., 9.5], &[])?;
             }
             let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
@@ -963,15 +971,20 @@ async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> 
                 seen(peer, ids[&95], if seated { 5 } else { 4 }, 20, "Keeper").await?;
             }
             let pig = ids[&90];
-            a.attack(pig).await?;
+            if ranged {
+                archery::draw(&mut a, 43., 350).await?;
+                assert_eq!(a.object(60, a.entity).await?, b.object(60, a.entity).await?);
+            } else {
+                a.attack(pig).await?;
+            }
             for peer in [&mut a, &mut b] {
                 peer.status(pig, 2).await?;
             }
-            if seated {
+            if seated || ranged {
                 tokio::time::sleep(Duration::from_secs(5)).await;
             }
             for peer in [&mut a, &mut b] {
-                if seated {
+                if seated || ranged {
                     peer.fence().await?;
                     assert!(!peer.statuses.iter().any(|(id, _)| *id == pig));
                 } else {
@@ -985,4 +998,87 @@ async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> 
         Ok(())
     })
     .await?
+}
+
+#[tokio::test]
+async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> {
+    pig_hunt(false).await
+}
+
+#[tokio::test]
+async fn wolves_leave_a_pig_alone_when_the_owner_shoots_it() -> Result<()> {
+    pig_hunt(true).await
+}
+
+async fn wolf_archers(seated: bool, owner_shoots: bool) -> Result<()> {
+    let tmp = tempfile::tempdir()?;
+    let dir = tmp.path();
+    fixture(dir, "Keeper", 20, false, 352)?;
+    let (shooter, target) = if owner_shoots {
+        ("Keeper", "Neighbor")
+    } else {
+        ("Neighbor", "Keeper")
+    };
+    {
+        let world = World::open(dir)?;
+        supplies(
+            &world,
+            &shooter.to_ascii_lowercase(),
+            [13.5, 4., 6.5],
+            &[(261, 1, 0), (262, 2, 0)],
+        )?;
+        supplies(&world, &target.to_ascii_lowercase(), [13.5, 4., 10.5], &[])?;
+    }
+    let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, shooter).await?;
+    let mut b = Peer::join(game.addr, target).await?;
+    let wolf = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, wolf);
+    if !seated {
+        let keeper = if owner_shoots { &mut a } else { &mut b };
+        keeper.use_entity(wolf).await?;
+    }
+    let initial = if seated { 5 } else { 4 };
+    for peer in [&mut a, &mut b] {
+        seen(peer, wolf, initial, 20, "Keeper").await?;
+    }
+    tokio::time::sleep(Duration::from_millis(3150)).await;
+    archery::draw(&mut a, 0., 450).await?;
+    assert_eq!(a.object(60, a.entity).await?, b.object(60, a.entity).await?);
+    let after_arrow = b.health().await?.0;
+    assert!(after_arrow < 20);
+    a.status(b.entity, 2).await?;
+    if owner_shoots {
+        tokio::time::sleep(Duration::from_secs(3)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert_eq!(peer.fields[&wolf][&16], initial);
+        }
+        assert_eq!(b.vitals.unwrap().0, after_arrow);
+    } else {
+        assert_eq!(a.health().await?.0, 16);
+        b.status(a.entity, 2).await?;
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf, 6, 20, "Keeper").await?;
+        }
+        drop(a);
+        seen(&mut b, wolf, initial, 20, "Keeper").await?;
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn wolves_defend_against_a_player_arrow_in_either_posture() -> Result<()> {
+    for seated in [true, false] {
+        timeout(Duration::from_secs(12), wolf_archers(seated, false)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn firing_an_arrow_at_a_player_does_not_send_the_archers_wolf() -> Result<()> {
+    for seated in [true, false] {
+        timeout(Duration::from_secs(12), wolf_archers(seated, true)).await??;
+    }
+    Ok(())
 }

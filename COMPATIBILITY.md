@@ -152,7 +152,7 @@ One hundred original wolves required 274 bone attempts, a success rate of about 
 
 ### Wolves in player fights
 
-Two network regressions cover four encounters also measured with the original server. A standing or seated wolf defends its owner after a successful player melee hit. When its owner attacks another player, only a standing wolf joins in. A seated wolf still displays the angry flag. Both clients see the posture change and a defending wolf resumes its saved posture after its opponent leaves. The original still displayed anger two seconds after departure. Kousaka clears the temporary target and anger together. The sixteen-block targeting range is provisional. Player projectile interactions and genuine-client checks remain open.
+Two network regressions cover four encounters also measured with the original server. A standing or seated wolf defends its owner after a successful player melee hit. When its owner attacks another player, only a standing wolf joins in. A seated wolf still displays the angry flag. Both clients see the posture change and a defending wolf resumes its saved posture after its opponent leaves. The original still displayed anger two seconds after departure. Kousaka clears the temporary target and anger together. The sixteen-block targeting range is provisional. Genuine-client checks remain open.
 
 The first assisting-wolf trial exposed a damage discrepancy. After a one-point punch the original accepted three further points from a four-point bite within half a second. Kousaka ignored the bite and applied four points a second later. Consecutive melee hits now apply only the increase over the strongest hit during this interval. A separate duel measured 20 → 19 → 13 health for a punch followed immediately by a diamond sword, with one hurt status and one velocity update. A three-client regression checks health, the victim's packets and a witness's packets. Mixed damage types remain unverified.
 
@@ -166,7 +166,13 @@ Three Kousaka multiplayer regressions cover those four encounters and follow the
 
 ### Wolves joining a hunt
 
-A standing tame wolf now pursues a mob its owner successfully injures. Sitting wolves stay put. Two observers on each server tracked a single pig in a pen after the owner punched it once. Both original observers saw a second hurt event with a standing wolf and only one hurt event over five seconds with a sitting wolf. The network test follows the standing wolf through the pig's death. Reproduce with `--tame-wolf survival --wolf-defense pig` and `--wolf-defense seated-pig`. Open-ground chase performance, other prey, indirect attacks and kill credit need more comparison.
+A standing tame wolf now pursues a mob its owner strikes in melee. Sitting wolves stay put. Two observers on each server tracked a single pig in a pen after the owner punched it once. Both original observers saw a second hurt event with a standing wolf and only one hurt event over five seconds with a sitting wolf. The network test follows the standing wolf through the pig's death. Reproduce with `--tame-wolf survival --wolf-defense pig` and `--wolf-defense seated-pig`. Open-ground chase performance, other prey and kill credit need more comparison.
+
+### Wolves and player arrows
+
+The original server showed a difference between defending the owner and assisting the shooter. In both sitting and standing trials, a wolf stood with flags 6 and attacked the archer who hurt its owner. When the owner fired instead, neither posture produced an extra hit on the other player over three seconds. Two original observers also saw just one hurt event over five seconds when the owner shot a pig. The earlier Kousaka defense test timed out waiting for the archer to take damage. The shared damage handler also called hunting wolves on arrow hits. Kousaka now starts a hunt on direct melee hits and sends defending wolves after a live player archer. Attribution for arrows already in flight at restart and longer-range pursuit are unverified.
+
+Use `--tame-wolf survival --wolf-defense arrow`, `seated-arrow`, `arrow-assist`, `seated-arrow-assist`, `arrow-pig` or `seated-arrow-pig` for the six original trials. [Network tests](src/interop_tests/pets.rs) · [Local logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure)
 
 ### Wolf breeding
 

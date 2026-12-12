@@ -597,14 +597,22 @@ impl World {
         if damage == 0 {
             return Ok(None);
         }
-        self.damage_mob(
+        let result = self.damage_mob(
             key,
             index,
             &mob,
             damage,
             Some((pose, name)),
             strike.impact_against(mob.kind),
-        )
+        )?;
+        // Only a direct hit calls the owner's wolves. Arrow damage also
+        // carries a player name for loot credit, but does not start a hunt.
+        if result.is_some()
+            && let Some((_, _, prey)) = self.locate_mob(id)
+        {
+            self.direct_wolves(name, &prey, false);
+        }
+        Ok(result)
     }
     fn damage_mob(
         &mut self,
@@ -726,12 +734,8 @@ impl World {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
         }
-        if status == 2
-            && let Some((_, owner)) = attacker
-            && mob.kind != 63
-        {
+        if status == 2 && attacker.is_some() && mob.kind != 63 {
             self.reacting_mobs.insert(id, key);
-            self.direct_wolves(owner, mob, false);
         } else if status == 3 {
             self.reacting_mobs.remove(&id);
             for (i, pos, item, velocity) in drops {

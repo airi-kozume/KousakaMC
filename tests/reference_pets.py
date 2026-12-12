@@ -178,8 +178,8 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
         watcher.wait(lambda: len(watcher.corrections) > 1)
         x,z=actor.position
         actor.move(x+.5,4.,z+.5)
-        watcher.move(x+.5,4.,z+(1.5 if defense in ("pig","seated-pig") else 3.5))
-        if defense in ("pig", "seated-pig"):
+        watcher.move(x+.5,4.,z+(1.5 if defense and defense.endswith("pig") else 3.5))
+        if defense and defense.endswith("pig"):
             actor.select(1,count=64)
             for dx in range(-1,6):
                 for dz in range(-2,3):
@@ -250,7 +250,7 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 use(actor)
                 for peer in peers:
                     peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
-            species = {"pig":90, "zombie":54, "spider":52, "skeleton":51}.get(defense.removeprefix("seated-"))
+            species = {"pig":90, "zombie":54, "spider":52, "skeleton":51}.get(defense.removeprefix("seated-").removeprefix("arrow-"))
             if species:
                 actor.send(bytes([3])+string("/op Watcher"))
                 actor.send(bytes([3])+string("/time set 15500"))
@@ -258,6 +258,18 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 time.sleep(3.5)
                 for peer in peers:
                     peer.status_events = []
+                if defense.endswith("arrow-pig"):
+                    from reference_archery import draw
+                    actor.send(bytes([3])+string("/gamemode QA 1"))
+                    actor.wait(lambda: actor.mode == 1)
+                    actor.send(bytes([16])+struct.pack(">h",0))
+                    actor.select(261)
+                    actor.select(262,37,count=2)
+                    actor.wait(lambda: actor.slots.get((0,37)) == (262,2,0))
+                    actor.send(bytes([3])+string("/gamemode QA 0"))
+                    actor.wait(lambda: actor.mode == 0)
+                    actor.move(x+3.5,4.,z-.5)
+                    watcher.move(x+.5,4.,z+.5)
                 base = x+3 if species == 90 else x-1
                 start = (base*32+16, 128, z*32+16)
                 watcher.select(383, damage=species)
@@ -267,7 +279,10 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 enemy = next(i for i, m in actor.mobs.items() if m[:2] == (species, start))
                 watcher.wait(lambda: enemy in watcher.mobs)
                 if species == 90:
-                    actor.send(bytes([7])+struct.pack(">iiB",actor.entity,enemy,1))
+                    if defense.endswith("arrow-pig"):
+                        draw(actor,.35,43)
+                    else:
+                        actor.send(bytes([7])+struct.pack(">iiB",actor.entity,enemy,1))
                     def observe_hunt(peer):
                         peer.wait(lambda: peer.status.get(enemy) == 2)
                         if defense == "pig":
@@ -279,7 +294,7 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                     for peer in peers:
                         print("Hunt", defense, enemy, peer.mobs[eid], peer.status_events, flush=True)
                         hits = [s for _, i, s in peer.status_events if i == enemy]
-                        assert hits == [2] if defense == "seated-pig" else hits.count(2) >= 2
+                        assert hits.count(2) >= 2 if defense == "pig" else hits == [2]
                     return
                 actor.wait(lambda: actor.health and actor.health[0] < 20, seconds=15)
                 def observe_defense(peer):
@@ -294,9 +309,41 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                     events = [(i, s) for _, i, s in peer.status_events]
                     assert events.index((actor.entity, 2)) < events.index((enemy, 2))
                 return
+            attacker, victim = peers if defense.endswith("assist") else (watcher, actor)
+            if "arrow" in defense:
+                from reference_archery import draw
+                if attacker is actor:
+                    actor.send(bytes([3])+string("/gamemode QA 1"))
+                    actor.wait(lambda: actor.mode == 1)
+                    actor.send(bytes([16])+struct.pack(">h",0))
+                attacker.select(261)
+                attacker.select(262,37,count=2)
+                attacker.wait(lambda: attacker.slots.get((0,37)) == (262,2,0))
+                if attacker is actor:
+                    actor.send(bytes([3])+string("/gamemode QA 0"))
+                    actor.wait(lambda: actor.mode == 0)
+                actor.send(bytes([3])+string("/gamemode Watcher 0"))
+                watcher.wait(lambda: watcher.mode == 0)
+                attacker.move(px/32-2,4.,pz/32-2)
+                victim.move(px/32-2,4.,pz/32+2)
+                time.sleep(3.5)
+                draw(attacker,.45)
+                victim.wait(lambda: victim.health and victim.health[0] < 20)
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    list(pool.map(lambda p:p.pump(3), peers))
+                for peer in peers:
+                    print("Archers", defense, peer.entity, peer.health_events, peer.mobs[eid], peer.status,flush=True)
+                    flags = peer.mobs[eid][2][16][0]
+                    if attacker is actor:
+                        assert flags == (5 if defense.startswith("seated") else 4)
+                        assert len([hp for _,hp in watcher.health_events if hp < 20]) == 1
+                    else:
+                        assert flags == 6
+                        assert any(hp == 16 for _,hp in watcher.health_events)
+                        assert peer.status[watcher.entity] == 2
+                return
             actor.send(bytes([3])+string("/gamemode Watcher 0"))
             watcher.wait(lambda: watcher.mode == 0)
-            attacker, victim = peers if defense.endswith("assist") else (watcher, actor)
             time.sleep(3.5)
             attacker.send(bytes([7])+struct.pack(">iiB",attacker.entity,victim.entity,1))
             victim.wait(lambda: victim.health and victim.health[0] < 20)

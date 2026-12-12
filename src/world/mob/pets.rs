@@ -189,9 +189,6 @@ impl WolfOrder {
 
 impl World {
     pub(crate) fn defend_owner(&mut self, owner: &str, attacker: i32) {
-        if attacker < 1 << 30 {
-            return;
-        }
         let Some((_, _, enemy)) = self.locate_mob(attacker) else {
             return;
         };
@@ -205,6 +202,15 @@ impl World {
         {
             return;
         }
+        self.assign_wolves(owner, enemy.id, enemy.pos, defend);
+    }
+
+    pub(crate) fn guard_against_archer(&mut self, owner: &str, shooter: i32, pos: [f64; 3]) {
+        // An arrow provokes the victim's wolves only.
+        self.assign_wolves(owner, shooter, pos, true);
+    }
+
+    fn assign_wolves(&mut self, owner: &str, target: i32, pos: [f64; 3], defend: bool) {
         let guards: Vec<_> = self
             .loaded_mobs()
             .filter(|wolf| {
@@ -212,18 +218,12 @@ impl World {
                     && wolf.health > 0
                     && (defend || wolf.flags & 1 == 0)
                     && wolf.owner.eq_ignore_ascii_case(owner)
-                    && distance(wolf.pos, enemy.pos) < 16.
+                    && distance(wolf.pos, pos) < 16.
             })
             .map(|wolf| wolf.id)
             .collect();
         for id in guards {
-            self.wolf_orders.insert(
-                id,
-                WolfOrder {
-                    target: enemy.id,
-                    defend,
-                },
-            );
+            self.wolf_orders.insert(id, WolfOrder { target, defend });
         }
     }
 
