@@ -185,3 +185,104 @@ async fn ladder_floor_click_finds_each_remaining_wall_in_order() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn hanging_vines_remember_their_wall_and_lose_only_unsupported_faces() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::p;
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            w.fixture_blocks(&[
+                (p(15, 4, 6), 1, 0),
+                (p(15, 5, 6), 1, 0),
+                (p(16, 4, 5), 1, 0),
+                (p(16, 4, 6), 106, 6),
+                (p(14, 4, 6), 106, 8),
+            ])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        a.travel([15.5, 4., 9.5], false).await?;
+        b.travel([16.5, 4., 9.5], false).await?;
+        redstone::place(&mut a, 106, [15, 5, 6], 5).await?;
+        pair(&mut a, &mut b, [16, 5, 6], 106, 2).await?;
+        b.dig(15, 4, 6).await?;
+        pair(&mut a, &mut b, [14, 4, 6], 0, 0).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(16, 4, 6).meta, 6);
+            assert_eq!(peer.at(16, 5, 6).meta, 2);
+        }
+        a.dig(16, 5, 6).await?;
+        pair(&mut a, &mut b, [16, 4, 6], 106, 4).await?;
+        b.dig(16, 4, 5).await?;
+        pair(&mut a, &mut b, [16, 4, 6], 0, 0).await?;
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn vines_change_faces_and_only_shears_recover_an_item() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    use environment::{held, p, supplies};
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(15, 4, 6), 1, 0),
+                (p(16, 4, 7), 18, 4),
+                (p(13, 4, 6), 20, 0),
+                (p(17, 4, 6), 44, 0),
+            ])?;
+            supplies(&w, "builder", [15.5, 4., 9.5], &[(106, 6, 0)])?;
+            supplies(&w, "helper", [16.5, 4., 9.5], &[(359, 1, 0)])?;
+        }
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 106, 0).await?;
+        for x in [13, 17] {
+            a.use_face(x, 4, 6, 3).await?;
+        }
+        for (x, z, face, meta) in [(15, 5, 2, 1), (15, 7, 3, 4), (14, 6, 4, 8), (16, 6, 5, 2)] {
+            a.use_face(15, 4, 6, face).await?;
+            pair(&mut a, &mut b, [x, 4, z], 106, meta).await?;
+        }
+        a.use_face(16, 4, 7, 4).await?;
+        pair(&mut a, &mut b, [15, 4, 7], 106, 8).await?;
+        held(&mut b, 0, 359, 0).await?;
+        for (peer, x) in [(&mut a, 14), (&mut b, 16)] {
+            peer.dig(x, 4, 6).await?;
+            tokio::time::sleep(Duration::from_millis(370)).await;
+            peer.dig_status(x, 4, 6, 2).await?;
+        }
+        for x in [14, 16] {
+            pair(&mut a, &mut b, [x, 4, 6], 0, 0).await?;
+        }
+        let drop = a.spawned_item((106, 1, 0)).await?;
+        assert_eq!(drop, b.spawned_item((106, 1, 0)).await?);
+        assert_eq!(drop.1[0].div_euclid(32), 16);
+        game.stop().await?;
+        let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+        let a = Peer::join(game.addr, "Builder").await?;
+        let b = Peer::join(game.addr, "Helper").await?;
+        assert_eq!(a.initial_inventory[36], Some((106, 1, 0)));
+        assert_eq!(b.initial_inventory[36], Some((359, 1, 1)));
+        for peer in [&a, &b] {
+            assert_eq!(peer.at(15, 4, 7).meta, 8);
+            for x in [13, 17] {
+                assert_eq!(peer.at(x, 4, 7).id, 0);
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

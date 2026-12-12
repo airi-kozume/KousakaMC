@@ -281,6 +281,14 @@ impl World {
                                 facing | if side == 0 { 4 } else { 0 },
                             ));
                         }
+                    } else if id == 106 {
+                        if vine_support(clicked)
+                            && matches!(self.block(target).0, 0 | 8..=11 | 106)
+                            && let Some((_, mask)) =
+                                VINE_WALLS.into_iter().find(|(face, _)| *face == side)
+                        {
+                            changes.push(Change::new(target, 106, mask));
+                        }
                     } else if id == 65 {
                         // A floor click can still attach to a neighboring wall.
                         let mut faces = std::iter::once(side)
@@ -882,7 +890,8 @@ impl World {
         changes: &[Change],
         mut effects: Effects<'_>,
     ) -> Result<Updates> {
-        let detached = self.detached_stalks(changes, &mut effects);
+        let mut detached = self.detached_stalks(changes, &mut effects);
+        detached.extend(self.loose_vines(changes));
         let collapse = self.portal_collapses(changes)?;
         let combined;
         let changes = if collapse.is_empty() && detached.is_empty() {
@@ -1269,5 +1278,75 @@ impl World {
             }
         }
         Ok(None)
+    }
+}
+// Bits correspond to the side clicked on the support, not the player's yaw.
+const VINE_WALLS: [(u8, u8); 4] = [(2, 1), (3, 4), (4, 8), (5, 2)];
+
+fn vine_support(id: u16) -> bool {
+    id == 18 || supports_door(id)
+}
+
+impl World {
+    // Work from the highest affected face down. A matching face in the vine
+    // above can hold a hanging strand even after the wall is gone.
+    fn loose_vines(&self, changes: &[Change]) -> Vec<Change> {
+        let mut pending = BTreeSet::new();
+        for c in changes {
+            let old = self.block(c.pos).0;
+            if old != 106 && !vine_support(old) {
+                continue;
+            }
+            for face in [0, 2, 3, 4, 5] {
+                if let Some(p) = c.pos.adjacent(face)
+                    && self.block(p).0 == 106
+                {
+                    pending.insert((p.y, p));
+                }
+            }
+        }
+        let mut updates = BTreeMap::new();
+        while let Some((_, p)) = pending.pop_last() {
+            let (106, meta) = self.planned(changes, p) else {
+                continue;
+            };
+            let above = p
+                .adjacent(1)
+                .map(|q| {
+                    updates
+                        .get(&q)
+                        .copied()
+                        .unwrap_or_else(|| self.planned(changes, q))
+                })
+                .unwrap_or_default();
+            let mut keep = meta;
+            for (face, mask) in VINE_WALLS {
+                if meta & mask != 0
+                    && let Some(q) = p.adjacent(face ^ 1)
+                    && self.contains(q)
+                    && !vine_support(self.planned(changes, q).0)
+                    && !(above.0 == 106 && above.1 & mask != 0)
+                {
+                    keep &= !mask;
+                }
+            }
+            let id = if keep != 0 || vine_support(above.0) {
+                106
+            } else {
+                0
+            };
+            if (id, keep) != (106, meta) {
+                updates.insert(p, (id, keep));
+                if let Some(q) = p.adjacent(0)
+                    && self.block(q).0 == 106
+                {
+                    pending.insert((q.y, q));
+                }
+            }
+        }
+        updates
+            .into_iter()
+            .map(|(p, (id, m))| Change::new(p, id as u8, m))
+            .collect()
     }
 }

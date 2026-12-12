@@ -32,6 +32,7 @@
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Wild pads on new swamp banks pass two-player harvest and restart checks. Client targeting and distribution need verification. |
 | Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. Partial cake collision and overflow need checks. |
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. [Floor and rim](tests/hinge-collision-evidence.md) verified. Check overflow. |
+| Vines | Wall faces, hanging support, shearing | [Paired tests](tests/vines.md) cover item cost, wear, support loss and restart. Natural growth remains open. |
 | Ladders | Wall attachment, fallback faces, mining and support drops | [Two-player courses](tests/ladder-mounts.md) pass on Java and Rust. Collision and descent under test. |
 | Hinges | Manual and powered gates and trapdoors | [Four rotations and four attachments](tests/GATES.md) compared. Shared lever and powered restart passed. [Hinge shapes](tests/hinge-collision-evidence.md) verified. Check special supports. |
 | Repair | Combining matching equipment in either grid | [Original trials](tests/REPAIRS.md) and three multiplayer replays cover durability, tags and restart. Check genuine client. |
