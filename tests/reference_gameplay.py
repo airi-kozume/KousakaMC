@@ -2051,6 +2051,7 @@ def main():
     args.add_argument("--cage", "--at", nargs=3, type=int, default=(1122,18,611), metavar=("X","Y","Z"))
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
+    mode.add_argument("--stem-fire", action="store_true")
     mode.add_argument("--stem-harvest", choices=("hand", "axe"))
     mode.add_argument("--brewing", action="store_true")
     mode.add_argument("--graze", choices=("ground","tall","interrupt"))
@@ -2671,6 +2672,9 @@ def main():
                     elif options.stem_harvest:
                         from reference_stems import harvest
                         harvest(port, player, string, options.stem_harvest)
+                    elif options.stem_fire:
+                        from reference_stems import fire_plots
+                        fire_plots(port, player, string)
                     elif options.stems:
                         from reference_stems import stems
                         stems(port, player, string)

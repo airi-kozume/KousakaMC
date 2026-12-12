@@ -186,3 +186,38 @@ fn first_moderation_save_keeps_implicit_fire_protection() -> Result<()> {
     assert!(!saved.fire_spread);
     Ok(())
 }
+
+#[tokio::test]
+async fn flames_consume_wool_but_leave_the_crop_row_intact() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        for fruit in [86, 103] {
+            let tmp = tempfile::tempdir()?;
+            let dir = tmp.path();
+            hearth(dir, 35, 5)?;
+            World::open(dir)?.fixture_blocks(&[
+                (p(15, 4, 7), 60, 0),
+                (p(15, 5, 7), 104, 7),
+                (p(15, 4, 9), 60, 0),
+                (p(15, 5, 9), 105, 7),
+                (p(14, 5, 8), fruit, 0),
+            ])?;
+            let game = Running::start(dir).await?;
+            let (mut a, mut b) = light(&game, 31).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([16, 5, 8], 51, 1).await?;
+                peer.fence().await?;
+                for (x, z, id, stage) in [
+                    (15, 7, 104, 7),
+                    (15, 9, 105, 7),
+                    (14, 8, u16::from(fruit), 0),
+                ] {
+                    let cell = peer.at(x, 5, z);
+                    assert_eq!((cell.id, cell.meta), (id, stage));
+                }
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

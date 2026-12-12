@@ -8,14 +8,16 @@ import time
 
 def plant(player, observer, crops):
     player.select(292)
-    for xx, _, zz in crops:
-        player.use((xx, 3, zz), 1, 292)
-    observer.wait(lambda: all((observer.block((xx, 3, zz)) or (0,))[0] == 60 for xx, _, zz in crops))
+    for xx, yy, zz in crops:
+        player.use((xx, yy - 1, zz), 1, 292)
+    observer.wait(
+        lambda: all((observer.block((xx, yy - 1, zz)) or (0,))[0] == 60 for xx, yy, zz in crops)
+    )
     for stem, seed in [(104, 361), (105, 362)]:
         player.select(seed, count=64)
-        for (xx, _, zz), species in crops.items():
+        for (xx, yy, zz), species in crops.items():
             if species == stem:
-                player.use((xx, 3, zz), 1, seed)
+                player.use((xx, yy - 1, zz), 1, seed)
     observer.wait(lambda: all(observer.block(p)[0] == stem for p, stem in crops.items()))
     player.select(351, count=64, damage=15)
 
@@ -177,3 +179,54 @@ def recipes(player, x, z):
     player.send(bytes([0x65, w]))
     player.dig(bench)
     player.expect({bench: (0, 0)})
+
+
+def fire_plots(port, player, string):
+    """Observe two mirrored crop rows and two wool controls beside fire."""
+    player.wait(lambda: player.position is not None)
+    x, z = player.position
+    with closing(type(player)(port, "Watcher")) as observer:
+        observer.wait(lambda: observer.position is not None)
+        player.send(b"\x03" + string("/tp Watcher QA"))
+        observer.wait(lambda: len(observer.corrections) >= 2)
+        player.move(x + 0.5, 4.0, z + 0.5)
+        player.pump(0.5)
+        stage = {}
+        stems = {}
+        flames = []
+        targets = {}
+        for row in (-1, 1):
+            for dx, block in enumerate((104, 105, 86, 103, 104, 105, 35), -3):
+                xx = x + dx
+                zz = z + 3 * row
+                stage[xx, 4, z + 2 * row] = 87
+                flames.append((xx, 5, z + 2 * row))
+                stage[xx, 4, zz] = 3 if block in (104, 105) else 1
+                if block in (104, 105):
+                    stems[xx, 5, zz] = block
+                else:
+                    stage[xx, 5, zz] = block
+                targets[xx, 5, zz] = block
+        for (xx, yy, zz), bid in stage.items():
+            player.select(bid)
+            player.use((xx, yy - 1, zz), 1, bid)
+        observer.wait(lambda: all((observer.block(p) or (0,))[0] == bid for p, bid in stage.items()))
+        plant(player, observer, stems)
+        for p in stems:
+            player.use(p, 1, 351, 15)
+        for peer in (player, observer):
+            peer.expect({p: (bid, 7) for p, bid in stems.items()})
+            peer.watched_blocks.update(targets)
+        player.select(259)
+        for xx, yy, zz in flames:
+            player.use((xx, yy - 1, zz), 1, 259)
+        for peer in (player, observer):
+            peer.wait(lambda: all(peer.block(p)[0] == 51 for p in flames))
+        print("Lit", flames, "beside", targets, flush=True)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda p: p.pump(65), [player, observer]))
+        for peer in (player, observer):
+            print("After 65s", [(bid, peer.block(p)) for p, bid in targets.items()], flush=True)
+            assert all(peer.block(p)[0] == 51 for p in flames)
+            assert all(peer.block(p)[0] == bid for p, bid in targets.items() if bid != 35)
+            assert any(peer.block(p)[0] != 35 for p, bid in targets.items() if bid == 35)

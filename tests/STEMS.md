@@ -17,3 +17,7 @@ Run `cargo test --locked interop_tests::stems`. Three two-player Survival scenar
 * Two rows of mature stems are harvested directly and by removing the last supporting farmland in each row. The players compare seed drops and the test checks the world after shutdown.
 
 The soil, light and crowding model extends the existing wheat random ticks. Exact growth probabilities, seed rolls, Fortune weighting and the full range of soil and lighting edge cases remain uncertain. The timing comparisons use synthetic clients. Genuine-client acceptance remains open. Try planting both seeds from a mineshaft chest beside irrigated farmland, fertilizing them and harvesting each fruit twice.
+
+## Fire cross-check
+
+Run the reference player with `--stem-fire`. Two clients watched 14 netherrack flames spread beside two rows of crops. After 65 seconds, all eight mature stems and four fruit blocks retained their original block IDs. Both wool controls disappeared. In the combined KousakaMC implementation, `flames_consume_wool_but_leave_the_crop_row_intact` compares two Survival observers of a seeded fire tick with each fruit and both mature stems next to a hearth. A wool control in the neighboring chunk catches fire.
