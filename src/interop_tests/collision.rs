@@ -266,14 +266,13 @@ async fn check_ledge(kind: u8, heights: &[i32]) -> Result<()> {
     tokio::time::sleep(Duration::from_millis(1700)).await;
     let mut b = Peer::join(game.addr, "Watcher").await?;
     for peer in [&mut a, &mut b] {
-        let drops = peer.observed_drops(264).await?;
+        let drops = peer.expect_drops(264, heights.len()).await?;
         if matches!(kind, 101 | 102) {
             assert_eq!(peer.at(7, 4, 11).id, 18);
             let ice = peer.at(10, 4, 11);
             assert_eq!(ice.id, 79);
             assert!(ice.light < 9, "ice light {}", ice.light);
         }
-        assert_eq!(drops.len(), heights.len());
         let mut observed = vec![0; heights.len()];
         for (id, _, _) in drops {
             let [x, y, z] = peer.movement[&id];
@@ -628,7 +627,7 @@ async fn ladder_course_checks_four_offsets_and_two_climbers_against_a_free_fall(
         let mut b = Peer::join(game.addr, "Watcher").await?;
         let vulnerable = tokio::time::Instant::now() + Duration::from_millis(3100);
         let mut heights = [0; 16];
-        for (id, _, _) in b.observed_drops(264).await? {
+        for (id, _, _) in b.expect_drops(264, 16).await? {
             let [x, y, z] = b.movement[&id];
             let i = (x / 32 - 2) / 3 + (z / 32 - 6) / 3 * 4;
             heights[i as usize] = y;
@@ -720,8 +719,7 @@ async fn door_ledge_follows_both_halves_in_all_wood_and_iron_states() -> Result<
             let mut b = Peer::join(game.addr, "Watcher").await?;
             for peer in [&mut a, &mut b] {
                 for side in 0..4 {
-                    let drops = peer.observed_drops(263 + side).await?;
-                    assert_eq!(drops.len(), 16);
+                    let drops = peer.expect_drops(263 + side, 16).await?;
                     let mut heights = [0; 16];
                     for (id, _, _) in drops {
                         let [x, y, z] = peer.movement[&id];

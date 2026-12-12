@@ -1303,6 +1303,26 @@ impl Peer {
         }
         Ok(())
     }
+    // Chat orders requests, but a new viewer can receive the chat echo
+    // before the first tick that publishes ground entities to that viewer.
+    pub(super) async fn expect_drops(
+        &mut self,
+        kind: i16,
+        count: usize,
+    ) -> Result<Vec<(i32, i8, [i32; 3])>> {
+        while self.drops.iter().filter(|d| d.stack.0 == kind).count() < count {
+            self.packet(0x15).await?;
+            let drop = self.read_drop().await?;
+            self.drops.push(drop);
+        }
+        let drops = self.observed_drops(kind).await?;
+        ensure!(
+            drops.len() == count,
+            "{} expected {count} drops of {kind}, observed {drops:?}",
+            self.name
+        );
+        Ok(drops)
+    }
     pub(super) async fn observed_drops(&mut self, kind: i16) -> Result<Vec<(i32, i8, [i32; 3])>> {
         self.fence().await?;
         let mut found: Vec<_> = self

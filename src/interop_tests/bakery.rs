@@ -286,7 +286,7 @@ async fn cake_boundaries_follow_each_of_the_six_servings() -> Result<()> {
         for peer in [&mut a, &mut b] {
             for (edge, kind) in MARKERS.into_iter().enumerate() {
                 let mut heights = [0; 6];
-                for (id, _, _) in peer.observed_drops(kind).await? {
+                for (id, _, _) in peer.expect_drops(kind, 6).await? {
                     let [x, y, _] = peer.movement[&id];
                     heights[((x + 16) / 64 - 1) as usize] = y;
                 }
