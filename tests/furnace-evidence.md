@@ -62,3 +62,20 @@ restart. The separate original probe `--furnace-shift` checked 14 automatic
 transfers. A second client saw all four ores and a dual-use log go to input,
 note blocks and jukeboxes go to fuel, and neither furnace slot receive a
 door item. Every click was accepted.
+
+## Imported burn totals
+
+Export five native tiles with `KOUSAKA_QA_BURN` set to a new directory and
+run `cargo test --locked -- native_furnace_burn_totals`. Use
+`python3 tests/reference_gameplay.py "$JAR" --furnace-burn "$KOUSAKA_QA_BURN"`
+to repeat the comparison in a disposable copy.
+
+For 900 ticks of remaining fire the original server sent property 2 as
+1,600 for coal, zero for an empty slot, 100 for a stick and zero for stone.
+Even an unlit furnace containing unused coal reported 1,600. Removing the
+coal left the active furnace's total unchanged. Both peers agreed.
+
+The Rust replay initially reported zero for the first coal sample. It now
+derives missing totals from saved fuel once in memory on load. This step
+does not trigger a save. Rust retains its existing custom totals across
+restarts, including after the remaining fuel has been removed.

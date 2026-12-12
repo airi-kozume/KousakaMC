@@ -112,6 +112,7 @@ async fn saturated_outputs_and_interrupted_smelt() -> Result<()> {
                 world.fixture_furnace(
                     p(x, 4, 8),
                     items.map(|s| s.map(|(id, count, data)| Item::new(id, count, data))),
+                    0,
                 )?;
             }
             if let Some(dest) = std::env::var_os("KOUSAKA_QA_FURNACES") {
@@ -251,4 +252,78 @@ fn historical_smelting_controls_stay_cold() {
     ] {
         assert!(crate::world::smelt(id).is_none(), "input {id}");
     }
+}
+
+#[tokio::test]
+async fn native_furnace_burn_totals() -> Result<()> {
+    use crate::inventory::Item;
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        let cases = [
+            (Some(263), 900),
+            (None, 900),
+            (Some(280), 900),
+            (Some(1), 900),
+            (Some(263), 0),
+        ];
+        let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+        for (x, (fuel, burn)) in (7..=11).zip(cases) {
+            world.fixture_furnace(
+                p(x, 4, 8),
+                [None, fuel.map(|id| Item::new(id, 1, 0)), None],
+                burn,
+            )?;
+        }
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BURN") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        supplies(&world, "glazier", [9.5, 4., 10.5], &[])?;
+        supplies(&world, "stoker", [10.5, 4., 10.5], &[])?;
+        drop(world);
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Glazier").await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        for (x, total) in (7..=11).zip([1600, 0, 100, 0, 1600]) {
+            let at = [x, 4, 8];
+            let (wa, sa) = a.open_container(at, 2, 3).await?;
+            let (wb, sb) = b.open_container(at, 2, 3).await?;
+            assert_eq!(sa[..3], sb[..3]);
+            for (peer, w) in [(&mut a, wa), (&mut b, wb)] {
+                while !peer.properties.contains_key(&(w, 2)) {
+                    peer.packet(0x69).await?;
+                    peer.read_property().await?;
+                }
+                assert_eq!(peer.properties[&(w, 2)], total, "at {at:?}");
+                assert_eq!(peer.properties[&(w, 1)] > 0, x < 11);
+            }
+            if x == 7 {
+                let coal = Some((263, 1, 0));
+                assert_eq!(a.click(wa, 1, 1, coal, false).await?.2, coal);
+                assert!(a.click(wa, 31, 2, None, false).await?.0);
+                loop {
+                    b.packet(0x68).await?;
+                    if b.contents(wb).await?[1].is_none() {
+                        break;
+                    }
+                }
+                let previous = b.properties[&(wb, 1)];
+                progress(&mut b, wb, |_, burn| burn < previous).await?;
+                assert_eq!(b.properties[&(wb, 2)], 1600);
+            }
+            a.socket.write_all(&[0x65, wa]).await?;
+            b.socket.write_all(&[0x65, wb]).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        let (w, slots) = b.open_container([7, 4, 8], 2, 3).await?;
+        assert!(slots[1].is_none());
+        while !b.properties.contains_key(&(w, 2)) {
+            b.packet(0x69).await?;
+            b.read_property().await?;
+        }
+        assert_eq!(b.properties[&(w, 2)], 1600);
+        game.stop().await
+    })
+    .await?
 }

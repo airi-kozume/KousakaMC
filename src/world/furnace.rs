@@ -1,6 +1,6 @@
 //! Loaded furnace tile entities use the period input, fuel and output slot order.
 use super::{
-    BlockPos, Tags, World,
+    BlockPos, Column, Tags, World,
     chest::{Container, contents, write_contents},
     interaction::Updates,
 };
@@ -39,6 +39,27 @@ pub fn fuel(id: i16) -> i16 {
         369 => 2400,
         327 => 20000,
         _ => 0,
+    }
+}
+
+impl Column {
+    /// Original saves omit window property 2. Derive it once on load from
+    /// the fuel still in slot 1, even when BurnTime is zero or exceeds it.
+    pub(super) fn restore_furnace_totals(&mut self) {
+        let Some(Value::List(tiles)) = self.extra.get_mut("TileEntities") else {
+            return;
+        };
+        for tile in tiles {
+            if let Value::Compound(t) = tile
+                && matches!(t.get("id"),Some(Value::String(id)) if id=="Furnace")
+                && !t.contains_key("KousakaBurnTotal")
+                && let Ok(slots) = contents(t, 3)
+                && let Some(item) = &slots[1]
+                && fuel(item.id) > 0
+            {
+                t.insert("KousakaBurnTotal".into(), Value::Short(fuel(item.id)));
+            }
+        }
     }
 }
 
@@ -168,12 +189,19 @@ impl World {
 
 #[cfg(test)]
 impl World {
-    /// Preload an almost-full output without a ten-minute smelting run.
-    pub(crate) fn fixture_furnace(&mut self, p: BlockPos, slots: [Option<Item>; 3]) -> Result<()> {
-        self.fixture_blocks(&[(p, 61, 2)])?;
+    /// Stage native furnace contents and remaining burn time with no custom tags.
+    pub(crate) fn fixture_furnace(
+        &mut self,
+        p: BlockPos,
+        slots: [Option<Item>; 3],
+        burn: i16,
+    ) -> Result<()> {
+        self.fixture_blocks(&[(p, if burn > 0 { 62 } else { 61 }, 2)])?;
         let mut chunk = self.columns[&p.column()].clone();
         let mut tile = chunk.level.tile(p).unwrap().clone();
         write_contents(&mut tile, &slots)?;
+        tile.insert("BurnTime".into(), Value::Short(burn));
+        tile.remove("KousakaBurnTotal");
         chunk.level.put_tile(p, tile);
         self.save_batch([&chunk])?;
         self.columns.insert(p.column(), chunk);

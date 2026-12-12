@@ -2234,6 +2234,7 @@ def main():
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music", "ages"))
     mode.add_argument("--lava-ignition", choices=("edge", "height", "cap", "furniture", "storage"))
+    mode.add_argument("--furnace-burn", type=Path)
     mode.add_argument("--furnace-stacks", type=Path)
     mode.add_argument("--furnace-shift", action="store_true")
     mode.add_argument("--smelting", action="store_true")
@@ -2346,9 +2347,9 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.furnace_stacks:
-            shutil.copytree(options.furnace_stacks, world / "world")
-            stage_visitors(world / "world", (9,4,10), offsets=(.5,1.5), equipment=[(1,263,0,0)])
+        if options.furnace_stacks or options.furnace_burn:
+            shutil.copytree(options.furnace_stacks or options.furnace_burn, world / "world")
+            stage_visitors(world / "world", (9,4,10), offsets=(.5,1.5), equipment=[(1,263,0,0)] if options.furnace_stacks else [])
         if options.wolf_import or options.wolf_family_import or options.cat_family_import:
             shutil.copytree(options.wolf_import or options.wolf_family_import or options.cat_family_import, world / "world")
             stage_visitors(world / "world", (13,4,8), offsets=(-.5,1.5), names=("Keeper","Watcher"))
@@ -2550,7 +2551,7 @@ def main():
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.wild_stalks or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
-        (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift else "QA\n")
+        (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
                 settings.write("white-list=true\n")
@@ -2808,6 +2809,9 @@ def main():
                     elif options.lava_ignition:
                         from reference_lava import trial
                         trial(port, player, string, options.lava_ignition)
+                    elif options.furnace_burn:
+                        from reference_fuel import burn
+                        burn(port,player)
                     elif options.furnace_stacks:
                         from reference_fuel import stacks
                         stacks(port,player)

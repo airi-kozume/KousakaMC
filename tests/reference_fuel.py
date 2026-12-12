@@ -177,3 +177,30 @@ def stacks(port, actor):
             print("After", slots, progress(peer), flush=True)
             assert slots == ((12, 1, 0), None, full)
             assert progress(peer)[0] == 0 and progress(peer)[1] > 0
+
+
+def burn(port, actor):
+    """Observe property 2 when a native tile stores only BurnTime."""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = actor, watcher
+        for x, total in enumerate((1600, 0, 100, 0, 1600), 7):
+            at = (x, 4, 8)
+            for peer in peers:
+                peer.wait(lambda: peer.block(at) and peer.block(at)[0] in (61, 62))
+                peer.use(at, 1, -1)
+                peer.wait(lambda: peer.window is not None)
+                w = peer.window[0]
+                peer.wait(lambda: all((w, k) in peer.properties for k in range(3)))
+                values = tuple(peer.properties[w, k] for k in range(3))
+                print("Open", x, peer.slots[w, 1], values, flush=True)
+                assert values[2] == total and (values[1] > 0) == (x < 11)
+            if x == 7:
+                w = actor.window[0]
+                actor.click(w, 1, 1, (263, 1, 0))
+                actor.click(w, 31, 2, None)
+                watcher.wait(lambda: watcher.slots[watcher.window[0], 1] is None)
+                watcher.pump(0.5)
+                assert watcher.properties[watcher.window[0], 2] == 1600
+            for peer in peers:
+                peer.send(bytes([101, peer.window[0]]))
+                peer.window = None

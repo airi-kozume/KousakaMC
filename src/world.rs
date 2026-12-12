@@ -700,6 +700,7 @@ impl World {
         let mut chunk = if let Some(bytes) = data {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
             chunk.level.validate()?;
+            chunk.level.restore_furnace_totals();
             // Occupancy belongs to connected players. A crash can leave the native bit set.
             for section in &mut chunk.level.sections {
                 for (i, id) in section.blocks.iter().enumerate() {
