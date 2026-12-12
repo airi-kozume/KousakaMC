@@ -12,6 +12,10 @@ def run(port, builder, trial, origin):
         from reference_cart_meeting import off_track
 
         return off_track(port,builder,trial)
+    if trial == "meet-bend":
+        from reference_cart_meeting import bend
+
+        return bend(port,builder)
     if trial == "meet":
         from reference_cart_meeting import compare
 

@@ -90,3 +90,34 @@ comparison. No live saves are required.
   them seated, with the hull at packed Y 137 and the cart at 158. A subsequent
   normal dismount corrected the original player to Y 5.3. Both Rust courses
   include clean restart and fresh viewers. Genuine-client visuals are unverified.
+
+### Two carts arriving at a bend
+
+Export `KOUSAKA_QA_BEND_MEET` while running `cargo test --locked two_cart_approaches`.
+Run `python3 tests/reference_gameplay.py <jar> --rails meet-bend --rail-world <directory>/<case>`
+for `west`, `east` and `resume`. Each fixture has 16 carts, two viewers, and a
+third joining after impact. Rust checks the reopened save too. The eight
+pairs cover five passenger approaches, two empty storage carts and an idle
+engine in each order.
+
+The observed routes match a model where each horizontal component can meet
+another face independently. A cart enters the bend before projecting onto its
+center line on the next step. On leaving it, the motion follows the new cell.
+Velocity exchange depends on the travel direction of the contacted cart. The
+first two pairs reversed on both arms, the next four ended together on the
+horizontal arm. The last two split and stayed together respectively. The
+tests allow up to nine packed units of coasting on four approaches, two
+elsewhere. Camera orientation and cart yaw were not measured.
+
+`resume` saves one approach step before any cart enters a bend. The driver
+checks the first streamed coordinates of that save. An initial version left
+the first cart at packed X 124 on Java, compared with 63 from a fresh launch.
+Changing only the saved damping from decimal 0.96 to its single-precision
+representation restored X 63. Changing native orientation alone did not. On
+a separate level, unobstructed Java lane a cart launched at X 2.5 with
+speed 0.22 saved X 7.917905498827418 and speed 0.0032836637912635434.
+Dividing the lost speed by the distance gives the fractional loss per step,
+leaving 0.9599999785423279. Rust checks that coefficient in the saved native
+motion. No prior transient heading is available on reload, so a cart initially
+uses the local track or motion vector. The approach save agreed with the
+fresh launch after the damping fix. A save during impact remains unverified.

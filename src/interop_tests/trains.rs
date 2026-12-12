@@ -391,15 +391,15 @@ async fn two_porters_unload_a_saved_engine_driven_freight_train_at_its_stop() ->
 }
 
 fn cart_marker(pos: [f64; 3], speed: f64, kind: i32) -> Value {
+    cart_motion_marker(pos, [speed, 0., 0.], kind)
+}
+fn cart_motion_marker(pos: [f64; 3], motion: [f64; 3], kind: i32) -> Value {
     encounters::native_mob(
         "Minecart",
         pos,
         &[
             ("Type", Value::Int(kind)),
-            (
-                "Motion",
-                Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
-            ),
+            ("Motion", Value::List(motion.map(Value::Double).to_vec())),
             ("Rotation", Value::List(vec![Value::Float(0.); 2])),
             ("Items", Value::List(vec![])),
             ("Fuel", Value::Short(0)),
@@ -812,6 +812,169 @@ async fn opposing_hulls_and_carts_stop_at_contact_and_only_fast_boats_break() ->
             let game = Running::start(dir.path()).await?;
             let mut returning = Peer::join(game.addr, "Driver").await?;
             mixed_observation(&mut returning, boat_first).await?;
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+fn bend_course(dir: &Path, case: &str) -> Result<()> {
+    let mirror = case == "east";
+    let mut world = World::open(dir)?;
+    let mut fleet = vec![];
+    let mut rails = Vec::new();
+    let pairs = [
+        (0.22, 0.22),
+        (0.30, 0.30),
+        (0.40, 0.40),
+        (0.38, 0.15),
+        (0.15, 0.38),
+        (0.40, 0.25),
+        (0.32, 0.12),
+        (0.28, 0.35),
+    ];
+    for (row, (left, right)) in pairs.into_iter().enumerate() {
+        let x = if mirror { 3 } else { 4 } + 8 * (row as i32 % 2);
+        let z = 4 * (row as i32 / 2);
+        let sign = if mirror { -1 } else { 1 };
+        for i in 1..=4 {
+            rails.push((p(x - sign * i, 4, z), if i < 3 { 66 } else { 27 }, 1));
+        }
+        for i in 1..=3 {
+            rails.push((p(x, 4, z + i), if i < 2 { 66 } else { 27 }, 0));
+        }
+        rails.push((p(x, 4, z), 66, if mirror { 6 } else { 7 }));
+        let (a, b) = match row {
+            5 => (1, 1),
+            6 => (2, 0),
+            7 => (0, 2),
+            _ => (0, 0),
+        };
+        let (x, z) = (f64::from(x) + 0.5, f64::from(z) + 0.5);
+        fleet.push(cart_marker(
+            [x - 2. * f64::from(sign), 4.5, z],
+            left * f64::from(sign),
+            a,
+        ));
+        fleet.push(cart_motion_marker([x, 4.5, z + 1.], [0., 0., -right], b));
+    }
+    world.fixture_blocks(&rails)?;
+    for (name, x) in [("driver", 2.5), ("guard", 5.5), ("chief", 7.5)] {
+        supplies(&world, name, [x, 4., -8.5], &[])?;
+    }
+    drop(world);
+    encounters::seed_entities(dir, fleet)?;
+    if case == "resume" {
+        // All approaches are still straight after one step. Persist their
+        // partially consumed momentum before starting the network trial.
+        let mut w = World::open(dir)?;
+        w.view(1, (0, 0), 0, &Default::default())?;
+        w.step_vehicles(1, &[])?;
+        w.save_time(1)?;
+        drop(w);
+        let mut file =
+            fastanvil::Region::from_stream(std::fs::File::open(dir.join("region/r.0.0.mca"))?)?;
+        let root: HashMap<String, HashMap<String, Value>> =
+            fastnbt::from_bytes(&file.read_chunk(0, 0)?.unwrap())?;
+        let Value::List(entities) = &root["Level"]["Entities"] else {
+            panic!("missing fleet")
+        };
+        let Value::Compound(first) = &entities[0] else {
+            panic!("missing first cart")
+        };
+        let Value::List(speed) = &first["Motion"] else {
+            panic!("missing cart motion")
+        };
+        let Value::Double(v) = speed[0] else {
+            panic!("invalid cart speed")
+        };
+        assert!((v - 0.22 * 0.9599999785423279).abs() < 1e-12);
+    }
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_BEND_MEET") {
+        std::fs::create_dir_all(&out)?;
+        export_region_fixture(dir, &Path::new(&out).join(case))?;
+    }
+    Ok(())
+}
+
+async fn bend_observation(peer: &mut Peer, case: &str) -> Result<Vec<i32>> {
+    let ids = meeting_ids(peer, 0).await?;
+    peer.fence().await?;
+    let mut cars = ids
+        .iter()
+        .map(|id| {
+            let [x, y, z] = peer.movement[id];
+            assert_eq!(y, 144);
+            assert!(!peer.removed.contains(id));
+            let lane = 2 * (z / 128) + x / 256;
+            let local = x % 256;
+            (
+                lane,
+                if case == "east" { 255 - local } else { local },
+                z % 128,
+                *id,
+            )
+        })
+        .collect::<Vec<_>>();
+    cars.sort_unstable();
+    let endpoints = [
+        (63, 16),
+        (144, 68),
+        (63, 16),
+        (144, 69),
+        (50, 16),
+        (93, 16),
+        (60, 16),
+        (119, 16),
+        (48, 16),
+        (114, 16),
+        (56, 16),
+        (119, 16),
+        (112, 16),
+        (144, 64),
+        (62, 16),
+        (118, 16),
+    ];
+    for (i, &(row, x, z, _)) in cars.iter().enumerate() {
+        let (target_x, target_z) = endpoints[i];
+        assert_eq!(row, (i / 2) as i32);
+        let tolerance = if matches!(i, 7 | 9 | 11 | 15) { 9 } else { 2 };
+        assert!(
+            (x - target_x).abs() <= tolerance && (z - target_z).abs() <= 2,
+            "{case} cart {i} {cars:?}"
+        );
+    }
+    Ok(cars.into_iter().map(|(_, _, _, id)| id).collect())
+}
+
+#[tokio::test]
+async fn two_cart_approaches_meet_on_mirrored_bends_and_after_an_approach_save() -> Result<()> {
+    timeout(Duration::from_secs(55), async {
+        for case in ["west", "east", "resume"] {
+            let dir = tempfile::tempdir()?;
+            bend_course(dir.path(), case)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Guard").await?;
+            let ids = meeting_ids(&mut a, 0).await?;
+            let seen = meeting_ids(&mut b, 0).await?;
+            assert!(ids.iter().all(|id| seen.contains(id)));
+            if case == "resume" {
+                // Verify that the native file contained the first step and
+                // that the fresh server streamed it before advancing.
+                assert!(a.objects.iter().any(|o| o.pos == [87, 144, 16]));
+                assert!(a.objects.iter().any(|o| o.pos == [144, 144, 40]));
+            }
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            let ids = bend_observation(&mut a, case).await?;
+            assert_eq!(ids, bend_observation(&mut b, case).await?);
+            assert_eq!(ids, bend_observation(&mut c, case).await?);
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut returning = Peer::join(game.addr, "Driver").await?;
+            bend_observation(&mut returning, case).await?;
             game.stop().await?;
         }
         Ok(())

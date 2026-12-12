@@ -51,15 +51,19 @@ impl Neighborhood {
         }
         let is_boat = vehicles[i].body.is_boat();
         let reach = if is_boat { boat::REACH } else { REACH };
-        let heading = (!is_boat).then(|| vehicles[i].heading(world));
         for j in self.within(pos, reach) {
             if let Ok([actor, other]) = vehicles.get_disjoint_mut([i, j]) {
                 if other.damage > 40 {
                     continue;
                 }
-                match (heading, other.body) {
-                    (None, VehicleBody::Boat(hull)) if !hull.broken => boat::separate(actor, other),
-                    (Some(direction), kind) if !kind.is_boat() => bump(actor, other, direction),
+                match (is_boat, other.body) {
+                    (true, VehicleBody::Boat(hull)) if !hull.broken => boat::separate(actor, other),
+                    (false, kind) if !kind.is_boat() => {
+                        // At a bend the alignment of the cart being contacted
+                        // decides whether to share velocity.
+                        let heading = other.heading(world);
+                        bump(actor, other, heading);
+                    }
                     _ => {}
                 }
             }

@@ -66,7 +66,9 @@ impl Track {
 
 impl Vehicle {
     pub(super) fn heading(&self, world: &World) -> [f64; 2] {
-        if let Some(track) = Track::at(world, self.pos) {
+        if let Some(last) = self.cart_heading {
+            last
+        } else if let Some(track) = Track::at(world, self.pos) {
             let length = track.distance();
             [track.span[0] / length, track.span[2] / length]
         } else {
@@ -140,12 +142,13 @@ impl Vehicle {
             if !self.grounded {
                 self.motion = self.motion.map(|v| v * 0.95);
             }
+            self.cart_heading = None;
             self.shove(players);
             return Ok(());
         };
         let length = track.distance();
-        let dx = track.span[0] / length;
-        let dz = track.span[2] / length;
+        let mut dx = track.span[0] / length;
+        let mut dz = track.span[2] / length;
         let t = track.along(self.pos);
         let speed = self.motion[0].hypot(self.motion[2]);
         let mut speed = if self.motion[0] * dx + self.motion[2] * dz < 0. {
@@ -173,24 +176,37 @@ impl Vehicle {
             speed = 0.;
         }
         let start = track.point(t);
-        if !others.is_empty() && (dx == 0. || dz == 0.) {
-            // On a grade the collision pass uses the upper support height,
-            // then the visible cart center follows the rail.
+        let turning = dx != 0. && dz != 0.;
+        let mut next = track.point(t + distance / length);
+        if !others.is_empty() {
+            // At a bend each component can stop on a separate face. Keep
+            // the component that slid past. Slopes use the high support.
             let mut center = start;
             center[1] = f64::from(track.cell.y) + track.span[1].abs() + 0.35;
-            let axis = if dx == 0. { 2 } else { 0 };
-            let direction = dx + dz;
-            let step = super::contact::clip(center, others, axis, distance * direction) * direction;
-            if step != distance {
-                distance = step;
-                speed = 0.;
+            for (axis, component) in [(0, &mut dx), (2, &mut dz)] {
+                if *component == 0. {
+                    continue;
+                }
+                let requested = distance * *component;
+                let step = super::contact::clip(center, others, axis, requested);
+                if step != requested {
+                    if turning {
+                        next[axis] = start[axis] + step;
+                        *component = 0.;
+                    } else {
+                        distance = step * *component;
+                        next = track.point(t + distance / length);
+                        speed = 0.;
+                    }
+                }
+                center[axis] = next[axis];
             }
         }
-        let mut next = track.point(t + distance / length);
-        // A different segment can begin in the neighboring cell in this step.
         let destination = Track::at(world, next);
+        // A bend projects the center to its line when starting the next
+        // step. At a transition only the height snaps immediately.
         if let Some(other) = &destination {
-            next = other.point(other.along(next));
+            next[1] = other.point(other.along(next))[1];
         }
         let mut center = start;
         center[1] = start[1].max(next[1]) + 0.01;
@@ -215,6 +231,11 @@ impl Vehicle {
             }
             center[axis] = next[axis];
         }
+        let travelled = [next[0] - self.pos[0], next[2] - self.pos[2]];
+        let magnitude = travelled[0].hypot(travelled[1]);
+        if magnitude > 0.01 {
+            self.cart_heading = Some(travelled.map(|v| v / magnitude));
+        }
         self.pos = next;
         // At either end of a grade, put the wheels on the support
         // surface. Only a move to another rail exchanges height for speed.
@@ -233,7 +254,13 @@ impl Vehicle {
                 magnitude
             };
         }
-        speed *= if self.rider.is_some() { 0.997 } else { 0.96 };
+        // Straight-track saves expose single-precision damping. Rounding
+        // this to a decimal f64 can change which cart exits a bend first.
+        speed *= if self.rider.is_some() {
+            0.997
+        } else {
+            f64::from(0.96_f32)
+        };
         if !left_track && speed != 0. {
             speed += speed.signum() * (start[1] - next[1]) * 0.05;
         }
@@ -256,6 +283,14 @@ impl Vehicle {
             }
         }
         self.motion = [speed * dx, 0., speed * dz];
+        if turning
+            && let Some(ref other) = destination
+            && other.cell != track.cell
+        {
+            let momentum = self.motion[0].hypot(self.motion[2]);
+            self.motion[0] = f64::from(other.cell.x - track.cell.x) * momentum;
+            self.motion[2] = f64::from(other.cell.z - track.cell.z) * momentum;
+        }
         self.shove(players);
         if let VehicleBody::Furnace(ref mut engine) = self.body {
             engine.follow([self.motion[0], self.motion[2]]);

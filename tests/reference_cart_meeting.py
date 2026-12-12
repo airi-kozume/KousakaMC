@@ -234,3 +234,62 @@ def mixed(port, driver, boat_first):
                         assert carts[row] - 13 <= x <= carts[row]
                     else:
                         assert x == carts[row]
+
+
+def bend(port, driver):
+    with closing(type(driver)(port, "Watcher")) as witness, ThreadPoolExecutor(
+        2
+    ) as pool:
+        for peer in driver, witness:
+            peer.wait(lambda: len(peer.objects) == 16)
+        driver.wait(lambda: driver.block((3, 4, 0)) is not None)
+        mirror = driver.block((3, 4, 0)) == (66, 6)
+        list(pool.map(lambda p: p.pump(4.5), (driver, witness)))
+        for peer in driver, witness:
+            assert not peer.destroyed.keys() & driver.objects.keys()
+            # A braked cart may already be at its stop when the observer joins.
+            moving = [
+                i
+                for i in peer.objects
+                if peer.entity_positions[i] != peer.objects[i][2]
+            ]
+            assert len(moving) >= 8, moving
+        with closing(type(driver)(port, "Chief")) as late:
+            late.wait(lambda: len(late.objects) == 16)
+            assert (
+                driver.objects.keys() == witness.objects.keys() == late.objects.keys()
+            )
+            cells = []
+            for _, _, (x, y, z), _ in late.objects.values():
+                assert y == 144
+                lane = z // 128 * 2 + x // 256
+                cells.append((lane, 255 - x % 256 if mirror else x % 256, z % 128))
+            cells.sort()
+            print("Bends", mirror, cells, flush=True)
+            endpoints = [
+                (63, 16),
+                (144, 68),
+                (63, 16),
+                (144, 69),
+                (50, 16),
+                (93, 16),
+                (60, 16),
+                (119, 16),
+                (48, 16),
+                (114, 16),
+                (56, 16),
+                (119, 16),
+                (112, 16),
+                (144, 64),
+                (62, 16),
+                (118, 16),
+            ]
+            for i, (row, x, z) in enumerate(cells):
+                assert row == i // 2
+                target_x, target_z = endpoints[i]
+                tolerance = 9 if i in (7, 9, 11, 15) else 2
+                assert abs(x - target_x) <= tolerance and abs(z - target_z) <= 2, (
+                    i,
+                    x,
+                    z,
+                )
