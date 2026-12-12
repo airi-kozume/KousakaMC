@@ -643,13 +643,17 @@ Kousaka’s five multiplayer scenarios cover a passenger riding a pushed cart, a
 
 A six-track save isolated the native motion threshold. The original moved carts imported at +4, +10 and −10 blocks per tick. Carts at +10.0001, −10.0001 and +10¹⁰⁰ stayed in place. Kousaka now preserves each finite component through ±10 and resets larger magnitudes to zero on load. The wire velocity and physical rail travel have separate limits. [Original observations](/home/peridot/.local/state/kousaka-mc/qa/2026-12-03-trains/lanes-records.txt)
 
+## Cactus and sugar cane
+
+Two Survival players tested placement, three-block natural growth, four-block hand stacking, support loss, individual drops, contact damage and armor wear. Original comparisons and four network scenarios are detailed in the [desert crop observations](tests/DESERT_CROPS.md). Natural patch generation, other entities on cactus, exact timers and genuine-client checks remain open.
+
 ## Pumpkins and melons
 
 Two Survival players sowed, fertilized, harvested across a chunk seam and returned after restart. A fourth scenario checks a protected farm across a chunk seam. A guest cannot plant or tune until promotion. A new visitor observes the saved stem and pitch after restart. Three dedicated tests cover mature stems, support loss, recipes, Silk Touch and Fortune. On the original server a diamond axe accelerated pumpkin mining and left melon mining at about 1.5 seconds. A second independent run confirmed the distinction. [Growth, loot and mining trials](tests/STEMS.md) describe the observed ranges and remaining probability questions. Genuine-client verification remains open.
 
 ## Survival difficulty
 
-Twelve original-server trials and five network scenarios cover all four settings. Health follows the original zombie and spider melee sequences. Peaceful removes hostile egg spawns, and starving players can die on Hard. See [health and protocol evidence](tests/difficulty-evidence.md) for observed thresholds and remaining differences. The live farm release still uses Easy.
+Twelve original-server trials and five network scenarios cover all four settings. Health follows the original zombie and spider melee sequences. Peaceful removes hostile egg spawns, and starving players can die on Hard. See [health and protocol evidence](tests/difficulty-evidence.md) for observed thresholds and remaining differences. The first pass for skeleton arrows uses speed at impact and difficulty. Original launch variation is still missing. The live farm release still uses Easy.
 
 ## Note blocks
 

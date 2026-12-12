@@ -23,7 +23,7 @@
 | Note blocks | Tuning, instruments and redstone playback | [Original trials and both directions of save interchange](tests/music-evidence.md) passed. Spawn permission integration passed. Check genuine sound playback. |
 | Boat collisions | Paired hull separation and breakage | Original comparisons and multiplayer checks passed. Check continuous turns and currents. |
 | Lava | Ignition near fuel | Three original layouts and network tests cover caps, flow, restart and opt-in. Check exact ignition rates. |
-| Farming | Sugar cane, cactus and mushrooms | Compare growth, support changes, harvesting and contact damage. |
+| Farming | Sugar cane, cactus and mushrooms | Four [desert crop tests](tests/DESERT_CROPS.md) cover growing, harvesting, supports and armored contact. Mushroom farming is next. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 
@@ -45,7 +45,7 @@ Three independently positioned strongholds per seed now offer an underground lib
 
 Survival players now take lava and flame damage, continue burning on dry land and extinguish in water. Flint and steel can light a hearth. Fire on netherrack persists and fire on an isolated stone surface expires. Opt-in fire spread and fire-primed TNT have reference and observer coverage. Opt-in lava ignition now has observer tests. Continue with humidity, material probabilities and environmental effects on entities. [Heat evidence](COMPATIBILITY.md#lava-fire-and-flint-and-steel)
 
-Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Melon and pumpkin farming now include growth, harvest and seed recipes. Continue with branching canopy variants, giant-tree vines, sugar cane and cactus. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
+Oak, spruce, birch and jungle saplings now grow from random ticks or bone meal. Four jungle saplings can form a large tree across chunk boundaries. The original-server comparison covered all four species, the large trunk and a blocked planting. Melon and pumpkin farming now include growth, harvest and seed recipes. Sugar cane and cactus now grow to three blocks, with taller stacks possible by hand. Continue with branching canopy variants, giant-tree vines and mushrooms. [Orchard evidence](COMPATIBILITY.md#saplings-and-grown-trees)
 
 Water and lava buckets now feed scheduled liquid flow. A Survival player can craft a bucket, pour it, follow the stream and recover its source. Replays cover spreading across a chunk boundary, a restart in mid-flow, waterfalls, renewable water, cobblestone and obsidian. Continue with fluid damage, fire, full block-shape interactions and dimension-specific behavior. [Fluid evidence](COMPATIBILITY.md#buckets-and-flowing-liquids)
 
@@ -84,7 +84,7 @@ Paired beds, wooden and iron doors, mounted torches, a lever powering a door, cr
 
 Standing and wall signs, a subset of two-by-two recipes, inventory click reconciliation, shared single and double chests, and furnace smelting now have network gameplay tests. Furnaces resume after a mid-smelt restart.
 
-Local console commands, named operators, kick, broadcast, list, time control and graceful stop are implemented. The operator/guest multiplayer test verifies command permissions, kick persistence and the world clock across restart. Local operators now manage bans, pardons, IP bans, other operators and whitelist membership from a running server. Three TCP scenarios cover restart, live changes of privilege, a failed save and readmission to a shared build. [Spawn protection](COMPATIBILITY.md#spawn-protection) now covers targeted placement and digging, including live role changes. Difficulty settings cover login, respawn, zombie and spider melee and starvation. Indirect edits, other difficulty effects and additional permissions remain open. [Moderation comparisons](COMPATIBILITY.md#local-moderation)
+Local console commands, named operators, kick, broadcast, list, time control and graceful stop are implemented. The operator/guest multiplayer test verifies command permissions, kick persistence and the world clock across restart. Local operators now manage bans, pardons, IP bans, other operators and whitelist membership from a running server. Three TCP scenarios cover restart, live changes of privilege, a failed save and readmission to a shared build. [Spawn protection](COMPATIBILITY.md#spawn-protection) now covers targeted placement and digging, including live role changes. [Difficulty settings](tests/difficulty-evidence.md) cover login, respawn, zombie and spider melee, skeleton arrows and starvation. Indirect edits, other difficulty effects and additional permissions remain open. [Moderation comparisons](COMPATIBILITY.md#local-moderation)
 
 Stone buttons and player-operated pressure plates can power a nearby door. Their scheduled checks use the native chunk TileTicks list. A partially elapsed button pulse resumes on restart. The reference runner and the multiplayer suite cover direct door circuits.
 
