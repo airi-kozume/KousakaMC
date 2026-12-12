@@ -1,4 +1,4 @@
-"""Replay seeded multiplayer construction on the native release server.
+"""Replay seeded multiplayer construction and loot recovery on the native release server.
 
 Run from any directory with Python 3.9+ and cargo on PATH. Each scenario owns
 its disposable worlds. All packet and action traces stay in the printed log directory.
@@ -16,6 +16,7 @@ SCENARIOS = (
     "interop_tests::courtyard::seeded_multiplayer_courtyard_mutations",
     "interop_tests::house::build_visit_and_resume_house_seed_12529",
     "interop_tests::pantry::seeded_food_stand_across_three_service_days",
+    "interop_tests::survival::a_defeated_player_scatters_nine_stacks_across_the_seam",
 )
 
 

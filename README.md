@@ -117,7 +117,7 @@ Set `game_mode = "survival"` to run the implemented Survival subset. New Surviva
 
 ## Replay multiplayer gameplay
 
-With Cargo and Python 3.9 or later on the native test platform, run the seeded courtyard and furnished-house scenarios together. Each seed starts disposable servers, connects independent protocol players, builds across chunk boundaries, and checks late arrivals and clean restarts. The runner prints a new trace directory and the seed needed to replay a failure.
+With Cargo and Python 3.9 or later on the native test platform, run the courtyard, furnished house, food stand and loot recovery scenarios together. Each seed starts disposable servers, connects independent protocol players, builds across chunk boundaries, and checks late arrivals and clean restarts. The runner prints a new trace directory and the seed needed to replay a failure.
 
 ```bash
 python3 tests/gameplay_soak.py --seed 20261202 --rounds 16

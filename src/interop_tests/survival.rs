@@ -664,7 +664,7 @@ async fn normal_spares_the_last_health_point_and_hard_requires_respawn() -> Resu
 
 #[tokio::test]
 async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> {
-    timeout(Duration::from_secs(26), async {
+    timeout(Duration::from_secs(90), async {
         let dir = tempfile::tempdir()?;
         {
             let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
@@ -682,7 +682,7 @@ async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> 
                 &victim,
             )?;
             environment::supplies(&w, "fighter", [14.5, 4., 8.5], &[(276, 1, 0)])?;
-            environment::supplies(&w, "watcher", [24.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "watcher", [24.5, 4., 8.5], &[(54, 1, 0)])?;
         }
         let game = Running::start(dir.path()).await?;
         game.state.upgrade().unwrap().seed_scatter(121217);
@@ -721,15 +721,76 @@ async fn a_defeated_player_scatters_nine_stacks_across_the_seam() -> Result<()> 
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let mut w = Peer::join(game.addr, "Watcher").await?;
-        let mut saved: Vec<_> = w
-            .expect_drops(264, 9)
-            .await?
-            .into_iter()
-            .map(|v| v.2)
-            .collect();
+        let mut a = Peer::join(game.addr, "Fighter").await?;
+        let mut route = w.expect_drops(264, 9).await?;
+        let mut saved: Vec<_> = route.iter().map(|d| d.2).collect();
         saved.sort();
         assert_eq!(saved, landed);
+
+        let seed = std::env::var("KOUSAKA_QA_SEED")
+            .ok()
+            .map(|s| s.parse::<u32>())
+            .transpose()?
+            .unwrap_or(121217);
+        let mut draw = crate::world::random::Draw(u64::from(seed));
+        let slot = draw.next(27) as i16;
+        route.sort_by_key(|drop| drop.2);
+        for i in 1..route.len() {
+            route.swap(i, draw.next((i + 1) as i32) as usize);
+        }
+        eprintln!("Loot recovery seed {seed}, chest slot {slot}, route {route:?}");
+        let chest = [24, 4, 10];
+        w.use_face(24, 3, 10, 1).await?;
+        for peer in [&mut w, &mut a] {
+            peer.expect_change(chest, 54, 2).await?;
+        }
+        // Native pickup delays may still be active on the first tick after load.
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        let peer_owner = w.entity;
+        for (id, _, [x, _, z]) in route {
+            eprintln!("Recover entity {id} at packed X {x}, Z {z}");
+            walk_to(&mut w, f64::from(x) / 32., f64::from(z) / 32.).await?;
+            for peer in [&mut w, &mut a] {
+                peer.collected(id, peer_owner).await?;
+            }
+        }
+        walk_to(&mut w, 24.5, 8.5).await?;
+        walk_to(&mut a, 23.5, 8.5).await?;
+        w.hotbar = 264;
+        let (wa, _) = a.open_container(chest, 0, 27).await?;
+        let (ww, slots) = w.open_container(chest, 0, 27).await?;
+        let stack = Some((264, 9, 0));
+        assert_eq!(slots[54], stack);
+        assert_eq!(w.click(ww, 54, 1, stack, false).await?.2, stack);
+        assert!(w.click(ww, slot, 2, None, false).await?.0);
+        loop {
+            a.packet(0x68).await?;
+            if a.contents(wa).await?[slot as usize] == stack {
+                break;
+            }
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Fighter", "Watcher", "Archivist"] {
+            let mut reader = Peer::join(game.addr, name).await?;
+            walk_to(&mut reader, 23.5, 8.5).await?;
+            let (_, slots) = reader.open_container(chest, 0, 27).await?;
+            assert_eq!(slots[slot as usize], stack);
+            assert_eq!(slots.iter().flatten().filter(|s| s.0 == 264).count(), 1);
+        }
         game.stop().await
     })
     .await?
+}
+
+async fn walk_to(peer: &mut Peer, x: f64, z: f64) -> Result<()> {
+    let [x0, _, z0] = peer.pos;
+    let steps = ((x - x0).hypot(z - z0) / 0.22).ceil().max(1.) as i32;
+    for step in 1..=steps {
+        let t = f64::from(step) / f64::from(steps);
+        peer.step([x0 + (x - x0) * t, 4., z0 + (z - z0) * t], true)
+            .await?;
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(())
 }
