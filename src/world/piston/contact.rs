@@ -17,10 +17,25 @@ fn bounds(p: BlockPos, id: u16, meta: u8) -> Option<([f64; 3], [f64; 3])> {
     }
     let [x, y, z] = [f64::from(p.x), f64::from(p.y), f64::from(p.z)];
     let inset = if id == 81 { 1. / 16. } else { 0. };
-    Some((
-        [x + inset, y + bottom, z + inset],
-        [x + 1. - inset, y + top, z + 1. - inset],
-    ))
+    let mut low = [x + inset, y + bottom, z + inset];
+    let mut high = [x + 1. - inset, y + top, z + 1. - inset];
+    match id {
+        107 => {
+            let axis = if meta & 1 == 0 { 2 } else { 0 };
+            low[axis] += 3. / 8.;
+            high[axis] -= 3. / 8.;
+        }
+        96 if meta & 4 != 0 => {
+            let axis = if meta & 2 == 0 { 2 } else { 0 };
+            if meta & 1 == 0 {
+                low[axis] += 13. / 16.;
+            } else {
+                high[axis] -= 13. / 16.;
+            }
+        }
+        _ => {}
+    }
+    Some((low, high))
 }
 
 impl Moving {
@@ -57,6 +72,13 @@ impl World {
         if id != 36 && bounds(p, id, meta).is_some_and(|(lo, hi)| intersects(lo, hi)) {
             return true;
         }
+        // The upper half block of a closed gate extends into the cell above.
+        if let Some(below) = p.adjacent(0)
+            && let (107, facing) = self.block(below)
+            && bounds(below, 107, facing).is_some_and(|(lo, hi)| intersects(lo, hi))
+        {
+            return true;
+        }
         if self.moving_pistons.is_empty() {
             return false;
         }
@@ -70,6 +92,46 @@ impl World {
                             .is_some_and(|(lo, hi)| intersects(lo, hi))
                     })
             })
+    }
+
+    // Recheck only shapes measured against player movement packets.
+    pub(in crate::world) fn partial_floor(&self, [x, y, z]: [f64; 3], inset: f64) -> Option<f64> {
+        let radius = 0.3 - inset;
+        let mut top: Option<f64> = None;
+        for cx in (x - radius).floor() as i32..=(x + radius).floor() as i32 {
+            for cz in (z - radius).floor() as i32..=(z + radius).floor() as i32 {
+                for cy in
+                    ((y.floor() as i32) - 1).max(0)..=((y + 1.8 - inset).floor() as i32).min(255)
+                {
+                    let p = BlockPos {
+                        x: cx,
+                        y: cy as u8,
+                        z: cz,
+                    };
+                    let (id, meta) = self.block(p);
+                    if !matches!(id, 96 | 107) {
+                        continue;
+                    }
+                    if let Some((lo, hi)) = bounds(p, id, meta)
+                        && x + radius > lo[0]
+                        && x - radius < hi[0]
+                        && y + 1.8 - inset > lo[1]
+                        && y + inset < hi[1]
+                        && z + radius > lo[2]
+                        && z - radius < hi[2]
+                    {
+                        top = Some(top.map_or(hi[1], |prev| prev.max(hi[1])));
+                    }
+                }
+            }
+        }
+        top
+    }
+
+    pub(crate) fn enters_partial_block(&self, from: [f64; 3], to: [f64; 3]) -> bool {
+        // The original allows 1/16 block of overlap on each face. A player
+        // enclosed by a closing hinge still needs to be able to move away.
+        self.partial_floor(to, 1. / 16.).is_some() && self.partial_floor(from, 1. / 16.).is_none()
     }
 
     pub(crate) fn piston_contacts(&self, elapsed: i32) -> Vec<PistonContact> {

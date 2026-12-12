@@ -896,7 +896,7 @@ impl World {
                             z: cz,
                         });
                         // Thin doors and mounted blocks do not occupy a whole voxel.
-                        if matches!(id, 64 | 71 | 96 | 101 | 102 | 106) {
+                        if matches!(id, 64 | 71 | 96 | 101 | 102 | 106 | 107) {
                             continue;
                         }
                         if let Some((bottom, top)) = ground::motion::extent(id, m)
@@ -908,6 +908,9 @@ impl World {
                         }
                     }
                 }
+            }
+            if let Some(surface) = self.partial_floor([x, y, z], 1e-7) {
+                floor = floor.max(surface);
             }
             if floor == y {
                 break;

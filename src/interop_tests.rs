@@ -106,6 +106,7 @@ mod breeding;
 mod brewing;
 mod cauldron;
 mod cold_harvest;
+mod collision;
 mod courtyard;
 mod currents;
 mod desert_crops;

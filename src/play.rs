@@ -1717,6 +1717,12 @@ async fn play_loop(
                         .iter()
                         .zip(pose.pos)
                         .all(|(a, b)| (a - b).abs() <= 16.)
+                    && (candidate.pos == pose.pos
+                        || !game
+                            .world
+                            .lock()
+                            .unwrap()
+                            .enters_partial_block(pose.pos, candidate.pos))
                 {
                     if candidate.column() != pose.column() {
                         let updated = game.stream_to(id, candidate, view).await?;
