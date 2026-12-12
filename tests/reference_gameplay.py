@@ -2124,6 +2124,9 @@ def main():
     args.add_argument("--export-weather", type=Path)
     mode.add_argument("--record-hunt",type=Path,help="draw a skeleton arrow through a creeper enclosure on a private world copy")
     args.add_argument("--record-player-kill",action="store_true")
+    mode.add_argument("--notes", choices=("recipe", "tune", "instruments", "power", "reopen",
+                                         "break", "distance", "held", "mine"),
+                      help="measure note block actions on flat ground with --at 16 4 9")
     mode.add_argument("--jukebox",choices=("recipe","all","keep","break","survival","reopen","late","distance"))
     args.add_argument("--record-distance",type=float,default=63.)
     args.add_argument("--record-world",type=Path)
@@ -2373,12 +2376,13 @@ def main():
         if options.record_hunt:
             shutil.copytree(options.record_hunt,world/"world")
             stage_visitors(world/"world",(8,4,12),offsets=(.5,8.5),equipment=[(0,267,0,0)])
-        if options.jukebox:
+        if options.jukebox or options.notes:
             if options.record_world:
                 shutil.copytree(options.record_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             x,y,z = options.cage
-            stage_visitors(world/"world",(x,y,z),offsets=(-2.5,options.record_distance if options.jukebox=="distance" else 2.5))
+            distant = "distance" in (options.jukebox, options.notes)
+            stage_visitors(world/"world", (x,y,z), offsets=(-2.5, options.record_distance if distant else 2.5))
         if options.rare_bow_import:
             shutil.copytree(options.rare_bow_import,world/"world")
             stage_visitors(world/"world",(8,4,5),offsets=(.5,3.5))
@@ -2470,7 +2474,7 @@ def main():
             f"level-seed=12529\ndifficulty={options.storm_difficulty if options.weather else 1}\ngamemode={0 if options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals=true\n"
             f"spawn-monsters={str(bool(options.weather in ('sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs=false\n")
-        (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox else "QA\n")
+        (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes else "QA\n")
         if options.local_admin == "listed":
             with (world / "server.properties").open("a") as settings:
                 settings.write("white-list=true\n")
@@ -2592,6 +2596,9 @@ def main():
                     elif options.record_hunt:
                         import reference_records
                         reference_records.hunt(port,player,string,options.record_player_kill)
+                    elif options.notes:
+                        import reference_notes
+                        reference_notes.trial(port, player, string, options.notes, tuple(options.cage))
                     elif options.jukebox:
                         import reference_records
                         reference_records.jukebox(port,player,string,options.jukebox,tuple(options.cage))

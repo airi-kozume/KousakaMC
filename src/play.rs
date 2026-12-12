@@ -447,6 +447,9 @@ impl Game {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Mob tick: {e}"),
         }
+        for (p, instrument, pitch) in world.take_notes() {
+            self.play_nearby(p, p.action_packet(instrument, pitch));
+        }
         if furnace_ticks == 0 {
             return;
         }
@@ -515,26 +518,25 @@ impl Game {
     }
 
     fn play_records(&self, records: Vec<(BlockPos, i16)>) {
-        if records.is_empty() {
-            return;
-        }
-        let players = self.avatars.lock().unwrap();
         for (p, disc) in records {
-            let packet: Arc<[u8]> = crate::protocol::world_effect(p, 1005, disc.into()).into();
-            for (&id, player) in players.iter() {
-                let [x, y, z] = player.pose.pos;
-                if (x - f64::from(p.x)).powi(2)
-                    + (y - f64::from(p.y)).powi(2)
-                    + (z - f64::from(p.z)).powi(2)
-                    < 64. * 64.
-                {
-                    let _ = self.events.send(Event {
-                        only: Some(id),
-                        exclude: None,
-                        column: None,
-                        data: packet.clone(),
-                    });
-                }
+            self.play_nearby(p, crate::protocol::world_effect(p, 1005, disc.into()));
+        }
+    }
+    fn play_nearby(&self, p: BlockPos, data: Vec<u8>) {
+        let packet: Arc<[u8]> = data.into();
+        for (&id, player) in self.avatars.lock().unwrap().iter() {
+            let [x, y, z] = player.pose.pos;
+            if (x - f64::from(p.x)).powi(2)
+                + (y - f64::from(p.y)).powi(2)
+                + (z - f64::from(p.z)).powi(2)
+                < 64. * 64.
+            {
+                let _ = self.events.send(Event {
+                    only: Some(id),
+                    exclude: None,
+                    column: None,
+                    data: packet.clone(),
+                });
             }
         }
     }
@@ -783,10 +785,13 @@ impl Game {
                 feet: pose.pos,
                 in_reach: pose.reaches(p),
             };
-            let bed = face.is_some_and(|f| f < 6)
-                && action.in_reach
-                && world.load(p.column())?
-                && world.block(p).0 == 26;
+            let clicked =
+                if face.is_some_and(|f| f < 6) && action.in_reach && world.load(p.column())? {
+                    world.block(p).0
+                } else {
+                    0
+                };
+            let bed = clicked == 26;
             let mut updates = if face == Some(255)
                 && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
             {
@@ -800,6 +805,9 @@ impl Game {
                 Default::default()
             } else if face == Some(255) {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
+            } else if clicked == 25 {
+                world.tune_note(p)?;
+                Default::default()
             } else if let Some(update) =
                 world.use_jukebox(&action, &pose, &name, &mut inv, selected)?
             {
@@ -881,6 +889,9 @@ impl Game {
                     });
                 }
                 return Ok(None);
+            }
+            if dig_face.is_some() && !w.creative && w.block(p).0 == 25 {
+                w.play_note(p);
             }
             Ok(Some(w.block(p)))
         })

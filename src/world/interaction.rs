@@ -44,6 +44,7 @@ pub(super) struct Effects<'a> {
     pub(super) primed: Vec<(BlockPos, i16)>,
     pub(super) fluid_done: Vec<BlockPos>,
     lamp_timers: Vec<(BlockPos, bool)>,
+    note_power: BTreeMap<BlockPos, bool>,
     signal_timers: Vec<(BlockPos, u8, i32)>,
     pub(super) remove_entity: Option<(Coord, usize)>,
     pub(super) replace_entity: Option<(Coord, usize, Tags)>,
@@ -593,8 +594,15 @@ impl World {
         for &p in &candidates {
             // A powered dispenser rechecks on notifications from adjacent power components,
             // even when a second lever has left the first supply continuously active.
-            if self.planned(changes, p).0 == 23 {
-                dispensers.insert(p);
+            match self.planned(changes, p).0 {
+                23 => {
+                    dispensers.insert(p);
+                }
+                25 => {
+                    let powered = super::wire::receives_signal(&|q| self.planned(changes, q), p);
+                    effects.note_power.insert(p, powered);
+                }
+                _ => {}
             }
         }
         for p in dispensers {
@@ -822,6 +830,12 @@ impl World {
                     drops.push((key, index, location, item, [0.; 3]));
                 }
             }
+            if old_id == 25 && id != 25 {
+                next.level.remove_tile_entity(pos);
+            }
+            if id == 25 && old_id != 25 {
+                next.level.put_tile(pos, super::note::tile(pos));
+            }
             if old_id == 36 && id != 36 {
                 next.level.remove_tile_entity(pos);
             }
@@ -968,14 +982,22 @@ impl World {
         self.save_transaction(staged.values(), effects.player)?;
         self.columns.extend(staged);
         for c in changes {
+            if c.id != 25 {
+                self.powered_notes.remove(&c.pos);
+            }
             if c.id != 36 {
                 self.moving_pistons.remove(&c.pos);
+            }
+        }
+        for (pos, powered) in effects.note_power {
+            if self.block(pos).0 == 25 {
+                self.note_power(pos, powered);
             }
         }
         self.moving_pistons.extend(moving);
         let animation = effects
             .piston_action
-            .map(|(p, a, d)| (p.column(), super::piston::action_packet(p, a, d)));
+            .map(|(p, a, d)| (p.column(), p.action_packet(a, d)));
         for charge in charges {
             self.primed.insert(charge.id, charge);
         }

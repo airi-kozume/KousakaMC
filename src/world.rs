@@ -21,6 +21,7 @@ mod light;
 mod mining;
 mod mob;
 mod nether;
+mod note;
 pub(crate) use interaction::Updates;
 pub use interaction::{Interaction, SurvivalEdit};
 pub use mining::{break_ticks, mining_ticks, wear_in_combat};
@@ -301,6 +302,14 @@ impl BlockPos {
             z: self.z.checked_add(dz)?,
         })
     }
+    pub(crate) fn action_packet(self, event: u8, data: u8) -> Vec<u8> {
+        let mut out = vec![0x36];
+        out.extend(self.x.to_be_bytes());
+        out.extend(i16::from(self.y).to_be_bytes());
+        out.extend(self.z.to_be_bytes());
+        out.extend([event, data]);
+        out
+    }
     pub fn packet(self, id: u8, meta: u8) -> Vec<u8> {
         let mut out = vec![0x35];
         out.extend(self.x.to_be_bytes());
@@ -333,6 +342,8 @@ pub struct World {
     primed: HashMap<i32, tnt::Primed>,
     vehicles: HashMap<i32, vehicle::Vehicle>,
     moving_pistons: std::collections::BTreeSet<BlockPos>,
+    powered_notes: HashSet<BlockPos>,
+    pending_notes: Vec<(BlockPos, u8, u8)>,
     #[cfg(test)]
     pub(crate) piston_tick_budget: Option<i32>,
     mob_columns: HashSet<Coord>,
@@ -534,6 +545,8 @@ impl World {
             primed: HashMap::new(),
             vehicles: HashMap::new(),
             moving_pistons: Default::default(),
+            powered_notes: HashSet::new(),
+            pending_notes: Vec::new(),
             #[cfg(test)]
             piston_tick_budget: None,
             mob_columns: HashSet::new(),
@@ -747,6 +760,7 @@ impl World {
             self.forget_tnt(old);
             self.forget_vehicles(old);
             self.moving_pistons.retain(|p| p.column() != old);
+            self.powered_notes.retain(|p| p.column() != old);
             self.columns.remove(&old);
             self.ground.remove(&old);
             self.mob_columns.remove(&old);

@@ -27,14 +27,6 @@ pub(super) fn powered(read: &dyn Fn(BlockPos) -> (u16, u8), p: BlockPos, directi
         || p.adjacent(1)
             .is_some_and(|upper| (1..6).any(|f| wire::side_power(read, upper, f, true)))
 }
-pub(super) fn action_packet(p: BlockPos, action: u8, dir: u8) -> Vec<u8> {
-    let mut out = vec![0x36];
-    out.extend(p.x.to_be_bytes());
-    out.extend(i16::from(p.y).to_be_bytes());
-    out.extend(p.z.to_be_bytes());
-    out.extend([action, dir]);
-    out
-}
 #[derive(Clone, Copy)]
 struct Moving {
     pos: BlockPos,
@@ -128,7 +120,7 @@ impl World {
         id <= 255
             && !matches!(
                 id,
-                7 | 23 | 34 | 36 | 49 | 52 | 54 | 61 | 62 | 63 | 68 | 84 | 90 | 116..=120
+                7 | 23 | 25 | 34 | 36 | 49 | 52 | 54 | 61 | 62 | 63 | 68 | 84 | 90 | 116..=120
             )
             && !(matches!(id, 29 | 33) && meta & 8 != 0)
             && self

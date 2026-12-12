@@ -125,6 +125,7 @@ mod minecarts;
 mod mob_fire;
 mod morning;
 mod nether;
+mod notes;
 mod orchard;
 mod peer;
 mod pets;
