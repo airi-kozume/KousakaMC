@@ -2056,10 +2056,12 @@ def main():
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
     mode.add_argument("--young-follow", type=Path)
+    mode.add_argument("--breed-cats", choices=("standing", "one-sitting", "first-sitting", "both-sitting"))
     mode.add_argument("--tame-ocelot", choices=("survival", "creative"))
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
     mode.add_argument("--wolf-import", type=Path)
     mode.add_argument("--wolf-family-import", type=Path)
+    mode.add_argument("--cat-family-import", type=Path)
     mode.add_argument("--breed-wolves", choices=("same-owner", "different-owners", "one-sitting", "both-sitting"))
     args.add_argument("--export-pets", type=Path)
     args.add_argument("--wolf-healing", action="store_true")
@@ -2206,7 +2208,7 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
-    if options.export_pets and (options.export_pets.exists() or not (options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.breed_wolves)):
+    if options.export_pets and (options.export_pets.exists() or not (options.breed_cats or options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.cat_family_import or options.breed_wolves)):
         args.error("--export-pets requires a pet trial and a new destination")
     if options.wolf_healing and not options.tame_wolf:
         args.error("--wolf-healing requires --tame-wolf")
@@ -2256,8 +2258,8 @@ def main():
         raise ValueError("This reference test expects the original 1.2.5 server")
     with tempfile.TemporaryDirectory(prefix="kousaka-reference-") as root:
         world = Path(root)
-        if options.wolf_import or options.wolf_family_import:
-            shutil.copytree(options.wolf_import or options.wolf_family_import, world / "world")
+        if options.wolf_import or options.wolf_family_import or options.cat_family_import:
+            shutil.copytree(options.wolf_import or options.wolf_family_import or options.cat_family_import, world / "world")
             stage_visitors(world / "world", (13,4,8), offsets=(-.5,1.5), names=("Keeper","Watcher"))
         if options.young_follow:
             shutil.copytree(options.young_follow, world / "world")
@@ -2445,7 +2447,7 @@ def main():
                     if proc.poll() is not None:
                         raise RuntimeError((world / "console.log").read_text(errors="replace"))
                     time.sleep(.1)
-                player = ReferencePlayer(port, "Keeper" if options.wolf_import or options.wolf_family_import else "QA")
+                player = ReferencePlayer(port, "Keeper" if options.wolf_import or options.wolf_family_import or options.cat_family_import else "QA")
                 try:
                     if options.local_admin:
                         from reference_admin import trial
@@ -2491,6 +2493,9 @@ def main():
                     elif options.young_follow:
                         from reference_following import observe
                         observe(port, player, options.follow_lead)
+                    elif options.breed_cats:
+                        from reference_pets import cats
+                        cats(port, player, string, options.breed_cats)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
                         ocelot(port, player, string, options.tame_ocelot == "creative")
@@ -2503,6 +2508,9 @@ def main():
                     elif options.wolf_import:
                         from reference_pets import resume
                         resume(port, player)
+                    elif options.cat_family_import:
+                        from reference_pets import resume_cats
+                        resume_cats(port, player)
                     elif options.wolf_family_import:
                         from reference_pets import resume_family
                         resume_family(port, player)

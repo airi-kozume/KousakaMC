@@ -338,8 +338,10 @@ impl World {
                         damage = 3;
                     }
                 } else {
-                    target = nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
-                        .map(|p| (p.id, p.pos));
+                    target = m.mate(mobs).map(|mate| (mate.id, mate.pos)).or_else(|| {
+                        nearest(32., &|p| p.name.eq_ignore_ascii_case(&m.owner))
+                            .map(|p| (p.id, p.pos))
+                    });
                     stop = 2.;
                 }
             }

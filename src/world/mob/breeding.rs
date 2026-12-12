@@ -7,14 +7,16 @@ use super::{
 impl Mob {
     fn ready_to_mate(&self) -> bool {
         (matches!(self.kind, 90..=93 | 96)
-            || self.kind == 95 && !self.owner.is_empty() && self.flags & 1 == 0)
+            || self.kind == 95 && !self.owner.is_empty() && self.flags & 1 == 0
+            || self.kind == 98 && !self.owner.is_empty())
             && self.health > 0
             && self.age == 0
             && self.love > 0
     }
 
     pub(super) fn mate<'a>(&self, herd: &'a [Self]) -> Option<&'a Self> {
-        if !self.ready_to_mate() {
+        // A sitting cat can be approached, but cannot initiate courtship.
+        if !self.ready_to_mate() || self.kind == 98 && self.flags & 1 != 0 {
             return None;
         }
         herd.iter()
@@ -95,11 +97,15 @@ impl World {
             let mut child = super::tag(first.pos, self.mob_id(first.kind), species);
             child.insert("Age".into(), Value::Int(-24000));
             child.insert("InLove".into(), Value::Int(0));
-            if first.kind == 95 {
+            if matches!(first.kind, 95 | 98) {
                 child.insert("Owner".into(), Value::String(first.owner.clone()));
                 child.insert("Sitting".into(), Value::Byte(0));
-                // Original newborns are tame but begin with the wild wolf's 8 HP.
-                child.insert("Health".into(), Value::Short(8));
+                if first.kind == 98 {
+                    child.insert("CatType".into(), Value::Int(first.variant.into()));
+                } else {
+                    // Original newborns are tame but begin with the wild wolf's 8 HP.
+                    child.insert("Health".into(), Value::Short(8));
+                }
             }
             if first.kind == 91 {
                 let parent = if crate::world::random::seed()? & 1 == 0 {

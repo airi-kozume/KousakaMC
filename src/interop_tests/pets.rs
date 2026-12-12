@@ -42,13 +42,13 @@ fn fixture(dir: &Path, owner: &str, health: i16, angry: bool, item: i16) -> Resu
 }
 
 fn native(dir: &Path) -> Result<HashMap<String, Value>> {
-    let mut wolves = wolves(dir)?;
+    let mut wolves = native_pets(dir, "Wolf")?;
     assert_eq!(wolves.len(), 1);
     Ok(wolves.pop().unwrap())
 }
 
-pub(super) fn wolves(dir: &Path) -> Result<Vec<HashMap<String, Value>>> {
-    let mut wolves = Vec::new();
+pub(super) fn native_pets(dir: &Path, species: &str) -> Result<Vec<HashMap<String, Value>>> {
+    let mut pets = Vec::new();
     for file in std::fs::read_dir(dir.join("region"))? {
         let path = file?.path();
         if path.extension().is_none_or(|ext| ext != "mca") {
@@ -68,15 +68,15 @@ pub(super) fn wolves(dir: &Path) -> Result<Vec<HashMap<String, Value>>> {
             if let Some(Value::List(entities)) = level.get("Entities") {
                 for entity in entities {
                     if let Value::Compound(t) = entity
-                        && t.get("id") == Some(&Value::String("Wolf".into()))
+                        && t.get("id") == Some(&Value::String(species.into()))
                     {
-                        wolves.push(t.clone());
+                        pets.push(t.clone());
                     }
                 }
             }
         }
     }
-    Ok(wolves)
+    Ok(pets)
 }
 
 #[tokio::test]

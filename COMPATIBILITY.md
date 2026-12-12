@@ -168,7 +168,17 @@ A wild ocelot following the player's raw fish now accepts a taming attempt withi
 
 Two multiplayer scenarios cover an initial distant attempt, approach, forced failure and success, a neighbor's rejected command, owner commands, a late visitor, feeding and a restart. A separate encounter covers flight and following. The original-server trials observed all three coats, failed and successful attempts, the four-block rejection, owner commands and both inventory rules. A stopped Creative save recorded 61 fish after three attempts. Feeding an owned cat left InLove 585 in Survival and 586 in Creative after the observation delay. [Network scenarios](src/interop_tests/pets.rs) · [Original observations and saves](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-cats)
 
-Run `python3 tests/reference_gameplay.py /local/original/server.jar --tame-ocelot survival` or select `creative`. The three-block threshold, one-in-three success model and uniform coat selection are approximations. Precise movement sensitivity during approach, kitten births and genuine-client visual acceptance remain open.
+Run `python3 tests/reference_gameplay.py /local/original/server.jar --tame-ocelot survival` or select `creative`. The three-block threshold, one-in-three success model and uniform coat selection are approximations. Precise movement sensitivity during approach and genuine-client visual acceptance remain open.
+
+### Kitten births
+
+A standing, fed adult cat can approach another fed cat even if the partner remains seated. Two sitting cats retain readiness until it expires. The newborn stands, inherits the initiating parent's owner and coat, and begins at 10 health and Age -24000. The family save includes both parents' cooldowns. Mixed-owner inheritance, exact partner choice when both can initiate, and visual acceptance remain open.
+
+Four original-server trials used eggs, taming, empty-hand commands and Survival fish feeding. Either sitting position allowed a birth with one standing partner. When the seated parent had coat 3 and the standing parent had coat 2, the kitten had coat 2. Both seated parents retained InLove 451 without a birth after seven seconds. [Stopped original saves](</home/peridot/.local/state/kousaka-mc/qa/2026-12-11-kittens/native.json>) · [Reference trials](tests/reference_pets.py)
+
+Two TCP scenarios check Survival and Creative, two seated parents across a restart, one or both standing, a late visitor and a saved family. Vanilla reopened the mixed-coat family. Kousaka reopened a vanilla kitten and verified owner-only commands across another restart. The original family imports are optional tests, run separately. [Network tests](src/interop_tests/wolf_breeding.rs) · [Interchange logs](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-kittens)
+
+Use `--breed-cats standing`, `first-sitting`, `one-sitting` or `both-sitting` with the reference runner. Set `KOUSAKA_CAT_FAMILY_EXPORT` to a new directory for the Survival test and pass that directory to `--cat-family-import`. For the reverse check, set `KOUSAKA_ORIGINAL_CAT_FAMILY` to the exported original family and run `cargo test keepers_reopen_an_original_cat_family -- --ignored`.
 
 ### Mooshroom shearing
 

@@ -390,3 +390,95 @@ def ocelot(port, actor, string, creative):
         print("Owned fish", actor.mobs[eid], actor.slots.get((0,37)), flush=True)
         assert actor.slots[0,37] == (349, 64-attempt-int(not creative), 0)
         assert actor.mobs[eid][2][16][0] == 5
+
+
+def cats(port, actor, string, trial):
+    """Breed two cats tamed by a stationary player, varying sitting commands."""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = (actor, watcher)
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) > 1)
+        x, z = actor.position
+        actor.move(x+.5, 4., z+.5)
+        watcher.move(x-4.5, 4., z+.5)
+        parents = []
+
+        def use(eid):
+            actor.send(bytes([7]) + struct.pack(">iiB", actor.entity, eid, 0))
+
+        actor.select(349, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (349,64,0))
+        for dz in (-1, 1):
+            previous = set(actor.mobs)
+            actor.send(bytes([16]) + struct.pack(">h", 0))
+            actor.select(383, damage=98)
+            actor.use((x+4, 3, z+dz), 1, 383, damage=98)
+            actor.send(bytes([16]) + struct.pack(">h", 1))
+            actor.wait(lambda: any(e not in previous and m[0] == 98 for e,m in actor.mobs.items()))
+            eid = next(e for e,m in actor.mobs.items() if e not in previous and m[0] == 98)
+            watcher.wait(lambda: eid in watcher.mobs)
+            def close():
+                px, _, pz = actor.mobs[eid][1]
+                return (px/32-x-.5)**2 + (pz/32-z-.5)**2 < 2.8**2
+            actor.wait(close, seconds=20)
+            for _ in range(32):
+                for peer in peers:
+                    peer.status.pop(eid, None)
+                use(eid)
+                for peer in peers:
+                    peer.wait(lambda: eid in peer.status)
+                assert actor.status[eid] == watcher.status[eid]
+                if actor.status[eid] == 7:
+                    break
+            for peer in peers:
+                peer.wait(lambda: peer.mobs[eid][2][17] == "QA" and peer.mobs[eid][2][16][0] == 5)
+            parents.append(eid)
+        print("Parents", [actor.mobs[e] for e in parents], flush=True)
+        actor.send(bytes([16]) + struct.pack(">h", 2))
+        standing = {"standing": parents, "one-sitting": parents[:1],
+                    "first-sitting": parents[1:], "both-sitting": []}[trial]
+        for eid in standing:
+            use(eid)
+            for peer in peers:
+                peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
+        actor.send(bytes([16]) + struct.pack(">h", 1))
+        actor.send(bytes([3]) + string("/gamemode QA 0"))
+        actor.wait(lambda: actor.mode == 0)
+        count = actor.slots[0,37][1]
+        for eid in parents:
+            use(eid)
+        actor.wait(lambda: actor.slots[0,37][1] == count-2)
+        actor.send(bytes([16]) + struct.pack(">h", 2))
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda peer: peer.pump(7), peers))
+        views = [{e:m for e,m in peer.mobs.items() if m[0] == 98 and m[2][17]} for peer in peers]
+        print("CAT FAMILY", trial, json.dumps(views), flush=True)
+        assert views[0].keys() == views[1].keys()
+        for view in views:
+            assert len(view) == (3 if standing else 2)
+            for eid in parents:
+                fields = view[eid][2]
+                assert fields[16][0] == (4 if eid in standing else 5)
+                assert (5700 < fields[12][0] <= 6000) if standing else fields[12][0] == 0
+            if standing:
+                kitten, = [m[2] for e,m in view.items() if e not in parents]
+                assert kitten[17] == "QA" and kitten[16][0] == 4
+                assert -24000 <= kitten[12][0] < -23700
+                assert kitten[18][0] in {view[e][2][18][0] for e in standing}
+
+
+def resume_cats(port, actor):
+    """Reopen the mixed-coat family exported by the Survival network trial."""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        for peer in (actor, watcher):
+            def family():
+                return {e:m[2] for e,m in peer.mobs.items() if m[0] == 98 and m[2][17] == "Keeper"}
+            peer.wait(lambda: len(family()) == 3)
+            peer.wait(lambda: any(f[16][0] == 5 for f in family().values()))
+            print("Imported cats", family(), flush=True)
+            kitten, = [f for f in family().values() if f[12][0] < 0]
+            assert kitten[16][0] == 4 and kitten[18][0] == 3
+            assert sorted((f[16][0],f[18][0]) for f in family().values() if f[12][0] > 0) == [(4,3),(5,1)]
+        print("Both original observers reopened the mixed-coat cat family", flush=True)
