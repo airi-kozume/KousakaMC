@@ -540,6 +540,12 @@ impl World {
             speed = 0.15;
             stop = 0.;
             inside
+        } else if m.kind == 99
+            && target.is_none()
+            && let Some(home) = self.patrol_goal(m, mobs, clock, ticks)
+        {
+            speed = 0.045;
+            home
         } else if let Some((id, pos)) = target {
             if !away {
                 result.watch = Some((id, pos));

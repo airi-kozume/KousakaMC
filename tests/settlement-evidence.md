@@ -383,3 +383,25 @@ crop age, the door halves, time and the shared population by profession.
 This exercises one layout. It does not establish population frequency,
 natural home-seeking success or the quality of other sites. The time
 change is an operator action on the disposable test server.
+
+## Association with an occupied village
+
+`--village-patrol oak` and `iron` compare 44 iron golems around the
+same four residents, 26 doors and asymmetric roofs. Two clients record
+positions every second. Half the golems have the PlayerCreated flag.
+After 60 seconds all 16 starting at horizontal offsets of 38, 45, 52
+or 59 along X and ±5 along Z were within 32 blocks of the center with
+wooden doors. With iron doors those 16 remained at least 38 blocks out.
+In the separate `edge` trial the golems at X offsets of 58 and 62 came
+back. The groups at 66, 70 and 74 barely moved after the initial wander.
+`single` also showed movement toward an isolated wooden entrance.
+
+Rust checks an idle golem's nearest resident on a staggered 80-tick
+schedule. The current door census supplies its destination. Travel
+begins at estimated distances 32–64 and stops near 24. This approximates
+the observed tendency and does not reproduce individual random turns
+or resolve overlapping villages. Combat retains priority. A player-built
+golem can walk home without gaining authority to retaliate against a
+player. `village_patrol` includes an assembled golem and an unbuilt one,
+a second player populating a house, movement across a chunk boundary
+and a restart. An iron entrance does not attract the pair.

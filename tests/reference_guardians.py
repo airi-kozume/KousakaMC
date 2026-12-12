@@ -40,7 +40,7 @@ def stage(world, sample):
     stage_plots(world, sites(sample), disabled)
 
 
-def stage_plots(world, centers, open_yard, lit_survey=False):
+def stage_plots(world, centers, open_yard, lit_survey=False, patrol=()):
     reach = 10 if open_yard else 7
     plots = {}
     mobs = defaultdict(list)
@@ -68,7 +68,7 @@ def stage_plots(world, centers, open_yard, lit_survey=False):
             heights[col] = max(y + 1, heights[col])
 
     for (x, z), (doors, n, distance, design) in centers.items():
-        for radius in ((15,) if open_yard else (3, 15)):
+        for radius in ((3,) if patrol else (15,) if open_yard else (3, 15)):
             for i in range(-radius, radius + 1):
                 for sign in (-1, 1):
                     for y in (4, 5):
@@ -86,6 +86,12 @@ def stage_plots(world, centers, open_yard, lit_survey=False):
         for i in range(n):
             px, pz = x - 2 + i % 5, z - 2 + i // 5
             mobs[px // 16, pz // 16].append(creature(px + .5, pz + .5, b"Villager", 20))
+        for dx, dz, created in patrol:
+            gx, gz = x + dx, z + dz
+            g = creature(gx + .5, gz + .5, b"VillagerGolem", 100)
+            if created:
+                g = g[:-1] + b"\x01\x00\x0dPlayerCreated\x01\x00"
+            mobs[gx // 16, gz // 16].append(g)
     write_fields(world, [(cx, cz, *data) for (cx, cz), data in plots.items()], mobs,
                  block_light=bytes([255 if lit_survey else 0]) * 2048)
 

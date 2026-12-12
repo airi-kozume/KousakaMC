@@ -877,11 +877,13 @@ impl World {
         if players.is_empty() {
             self.zombie_chases.clear();
             self.villager_pairs.clear();
+            self.guard_routes.clear();
             self.sieges.cancel();
             self.village_shelter.clear();
             self.roses.clear();
             return Ok(out);
         }
+        self.guard_routes.retain(|_, (_, until)| clock < *until);
         self.village_shelter
             .retain(|_, (_, _, expires)| clock < *expires);
         self.grazing_since
@@ -970,11 +972,18 @@ impl World {
         let mut strikes = Vec::new();
         let mut snowmen = Vec::new();
         let mut approaches = HashMap::new();
+        let occupied = mobs.iter().any(|m| m.kind == 120 && m.health > 0);
         for snapshot in &mobs {
             let key = combat::column(snapshot.pos);
-            if !players.iter().any(|p| {
-                combat::distance(p.pos, snapshot.pos) < if snapshot.kind == 63 { 160. } else { 56. }
-            }) {
+            let active_radius = match snapshot.kind {
+                63 => 160.,
+                99 if occupied => 64.,
+                _ => 56.,
+            };
+            if !players
+                .iter()
+                .any(|p| combat::distance(p.pos, snapshot.pos) < active_radius)
+            {
                 continue;
             }
             if self.enderman_blocks && snapshot.kind == 58 && snapshot.health > 0 {

@@ -3,6 +3,7 @@ mod census;
 mod defense;
 mod family;
 mod guardian;
+mod patrol;
 mod roses;
 mod shelter;
 mod waves;
