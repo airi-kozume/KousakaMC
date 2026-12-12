@@ -53,6 +53,11 @@ async fn wood_fuel_and_lava_bucket_consumption_survive_restart() -> Result<()> {
             for (peer, w) in [(&mut a, wa), (&mut b, wb)] {
                 if total > 0 {
                     peer.expect_change(pos, 62, 2).await?;
+                    // The window refresh can follow the block change and chat echo.
+                    while peer.properties.get(&(w, 2)) != Some(&total) {
+                        peer.packet(0x69).await?;
+                        peer.read_property().await?;
+                    }
                 }
                 peer.fence().await?;
                 assert_eq!(
