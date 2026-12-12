@@ -1,5 +1,6 @@
 //! Anvil world storage, streaming and simulation.
 mod brewing;
+mod cauldron;
 mod chest;
 mod dispenser;
 mod vehicle;

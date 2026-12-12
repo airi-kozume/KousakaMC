@@ -1,0 +1,7 @@
+# Water cauldrons in 1.2.5
+
+Run `python3 tests/reference_gameplay.py "$JAR" --cauldron` in a disposable original server world and `cargo test --locked -- interop_tests::cauldron::` for paired Rust players. The original operator placed item 380 as block 118. Both viewers agreed on successive levels 0, 3, 3, 2, 2, 3, 3, 3, 2, 1, 0, 0. An empty bucket could not extract water and a water bottle did not refill the basin.
+
+Creative retained its water bucket but spent an empty bottle and gained a water bottle. The operator disconnected and rejoined to inspect these slots. In Survival the first bucket filled a partially empty basin and became an empty bucket. Trying a second full bucket at level three left it full. Bottles went into free inventory slots before the selected glass stack was decremented. The final draw left the selected slot empty despite producing a filled bottle in the backpack. A second reconnect confirmed the levels and contents.
+
+Rust checks both modes separately with a server restart at level two. A mining case checks that an iron pick recovers one empty cauldron item from a full basin in front of two players. Independent original probes recovered item 380 using wood, stone and iron picks. An axe and an empty hand produced no drop. The original basin did not extinguish a burning player. Exact collision shape, mining time, inventory overflow, precipitation and genuine-client checks remain open.

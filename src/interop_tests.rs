@@ -104,6 +104,7 @@ mod bench;
 mod boats;
 mod breeding;
 mod brewing;
+mod cauldron;
 mod cold_harvest;
 mod courtyard;
 mod desert_crops;

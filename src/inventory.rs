@@ -68,6 +68,7 @@ impl Item {
             355 => 26,
             356 => 93,
             379 => 117,
+            380 => 118,
             330 => 71,
             331 => 55,
             338 => 83,
@@ -76,7 +77,7 @@ impl Item {
         };
         Some((
             block,
-            if matches!(block, 25 | 84) {
+            if matches!(block, 25 | 84 | 118) {
                 0
             } else if block == 18 {
                 4 | (self.damage as u8 & 3)

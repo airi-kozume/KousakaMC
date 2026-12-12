@@ -841,6 +841,8 @@ impl Game {
                 Default::default()
             } else if face == Some(255) && held.0 != 111 {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
+            } else if let Some((118, level)) = target {
+                world.use_cauldron(p, level, &pose, &name, &mut inv, selected)?
             } else if matches!(target, Some((25, _))) {
                 world.tune_note(p)?;
                 Default::default()
