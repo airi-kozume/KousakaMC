@@ -392,8 +392,8 @@ def ocelot(port, actor, string, creative):
         assert actor.mobs[eid][2][16][0] == 5
 
 
-def cats(port, actor, string, trial):
-    """Breed two cats tamed by a stationary player, varying sitting commands."""
+def cats(port, actor, string, trial, mixed=False):
+    """Breed two cats tamed by stationary players, varying sitting commands."""
     with closing(type(actor)(port, "Watcher")) as watcher:
         peers = (actor, watcher)
         for peer in peers:
@@ -405,42 +405,51 @@ def cats(port, actor, string, trial):
         watcher.move(x-4.5, 4., z+.5)
         parents = []
 
-        def use(eid):
-            actor.send(bytes([7]) + struct.pack(">iiB", actor.entity, eid, 0))
+        def use(eid, player=actor):
+            player.send(bytes([7]) + struct.pack(">iiB", player.entity, eid, 0))
 
         actor.select(349, slot=37, count=64)
         actor.wait(lambda: actor.slots.get((0,37)) == (349,64,0))
         for dz in (-1, 1):
+            owner = watcher if mixed and parents else actor
+            if owner is watcher:
+                watcher.move(x+.5, 4., z+1.5)
+                actor.move(x-1., 4., z+.5)
+                watcher.select(349, slot=37, count=64)
+                watcher.wait(lambda: watcher.slots.get((0,37)) == (349,64,0))
+                watcher.send(bytes([16]) + struct.pack(">h", 1))
             previous = set(actor.mobs)
             actor.send(bytes([16]) + struct.pack(">h", 0))
             actor.select(383, damage=98)
             actor.use((x+4, 3, z+dz), 1, 383, damage=98)
-            actor.send(bytes([16]) + struct.pack(">h", 1))
+            owner.send(bytes([16]) + struct.pack(">h", 1))
             actor.wait(lambda: any(e not in previous and m[0] == 98 for e,m in actor.mobs.items()))
             eid = next(e for e,m in actor.mobs.items() if e not in previous and m[0] == 98)
             watcher.wait(lambda: eid in watcher.mobs)
             def close():
                 px, _, pz = actor.mobs[eid][1]
-                return (px/32-x-.5)**2 + (pz/32-z-.5)**2 < 2.8**2
+                return (px/32-x-.5)**2 + (pz/32-z-(1.5 if owner is watcher else .5))**2 < 2.8**2
             actor.wait(close, seconds=20)
             for _ in range(32):
                 for peer in peers:
                     peer.status.pop(eid, None)
-                use(eid)
+                use(eid, owner)
                 for peer in peers:
                     peer.wait(lambda: eid in peer.status)
                 assert actor.status[eid] == watcher.status[eid]
                 if actor.status[eid] == 7:
                     break
             for peer in peers:
-                peer.wait(lambda: peer.mobs[eid][2][17] == "QA" and peer.mobs[eid][2][16][0] == 5)
+                peer.wait(lambda: peer.mobs[eid][2][17] == ("Watcher" if owner is watcher else "QA") and peer.mobs[eid][2][16][0] == 5)
             parents.append(eid)
         print("Parents", [actor.mobs[e] for e in parents], flush=True)
+        actor.move(x+.5, 4., z+.5)
         actor.send(bytes([16]) + struct.pack(">h", 2))
+        watcher.send(bytes([16]) + struct.pack(">h", 2))
         standing = {"standing": parents, "one-sitting": parents[:1],
                     "first-sitting": parents[1:], "both-sitting": []}[trial]
         for eid in standing:
-            use(eid)
+            use(eid, watcher if mixed and eid == parents[1] else actor)
             for peer in peers:
                 peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
         actor.send(bytes([16]) + struct.pack(">h", 1))
@@ -464,9 +473,9 @@ def cats(port, actor, string, trial):
                 assert (5700 < fields[12][0] <= 6000) if standing else fields[12][0] == 0
             if standing:
                 kitten, = [m[2] for e,m in view.items() if e not in parents]
-                assert kitten[17] == "QA" and kitten[16][0] == 4
+                assert kitten[16][0] == 4
                 assert -24000 <= kitten[12][0] < -23700
-                assert kitten[18][0] in {view[e][2][18][0] for e in standing}
+                assert (kitten[17], kitten[18][0]) in {(view[e][2][17], view[e][2][18][0]) for e in standing}
 
 
 def resume_cats(port, actor):

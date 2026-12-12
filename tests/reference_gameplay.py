@@ -2056,6 +2056,7 @@ def main():
     mode.add_argument("--breed-herd", type=int, choices=(90, 92, 93, 96))
     mode.add_argument("--breed-import", type=Path)
     mode.add_argument("--young-follow", type=Path)
+    args.add_argument("--mixed-cat-owners", action="store_true")
     mode.add_argument("--breed-cats", choices=("standing", "one-sitting", "first-sitting", "both-sitting"))
     mode.add_argument("--tame-ocelot", choices=("survival", "creative"))
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
@@ -2208,6 +2209,8 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.mixed_cat_owners and not options.breed_cats:
+        args.error("--mixed-cat-owners requires --breed-cats")
     if options.export_pets and (options.export_pets.exists() or not (options.breed_cats or options.tame_ocelot or options.tame_wolf or options.wolf_import or options.wolf_family_import or options.cat_family_import or options.breed_wolves)):
         args.error("--export-pets requires a pet trial and a new destination")
     if options.wolf_healing and not options.tame_wolf:
@@ -2495,7 +2498,7 @@ def main():
                         observe(port, player, options.follow_lead)
                     elif options.breed_cats:
                         from reference_pets import cats
-                        cats(port, player, string, options.breed_cats)
+                        cats(port, player, string, options.breed_cats, options.mixed_cat_owners)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
                         ocelot(port, player, string, options.tame_ocelot == "creative")

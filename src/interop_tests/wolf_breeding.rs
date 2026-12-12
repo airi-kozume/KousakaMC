@@ -294,10 +294,10 @@ async fn creative_wolf_keepers_keep_the_meat_and_save_the_family() -> Result<()>
     timeout(Duration::from_secs(30), family(Mode::Creative, false)).await?
 }
 
-async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
+async fn kitten(standing: &[usize], mode: Mode, mixed: bool) -> Result<()> {
     let tmp = tempfile::tempdir()?;
     let dir = tmp.path();
-    kennel(dir, false, true)?;
+    kennel(dir, mixed, true)?;
     let game = Running::configured(dir, &[], Some(mode)).await?;
     let mut a = Peer::join(game.addr, "Keeper").await?;
     let mut b = Peer::join(game.addr, "Neighbor").await?;
@@ -323,8 +323,10 @@ async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
     let parents = herd(&mut a, 2).await?;
     herd(&mut b, 2).await?;
     held(&mut a, 1, -1, 0).await?;
+    held(&mut b, 1, -1, 0).await?;
     for &i in standing {
-        a.use_entity(parents[i].id).await?;
+        let owner = if mixed && i == 1 { &mut b } else { &mut a };
+        owner.use_entity(parents[i].id).await?;
         for peer in [&mut a, &mut b] {
             peer.field(parents[i].id, 16, 4).await?;
         }
@@ -333,13 +335,18 @@ async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
     let other = b.mob().await?;
     assert_eq!(baby.id, other.id);
     let coat = baby.meta[&18];
+    let owner = if mixed && coat == 3 {
+        "Neighbor"
+    } else {
+        "Keeper"
+    };
     assert!(standing.iter().any(|i| parents[*i].meta[&18] == coat));
     for m in [&baby, &other] {
         assert_eq!((m.kind, m.meta[&16], m.meta[&18]), (98, 4, coat));
         assert!((-24000..-23700).contains(&m.meta[&12]));
     }
     for peer in [&mut a, &mut b] {
-        assert_eq!(peer.text_fields[&(baby.id, 17)], "Keeper");
+        assert_eq!(peer.text_fields[&(baby.id, 17)], owner);
         for (i, parent) in parents.iter().enumerate() {
             peer.field_matches(parent.id, 12, |age| age > 5800).await?;
             peer.field(parent.id, 16, if standing.contains(&i) { 4 } else { 5 })
@@ -349,7 +356,7 @@ async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
     let mut visitor = Peer::join(game.addr, "Visitor").await?;
     let family = herd(&mut visitor, 3).await?;
     assert_eq!(family.iter().find(|m| m.meta[&12] < 0).unwrap().id, baby.id);
-    assert_eq!(visitor.text_fields[&(baby.id, 17)], "Keeper");
+    assert_eq!(visitor.text_fields[&(baby.id, 17)], owner);
     game.stop().await?;
     let family = records(dir)?;
     assert_eq!(family.len(), 3);
@@ -360,8 +367,9 @@ async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
         .unwrap();
     assert_eq!(young["CatType"].as_i64(), Some(coat.into()));
     assert_eq!(young["Health"].as_i64(), Some(10));
-    assert_eq!(young["Owner"], Value::String("Keeper".into()));
-    if matches!(mode, Mode::Survival)
+    assert_eq!(young["Owner"], Value::String(owner.into()));
+    if !mixed
+        && matches!(mode, Mode::Survival)
         && let Some(path) = std::env::var_os("KOUSAKA_CAT_FAMILY_EXPORT")
     {
         export_region_fixture(dir, Path::new(&path))?;
@@ -372,17 +380,27 @@ async fn kitten(standing: &[usize], mode: Mode) -> Result<()> {
         let family = herd(&mut peer, 3).await?;
         let young = family.iter().find(|m| m.meta[&12] < 0).unwrap();
         assert_eq!(young.meta[&18], coat);
-        assert_eq!(peer.text_fields[&(young.id, 17)], "Keeper");
+        assert_eq!(peer.text_fields[&(young.id, 17)], owner);
     }
     game.stop().await
 }
 
 #[tokio::test]
 async fn standing_cat_can_approach_a_sitting_cat_and_pass_on_its_coat() -> Result<()> {
-    timeout(Duration::from_secs(22), kitten(&[1], Mode::Survival)).await?
+    timeout(Duration::from_secs(22), kitten(&[1], Mode::Survival, false)).await?
 }
 
 #[tokio::test]
 async fn two_standing_cats_have_one_kitten_in_creative() -> Result<()> {
-    timeout(Duration::from_secs(22), kitten(&[0, 1], Mode::Creative)).await?
+    timeout(
+        Duration::from_secs(22),
+        kitten(&[0, 1], Mode::Creative, false),
+    )
+    .await?
+}
+
+#[tokio::test]
+async fn kitten_inherits_the_standing_neighbors_coat_and_owner_even_when_keeper_feeds_both()
+-> Result<()> {
+    timeout(Duration::from_secs(22), kitten(&[1], Mode::Survival, true)).await?
 }
