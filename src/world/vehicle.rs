@@ -307,13 +307,17 @@ impl World {
         let mut nearby = contact::Neighborhood::new(&active);
         for _ in 0..ticks.min(32) {
             for i in 0..active.len() {
-                let c = &mut active[i];
-                let old = column(c.pos);
-                if c.body.is_boat() {
-                    c.float_tick(self)?;
+                let old = column(active[i].pos);
+                if let VehicleBody::Boat(hull) = active[i].body {
+                    if hull.broken {
+                        continue;
+                    }
+                    let others = nearby.hulls(&active, i);
+                    active[i].float_tick(self, &others)?;
                 } else {
-                    c.move_tick(self, players)?;
+                    active[i].move_tick(self, players)?;
                 }
+                let c = &mut active[i];
                 if let VehicleBody::Furnace(ref mut engine) = c.body {
                     engine.tick();
                 }

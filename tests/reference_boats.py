@@ -43,6 +43,69 @@ def run(port, driver, trial, origin, thrust=.02):
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
         witness.move(x - 1.5, y, z + 2.5)
+        if trial == "nudge":
+            for peer in driver, witness:
+                peer.wait(lambda: sum(v[0] == 1 for v in peer.objects.values()) == 2)
+            boat, parked = sorted((i for i, v in driver.objects.items() if v[0] == 1),
+                                  key=lambda i: driver.objects[i][2][0])
+            board()
+            driver.wait(lambda: (driver.entity, boat) in driver.mounts)
+            driver.vehicle_input = (0., 0.)
+            driver.pump(.25)
+            send = driver.send
+            strokes = 0
+
+            def steer(packet):
+                nonlocal strokes
+                if packet[0] == 11 and struct.unpack_from(">d", packet, 1)[0] == .1:
+                    strokes += 1
+                    if strokes == 5:
+                        driver.vehicle_input = (0., 0.)
+                send(packet)
+
+            driver.send = steer
+            driver.vehicle_input = (.1, 0.)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(2.8), (driver, witness)))
+            assert strokes == 5
+            for peer in driver, witness:
+                print("nudge", peer.entity_positions[boat], peer.entity_positions[parked],
+                      peer.boat_velocities, peer.drops, flush=True)
+                assert peer.entity_positions[boat][0] < 15*32
+                assert peer.entity_positions[parked][0] > 16*32
+                assert not peer.drops
+            return
+        if trial in ("contact", "diagonal"):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(.6), (driver, witness)))
+            for peer in driver, witness:
+                lanes = {}
+                for i, v in sorted(peer.objects.items()):
+                    if v[0] != 1 or i in peer.destroyed:
+                        continue
+                    xx, _, zz = peer.entity_positions[i]
+                    lanes.setdefault(zz, []).append(xx)
+                    motion = [(vx, vz) for vx, _, vz in peer.boat_velocities.get(i, ()) if vx]
+                    print(i, v[2], "->", peer.entity_positions[i], motion, flush=True)
+                    if trial == "diagonal" and zz not in (352, 448):
+                        vx, vz = motion[0]
+                        assert abs(vz / vx - (.5/1.699 if zz < 128 else 1.)) < .01
+                if trial == "diagonal":
+                    assert sum(map(len, lanes.values())) == 8
+                    assert lanes[352] == [256, 256] and 256 not in lanes[448]
+                    continue
+                assert len(lanes) == 7
+                for lane in range(7):
+                    xs = sorted(lanes[48+64*lane])
+                    if lane == 4:
+                        assert xs == [256, 310], xs
+                    elif lane == 6:
+                        assert len(xs) == 1 and xs[0] > 310, xs
+                    else:
+                        assert len(xs) == 2 and xs[0] < 256 and xs[1] > 310, xs
+                print("drops", peer.drops, flush=True)
+                assert sorted(v[0] for v in peer.drops.values()) == [(5,1,0)]*3 + [(280,1,0)]*2
+            return
         if trial == "impact-speeds":
             for peer in (driver, witness):
                 peer.pump(1.)

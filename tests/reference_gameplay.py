@@ -73,6 +73,7 @@ class ReferencePlayer:
         self.effects = []
         self.effect_times = []
         self.object_velocities = {}
+        self.boat_velocities = {}
         self.potion_events = []
         self.potion_colors = {}
         self.flag_events = []
@@ -218,6 +219,8 @@ class ReferencePlayer:
             entity, vx, vy, vz = self.unpack(">ihhh")
             if entity in self.objects:
                 self.object_velocities.setdefault(entity,(vx,vy,vz))
+                if self.objects[entity][0] == 1:
+                    self.boat_velocities.setdefault(entity, []).append((vx,vy,vz))
             if entity == self.trace_entity:
                 self.hurt_motion.append(("velocity", (vx, vy, vz)))
         elif packet == 32:
@@ -2151,7 +2154,7 @@ def main():
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
     mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume"))
-    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds"))
+    mode.add_argument("--boats", choices=("recipe","bank","survival","ride","crash","break","resume","float","clearance","side","wall","snow","miss","speed","impact-speeds","contact","nudge","diagonal"))
     args.add_argument("--boat-input", type=float, default=.02, help="eastward mounted displacement per input in the boat speed trial")
     args.add_argument("--boat-world",type=Path)
     args.add_argument("--export-boats",type=Path)
@@ -2277,7 +2280,7 @@ def main():
     if options.export_breeding and (options.export_breeding.exists() or
                                    not (options.breed_sheep or options.breed_herd or options.breed_import)):
         args.error("--export-breeding requires a breeding trial and a new destination")
-    if options.boats in ("speed", "impact-speeds") and not options.boat_world:
+    if options.boats in ("speed", "impact-speeds", "contact", "nudge", "diagonal") and not options.boat_world:
         args.error("the measured boat course requires its exported --boat-world fixture")
     if options.boats == "speed" and not 0 < options.boat_input <= 1:
         args.error("--boat-input must be a positive displacement of at most one block")

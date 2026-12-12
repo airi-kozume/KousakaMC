@@ -89,14 +89,43 @@ impl World {
     }
 }
 
+// The original pushes at 1.700000002 blocks and stops by 1.700000003.
+pub(super) const REACH: f64 = 2. * HALF[0] + 0.2_f32 as f64;
+
+pub(super) fn separate(a: &mut Vehicle, b: &mut Vehicle) {
+    let dx = b.pos[0] - a.pos[0];
+    let dz = b.pos[2] - a.pos[2];
+    let gap = dx.abs().max(dz.abs());
+    if !(f64::from(0.01_f32)..REACH).contains(&gap) || (a.pos[1] - b.pos[1]).abs() >= HALF[1] * 2. {
+        return;
+    }
+    // A diagonal pair gets the same impulse on its major axis as a straight
+    // pair. For overlapping boats the measured impulse falls with sqrt(gap).
+    let push = 0.05 / gap.max(gap.sqrt());
+    for (axis, offset) in [(0, dx), (2, dz)] {
+        a.motion[axis] -= push * offset;
+        b.motion[axis] += push * offset;
+    }
+}
+
+fn clip_hulls(pos: [f64; 3], others: &[[f64; 3]], axis: usize, mut travel: f64) -> f64 {
+    for other in others {
+        if (0..3).any(|i| i != axis && (other[i] - pos[i]).abs() >= 2. * HALF[i]) {
+            continue;
+        }
+        let distance = (other[axis] - pos[axis]) * travel.signum() - 2. * HALF[axis];
+        if distance >= 0. && distance < travel.abs() {
+            travel = distance.copysign(travel);
+        }
+    }
+    travel
+}
+
 impl Vehicle {
-    pub(super) fn float_tick(&mut self, world: &mut World) -> Result<()> {
+    pub(super) fn float_tick(&mut self, world: &mut World, others: &[[f64; 3]]) -> Result<()> {
         let VehicleBody::Boat(hull) = &mut self.body else {
             return Ok(());
         };
-        if hull.broken {
-            return Ok(());
-        }
         let old = self.pos;
         let water = world.water_surface(old)?;
         self.motion[1] += water.map_or(-0.04, |top| {
@@ -119,6 +148,7 @@ impl Vehicle {
         for axis in [1, 0, 2] {
             let delta = self.motion[axis];
             let travel = world.clip_entity(self.pos, HALF, axis, delta)?;
+            let travel = clip_hulls(self.pos, others, axis, travel);
             self.pos[axis] += travel;
             let hit = (travel - delta).abs() > 1e-9;
             if axis == 1 {

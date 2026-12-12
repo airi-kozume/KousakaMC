@@ -398,3 +398,213 @@ async fn a_stone_wall_breaks_fast_boats_and_stops_slow_boats() -> Result<()> {
     })
     .await?
 }
+
+fn paired_boats(dir: &Path, bank: i32, x: f64, pairs: &[(f64, f64, f64, f64)]) -> Result<()> {
+    use fastnbt::Value;
+    let mut fleet = Vec::new();
+    {
+        let mut w = World::open(dir)?;
+        let mut water = Vec::new();
+        for x in bank + 1..=26 {
+            for z in 0..16 {
+                for y in [2, 3] {
+                    water.push((p(x, y, z), 9, 0));
+                }
+            }
+        }
+        w.fixture_blocks(&water)?;
+        supplies(&w, "sailor", [f64::from(bank) + 0.5, 4., 9.5], &[])?;
+        supplies(&w, "mate", [f64::from(bank) - 1.5, 4., 11.5], &[])?;
+    }
+    for &(z, gap, dz, speed) in pairs {
+        for (x, z, v) in [(x, z, speed), (x + gap, z + dz, 0.)] {
+            fleet.push(encounters::native_mob(
+                "Boat",
+                [x, 4.15, z],
+                &[
+                    (
+                        "Motion",
+                        Value::List([v, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ],
+            ));
+        }
+    }
+    encounters::seed_entities(dir, fleet)
+}
+
+#[tokio::test]
+async fn neighboring_hulls_recoil_until_clear_and_only_fast_impacts_break_the_incoming_boat()
+-> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        let pairs = [
+            (1.5, 1.5, 0., 0.),
+            (3.5, 1.6, 0., 0.),
+            (5.5, 1.699, 0., 0.),
+            (7.5, 1.7, 0., 0.),
+            (9.5, 1.701, 0., 0.),
+            (11.5, 1.51, 0., 0.2),
+            (13.5, 1.51, 0., 0.201),
+        ];
+        paired_boats(dir.path(), -1, 8., &pairs)?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_PAIRS") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        tokio::time::sleep(Duration::from_millis(650)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for lane in 0..7 {
+                let mut xs: Vec<_> = peer
+                    .objects
+                    .iter()
+                    .filter(|o| {
+                        o.kind == 1 && o.pos[2] == 48 + 64 * lane && !peer.removed.contains(&o.id)
+                    })
+                    .map(|o| peer.movement[&o.id][0])
+                    .collect();
+                xs.sort_unstable();
+                match lane {
+                    4 => assert_eq!(xs, [256, 310]),
+                    6 => assert!(matches!(xs.as_slice(),[x] if *x>310), "lane {lane}: {xs:?}"),
+                    _ => assert!(
+                        matches!(xs.as_slice(),[x,y] if *x<256 && *y>310),
+                        "lane {lane}: {xs:?}"
+                    ),
+                }
+            }
+            for item in [5, 5, 5, 280, 280] {
+                let (_, pos) = peer.spawned_item((item, 1, 0)).await?;
+                // A later observer may receive the item after its first toss step.
+                assert!((pos[2] - 432).abs() < 16);
+            }
+            assert!(!peer.saw_drop(5) && !peer.saw_drop(280));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_rider_nudges_a_parked_boat_into_the_next_chunk_and_rejoins_it() -> Result<()> {
+    timeout(Duration::from_secs(14), async {
+        let dir = tempfile::tempdir()?;
+        paired_boats(dir.path(), 8, 12., &[(9.5, 3.6, 0., 0.)])?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_NUDGE") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        let mut ids = Vec::new();
+        for peer in [&mut a, &mut b] {
+            while peer.objects.iter().filter(|o| o.kind == 1).count() < 2 {
+                peer.packet(0x17).await?;
+                peer.read_object().await?;
+            }
+            let mut hulls: Vec<_> = peer
+                .objects
+                .iter()
+                .filter(|o| o.kind == 1)
+                .map(|o| (o.pos[0], o.id))
+                .collect();
+            hulls.sort_unstable();
+            assert_eq!((hulls[0].0, hulls[1].0), (384, 499));
+            ids.push((hulls[0].1, hulls[1].1));
+        }
+        assert_eq!(ids[0], ids[1]);
+        let (moving, parked) = ids[0];
+        a.use_entity(moving).await?;
+        a.mounted(moving).await?;
+        for _ in 0..5 {
+            paddle(&mut a, 0.1, 0.).await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(parked, |p| p[0] > 16 * 32).await?;
+            assert!(peer.movement[&moving][0] < 15 * 32);
+            assert!(!peer.saw_drop(5));
+        }
+        a.use_entity(moving).await?;
+        a.mounted(-1).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut late = Peer::join(game.addr, "Mate").await?;
+        while late.objects.iter().filter(|o| o.kind == 1).count() < 2 {
+            late.packet(0x17).await?;
+            late.read_object().await?;
+        }
+        assert_eq!(
+            late.objects
+                .iter()
+                .filter(|o| o.kind == 1 && o.pos[0] > 16 * 32)
+                .count(),
+            1
+        );
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn diagonal_hulls_separate_on_both_axes_and_almost_coincident_hulls_stay_still() -> Result<()>
+{
+    timeout(Duration::from_secs(12), async {
+        let dir = tempfile::tempdir()?;
+        paired_boats(
+            dir.path(),
+            -1,
+            8.,
+            &[
+                (2., 1.699, 0.5, 0.),
+                (6., 1.699, 1.699, 0.),
+                (11., 0.0099, 0., 0.),
+                (14., 0.01, 0., 0.),
+            ],
+        )?;
+        if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_DIAGONAL") {
+            export_region_fixture(dir.path(), Path::new(&dest))?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        tokio::time::sleep(Duration::from_millis(550)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            let boats: Vec<_> = peer.objects.iter().filter(|o| o.kind == 1).collect();
+            assert_eq!(boats.len(), 8);
+            for boat in boats {
+                let [x, _, z] = peer.movement[&boat.id];
+                let v = peer
+                    .velocities
+                    .iter()
+                    .find_map(|(id, v)| (*id == boat.id && v[0] != 0).then_some(*v));
+                match z {
+                    352 => {
+                        assert_eq!(x, 256);
+                        assert!(v.is_none());
+                    }
+                    448 => {
+                        assert_ne!(x, 256);
+                        assert!(v.is_some());
+                    }
+                    _ => {
+                        let [vx, _, vz] = v.unwrap();
+                        assert_eq!(vx.signum(), vz.signum());
+                        if z < 4 * 32 {
+                            assert!((f64::from(vz) / f64::from(vx) - 0.5 / 1.699).abs() < 0.01);
+                        } else {
+                            assert_eq!(vx, vz);
+                        }
+                    }
+                }
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

@@ -1,5 +1,5 @@
-//! Resolve nearby cart pairs after each vehicle takes its individual step.
-use super::{Coord, Vehicle, VehicleBody, World, column};
+//! Resolve nearby vehicle pairs after each vehicle takes its individual step.
+use super::{Coord, Vehicle, VehicleBody, World, boat, column};
 use std::collections::{BTreeSet, HashMap};
 
 const REACH: f64 = 1.18;
@@ -7,39 +7,53 @@ const REACH: f64 = 1.18;
 pub(super) struct Neighborhood(HashMap<Coord, BTreeSet<usize>>);
 
 impl Neighborhood {
-    pub fn new(carts: &[Vehicle]) -> Self {
+    pub fn new(vehicles: &[Vehicle]) -> Self {
         let mut bins = HashMap::<_, BTreeSet<_>>::new();
-        for (i, c) in carts.iter().enumerate() {
-            if !c.body.is_boat() {
-                bins.entry(column(c.pos)).or_default().insert(i);
-            }
+        for (i, v) in vehicles.iter().enumerate() {
+            bins.entry(column(v.pos)).or_default().insert(i);
         }
         Self(bins)
     }
 
-    pub fn resolve(&mut self, world: &World, carts: &mut [Vehicle], i: usize, old: Coord) {
-        if carts.len() <= 1 || carts[i].body.is_boat() {
+    fn within(&self, [x, y, z]: [f64; 3], reach: f64) -> impl Iterator<Item = usize> + '_ {
+        let (left, north) = column([x - reach, y, z - reach]);
+        let (right, south) = column([x + reach, y, z + reach]);
+        (left..=right).flat_map(move |cx| {
+            (north..=south).flat_map(move |cz| self.0.get(&(cx, cz)).into_iter().flatten().copied())
+        })
+    }
+
+    pub fn hulls(&self, vehicles: &[Vehicle], i: usize) -> Vec<[f64; 3]> {
+        // Two half-widths plus the maximum horizontal displacement in a tick.
+        self.within(vehicles[i].pos, 1.9)
+            .filter_map(|j| {
+                let v = &vehicles[j];
+                (j != i && matches!(v.body, VehicleBody::Boat(h) if !h.broken)).then_some(v.pos)
+            })
+            .collect()
+    }
+
+    pub fn resolve(&mut self, world: &World, vehicles: &mut [Vehicle], i: usize, old: Coord) {
+        if vehicles.len() <= 1 {
             return;
         }
-        let [x, y, z] = carts[i].pos;
-        let here = column(carts[i].pos);
+        let pos = vehicles[i].pos;
+        let here = column(pos);
         if old != here {
             if let Some(bin) = self.0.get_mut(&old) {
                 bin.remove(&i);
             }
             self.0.entry(here).or_default().insert(i);
         }
-        let (left, north) = column([x - REACH, y, z - REACH]);
-        let (right, south) = column([x + REACH, y, z + REACH]);
-        let heading = carts[i].heading(world);
-        for cx in left..=right {
-            for cz in north..=south {
-                if let Some(bin) = self.0.get(&(cx, cz)) {
-                    for &j in bin {
-                        if let Ok([actor, other]) = carts.get_disjoint_mut([i, j]) {
-                            bump(actor, other, heading);
-                        }
-                    }
+        let is_boat = vehicles[i].body.is_boat();
+        let reach = if is_boat { boat::REACH } else { REACH };
+        let heading = (!is_boat).then(|| vehicles[i].heading(world));
+        for j in self.within(pos, reach) {
+            if let Ok([actor, other]) = vehicles.get_disjoint_mut([i, j]) {
+                match (heading, other.body) {
+                    (None, VehicleBody::Boat(hull)) if !hull.broken => boat::separate(actor, other),
+                    (Some(direction), kind) if !kind.is_boat() => bump(actor, other, direction),
+                    _ => {}
                 }
             }
         }
