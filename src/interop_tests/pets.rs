@@ -912,3 +912,77 @@ async fn a_sitting_wolf_defends_against_a_leaping_spider() -> Result<()> {
     )
     .await?
 }
+
+#[tokio::test]
+async fn only_standing_wolves_help_a_keeper_hunt_the_struck_pig() -> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        for seated in [true, false] {
+            let tmp = tempfile::tempdir()?;
+            let dir = tmp.path();
+            encounters::seed_entities(
+                dir,
+                vec![
+                    encounters::native_mob(
+                        "Wolf",
+                        [10.5, 4., 8.5],
+                        &[
+                            ("Health", Value::Short(20)),
+                            ("Owner", Value::String("Keeper".into())),
+                            ("Sitting", Value::Byte(i8::from(seated))),
+                        ],
+                    ),
+                    encounters::native_mob("Pig", [11.5, 4., 8.5], &[("Health", Value::Short(10))]),
+                ],
+            )?;
+            {
+                let mut world = World::open(dir)?;
+                let mut pen = Vec::new();
+                for x in 7..=13 {
+                    for z in 6..=10 {
+                        pen.push((p(x, 3, z), 1, 0));
+                        if x == 7 || x == 13 || z == 6 || z == 10 {
+                            for y in 4..=5 {
+                                pen.push((p(x, y, z), 1, 0));
+                            }
+                        }
+                    }
+                }
+                world.fixture_blocks(&pen)?;
+                supplies(&world, "keeper", [9., 4., 8.5], &[])?;
+                supplies(&world, "watcher", [10.5, 4., 9.5], &[])?;
+            }
+            let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+            let mut a = Peer::join(game.addr, "Keeper").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            let mut ids = HashMap::new();
+            for peer in [&mut a, &mut b] {
+                for _ in 0..2 {
+                    let mob = peer.mob().await?;
+                    assert_eq!(*ids.entry(mob.kind).or_insert(mob.id), mob.id);
+                }
+                seen(peer, ids[&95], if seated { 5 } else { 4 }, 20, "Keeper").await?;
+            }
+            let pig = ids[&90];
+            a.attack(pig).await?;
+            for peer in [&mut a, &mut b] {
+                peer.status(pig, 2).await?;
+            }
+            if seated {
+                tokio::time::sleep(Duration::from_secs(5)).await;
+            }
+            for peer in [&mut a, &mut b] {
+                if seated {
+                    peer.fence().await?;
+                    assert!(!peer.statuses.iter().any(|(id, _)| *id == pig));
+                } else {
+                    peer.status(pig, 2).await?;
+                    peer.status(pig, 3).await?;
+                }
+                seen(peer, ids[&95], if seated { 5 } else { 4 }, 20, "Keeper").await?;
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

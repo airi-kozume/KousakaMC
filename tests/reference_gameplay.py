@@ -2073,7 +2073,7 @@ def main():
     mode.add_argument("--cat-family-import", type=Path)
     mode.add_argument("--breed-wolves", choices=("same-owner", "different-owners", "one-sitting", "both-sitting"))
     args.add_argument("--export-pets", type=Path)
-    args.add_argument("--wolf-defense", choices=("guard", "seated", "assist", "seated-assist", "zombie", "seated-zombie", "seated-spider", "seated-skeleton"))
+    args.add_argument("--wolf-defense", choices=("guard", "seated", "assist", "seated-assist", "zombie", "seated-zombie", "seated-spider", "seated-skeleton", "pig", "seated-pig"))
     args.add_argument("--wolf-healing", action="store_true")
     args.add_argument("--wolf-angry", action="store_true")
     args.add_argument("--wolf-food", type=int, choices=(297,319,320,349,350,363,364,365,366,367))

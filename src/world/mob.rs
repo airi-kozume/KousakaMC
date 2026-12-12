@@ -726,8 +726,12 @@ impl World {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
         }
-        if status == 2 && attacker.is_some() && mob.kind != 63 {
+        if status == 2
+            && let Some((_, owner)) = attacker
+            && mob.kind != 63
+        {
             self.reacting_mobs.insert(id, key);
+            self.direct_wolves(owner, mob, false);
         } else if status == 3 {
             self.reacting_mobs.remove(&id);
             for (i, pos, item, velocity) in drops {

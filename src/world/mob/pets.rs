@@ -195,6 +195,10 @@ impl World {
         let Some((_, _, enemy)) = self.locate_mob(attacker) else {
             return;
         };
+        self.direct_wolves(owner, &enemy, true);
+    }
+
+    pub(super) fn direct_wolves(&mut self, owner: &str, enemy: &super::Mob, defend: bool) {
         if enemy.health <= 0
             || matches!(enemy.kind, 50 | 56)
             || enemy.owner.eq_ignore_ascii_case(owner)
@@ -206,6 +210,7 @@ impl World {
             .filter(|wolf| {
                 wolf.kind == 95
                     && wolf.health > 0
+                    && (defend || wolf.flags & 1 == 0)
                     && wolf.owner.eq_ignore_ascii_case(owner)
                     && distance(wolf.pos, enemy.pos) < 16.
             })
@@ -215,8 +220,8 @@ impl World {
             self.wolf_orders.insert(
                 id,
                 WolfOrder {
-                    target: attacker,
-                    defend: true,
+                    target: enemy.id,
+                    defend,
                 },
             );
         }

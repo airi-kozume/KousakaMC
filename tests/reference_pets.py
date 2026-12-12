@@ -178,7 +178,17 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
         watcher.wait(lambda: len(watcher.corrections) > 1)
         x,z=actor.position
         actor.move(x+.5,4.,z+.5)
-        watcher.move(x+.5,4.,z+3.5)
+        watcher.move(x+.5,4.,z+(1.5 if defense in ("pig","seated-pig") else 3.5))
+        if defense in ("pig", "seated-pig"):
+            actor.select(1,count=64)
+            for dx in range(-1,6):
+                for dz in range(-2,3):
+                    if dx in (-1,5) or abs(dz) == 2:
+                        actor.move(x+min(max(dx,0),4)+.5,4.,z+.5)
+                        for y in (3,4):
+                            actor.use((x+dx,y,z+dz),1,1)
+            actor.wait(lambda: actor.changes.get((x+5,5,z+2)) == (1,0))
+            actor.move(x+.5,4.,z+.5)
         actor.select(383,damage=95)
         actor.use((x+2,3,z),1,383,damage=95)
         for peer in (actor,watcher):
@@ -240,7 +250,7 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 use(actor)
                 for peer in peers:
                     peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)
-            species = {"zombie":54, "spider":52, "skeleton":51}.get(defense.removeprefix("seated-"))
+            species = {"pig":90, "zombie":54, "spider":52, "skeleton":51}.get(defense.removeprefix("seated-"))
             if species:
                 actor.send(bytes([3])+string("/op Watcher"))
                 actor.send(bytes([3])+string("/time set 15500"))
@@ -248,12 +258,29 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
                 time.sleep(3.5)
                 for peer in peers:
                     peer.status_events = []
-                start = ((x-1)*32+16, 128, z*32+16)
+                base = x+3 if species == 90 else x-1
+                start = (base*32+16, 128, z*32+16)
                 watcher.select(383, damage=species)
-                watcher.use((x-1,3,z), 1, 383, species)
+                watcher.wait(lambda: watcher.slots.get((0,36)) == (383,1,species))
+                watcher.use((base,3,z), 1, 383, species)
                 actor.wait(lambda: any(m[:2] == (species, start) for m in actor.mobs.values()))
                 enemy = next(i for i, m in actor.mobs.items() if m[:2] == (species, start))
                 watcher.wait(lambda: enemy in watcher.mobs)
+                if species == 90:
+                    actor.send(bytes([7])+struct.pack(">iiB",actor.entity,enemy,1))
+                    def observe_hunt(peer):
+                        peer.wait(lambda: peer.status.get(enemy) == 2)
+                        if defense == "pig":
+                            peer.wait(lambda: sum(i == enemy and s == 2 for _,i,s in peer.status_events) >= 2, seconds=12)
+                        else:
+                            peer.pump(5)
+                    with ThreadPoolExecutor(max_workers=2) as pool:
+                        list(pool.map(observe_hunt, peers))
+                    for peer in peers:
+                        print("Hunt", defense, enemy, peer.mobs[eid], peer.status_events, flush=True)
+                        hits = [s for _, i, s in peer.status_events if i == enemy]
+                        assert hits == [2] if defense == "seated-pig" else hits.count(2) >= 2
+                    return
                 actor.wait(lambda: actor.health and actor.health[0] < 20, seconds=15)
                 def observe_defense(peer):
                     peer.wait(lambda: peer.mobs[eid][2][16][0] == 4)

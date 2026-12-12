@@ -164,6 +164,10 @@ The original server and Kousaka both show the wolf standing with flags 4 after i
 
 Three Kousaka multiplayer regressions cover those four encounters and follow the fight through the attacker's death and restoration of the saved posture. They use reduced-health attackers and a nearby uninvolved pig. Neither observer received a hit on the pig. The original comparison stops at the first bite. Exact timing, other species, obstacles, multiple attackers and genuine-client acceptance remain unverified. [Local traces](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-ocelot-lure)
 
+### Wolves joining a hunt
+
+A standing tame wolf now pursues a mob its owner successfully injures. Sitting wolves stay put. Two observers on each server tracked a single pig in a pen after the owner punched it once. Both original observers saw a second hurt event with a standing wolf and only one hurt event over five seconds with a sitting wolf. The network test follows the standing wolf through the pig's death. Reproduce with `--tame-wolf survival --wolf-defense pig` and `--wolf-defense seated-pig`. Open-ground chase performance, other prey, indirect attacks and kill credit need more comparison.
+
 ### Wolf breeding
 
 Tame adult wolves fed at full health now produce a pup after both are standing and can approach each other. Sitting either parent prevents mating without clearing feeding readiness. The family save commits both parent cooldowns and the pup together. The pup inherits an initiating parent’s owner, starts standing at Age -24000 and Health 8, and can receive ordinary owner commands. Parents enter Age 6000 cooldown and reject further breeding food while at full health. This implementation reuses the existing courtship and atomic livestock persistence; exact navigation, scheduling and ownership selection in competing pairs remain open.
