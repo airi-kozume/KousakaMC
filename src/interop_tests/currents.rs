@@ -404,14 +404,17 @@ async fn waterfalls_and_ledges_move_boats_and_stacks_at_different_rates() -> Res
             Peer::join(game.addr, "Sailor"),
             Peer::join(game.addr, "Mate")
         )?;
-        for peer in [&mut a, &mut b] {
+        // Sample the initial lateral drift concurrently. Waiting for one
+        // entire spectator trial before starting the next can capture a
+        // stack after it crossed into the neighboring outflow.
+        async fn observe(peer: &mut Peer) -> Result<()> {
             let mut drops = peer.expect_drops(264, 12).await?;
             let still = drops
                 .iter()
                 .find(|d| d.2[0] == 48 && d.2[2] == 272)
                 .unwrap()
                 .0;
-            peer.mob_position(still, |p| p[1] <= 2770).await?;
+            peer.mob_position(still, |p| p[1] <= 2890).await?;
             peer.fence().await?;
             drops.sort_by_key(|d| (d.2[2] / 32, d.2[0]));
             let end: Vec<_> = drops
@@ -442,7 +445,9 @@ async fn waterfalls_and_ledges_move_boats_and_stacks_at_different_rates() -> Res
                 assert_eq!(dry[0], end[2 * i][0]);
                 assert!(lip[0] > end[2 * i + 1][0]);
             }
+            Ok(())
         }
+        tokio::try_join!(observe(&mut a), observe(&mut b))?;
         game.stop().await
     })
     .await?
