@@ -23,6 +23,8 @@ pub(in crate::world) struct Features {
     #[serde(skip)]
     pub(super) old_canopies: u16,
     #[serde(skip)]
+    pub(super) pre_taiga: u16,
+    #[serde(skip)]
     pub(super) legacy_neighbors: u16,
     #[serde(default, rename = "KousakaFortresses")]
     pub(in crate::world) fortresses: i8,
@@ -31,8 +33,9 @@ pub(in crate::world) struct Features {
 impl Features {
     pub(super) const CURRENT: Self = Self {
         winter: 1,
-        canopies: 1,
+        canopies: 2,
         old_canopies: 0,
+        pre_taiga: 0,
         legacy_neighbors: 0,
         ravines: 1,
         strongholds: 1,
@@ -42,6 +45,7 @@ impl Features {
         winter: 0,
         canopies: 0,
         old_canopies: 0,
+        pre_taiga: 0,
         legacy_neighbors: 0,
         ravines: 0,
         strongholds: 0,
@@ -53,6 +57,9 @@ impl Features {
     pub(super) fn canopy_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.canopies != 0
             && Self::clear_of_legacy(key, x, z, self.old_canopies, super::CROWN_REACH)
+    }
+    pub(super) fn taiga_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.canopies >= 2 && Self::clear_of_legacy(key, x, z, self.pre_taiga, super::CROWN_REACH)
     }
     fn clear_of_legacy(key: Coord, x: i32, z: i32, mask: u16, pad: i32) -> bool {
         if mask == 0 {
@@ -97,6 +104,9 @@ impl World {
                     let bit = 1 << ((dz + 1) * 3 + dx + 1);
                     if other.winter == 0 {
                         f.legacy_neighbors |= bit;
+                    }
+                    if other.canopies < 2 {
+                        f.pre_taiga |= bit;
                     }
                     if other.canopies == 0 {
                         f.old_canopies |= bit;

@@ -36,6 +36,8 @@ def survey(a, b):
                 assert a.block(p) == b.block(p)
                 wood[p] = a.block(p)[1], data[-256 + i % 256]
                 pos = i + 1
+    if biomes[5] or biomes[19]:
+        inspect_taiga(a, b, shared, wood)
     trees = Counter()
     limbs = Counter()
     cross = Counter()
@@ -72,5 +74,92 @@ def survey(a, b):
         limbs,
         "tops",
         cross,
+        flush=True,
+    )
+
+
+def inspect_taiga(a, b, shared, wood):
+    surfaces = Counter()
+    leaf_flags = Counter()
+    near_wood = Counter()
+    adjacent = {
+        (x + i, y + j, z + k)
+        for x, y, z in wood
+        for i in (-1, 0, 1)
+        for j in (-1, 0, 1)
+        for k in (-1, 0, 1)
+    }
+    trees = Counter()
+    for cx, cz in shared:
+        mask, data = a.columns[cx, cz]
+        for i, biome in enumerate(data[-256:]):
+            if biome not in (5, 19):
+                continue
+            x, z = cx * 16 + i % 16, cz * 16 + i // 16
+            y = next(
+                (
+                    y
+                    for y in range(mask.bit_length() * 16 - 1, 0, -1)
+                    if a.block((x, y, z))[0]
+                ),
+                0,
+            )
+            top = a.block((x, y, z))
+            other = b.block((x, y, z))
+            if other != top:
+                # Natural decay checks can clear flag 8 between two arrivals.
+                assert top[0] == other[0] == 18 and top[1] ^ other[1] == 8, (
+                    x,
+                    y,
+                    z,
+                    top,
+                    other,
+                )
+                leaf_flags[top[1], other[1]] += 1
+            below = a.block((x, y - 1, z))[0] if top[0] == 78 else None
+            surfaces[biome, top[0], below] += 1
+            if 0 < x % 16 < 15 and 0 < z % 16 < 15:
+                for dy in range(max(0, y - 16), y + 1):
+                    p = x, dy, z
+                    bid, m = a.block(p)
+                    if bid == 18 and m & 3 == 1:
+                        near_wood[p in adjacent, m] += 1
+    for (x, y, z), (species, biome) in wood.items():
+        if (
+            species != 1
+            or biome not in (5, 19)
+            or a.block((x, y - 1, z))[0] not in (2, 3)
+        ):
+            continue
+        if not all(
+            ((x + i) // 16, (z + j) // 16) in shared for i in (-4, 4) for j in (-4, 4)
+        ):
+            continue
+        height = 1
+        while (x, y + height, z) in wood:
+            height += 1
+        apex = height
+        while a.block((x, y + apex + 1, z))[0] == 18:
+            apex += 1
+        profile = []
+        for dy in range(apex, -1, -1):
+            radius = 0
+            for n in range(1, 5):
+                if not all(
+                    a.block((x + i, y + dy, z + j))[0] == 18
+                    for i, j in ((-n, 0), (n, 0), (0, -n), (0, n))
+                ):
+                    break
+                radius = n
+            profile.append(radius)
+        trees[biome, height, tuple(profile)] += 1
+    print("Spruce leaf proximity and flags", near_wood, flush=True)
+    print(
+        "Cold tops",
+        surfaces,
+        "leaf check changes",
+        leaf_flags,
+        "spruce radial lower bounds",
+        trees,
         flush=True,
     )

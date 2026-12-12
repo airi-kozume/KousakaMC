@@ -104,22 +104,7 @@ impl World {
         }) {
             return;
         }
-        // Leaf snapshots beside the growing trunk carry the check bit.
-        let wood: Vec<_> = tree
-            .iter()
-            .filter_map(|(&q, &(id, _))| (id == 17).then_some(q))
-            .collect();
-        for log in wood {
-            for dx in -1..=1 {
-                for dz in -1..=1 {
-                    for dy in -1..=1 {
-                        if let Some((18, m)) = tree.get_mut(&offset(log, dx, dy, dz)) {
-                            *m |= 8;
-                        }
-                    }
-                }
-            }
-        }
+        mark_wood_neighbors(&mut tree);
         if width == 2 {
             // Giant jungle trunks carry intermittent wall vines above the base.
             // Add them after clearance so a blocked face never cancels growth.
@@ -149,6 +134,25 @@ impl World {
             .map(|(q, (id, m))| Change::new(q, id, m))
             .collect();
         changes.extend(growth);
+    }
+}
+
+pub(super) fn mark_wood_neighbors(tree: &mut BTreeMap<BlockPos, (u8, u8)>) {
+    // Leaf snapshots beside the growing trunk carry the check bit.
+    let wood: Vec<_> = tree
+        .iter()
+        .filter_map(|(&q, &(id, _))| (id == 17).then_some(q))
+        .collect();
+    for log in wood {
+        for dx in -1..=1 {
+            for dz in -1..=1 {
+                for dy in -1..=1 {
+                    if let Some((18, m)) = tree.get_mut(&offset(log, dx, dy, dz)) {
+                        *m |= 8;
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -242,15 +246,52 @@ fn spruce_canopy(
     };
     for dy in base..=top {
         let radius = pattern[(apex + top - dy) as usize];
-        for x in -radius..=radius {
-            for z in -radius..=radius {
-                if radius > 0 && x.abs() == radius && z.abs() == radius {
-                    continue;
-                }
-                tree.insert(offset(root, x, dy, z), (18, 1));
+        spruce_tier(tree, root, dy, radius);
+    }
+}
+
+fn spruce_tier(tree: &mut BTreeMap<BlockPos, (u8, u8)>, root: BlockPos, dy: i32, radius: i32) {
+    for x in -radius..=radius {
+        for z in -radius..=radius {
+            if radius > 0 && x.abs() == radius && z.abs() == radius {
+                continue;
             }
+            tree.insert(offset(root, x, dy, z), (18, 1));
         }
     }
+}
+
+/// Natural taiga includes the planted silhouette and a second tall
+/// form with a short crown and a long length of exposed trunk.
+pub(super) fn wild_spruce(
+    tree: &mut BTreeMap<BlockPos, (u8, u8)>,
+    root: BlockPos,
+    rng: &mut Draw,
+) -> i32 {
+    if rng.next(2) == 0 {
+        let top = 6 + rng.next(4);
+        spruce_canopy(
+            tree,
+            root,
+            top,
+            1 + rng.next(2),
+            2 + rng.next(2),
+            rng.next(2),
+        );
+        return top - rng.next(3);
+    }
+    let logs = 6 + rng.next(5);
+    let radii: &[i32] = match rng.next(9) {
+        0 => &[0, 1, 1],
+        1 => &[0, 1, 1, 1],
+        2..=4 => &[0, 1, 2, 1],
+        5..=6 => &[0, 1, 2, 2, 1],
+        _ => &[0, 1, 2, 3, 2],
+    };
+    for (depth, &radius) in radii.iter().enumerate() {
+        spruce_tier(tree, root, logs + 1 - depth as i32, radius);
+    }
+    logs
 }
 
 /// Fit three observed foliage tiers to the main crown and each branch.

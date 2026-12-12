@@ -469,7 +469,7 @@ impl Terrain {
         for i in 0..256 {
             let y = c.height_map[i] - 1;
             let desert = c.biomes[i] == 2;
-            if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 12 | 13) {
+            if y < SEA || (y != SEA && !desert) || matches!(c.biomes[i], 5 | 12 | 13 | 19) {
                 continue;
             }
             let x = c.x * 16 + i as i32 % 16;
@@ -571,16 +571,21 @@ impl Terrain {
                 let tree = r.next(match b {
                     1 if self.wetland(x, z, h, b) => 8,
                     4 => 3,
+                    5 | 19 => 2,
                     12 | 13 => 180,
                     _ => 27,
                 }) == 0;
-                let new_crown = matches!(b, 3 | 4) && features.canopy_at((c.x, c.z), x, z);
+                let new_crown = matches!(b, 3..=5 | 19) && features.canopy_at((c.x, c.z), x, z);
                 // Forest surveys found about six trunks per chunk. Keep all
                 // established sites and use two fifths of the remaining grid.
                 let extra = new_crown && b == 4 && self.hash(gx, gz, 0x43414e4f5059) % 5 < 2;
                 if tree || extra {
                     let height = 4 + r.next(3);
-                    let wood = if b == 4 && r.next(5) == 0 { 2 } else { 0 };
+                    let wood = match b {
+                        5 | 19 => 1,
+                        4 if r.next(5) == 0 => 2,
+                        _ => 0,
+                    };
                     if new_crown {
                         let root = BlockPos {
                             x,
@@ -630,7 +635,9 @@ impl Terrain {
 // column, so loading adjacent columns in either order gives the same branches.
 fn forest_tree(c: &mut Column, root: BlockPos, wood: u8, height: i32, rng: &mut Draw) {
     let mut tree = std::collections::BTreeMap::new();
-    let logs = if wood == 0 && rng.next(10) == 0 {
+    let logs = if wood == 1 {
+        super::trees::wild_spruce(&mut tree, root, rng)
+    } else if wood == 0 && rng.next(10) == 0 {
         let top = 5 + rng.next(11);
         super::trees::oak_canopy(&mut tree, root, top, rng)
     } else {
@@ -646,6 +653,9 @@ fn forest_tree(c: &mut Column, root: BlockPos, wood: u8, height: i32, rng: &mut 
             },
             (17, wood),
         );
+    }
+    if wood == 1 {
+        super::trees::mark_wood_neighbors(&mut tree);
     }
     for (p, (id, meta)) in tree {
         if inside(c, p.x, p.z) {
@@ -852,13 +862,16 @@ mod canopy_tests {
             let mut w = World::open(dir.path())?;
             assert_eq!(w.terrain_features((38, 62))?.canopies, 0);
             let f = w.terrain_features(fresh)?;
-            assert_eq!(f.canopies, 1);
+            assert_eq!(f.canopies, Features::CURRENT.canopies);
             assert!(!f.canopy_at(fresh, 639, 998));
             assert!(!f.canopy_at(fresh, 646, 998));
             assert!(f.canopy_at(fresh, 647, 998));
             w.load(fresh)?;
             let c = &w.columns[&fresh];
-            assert_eq!(c.level.extra["KousakaCanopies"], Value::Byte(1));
+            assert_eq!(
+                c.level.extra["KousakaCanopies"],
+                Value::Byte(Features::CURRENT.canopies)
+            );
             for z in 994..1004 {
                 for y in 77..=93 {
                     let p = BlockPos { x: 640, y, z };

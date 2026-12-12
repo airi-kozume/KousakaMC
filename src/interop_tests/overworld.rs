@@ -1733,3 +1733,76 @@ async fn forest_oak_spans_generation_cells_in_either_exploration_order() -> Resu
     })
     .await?
 }
+
+#[tokio::test]
+async fn snow_returns_to_both_taiga_slopes_and_spruce_tops_stay_white() -> Result<()> {
+    timeout(Duration::from_secs(65), async {
+        let tmp = tempfile::tempdir()?;
+        {
+            let w = World::open_generated(
+                tmp.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(SEED),
+            )?;
+            environment::supplies(&w, "scout", [329.5, 85., -397.5], &[(277, 1, 0)])?;
+            environment::supplies(&w, "guide", [330.5, 85., -397.5], &[(277, 1, 0)])?;
+        }
+        weather::prepare(tmp.path(), false, 32000)?;
+        let game = start(tmp.path()).await?;
+        let mut a = join(&game, "Scout").await?;
+        let mut b = join(&game, "Guide").await?;
+        let targets = [[329, 85, -399], [331, 86, -398]];
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for (i, [x, y, z]) in targets.into_iter().enumerate() {
+                assert_eq!(peer.biome(x, z), [5, 19][i]);
+                assert_eq!(peer.at(x, y as u8, z).id, 78);
+            }
+            for (x, y, z, top) in [(321, 81, -399, 91), (335, 87, -393, 96)] {
+                let wood = peer.at(x, y, z);
+                assert_eq!((wood.id, wood.meta), (17, 1));
+                let leaf = peer.at(x, top - 1, z);
+                assert_eq!((leaf.id, leaf.meta & 3), (18, 1));
+                assert_eq!(peer.at(x, top, z).id, 78);
+            }
+            environment::held(peer, 0, 277, 0).await?;
+        }
+        enchanted_tools::mine(&mut a, targets[0]).await?;
+        enchanted_tools::mine(&mut b, targets[1]).await?;
+        for peer in [&mut a, &mut b] {
+            for pos in targets {
+                peer.expect_change(pos, 0, 0).await?;
+            }
+        }
+        for n in 0..12 {
+            game.state
+                .upgrade()
+                .unwrap()
+                .replay_winter(4096, 0x5a19 + n)?;
+            a.fence().await?;
+            if targets
+                .iter()
+                .all(|&[x, y, z]| a.at(x, y as u8, z).id == 78)
+            {
+                break;
+            }
+        }
+        for peer in [&mut a, &mut b] {
+            for pos in targets {
+                peer.expect_change(pos, 78, 0).await?;
+            }
+        }
+        game.stop().await?;
+        let game = start(tmp.path()).await?;
+        let mut back = join(&game, "Guide").await?;
+        back.fence().await?;
+        for (i, [x, y, z]) in targets.into_iter().enumerate() {
+            assert_eq!(back.biome(x, z), [5, 19][i]);
+            assert_eq!(back.at(x, y as u8, z).id, 78);
+        }
+        game.stop().await?;
+        Ok(())
+    })
+    .await?
+}
