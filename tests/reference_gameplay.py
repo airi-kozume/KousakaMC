@@ -2073,7 +2073,7 @@ def main():
     mode.add_argument("--cat-family-import", type=Path)
     mode.add_argument("--breed-wolves", choices=("same-owner", "different-owners", "one-sitting", "both-sitting"))
     args.add_argument("--export-pets", type=Path)
-    args.add_argument("--pet-follow", choices=("blocked", "open", "seated", "obstructed"))
+    args.add_argument("--pet-follow", choices=("blocked", "open", "seated", "obstructed", "wall"))
     args.add_argument("--follow-distance", type=float, default=14.)
     args.add_argument("--wolf-defense", choices=("guard", "seated", "assist", "seated-assist", "zombie", "seated-zombie", "seated-spider", "seated-skeleton", "pig", "seated-pig", "arrow", "seated-arrow", "arrow-assist", "seated-arrow-assist", "arrow-pig", "seated-arrow-pig"))
     args.add_argument("--wolf-healing", action="store_true")
@@ -2240,6 +2240,8 @@ def main():
         args.error("--export-pets requires a pet trial and a new destination")
     if options.melee_movement == "stronger" and (options.melee_weapon != [276,16,0] or options.melee_mob or options.armor_trial):
         args.error("stronger requires a duel with --melee-weapon 276 16 0")
+    if options.pet_follow == "wall" and not 11 <= options.follow_distance <= 16:
+        args.error("The wall comparison requires a walking distance of 11 to 16 blocks")
     if options.pet_follow and ("creative" not in (options.tame_wolf, options.tame_ocelot) or options.wolf_samples or options.wolf_healing or not 6 <= options.follow_distance <= 30):
         args.error("--pet-follow requires creative wolf or ocelot taming with a distance from 6 to 30")
     if options.wolf_defense and (options.tame_wolf != "survival" or options.wolf_healing or options.wolf_angry or options.wolf_food):

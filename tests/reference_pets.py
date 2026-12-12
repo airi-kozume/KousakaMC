@@ -175,6 +175,13 @@ def follow_owner(actor, watcher, eid, use, follow, gap):
     peers = actor, watcher
     wx, wz = px//32, pz//32
     actor.move(wx-1.5, 4., wz+.5)
+    if follow == "wall":
+        actor.select(1, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (1,64,0))
+        for dz in (-1,0,1):
+            for y in (3,4):
+                actor.use((wx-3,y,wz+dz),1,1)
+                actor.wait(lambda: actor.changes.get((wx-3,y+1,wz+dz)) == (1,0))
     if follow == "obstructed":
         # Cover the first landing cell before the pet is told to stand.
         actor.select(1, slot=37, count=64)
@@ -210,16 +217,23 @@ def follow_owner(actor, watcher, eid, use, follow, gap):
         peer.trace_entity = eid
         peer.movement_samples.clear()
     start = time.monotonic()
+    if follow == "wall":
+        actor.move(wx-1.5,4.,wz+3.5)
+        actor.move(wx-4.5,4.,wz+3.5)
     for d in range(5,int(gap),4):
         actor.move(px/32-d,4.,pz/32)
     actor.move(px/32-gap,4.,pz/32)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(lambda p:p.pump(3), peers))
+        list(pool.map(lambda p:p.pump(5 if follow == "wall" else 3), peers))
     for peer in peers:
         trace = [(round(t-start,2),op,((xx-px)/32,(yy-py)/32,(zz-pz)/32)) for t,op,(xx,yy,zz) in peer.movement_samples]
         print("Follow", follow, gap, (px,py,pz), peer.mobs[eid][1], trace, flush=True)
         jumps = [pos for _,op,pos in peer.movement_samples if op == 34]
-        if follow == "seated" or (follow != "open" and gap < 12):
+        if follow == "wall":
+            assert not jumps and peer.mobs[eid][1][0] < (wx-3)*32
+            crossing = [z for _,_,(x,_,z) in peer.movement_samples if (wx-3)*32 <= x < (wx-2)*32]
+            assert crossing and all(z < (wz-1)*32 or z >= (wz+2)*32 for z in crossing), crossing
+        elif follow == "seated" or (follow != "open" and gap < 12):
             assert not jumps
         elif follow != "open" or gap > 16:
             first_x = int((px/32-gap)//1)-2

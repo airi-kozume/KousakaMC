@@ -1227,3 +1227,81 @@ async fn a_wolf_walks_at_sixteen_blocks_and_waits_for_a_safe_distant_landing() -
     })
     .await?
 }
+
+async fn pet_detour(cat: bool) -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let dir = temp.path();
+    encounters::seed_entities(
+        dir,
+        vec![encounters::native_mob(
+            if cat { "Ozelot" } else { "Wolf" },
+            [12.5, 4., 8.5],
+            &[
+                ("Owner", Value::String("Keeper".into())),
+                ("Health", Value::Short(10)),
+                ("CatType", Value::Byte(2)),
+            ],
+        )],
+    )?;
+    {
+        let mut world = World::open(dir)?;
+        let mut blocks: Vec<_> = (-5..=15)
+            .flat_map(|x| (3..=13).map(move |z| (p(x, 3, z), 1, 0)))
+            .collect();
+        for z in 7..=9 {
+            for y in 4..=5 {
+                blocks.push((p(9, y, z), 1, 0));
+            }
+        }
+        world.fixture_blocks(&blocks)?;
+        supplies(&world, "keeper", [10.5, 4., 8.5], &[])?;
+        supplies(&world, "watcher", [11.5, 4., 12.5], &[])?;
+    }
+    let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Keeper").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let id = a.mob().await?.id;
+    assert_eq!(b.mob().await?.id, id);
+    for xz in [
+        [10.5, 11.5],
+        [7.5, 11.5],
+        [7.5, 8.5],
+        [3.5, 8.5],
+        [-1.5, 8.5],
+    ] {
+        a.travel([xz[0], 4., xz[1]], false).await?;
+    }
+    for peer in [&mut a, &mut b] {
+        let mut skirted = false;
+        loop {
+            let (packet, entity, [x, y, z]) = peer.next_movement().await?;
+            if entity != id {
+                continue;
+            }
+            assert_ne!(packet, 0x22);
+            assert_eq!(y, 128);
+            if (9 * 32 - 8..=10 * 32 + 8).contains(&x) {
+                assert!(
+                    !(7 * 32 - 8..=10 * 32 + 8).contains(&z),
+                    "wall collision at {x} {z}"
+                );
+                skirted = true;
+            }
+            if x <= 48 {
+                assert!(skirted);
+                break;
+            }
+        }
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn wolf_walks_around_a_wall_in_view_of_two_players() -> Result<()> {
+    timeout(Duration::from_secs(15), pet_detour(false)).await?
+}
+
+#[tokio::test]
+async fn cat_walks_around_a_wall_in_view_of_two_players() -> Result<()> {
+    timeout(Duration::from_secs(15), pet_detour(true)).await?
+}

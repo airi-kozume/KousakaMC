@@ -22,7 +22,7 @@ use anyhow::{Context, Result};
 pub(crate) use combat::MobEvents;
 pub(super) use combat::Projectile;
 use fastnbt::Value;
-pub(super) use following::YoungPath;
+pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 use std::collections::{BTreeMap, HashMap};
 
@@ -781,6 +781,10 @@ impl World {
         self.ocelot_lures.retain(|id, _| {
             mobs.iter()
                 .any(|m| m.id == *id && m.kind == 98 && m.owner.is_empty() && m.health > 0)
+        });
+        self.pet_paths.retain(|id, _| {
+            mobs.iter()
+                .any(|m| m.id == *id && !m.owner.is_empty() && m.health > 0)
         });
         self.young_paths.retain(|id, _| {
             mobs.iter()

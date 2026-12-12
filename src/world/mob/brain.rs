@@ -380,8 +380,15 @@ impl World {
                     result.watch = Some((owner.id, owner.pos));
                     return result;
                 }
-                target = Some((owner.id, owner.pos));
-                stop = 3.;
+                if ticks > 0
+                    && let Some(waypoint) = self.pet_waypoint(m, owner.pos, clock)
+                {
+                    target = Some((owner.id, waypoint));
+                    stop = 0.;
+                } else {
+                    target = Some((owner.id, owner.pos));
+                    stop = 3.;
+                }
             } else {
                 return result;
             }
