@@ -242,14 +242,7 @@ impl Mob {
                 crate::protocol::put_string(&mut out, &self.owner);
                 if self.kind == 95 {
                     out.push(82);
-                    out.extend(
-                        (if self.owner.is_empty() {
-                            0
-                        } else {
-                            self.health
-                        })
-                        .to_be_bytes(),
-                    );
+                    out.extend(self.health.to_be_bytes());
                 } else {
                     out.extend([18, self.variant]);
                 }
@@ -280,7 +273,7 @@ impl Mob {
             crate::play::Effect::color(&self.effects),
             if self.kind == 58 {
                 i32::from(self.carried_data)
-            } else if self.kind == 95 && !self.owner.is_empty() {
+            } else if self.kind == 95 {
                 self.health
             } else {
                 0
@@ -318,14 +311,7 @@ impl Mob {
             p.extend([16, self.flags, 145]);
             crate::protocol::put_string(&mut p, &self.owner);
             p.push(82);
-            p.extend(
-                (if self.owner.is_empty() {
-                    0
-                } else {
-                    self.health
-                })
-                .to_be_bytes(),
-            );
+            p.extend(self.health.to_be_bytes());
         }
         p.push(127);
         p
@@ -437,7 +423,12 @@ impl World {
         let Some(entity) = self.egg_record(item.damage, pos) else {
             return Ok(false);
         };
-        let newborn = Mob::from_tag(&entity).context("new egg creature")?;
+        let mut newborn = Mob::from_tag(&entity).context("new egg creature")?;
+        // The original egg spawn packet precedes the first wolf health
+        // update. Only the pending network snapshot starts at zero.
+        if newborn.kind == 95 {
+            newborn.health = 0;
+        }
         chunk.level.entities()?.push(Value::Compound(entity));
         let mut edited = state.clone();
         if !self.creative {

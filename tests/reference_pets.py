@@ -278,6 +278,9 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
             peer.send(bytes([7])+struct.pack(">iiB",peer.entity,eid,0))
 
         if angry:
+            for peer in (actor,watcher):
+                peer.wait(lambda:peer.mobs[eid][2][18] == (8,))
+            print("Both peers saw the wild wolf health update to 8", flush=True)
             actor.send(bytes([7])+struct.pack(">iiB",actor.entity,eid,1))
             for peer in (actor,watcher):
                 peer.wait(lambda:peer.mobs[eid][2][16][0] & 2)
@@ -289,6 +292,8 @@ def wolf(port, actor, string, creative, healing=False, angry=False, food=None, f
             assert actor.slots.get((0,36)) == (352,64,0)
             assert all(p.mobs[eid][2][17] == "" and p.mobs[eid][2][16][0] & 2
                        and p.status.get(eid) not in (6,7) for p in (actor,watcher))
+            assert all(p.mobs[eid][2][18] == (7,) for p in (actor,watcher))
+            print("Both peers saw health 7 after the hit", flush=True)
             print("Angry wolf rejected three bone uses without consumption or tame statuses",flush=True)
             return
 

@@ -329,7 +329,7 @@ async fn an_angry_wolf_rejects_bones_without_items_or_taming_statuses() -> Resul
         }
         for peer in [&mut a, &mut b] {
             peer.fence().await?;
-            seen(peer, wolf, 2, 0, "").await?;
+            seen(peer, wolf, 2, 8, "").await?;
             assert!(
                 !peer
                     .statuses
@@ -342,7 +342,7 @@ async fn an_angry_wolf_rejects_bones_without_items_or_taming_statuses() -> Resul
         let mut a = Peer::join(game.addr, "Keeper").await?;
         assert_eq!(a.initial_inventory[36], Some((352, 4, 0)));
         let wolf = a.mob().await?.id;
-        seen(&mut a, wolf, 2, 0, "").await?;
+        seen(&mut a, wolf, 2, 8, "").await?;
         game.stop().await
     })
     .await?
@@ -1304,4 +1304,39 @@ async fn wolf_walks_around_a_wall_in_view_of_two_players() -> Result<()> {
 #[tokio::test]
 async fn cat_walks_around_a_wall_in_view_of_two_players() -> Result<()> {
     timeout(Duration::from_secs(15), pet_detour(true)).await?
+}
+
+#[tokio::test]
+async fn wild_wolf_health_follows_the_initial_egg_packet_hit_and_restart() -> Result<()> {
+    timeout(Duration::from_secs(23), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(&w, "keeper", [8.5, 4., 8.5], &[(383, 1, 95)])?;
+            supplies(&w, "neighbor", [8.5, 4., 11.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        a.use_face(10, 3, 8, 1).await?;
+        let wolf = a.mob().await?;
+        let observed = b.mob().await?;
+        assert_eq!((observed.id, observed.kind), (wolf.id, 95));
+        assert_eq!((wolf.meta[&18], observed.meta[&18]), (0, 0));
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf.id, 0, 8, "").await?;
+        }
+        a.attack(wolf.id).await?;
+        for peer in [&mut a, &mut b] {
+            seen(peer, wolf.id, 2, 7, "").await?;
+        }
+        game.stop().await?;
+        assert_eq!(native(dir.path())?["Health"], Value::Short(7));
+        let game = Running::start(dir.path()).await?;
+        let mut c = Peer::join(game.addr, "Visitor").await?;
+        let saved = c.mob().await?;
+        assert_eq!((saved.kind, saved.meta[&18]), (95, 7));
+        game.stop().await
+    })
+    .await?
 }
