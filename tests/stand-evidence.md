@@ -34,3 +34,23 @@ replay keeps the stand empty during player inventory shifts, shows a
 bottle on ordinary insertion, removes it on extraction and verifies the
 inventory ordering and empty stand after restart. No graphical client
 check was performed for these new cases.
+
+## Native countdown discrepancy
+
+Export two fresh fixtures by setting `KOUSAKA_EXPORT_BREW_TIMERS` to a new
+directory for `cargo test --locked -- native_brewing_countdown_fixtures`.
+Pass the resulting `1` and `80` subdirectories independently to
+`python3 tests/reference_gameplay.py "$JAR" --brew-import DIRECTORY`.
+
+Each fixture contains three water bottles, two wart and a native
+`Cauldron` tile. Two observers agreed on the three resulting awkward
+potions with one wart remaining. At one tick remaining the original had
+already finished when the clients opened the stand. At 80 ticks the first
+observed countdown reached 393 and completion took about 21 seconds.
+An independent run using a copy of the multiplayer fixture gave the same
+outcome and a maximum of 392.
+
+Kousaka retains the saved time in both cases. Previous Kousaka saves and
+original stands use the same native fields. There is no reliable marker
+on a stand to distinguish their origin. Preserving existing worlds takes
+precedence over changing all mid-brew restarts.

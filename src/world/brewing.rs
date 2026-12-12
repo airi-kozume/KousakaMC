@@ -140,3 +140,36 @@ impl World {
         Ok(out)
     }
 }
+
+#[test]
+fn native_brewing_countdown_fixtures() -> Result<()> {
+    // Existing Rust saves and original saves have identical tile fields.
+    // Keep our countdown behavior explicit and allow comparison on the original.
+    let dir = tempfile::tempdir()?;
+    let root = if let Some(path) = std::env::var_os("KOUSAKA_EXPORT_BREW_TIMERS") {
+        std::fs::create_dir(&path)?;
+        std::path::PathBuf::from(path)
+    } else {
+        dir.path().to_owned()
+    };
+    let p = BlockPos { x: 9, y: 4, z: 7 };
+    for ticks in [1, 80] {
+        let path = root.join(ticks.to_string());
+        {
+            let mut world = World::open(&path)?;
+            world.fixture_blocks(&[(p, 117, 7)])?;
+            let mut chunk = world.columns[&p.column()].clone();
+            let tag = chunk.level.tile_mut(p).unwrap();
+            let mut slots = vec![Some(Item::new(373, 1, 0)); 3];
+            slots.push(Some(Item::new(372, 2, 0)));
+            write_contents(tag, &slots)?;
+            tag.insert("BrewTime".into(), Value::Short(ticks));
+            world.save_batch([&chunk])?;
+        }
+        // Avoid ticking the saved comparison fixture itself.
+        let mut world = World::open(&path)?;
+        world.load(p.column())?;
+        assert_eq!(world.brew_time(p), ticks);
+    }
+    Ok(())
+}
