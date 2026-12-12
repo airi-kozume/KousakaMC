@@ -170,6 +170,8 @@ Two multiplayer scenarios cover an initial distant attempt, approach, forced fai
 
 Run `python3 tests/reference_gameplay.py /local/original/server.jar --tame-ocelot survival` or select `creative`. The three-block threshold, one-in-three success model and uniform coat selection are approximations. Precise movement sensitivity during approach and genuine-client visual acceptance remain open.
 
+Wild ocelots now check the nearest visible player before following raw fish. Two original observers measured the ocelot approaching from four blocks to about 2.4 with a farther empty-handed bystander. With the bystander two blocks closer, it fled to roughly ten blocks from the fish. The Kousaka trial failed to flee before the fix. It now flees and returns when the observer steps back. Run the reference runner with `--ocelot-lure nearer` and `--ocelot-lure farther`. [Before and after traces](/home/peridot/.local/state/kousaka-mc/qa/2026-12-11-kittens)
+
 ### Kitten births
 
 A standing, fed adult cat can approach another fed cat even if the partner remains seated. Two sitting cats retain readiness until it expires. The newborn stands, inherits the initiating parent's owner and coat, and begins at 10 health and Age -24000. The family save includes both parents' cooldowns. Exact partner choice when both can initiate and visual acceptance remain open.

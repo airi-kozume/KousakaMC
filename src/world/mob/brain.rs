@@ -325,14 +325,15 @@ impl World {
                     return result;
                 }
                 if m.owner.is_empty() {
-                    if let Some(p) = nearest(10., &|p| p.held == 349) {
+                    if let Some(p) = nearest(10., &|_| true) {
                         target = Some((p.id, p.pos));
-                        stop = 2.;
-                        speed = 0.06;
-                    } else if let Some(p) = nearest(10., &|_| true) {
-                        target = Some((p.id, p.pos));
-                        away = true;
-                        speed = 0.22;
+                        if p.held == 349 {
+                            stop = 2.;
+                            speed = 0.06;
+                        } else {
+                            away = true;
+                            speed = 0.22;
+                        }
                     } else {
                         quarry = nearby_mob(12., &|k| k == 93);
                         damage = 3;

@@ -491,3 +491,36 @@ def resume_cats(port, actor):
             assert kitten[16][0] == 4 and kitten[18][0] == 3
             assert sorted((f[16][0],f[18][0]) for f in family().values() if f[12][0] > 0) == [(4,3),(5,1)]
         print("Both original observers reopened the mixed-coat cat family", flush=True)
+
+
+def lure(port, actor, string, observer):
+    """Does an empty-handed bystander affect the first raw fish approach?"""
+    with closing(type(actor)(port, "Watcher")) as watcher:
+        peers = (actor, watcher)
+        for peer in peers:
+            peer.wait(lambda: peer.position is not None)
+        actor.send(bytes([3]) + string("/tp Watcher QA"))
+        watcher.wait(lambda: len(watcher.corrections) > 1)
+        x, z = actor.position
+        actor.move(x+.5, 4., z+.5)
+        watcher.move(x+(2.5 if observer == "nearer" else -2.5), 4., z+.5)
+        actor.select(349, slot=37, count=64)
+        actor.wait(lambda: actor.slots.get((0,37)) == (349,64,0))
+        actor.select(383, damage=98)
+        actor.use((x+4, 3, z), 1, 383, damage=98)
+        actor.send(bytes([16]) + struct.pack(">h", 1))
+        actor.wait(lambda: any(m[0] == 98 for m in actor.mobs.values()))
+        eid = next(e for e,m in actor.mobs.items() if m[0] == 98)
+        watcher.wait(lambda: eid in watcher.mobs)
+        def observe(peer):
+            samples=[]
+            for _ in range(10):
+                peer.pump(.15)
+                px, _, pz = peer.mobs[eid][1]
+                samples.append(round(((px/32-x-.5)**2 + (pz/32-z-.5)**2)**.5, 3))
+            return samples
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            traces=list(pool.map(observe,peers))
+        print("Ocelot distance from fish", observer, traces, flush=True)
+        for trace in traces:
+            assert trace[-1] > 5 if observer == "nearer" else trace[-1] < 3

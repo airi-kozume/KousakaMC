@@ -1,6 +1,7 @@
 //! Independent keepers tame, sit, hurt and heal a wolf over the actual protocol.
 use super::*;
 use crate::{config::Mode, world::World};
+use anyhow::Context;
 use environment::{held, p, supplies};
 use fastnbt::Value;
 use std::collections::HashMap;
@@ -541,4 +542,55 @@ async fn survival_ocelot_approaches_before_taming_and_keeps_its_coat() -> Result
 #[tokio::test]
 async fn creative_ocelot_taming_also_spends_raw_fish() -> Result<()> {
     timeout(Duration::from_secs(15), tame_ocelot(Mode::Creative)).await?
+}
+
+#[tokio::test]
+async fn a_closer_empty_handed_observer_scares_the_ocelot_away_from_raw_fish() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let tmp = tempfile::tempdir()?;
+        let dir = tmp.path();
+        encounters::seed_entities(
+            dir,
+            vec![encounters::native_mob(
+                "Ozelot",
+                [12.5, 4., 8.5],
+                &[
+                    ("Health", Value::Short(10)),
+                    ("Age", Value::Int(0)),
+                    ("Owner", Value::String(String::new())),
+                ],
+            )],
+        )?;
+        {
+            let mut world = World::open(dir)?;
+            world.fixture_blocks(
+                &(3..=24)
+                    .flat_map(|x| (5..=12).map(move |z| (p(x, 3, z), 1, 0)))
+                    .collect::<Vec<_>>(),
+            )?;
+            supplies(&world, "watcher", [10.5, 4., 8.5], &[])?;
+            supplies(&world, "keeper", [8.5, 4., 8.5], &[(349, 4, 0)])?;
+        }
+        let game = Running::configured(dir, &[], Some(Mode::Survival)).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let cat = a.mob().await?.id;
+        assert_eq!(b.mob().await?.id, cat);
+        for peer in [&mut a, &mut b] {
+            timeout(Duration::from_secs(5), peer.east_of(cat, 14 * 32))
+                .await
+                .context("ocelot did not flee the closer empty-handed observer")??;
+        }
+        b.travel([5.5, 4., 8.5], false).await?;
+        for peer in [&mut a, &mut b] {
+            timeout(
+                Duration::from_secs(6),
+                peer.mob_position(cat, |pos| pos[0] < 11 * 32),
+            )
+            .await
+            .context("ocelot did not return when the fish holder became nearer")??;
+        }
+        game.stop().await
+    })
+    .await?
 }

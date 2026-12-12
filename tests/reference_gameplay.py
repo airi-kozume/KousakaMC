@@ -2058,6 +2058,7 @@ def main():
     mode.add_argument("--young-follow", type=Path)
     args.add_argument("--mixed-cat-owners", action="store_true")
     mode.add_argument("--breed-cats", choices=("standing", "one-sitting", "first-sitting", "both-sitting"))
+    mode.add_argument("--ocelot-lure", choices=("nearer", "farther"))
     mode.add_argument("--tame-ocelot", choices=("survival", "creative"))
     mode.add_argument("--tame-wolf", choices=("survival", "creative"))
     mode.add_argument("--wolf-import", type=Path)
@@ -2499,6 +2500,9 @@ def main():
                     elif options.breed_cats:
                         from reference_pets import cats
                         cats(port, player, string, options.breed_cats, options.mixed_cat_owners)
+                    elif options.ocelot_lure:
+                        from reference_pets import lure
+                        lure(port, player, string, options.ocelot_lure)
                     elif options.tame_ocelot:
                         from reference_pets import ocelot
                         ocelot(port, player, string, options.tame_ocelot == "creative")
