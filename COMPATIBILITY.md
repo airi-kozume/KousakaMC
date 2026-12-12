@@ -4,6 +4,7 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
+| Chat | Public actions and recipient-only whispers | Three connections on Java and Rust check case, offline and self targets, and silence on the other connections. Replay with `--chat-actions`. Cross-dimension delivery still needs a trial. |
 | Construction and inventory | Sandstone recipes and drops, fire charges and armor transfers | [Paired workbench and field trials](tests/mason-evidence.md) cover two sandstone variants, five uses and manual equipment. Mixed recipes remain open. |
 | Vehicle hazards | Cart destruction and boat burning, extinguishing and salvage | [Carts](tests/washed-carts.md) and [boats](tests/boat-landing-evidence.md) compared on Java. Occupied exits under review. |
 | Wild wolves | Health changes before taming | [Egg and injury checks](tests/WILD_WOLVES.md) on both servers. Natural packs under review. |

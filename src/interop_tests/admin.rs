@@ -341,3 +341,46 @@ async fn a_protected_farm_reopens_with_its_melon_stem_and_tuned_bell() -> Result
     })
     .await?
 }
+
+#[tokio::test]
+async fn public_actions_and_directed_messages_reach_only_the_expected_players() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        let game = start(&settings(dir.path())?).await?;
+        let mut a = Peer::join(game.addr, "QA").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut c = Peer::join(game.addr, "Bystander").await?;
+        for (line, expected) in [
+            ("/me waves", [Some("* Watcher waves"); 3]),
+            (
+                "/tell qA a secret",
+                [Some("§7Watcher whispers a secret"), None, None],
+            ),
+            (
+                "/tell watcher myself",
+                [None, Some("§7Watcher whispers myself"), None],
+            ),
+            (
+                "/tell Missing quiet",
+                [None, Some("§cThere's no player by that name online."), None],
+            ),
+            ("/tell QA", [None; 3]),
+            ("/TELL QA Hi", [Some("§7Watcher whispers Hi"), None, None]),
+            ("/ME nods", [Some("* Watcher nods"); 3]),
+            ("/me", [None; 3]),
+        ] {
+            b.chat(line).await?;
+            b.chat("done").await?;
+            for (peer, want) in [&mut a, &mut b, &mut c].into_iter().zip(expected) {
+                if let Some(want) = want {
+                    peer.packet(3).await?;
+                    assert_eq!(text(&mut peer.socket).await?, want, "{line}");
+                }
+                peer.packet(3).await?;
+                assert_eq!(text(&mut peer.socket).await?, "<Watcher> done", "{line}");
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

@@ -16,6 +16,35 @@ impl Game {
         }
         let (command, args) = line.split_once(' ').unwrap_or((line, ""));
         let args = args.trim();
+        if let Some(name) = sender {
+            if command.eq_ignore_ascii_case("me") {
+                if !args.is_empty() {
+                    self.announce(message(3, &format!("* {name} {args}")));
+                }
+                return Vec::new();
+            }
+            if command.eq_ignore_ascii_case("tell") {
+                let Some((target, text)) = args.split_once(' ') else {
+                    return Vec::new();
+                };
+                for game in self.dimensions() {
+                    let players = game.avatars.lock().unwrap();
+                    if let Some((&id, _)) = players
+                        .iter()
+                        .find(|(_, a)| a.name.eq_ignore_ascii_case(target))
+                    {
+                        let _ = game.events.send(super::Event {
+                            exclude: None,
+                            only: Some(id),
+                            column: None,
+                            data: message(3, &format!("§7{name} whispers {text}")).into(),
+                        });
+                        return Vec::new();
+                    }
+                }
+                return vec!["§cThere's no player by that name online.".into()];
+            }
+        }
         let privileged = {
             let mut access = self.access.lock().unwrap();
             if let Some(reply) = access.command(sender, command, args) {
@@ -49,14 +78,14 @@ impl Game {
             }
             "help" if privileged => {
                 return vec![
-                    "Commands: /list, /give, /say, /time, /toggledownfall, /kick, /stop".into(),
+                    "Commands: /list, /me, /tell, /give, /say, /time, /toggledownfall, /kick, /stop".into(),
                     "/op, /deop, /ban, /pardon, /ban-ip, /pardon-ip, /whitelist".into(),
                 ];
             }
-            "help" if can_give => "Commands: /list, /help, /give".into(),
+            "help" if can_give => "Commands: /list, /me, /tell, /help, /give".into(),
             "give" if can_give => self.give(args),
             "give" => "Permission denied".into(),
-            "help" => "Commands: /list, /help".into(),
+            "help" => "Commands: /list, /me, /tell, /help".into(),
             "time" | "kick" | "say" | "stop" | "toggledownfall" if !privileged => {
                 "Permission denied".into()
             }
