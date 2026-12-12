@@ -24,3 +24,9 @@ joined observer. Related network tests check removal without hits on
 Peaceful, ordinary spider bites, zombie melee and the pursuit of a
 Survival player. The scope is bites against players. No graphical client
 check has been performed.
+
+## Daylight controls
+
+Repeat the two-client probe with `--mob-encounter cave-spider --difficulty 2 --venom --spider-day dusk`. Repeat with `provoke` and with ordinary `spider`. In all four original 1.2.5 runs Walker remained at 20 health during the four-second daylight control, then took two damage after sunset or provocation. Only the cave spider applied Poison I. The observer saw hurt status and the matching effect color.
+
+The Rust test `cave_spiders_wait_for_darkness_or_provocation` previously saw 14 health in daylight. It now passes both transitions. Both spider kinds use the existing light check. The precise intermediate light threshold and behavior after prolonged exposure remain unverified.

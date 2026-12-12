@@ -1034,3 +1034,44 @@ async fn skeleton_arrow_damage_on_normal_and_hard_tracks_impact_speed() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn cave_spiders_wait_for_darkness_or_provocation() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        for provoke in [false, true] {
+            let dir = tempfile::tempdir()?;
+            let mut kit = PlayerState::empty();
+            kit.slots[36] = Some(Item::new(383, 1, 59));
+            survival::fixture(dir.path(), vec![("walker", kit)])?;
+            let game = Running::with_operators(dir.path(), &["Walker"]).await?;
+            let mut a = Peer::join(game.addr, "Walker").await?;
+            let mut b = Peer::join(game.addr, "Observer").await?;
+            b.travel([-6.5, 4., 8.5], false).await?;
+            b.fence().await?;
+            a.chat("/time set 6000").await?;
+            a.fence().await?;
+            // Make sure spawn protection cannot hide an attack in daylight.
+            tokio::time::sleep(Duration::from_millis(3100)).await;
+            a.use_face(10, 3, 8, 1).await?;
+            let spider = a.mob().await?;
+            assert_eq!(spider.kind, 59);
+            assert_eq!(b.mob().await?.id, spider.id);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            a.fence().await?;
+            b.fence().await?;
+            assert_eq!(a.vitals.unwrap().0, 20);
+            assert!(!b.statuses.contains(&(a.entity, 2)));
+            if provoke {
+                a.attack(spider.id).await?;
+                b.status(spider.id, 2).await?;
+            } else {
+                a.chat("/time set 15500").await?;
+            }
+            assert_eq!(a.health().await?.0, 18);
+            b.status(a.entity, 2).await?;
+            game.stop().await?;
+        }
+        Ok::<_, anyhow::Error>(())
+    })
+    .await?
+}

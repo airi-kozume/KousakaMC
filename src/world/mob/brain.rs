@@ -206,7 +206,7 @@ impl World {
                     .columns
                     .get(&p.column())
                     .map_or(15, |c| c.level.brightness(p, day));
-                if light < 12 || m.aggro || m.kind == 59 {
+                if light < 12 || m.aggro {
                     enemy = nearest(16., &|_| true);
                 }
                 damage = 2;

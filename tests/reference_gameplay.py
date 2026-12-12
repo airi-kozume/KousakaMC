@@ -1572,12 +1572,13 @@ def walking_cadence(peers, mob):
         assert 80 <= statistics.median(intervals) <= 230, intervals
 
 
-def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None):
+def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom=None, daylight=None):
     keeper.wait(lambda: keeper.position is not None)
     keeper.send(b"\x03" + string("/gamemode QA 1"))
     keeper.wait(lambda: keeper.mode == 1)
-    keeper.send(b"\x03" + string("/time set 15500"))
-    keeper.wait(lambda: 15500 <= keeper.time < 16000)
+    hour=6000 if daylight else 15500
+    keeper.send(b"\x03" + string(f"/time set {hour}"))
+    keeper.wait(lambda: hour <= keeper.time < hour+500)
     victim = ReferencePlayer(port, "Walker")
     try:
         victim.wait(lambda: victim.position is not None)
@@ -1585,7 +1586,7 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
         victim.wait(lambda: len(victim.corrections) >= 2)
         x, z = keeper.position
         keeper.move(x+.5, 4, z+.5)
-        victim.move(x+(4.5 if species == 50 else 2.5+arrow_range if species == 51 else 9.5), 4, z+.5)
+        victim.move(x+(4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 9.5), 4, z+.5)
         if sample_walk:
             victim.pump(.2)
             victim.move(x+16.5, 4, z+.5)
@@ -1596,15 +1597,33 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
         keeper.wait(lambda: any(m[:2] == (species, start) for m in keeper.mobs.values()))
         mob = next(i for i,m in keeper.mobs.items() if m[:2] == (species, start))
         victim.wait(lambda: mob in victim.mobs)
+        if daylight:
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p:p.pump(4),(keeper,victim)))
+            print("Daylight",species,victim.health,victim.potion_events,flush=True)
+            assert victim.health[0]==20 and not victim.potion_events
+            # A passive spider can wander during the daylight control.
+            mx,_,mz=(n/32 for n in victim.mobs[mob][1])
+            print("Spider at",mx,mz,"player at",x+4.5,z+.5,flush=True)
+            victim.move(mx+1.5,4.,mz)
+            if daylight=="dusk":
+                keeper.send(b"\x03"+string("/time set 15500"))
+                keeper.wait(lambda:15500<=keeper.time<16000)
+            else:
+                victim.send(bytes([7])+struct.pack(">iiB",victim.entity,mob,1))
+                keeper.wait(lambda:keeper.status.get(mob)==2)
         if venom is not None:
             victim.wait(lambda:victim.health and victim.health[0]<20,seconds=16)
+            # The observer may still be processing the time change while
+            # the first poison pulse arrives on the victim's socket.
+            first_health=victim.health[0]
             keeper.wait(lambda:keeper.status.get(victim.entity)==2)
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(lambda p:p.pump(.25),(keeper,victim)))
             duration=(0,0,140,300)[venom] if species==59 else 0
-            print("Bite",species,venom,victim.health,victim.potion_events,keeper.potion_colors,flush=True)
-            assert victim.health[0]==(17 if venom==3 else 18)
-            assert victim.potion_events==([(victim.entity,19,0,duration)] if duration else [])
+            print("Bite",species,venom,first_health,victim.potion_events,keeper.potion_colors,flush=True)
+            assert first_health==(17 if venom==3 else 18)
+            assert victim.potion_events[:1]==([(victim.entity,19,0,duration)] if duration else [])
             assert keeper.potion_colors.get(victim.entity,0)==(5149489 if duration else 0)
             assert not keeper.potion_events
             return
@@ -2284,6 +2303,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
+    args.add_argument("--spider-day",choices=("dusk","provoke"))
     args.add_argument("--venom",action="store_true",help="observe the first spider bite")
     mode.add_argument("--mob-encounter", choices=("skeleton", "creeper", "ghast", "blaze", "spider", "cave-spider", "zombie"))
     mode.add_argument("--sunlight-experience", type=Path, metavar="WORLD")
@@ -2368,6 +2388,8 @@ def main():
         args.error("--export-primed requires a TNT trial and a new destination")
     if options.export_dispenser and (not options.dispenser or options.export_dispenser.exists()):
         args.error("--export-dispenser requires a dispenser trial and a new destination")
+    if options.spider_day and not options.venom:
+        args.error("--spider-day requires --venom")
     if options.venom and (options.mob_encounter not in ("spider","cave-spider") or options.difficulty==0):
         args.error("--venom requires --mob-encounter spider or cave-spider and non-Peaceful difficulty")
     jar = options.jar.resolve()
@@ -2928,7 +2950,7 @@ def main():
                     elif options.walk_cadence:
                         mob_encounter(port, player, 54, sample_walk=True)
                     elif options.mob_encounter:
-                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None)
+                        mob_encounter(port, player, {"skeleton":51,"creeper":50,"blaze":61,"ghast":56,"spider":52,"cave-spider":59,"zombie":54}[options.mob_encounter], arrow_range=options.arrow_range, venom=options.difficulty if options.venom else None, daylight=options.spider_day)
                     elif options.give:
                         give_items(port, player)
                     elif options.knockback:
