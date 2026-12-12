@@ -32,3 +32,38 @@ the original save. Neither observed a landing or a drop. Kousaka resumes
 the saved flight to preserve material. Avoid exporting while a fall is
 in progress. Long falls, void behavior, partial support, moving pistons
 and other entities still need comparisons.
+
+## Webs, hulls, carts and shallow channels
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_FALL_CONTACT="$OUT/grid" cargo test --locked two_miners_release
+python3 tests/reference_gameplay.py "$JAR" --falling-contact "$OUT/grid"
+```
+
+The two players watch eight supports disappear at Y=7. Sand and gravel
+fall in pairs from Y=8. Both Java players saw each centered object. A
+later arrival observed the following outcomes on the same fixture.
+
+* Over two webs, both objects remained in flight at packed Y=159 after
+  three seconds. Breaking the webs individually let each block settle.
+  A separate 24-second trial with both webs intact yielded one item each.
+* Over parked carts, both blocks settled in the carts' cells. The carts
+  remained tracked. Two shallow flowing water cells with metadata 2 and 4
+  also gave way to the corresponding blocks in the original column.
+* Over parked boats, both clients received one item per falling block,
+  initially at Y=5.0625. Random tosses can carry these items off a deck.
+  Four independent diamond drops verified the resting positions. Two on
+  the decks rested at Y=4.71875. One over an empty cart and one on bare
+  grass rested at Y=4.125.
+
+Kousaka checks the players' block changes and drops, a third observer,
+a restart while both objects are suspended, individual releases and a
+second restart. The Java trial runs continuously. No deep or turbulent
+currents, moving vehicles or genuine client rendering were compared.
+
+In one Java import, a boat initialized at Y=4.3 exactly sank through
+the top grass block to packed Y=105. Starting at Y=4.501 let it settle
+normally at packed Y=137, which the comparison above uses. The difference
+is consistent with small rounding differences at the hull's lower face.
+Exact-boundary native boat imports need additional testing.

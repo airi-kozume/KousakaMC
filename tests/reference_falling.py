@@ -95,3 +95,67 @@ def resume(port, a, cage):
                 p.drops,
                 flush=True,
             )
+
+
+def contacts(port, a):
+    cells = [(2, 2), (3, 2), (6, 2), (8, 2), (2, 6), (4, 6), (4, 9), (6, 9)]
+    base = {
+        (x, 4, z): ((30 if i < 2 else 0 if i in (4, 5) else 12 + i % 2), 0)
+        for i, (x, z) in enumerate(cells)
+    }
+    with closing(type(a)(port, "Watcher")) as b, ThreadPoolExecutor(2) as pool:
+        for peer in a, b:
+            peer.expect({(x, 7, z): (1, 0) for x, z in cells})
+            peer.wait(lambda: len(peer.objects) == 5)
+            peer.expect({(4, 4, 9): (9, 2), (6, 4, 9): (9, 4)})
+        for x, z in cells:
+            a.dig((x, 7, z))
+        list(pool.map(lambda p: p.pump(3.0), (a, b)))
+        for peer in a, b:
+            peer.expect(base)
+            objects = {
+                pos: (eid, kind)
+                for eid, (kind, _, pos, _) in peer.objects.items()
+                if kind in (70, 71)
+            }
+            assert len(objects) == 8, objects
+            for i, (x, z) in enumerate(cells):
+                eid, kind = objects[(x * 32 + 16, 272, z * 32 + 16)]
+                assert kind == 70 + i % 2
+                assert (eid in peer.destroyed) == (i >= 2)
+            throws = sorted(
+                (stack, pos)
+                for stack, pos, _ in peer.drops.values()
+                if stack[0] in (12, 13)
+            )
+            print("Over boats", throws)
+            assert throws == [
+                ((12, 1, 0), (2.5, 5.0625, 6.5)),
+                ((13, 1, 0), (4.5, 5.0625, 6.5)),
+            ]
+        with closing(type(a)(port, "Chief")) as c:
+            c.expect(base)
+            c.wait(lambda: len(c.objects) == 7 and len(c.drops) >= 6)
+            suspended = sorted(
+                (kind, pos)
+                for kind, _, pos, _ in c.objects.values()
+                if kind in (70, 71)
+            )
+            print("Suspended", suspended)
+            assert [kind for kind, _ in suspended] == [70, 71]
+            assert all(154 <= pos[1] <= 165 for _, pos in suspended)
+            diamonds = sorted(
+                pos for stack, pos, _ in c.drops.values() if stack[0] == 264
+            )
+            print("Deck and grass controls", diamonds)
+            assert diamonds == [
+                (2.5, 4.71875, 6.5),
+                (4.5, 4.71875, 6.5),
+                (10.5, 4.125, 2.5),
+                (12.5, 4.125, 2.5),
+            ]
+        for i, (x, z) in enumerate(cells[:2]):
+            a.dig((x, 4, z))
+            base[x, 4, z] = (12 + i, 0)
+            for peer in a, b:
+                peer.expect(base)

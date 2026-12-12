@@ -115,3 +115,188 @@ async fn sand_turns_into_items_on_a_torch_and_half_slab_but_replaces_water() -> 
     })
     .await?
 }
+
+const CONTACTS: [(i32, i32); 8] = [
+    (2, 2),
+    (3, 2),
+    (6, 2),
+    (8, 2),
+    (2, 6),
+    (4, 6),
+    (4, 9),
+    (6, 9),
+];
+fn contact_course(dir: &std::path::Path) -> Result<()> {
+    let mut w = World::open_mode(dir, Some(Mode::Creative))?;
+    let mut terrain = Vec::new();
+    let mut vehicles = Vec::new();
+    for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+        terrain.push((p(x, 7, z), 1, 0));
+        terrain.push((p(x, 8, z), 12 + (i % 2) as u8, 0));
+        if i < 2 {
+            terrain.push((p(x, 4, z), 30, 0));
+        }
+    }
+    use fastnbt::Value;
+    for (x, z, name) in [
+        (6.5, 2.5, "Minecart"),
+        (8.5, 2.5, "Minecart"),
+        (2.5, 6.5, "Boat"),
+        (4.5, 6.5, "Boat"),
+        (10.5, 2.5, "Minecart"),
+    ] {
+        vehicles.push(super::encounters::native_mob(
+            name,
+            [x, 4.501, z],
+            &[
+                ("Type", Value::Int(0)),
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ("OnGround", Value::Byte(1)),
+            ],
+        ));
+    }
+    for (x, z) in [(2.5, 6.5), (4.5, 6.5), (10.5, 2.5), (12.5, 2.5)] {
+        vehicles.push(super::encounters::native_mob(
+            "Item",
+            [x, 5.75, z],
+            &[
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ("Health", Value::Short(5)),
+                ("Age", Value::Short(30)),
+                (
+                    "Item",
+                    Value::Compound(crate::inventory::Item::new(264, 1, 0).native_stack()?),
+                ),
+            ],
+        ));
+    }
+    for x in 2..=9 {
+        for z in [8, 10] {
+            terrain.push((p(x, 4, z), 1, 0));
+        }
+        terrain.push((p(x, 4, 9), 9, (x - 2) as u8));
+    }
+    for x in [1, 10] {
+        terrain.push((p(x, 4, 9), 1, 0));
+    }
+    for x in [4, 6, 8] {
+        terrain.push((p(x, 6, 5), 1, 0));
+    }
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("miner", 4.5), ("watcher", 6.5), ("visitor", 8.5)] {
+        supplies(&w, name, [x, 7., 5.5], &[])?;
+    }
+    drop(w);
+    super::encounters::seed_entities(dir, vehicles)?;
+    if let Some(dest) = std::env::var_os("KOUSAKA_QA_FALL_CONTACT") {
+        export_region_fixture(dir, std::path::Path::new(&dest))?;
+    }
+    Ok(())
+}
+
+async fn check_decks(peer: &mut Peer) -> Result<()> {
+    let mut markers = peer
+        .expect_drops(264, 4)
+        .await?
+        .into_iter()
+        .map(|(id, _, _)| peer.movement[&id])
+        .collect::<Vec<_>>();
+    markers.sort_unstable();
+    assert_eq!(
+        markers,
+        [
+            [80, 151, 208],
+            [144, 151, 208],
+            [336, 132, 80],
+            [400, 132, 80]
+        ]
+    );
+    peer.expect_drops(12, 1).await?;
+    peer.expect_drops(13, 1).await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn two_miners_release_sand_and_gravel_over_webs_vehicles_and_running_water() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        contact_course(dir.path())?;
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Miner").await?;
+        let mut b = Peer::join(g.addr, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_drops(264, 4).await?;
+            assert_eq!(peer.at(4, 4, 9).meta, 2);
+            assert_eq!(peer.at(6, 4, 9).meta, 4);
+        }
+        for (x, z) in CONTACTS {
+            a.dig(x, 7, z).await?;
+        }
+        let mut actors = vec![];
+        for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+            let pos = [x * 32 + 16, 272, z * 32 + 16];
+            let kind = 70 + (i % 2) as u8;
+            let first = a.object_at(kind, pos).await?;
+            assert_eq!(first, b.object_at(kind, pos).await?);
+            actors.push(first.id);
+        }
+        for peer in [&mut a, &mut b] {
+            for (i, (x, z)) in CONTACTS.into_iter().enumerate().skip(2) {
+                peer.wait_destroyed(actors[i]).await?;
+                let block = 12 + (i % 2) as u8;
+                if i == 4 || i == 5 {
+                    let d = peer.expect_drops(i16::from(block), 1).await?;
+                    assert_eq!(d[0].2, [x * 32 + 16, 162, z * 32 + 16]);
+                } else {
+                    peer.expect_change([x, 4, z], block, 0).await?;
+                }
+            }
+            assert!(!peer.removed.contains(&actors[0]));
+            assert!(!peer.removed.contains(&actors[1]));
+            check_decks(peer).await?;
+        }
+        let mut visitor = Peer::join(g.addr, "Visitor").await?;
+        check_decks(&mut visitor).await?;
+        for (i, &id) in actors[..2].iter().enumerate() {
+            let held = visitor.object(70 + i as u8, 0).await?;
+            assert_eq!(held.id, id);
+            assert!((154..=167).contains(&held.pos[1]), "{held:?}");
+        }
+        g.stop().await?;
+
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Miner").await?;
+        let mut b = Peer::join(g.addr, "Watcher").await?;
+        for peer in [&mut a, &mut b] {
+            check_decks(peer).await?;
+        }
+        for (i, (x, z)) in CONTACTS[..2].iter().copied().enumerate() {
+            let id = a.object(70 + i as u8, 0).await?.id;
+            assert_eq!(id, b.object(70 + i as u8, 0).await?.id);
+            a.dig(x, 4, z).await?;
+            for peer in [&mut a, &mut b] {
+                peer.wait_destroyed(id).await?;
+                peer.expect_change([x, 4, z], 12 + i as u8, 0).await?;
+            }
+        }
+        g.stop().await?;
+        let g = Running::start(dir.path()).await?;
+        let mut c = Peer::join(g.addr, "Visitor").await?;
+        check_decks(&mut c).await?;
+        for (i, (x, z)) in CONTACTS.into_iter().enumerate() {
+            assert_eq!(
+                c.at(x, 4, z).id,
+                if i == 4 || i == 5 {
+                    0
+                } else {
+                    12 + (i % 2) as u16
+                }
+            );
+        }
+        assert!(c.objects.iter().all(|o| !matches!(o.kind, 70 | 71)));
+        g.stop().await
+    })
+    .await?
+}

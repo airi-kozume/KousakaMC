@@ -24,6 +24,7 @@ pub(super) struct Falling {
     pos: [f64; 3],
     motion: [f64; 3],
     age: u32,
+    webbed: bool,
     viewers: object::ObjectViewers,
 }
 impl Falling {
@@ -95,6 +96,7 @@ impl World {
                 pos,
                 motion,
                 age,
+                webbed: false,
                 viewers: Default::default(),
             };
             t.insert("KousakaRuntimeId".into(), Value::Int(id));
@@ -145,6 +147,7 @@ impl World {
             pos: [p.x as f64 + 0.5, f64::from(p.y) + 0.5, p.z as f64 + 0.5],
             motion: [0.; 3],
             age: 0,
+            webbed: false,
             viewers: Default::default(),
         };
         let mut effects = Effects::default();
@@ -209,9 +212,12 @@ impl World {
             for _ in 0..ticks.min(40) {
                 body.age += 1;
                 body.motion[1] -= 0.04;
+                let displacement =
+                    super::ground::motion::movement_step(&mut body.motion, body.webbed);
                 for axis in [1, 0, 2] {
-                    let requested = body.motion[axis];
+                    let requested = displacement[axis];
                     let delta = self.clip_entity(body.pos, [0.49; 3], axis, requested)?;
+                    let delta = self.clip_boats(body.pos, 0.49, axis, delta);
                     body.pos[axis] += delta;
                     if (delta - requested).abs() > 1e-8 {
                         if axis == 1 && requested < 0. {
@@ -221,6 +227,7 @@ impl World {
                     }
                     body.motion[axis] *= 0.98;
                 }
+                body.webbed = self.contact_cells(body.pos, 0.49).any(|id| id == 30);
                 if landed || body.age >= 600 {
                     break;
                 }

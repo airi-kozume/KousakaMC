@@ -133,8 +133,15 @@ impl World {
         self.item_cells(pos).any(|v| v == id)
     }
     fn item_cells(&self, pos: [f64; 3]) -> impl Iterator<Item = u16> + '_ {
-        let lo = pos.map(|x| (x - HALF + 0.001).floor() as i32);
-        let hi = pos.map(|x| (x + HALF - 0.001).ceil() as i32);
+        self.contact_cells(pos, HALF)
+    }
+    pub(in crate::world) fn contact_cells(
+        &self,
+        pos: [f64; 3],
+        half: f64,
+    ) -> impl Iterator<Item = u16> + '_ {
+        let lo = pos.map(|x| (x - half + 0.001).floor() as i32);
+        let hi = pos.map(|x| (x + half - 0.001).ceil() as i32);
         (lo[0]..hi[0]).flat_map(move |x| {
             (lo[2]..hi[2]).flat_map(move |z| {
                 (lo[1].max(0)..hi[1].min(256))
@@ -281,6 +288,11 @@ impl World {
                 for axis in [1, 0, 2] {
                     let v = displacement[axis];
                     let traveled = self.clip_entity(next.pos, [HALF; 3], axis, v)?;
+                    let traveled = if next.is_orb() {
+                        traveled
+                    } else {
+                        self.clip_boats(next.pos, HALF, axis, traveled)
+                    };
                     next.pos[axis] += traveled;
                     if axis == 1 {
                         next.grounded = traveled != v && v < 0.;
