@@ -6,6 +6,17 @@ use fastnbt::Value;
 
 const HALF: f64 = 0.125;
 
+// Contact affects the following move. Newly loaded entities move freely
+// on their first step, then lose all momentum on a damped displacement.
+pub(in crate::world) fn movement_step(motion: &mut [f64; 3], webbed: bool) -> [f64; 3] {
+    if webbed {
+        let [x, y, z] = std::mem::take(motion);
+        [x / 4., y / 20., z / 4.]
+    } else {
+        *motion
+    }
+}
+
 pub(super) fn toss(look: [f32; 2]) -> Result<[f64; 3]> {
     let [yaw, pitch] = look.map(|a| f64::from(a).to_radians());
     let bytes = getrandom::u32()
@@ -259,15 +270,7 @@ impl World {
                     };
                     next.motion = [lateral(), 0.2, lateral()];
                 }
-                // A web affects the next movement after contact, including
-                // for a stack first loaded inside it. Momentum does not carry
-                // beyond that damped displacement.
-                let displacement = if next.webbed {
-                    let [x, y, z] = std::mem::take(&mut next.motion);
-                    [x / 4., y / 20., z / 4.]
-                } else {
-                    next.motion
-                };
+                let displacement = movement_step(&mut next.motion, next.webbed);
                 if next.is_orb() && !next.grounded && displacement[1] <= 0. {
                     // Some drops start with their center at the mob's feet.
                     // Resolve a floor inside the lower half before descending.

@@ -560,3 +560,141 @@ async fn unrailed_carts_brake_on_both_water_beds_and_dry_grass() -> Result<()> {
     })
     .await?
 }
+
+fn vehicle_web(dir: &Path, boat: bool) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = vec![];
+    let mut fleet = vec![];
+    let (name, half, floor) = if boat {
+        ("Boat", 0.75, 4.301)
+    } else {
+        ("Minecart", 0.49, 4.351)
+    };
+    for z in [2, 6, 10, 14] {
+        for x in [2, 6, 10, 14] {
+            if z == 2 {
+                for y in 5..=8 {
+                    terrain.push((p(x, y, z), 30, 0));
+                }
+            } else if x < 14 && z < 14 {
+                terrain.push((p(x, if z == 6 { 5 } else { 4 }, z), 30, 0));
+            }
+            let center = f64::from(x) + 0.5;
+            // One edge penetrates 0.0015 blocks, the other only 0.0005.
+            let (cx, y, speed) = match (z, x) {
+                (_, 2) => (center, 16., 0.),
+                (_, 6) => (center, 8.5, 0.),
+                (2, 10) => (10. - half + 0.0015, 8.5, 0.),
+                (2, 14) => (14. - half + 0.0005, 8.5, 0.),
+                _ => (center, floor, 0.24),
+            };
+            fleet.push(encounters::native_mob(
+                name,
+                [cx, y, f64::from(z) + 0.5],
+                &[
+                    ("Type", Value::Int(((z + x) / 4) % 3)),
+                    (
+                        "Motion",
+                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ("OnGround", Value::Byte(0)),
+                    ("Items", Value::List(vec![])),
+                    ("PushX", Value::Double(0.)),
+                    ("PushZ", Value::Double(0.)),
+                    ("Fuel", Value::Short(0)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("driver", 4.5), ("watcher", 6.5), ("chief", 8.5)] {
+        supplies(&w, name, [x, 4., 4.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_WEB_VEHICLES") {
+        export_region_fixture(
+            dir,
+            &Path::new(&out).join(if boat { "boat" } else { "cart" }),
+        )?;
+    }
+    Ok(())
+}
+
+async fn web_ids(peer: &mut Peer) -> Result<Vec<i32>> {
+    while peer.objects.len() < 16 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut ids: Vec<_> = peer
+        .objects
+        .iter()
+        .map(|v| (v.pos[2], v.pos[0], v.id))
+        .collect();
+    ids.sort_unstable();
+    Ok(ids.into_iter().map(|(_, _, id)| id).collect())
+}
+
+#[tokio::test]
+async fn webbed_vehicles_slow_on_contact_and_fall_after_release() -> Result<()> {
+    timeout(Duration::from_secs(35), async {
+        for boat in [true, false] {
+            let floor = if boat { 137 } else { 139 };
+            let temp = tempfile::tempdir()?;
+            vehicle_web(temp.path(), boat)?;
+            let game = Running::start(temp.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            let ids = web_ids(&mut a).await?;
+            assert_eq!(ids, web_ids(&mut b).await?);
+            for peer in [&mut a, &mut b] {
+                peer.mob_position(ids[12], |v| v[1] == floor).await?;
+            }
+            tokio::time::sleep(Duration::from_millis(1900)).await;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(ids, web_ids(&mut c).await?);
+            for peer in [&mut a, &mut b, &mut c] {
+                peer.fence().await?;
+                for (i, &id) in ids.iter().enumerate() {
+                    let [x, y, z] = peer.movement[&id];
+                    let range = match i {
+                        0 => 282..=298,
+                        1 | 2 => 257..=272,
+                        4 => 172..=188,
+                        5 => 186..=202,
+                        8 | 9 => 148..=169,
+                        _ => floor..=floor,
+                    };
+                    assert!(range.contains(&y), "{boat} lane {i} at {x} {y} {z}");
+                    if i >= 4 && i % 4 >= 2 {
+                        assert_eq!(
+                            x,
+                            match i {
+                                10 => 344,
+                                6 | 14 => 351,
+                                _ => 479,
+                            }
+                        );
+                    }
+                }
+            }
+            game.stop().await?;
+            let game = Running::start(temp.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            let ids = web_ids(&mut a).await?;
+            assert_eq!(ids, web_ids(&mut b).await?);
+            assert!(a.movement[&ids[4]][1] > 165);
+            a.dig(2, 5, 6).await?;
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([2, 5, 6], 0, 0).await?;
+                peer.mob_position(ids[4], |v| v[1] == floor).await?;
+                assert!(peer.movement[&ids[5]][1] > 180);
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

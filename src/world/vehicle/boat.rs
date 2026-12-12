@@ -238,8 +238,10 @@ impl Vehicle {
         if self.grounded {
             self.motion = self.motion.map(|n| n * 0.5);
         }
+        let displacement =
+            crate::world::ground::motion::movement_step(&mut self.motion, self.webbed);
         for axis in [1, 0, 2] {
-            let delta = self.motion[axis];
+            let delta = displacement[axis];
             let travel = world.clip_entity(self.pos, HALF, axis, delta)?;
             let travel = clip_hulls(self.pos, others, axis, travel);
             self.pos[axis] += travel;
@@ -252,7 +254,7 @@ impl Vehicle {
             self.motion[axis] = if hit {
                 0.
             } else {
-                delta * if axis == 1 { 0.95 } else { 0.99 }
+                self.motion[axis] * if axis == 1 { 0.95 } else { 0.99 }
             };
         }
         let dx = self.pos[0] - old[0];

@@ -56,6 +56,7 @@ pub(super) struct Vehicle {
     pos: [f64; 3],
     motion: [f64; 3],
     grounded: bool,
+    webbed: bool,
     rider: Option<i32>,
     body: VehicleBody,
     lit: bool,
@@ -72,6 +73,7 @@ impl Vehicle {
             pos,
             motion: [0.; 3],
             grounded: false,
+            webbed: false,
             rider: None,
             body,
             lit: body.burning(),
@@ -362,7 +364,9 @@ impl World {
                     engine.tick();
                 }
                 c.ticks += 1;
-                if let Some(block) = c.hazard(self) {
+                let (webbed, hazard) = c.contacts(self);
+                c.webbed = webbed;
+                if let Some(block) = hazard {
                     c.impact(1);
                     if let VehicleBody::Boat(hull) = &mut c.body
                         && block != 81

@@ -35,3 +35,29 @@ python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/webfall"
 Two Survival players send the same series of foot heights. One center passes 0.2985 blocks from a web face and the other 0.2995 blocks away. The first pair descend from Y=10, slowing their final approach. The player brushing the web kept all 20 health. The other player dropped to 17. They then switch lanes relative to the web edge and fall from Y=13.6, entering the web only on the final grounded packet. The first player dropped from 20 to 14. The second took no further damage. Both clients received the other player's movement on both servers.
 
 The clients supply the vertical speed. This comparison checks the fall-distance reset, including at the bounding-box edge and on landing. It does not establish a server-enforced speed limit.
+
+## Boats and unrailed minecarts
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_WEB_VEHICLES="$OUT" cargo test --locked webbed_vehicles
+for kind in boat cart
+do
+    python3 tests/reference_gameplay.py "$JAR" --vehicle-web "$OUT/$kind"
+done
+```
+
+The original 1.2.5 server ran 16 native boats and a second grid of 16 passenger, chest and empty-fuel furnace carts. Two clients watched for 4.2 seconds. A fresh viewer then recorded the following packed positions in units of 1/32 block. Vertical readings during a fall vary by tick.
+
+| Initial condition | Boat | Cart |
+| --- | ---: | ---: |
+| Fall from Y=16 into a four-block web | Y=289 | Y=289 |
+| Loaded within that web at Y=8.5 | Y=264 | Y=264 |
+| Same height, side overlap 0.0015 | Y=264 | Y=264 |
+| Same height, side overlap 0.0005 | Y=137 | Y=139 |
+| Eastbound at 0.24 inside a floor web, X=10.5 | X=344 | X=344 |
+| Same launch on grass | X=351 | X=351 |
+
+In separate native saves the webbed boats reached X=10.7697 and carts reached X=10.77. Both move freely on the first tick. The next grounded step is quartered horizontally and divided by twenty vertically, with momentum cleared. A suspended cart saved at Y=8.2541 reached Y=8.0202 after approximately 97 more ticks across reload. The initial free step recurs on load.
+
+On both servers, breaking the web at (2,5,6) released its vehicle. Both players saw the descent. A fresh Java viewer saw the adjacent lane still suspended at packed Y=193. The Rust pair also restart the server and rejoin before breaking the web. These are automated wire observations of empty vehicles. Riding and rail transitions need separate comparisons.

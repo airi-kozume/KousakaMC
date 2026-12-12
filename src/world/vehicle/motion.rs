@@ -80,7 +80,9 @@ impl Vehicle {
     }
     // Contact uses the occupied block, including the space above a
     // cactus top where the narrower collision surface stopped the cart.
-    pub(super) fn hazard(&self, world: &World) -> Option<u16> {
+    pub(super) fn contacts(&self, world: &World) -> (bool, Option<u16>) {
+        let mut webbed = false;
+        let mut hazard = None;
         let [width, height, _] = if self.body.is_boat() {
             super::boat::HALF
         } else {
@@ -93,15 +95,17 @@ impl Vehicle {
         for x in cells(x, width) {
             for z in cells(z, width) {
                 for h in cells(y, height) {
-                    if let Ok(y) = u8::try_from(h)
-                        && let id @ (10 | 11 | 51 | 81) = world.block(BlockPos { x, y, z }).0
-                    {
-                        return Some(id);
+                    if let Ok(y) = u8::try_from(h) {
+                        match world.block(BlockPos { x, y, z }).0 {
+                            30 => webbed = true,
+                            id @ (10 | 11 | 51 | 81) if hazard.is_none() => hazard = Some(id),
+                            _ => {}
+                        }
                     }
                 }
             }
         }
-        None
+        (webbed, hazard)
     }
     pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {
@@ -114,8 +118,10 @@ impl Vehicle {
             if self.grounded {
                 self.motion = self.motion.map(|v| v * 0.5);
             }
+            let displacement =
+                crate::world::ground::motion::movement_step(&mut self.motion, self.webbed);
             for axis in [1, 0, 2] {
-                let delta = self.motion[axis];
+                let delta = displacement[axis];
                 let step = world.clip_entity(self.pos, [0.49, 0.35, 0.49], axis, delta)?;
                 self.pos[axis] += step;
                 if step != delta {
