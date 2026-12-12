@@ -53,12 +53,17 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
                 assert!(trunk >= if width == 2 { 12 } else { 4 });
                 assert_eq!(peer.at(x, 3, z).id, 3);
                 // The crown can arrive in a later column update than the trunk.
-                peer.expect_change(
-                    [x + 1, 4 + trunk as i32 - 1, z],
-                    18,
-                    if width == 2 { 11 } else { species },
-                )
-                .await?;
+                if species == 1 {
+                    peer.expect_change([x, 4 + trunk as i32, z], 18, 9).await?;
+                    verify_spruce(peer, x, z, trunk as u8);
+                } else {
+                    peer.expect_change(
+                        [x + 1, 4 + trunk as i32 - 1, z],
+                        18,
+                        if width == 2 { 11 } else { species },
+                    )
+                    .await?;
+                }
                 let leaves = (4..=40)
                     .filter(|&y| {
                         let v = peer.at(x + 1, y, z);
@@ -294,6 +299,95 @@ async fn giant_jungle_saplings_survive_a_blocked_attempt_before_growing_branches
         reader.fence().await?;
         assert_eq!(shape, giant_shape(&reader));
         game.stop().await?;
+        Ok(())
+    })
+    .await?
+}
+
+fn verify_spruce(peer: &Peer, x: i32, z: i32, trunk: u8) {
+    let mut tiers = vec![];
+    for dy in 0..=10 {
+        let mut leaves = vec![];
+        for dx in -3_i32..=3 {
+            for dz in -3_i32..=3 {
+                let v = peer.at(x + dx, 4 + dy, z + dz);
+                if v.id == 18 {
+                    assert_eq!(v.meta & 7, 1);
+                    leaves.push((dx, dz));
+                }
+            }
+        }
+        if !leaves.is_empty() {
+            let radius = leaves
+                .iter()
+                .map(|(i, j)| i.abs().max(j.abs()))
+                .max()
+                .unwrap();
+            assert!(
+                radius == 0
+                    || leaves
+                        .iter()
+                        .all(|(i, j)| i.abs() != radius || j.abs() != radius)
+            );
+            let n = leaves.len() + usize::from(dy < trunk);
+            assert_eq!(n, [1, 5, 21, 45][radius as usize]);
+            tiers.push((dy, radius));
+        }
+    }
+    let (top, apex) = *tiers.last().unwrap();
+    assert!((6..=9).contains(&top) && top - trunk <= 2 && apex <= 1);
+    assert!((1..=2).contains(&tiers[0].0));
+    assert!(tiers.iter().any(|&(_, r)| r == 2));
+    // A bare log can occupy an entire radius-zero level.
+    let second = tiers
+        .iter()
+        .find(|(y, _)| *y == top - 1)
+        .map_or(0, |(_, r)| *r);
+    assert_eq!(second, 1 - apex);
+}
+
+#[tokio::test]
+async fn spruce_clearance_across_chunk_edge_blocks_near_stone_but_allows_far_stone() -> Result<()> {
+    timeout(Duration::from_secs(27), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for y in 4..=6 {
+                w.fixture_blocks(&[(p(17, y, 8), 4, 0), (p(19, y, 16), 4, 0)])?;
+            }
+            supplies(&w, "grower", [12.5, 4., 8.5], &[(6, 2, 1)])?;
+            supplies(&w, "helper", [15.5, 4., 5.5], &[(351, 2, 15)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Grower").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 6, 1).await?;
+        held(&mut b, 0, 351, 15).await?;
+        for z in [8, 16] {
+            if z == 16 {
+                a.step([12.5, 4., 16.5], true).await?;
+                b.step([15.5, 4., 13.5], true).await?;
+            }
+            a.use_face(15, 3, z, 1).await?;
+            b.expect_change([15, 4, z], 6, 1).await?;
+            b.use_face(15, 4, z, 1).await?;
+            b.fence().await?;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 4, 16], 17, 1).await?;
+            peer.fence().await?;
+            assert_eq!(peer.at(15, 4, 8).id, 6);
+            assert_eq!(peer.at(17, 6, 8).id, 4);
+            assert_eq!(peer.at(19, 6, 16).id, 4);
+            let trunk = (0..10)
+                .take_while(|n| peer.at(15, 4 + n, 16).id == 17)
+                .count();
+            verify_spruce(peer, 15, 16, trunk as u8);
+        }
+        game.stop().await?;
+        let w = World::open(dir.path())?;
+        assert!(w.player("helper")?.unwrap().1.slots[36].is_none());
+        assert!(w.player("grower")?.unwrap().1.slots[36].is_none());
         Ok(())
     })
     .await?

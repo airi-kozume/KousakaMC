@@ -57,49 +57,45 @@ impl World {
             }
         }
 
-        let mut crown = |dy: i32, radius: i32| {
-            for dx in -radius..radius + width {
-                for dz in -radius..radius + width {
-                    let ax = (-dx).max(dx - width + 1).max(0);
-                    let az = (-dz).max(dz - width + 1).max(0);
-                    if radius > 0
-                        && ax == radius
-                        && az == radius
-                        && (radius >= 3 || rng.next(2) == 0)
-                    {
-                        continue;
-                    }
-                    tree.insert(offset(root, dx, dy, dz), (18, species));
-                }
-            }
-        };
+        let mut trunk_height = height;
         if width == 2 {
             jungle_canopy(&mut tree, root, height, rng);
         } else if species == 1 {
-            for dy in 2..=height + 1 {
-                let below_tip = height + 1 - dy;
-                let radius = if below_tip == 0 {
-                    0
-                } else if below_tip < 3 || below_tip % 3 == 0 {
-                    1
-                } else {
-                    2
-                };
-                crown(dy, radius);
+            // The clearance extends beyond the actual branches on narrow tiers.
+            let base = 1 + rng.next(2);
+            let span = 2 + rng.next(2);
+            for y in base..=height {
+                for x in -span..=span {
+                    for z in -span..=span {
+                        let q = offset(root, x, y, z);
+                        if !self.contains(q) || !matches!(read(q).0, 0 | 18) {
+                            return;
+                        }
+                    }
+                }
             }
+            trunk_height = height - rng.next(3);
+            spruce_canopy(&mut tree, root, height, base, span, rng.next(2));
         } else {
-            for (dy, r) in [
-                (height - 3, 2),
+            for (dy, radius) in [
+                (height - 3, 2_i32),
                 (height - 2, 2),
                 (height - 1, 1),
                 (height, 1),
             ] {
-                crown(dy, r);
+                for dx in -radius..=radius {
+                    for dz in -radius..=radius {
+                        if dx.abs() == radius && dz.abs() == radius && rng.next(2) == 0 {
+                            continue;
+                        }
+                        tree.insert(offset(root, dx, dy, dz), (18, species));
+                    }
+                }
             }
         }
         for dx in 0..width {
             for dz in 0..width {
-                let logs = height - i32::from(width == 2 && (dx != 0 || dz != 0));
+                let logs = trunk_height - i32::from(width == 2 && (dx != 0 || dz != 0));
                 for dy in 0..logs {
                     tree.insert(offset(root, dx, dy, dz), (17, species));
                 }
@@ -118,7 +114,7 @@ impl World {
         }) {
             return;
         }
-        if width == 2 {
+        if width == 2 || species == 1 {
             // Leaf snapshots beside the growing trunk carry the check bit.
             let wood: Vec<_> = tree
                 .iter()
@@ -135,6 +131,8 @@ impl World {
                     }
                 }
             }
+        }
+        if width == 2 {
             // Giant jungle trunks carry intermittent wall vines above the base.
             // Add them after clearance so a blocked face never cancels growth.
             for dy in 1..height - 3 {
@@ -163,6 +161,33 @@ impl World {
             .map(|(q, (id, m))| Change::new(q, id, m))
             .collect();
         changes.extend(growth);
+    }
+}
+
+/// Top-down spruce tiers observed on planted trees. A single-block
+/// apex delays the widening pattern by one level.
+fn spruce_canopy(
+    tree: &mut BTreeMap<BlockPos, (u8, u8)>,
+    root: BlockPos,
+    top: i32,
+    base: i32,
+    span: i32,
+    apex: i32,
+) {
+    let pattern = match span {
+        2 => [0_i32, 1, 0, 1, 2, 1, 2, 1, 2, 1],
+        _ => [0, 1, 0, 1, 2, 1, 2, 3, 1, 2],
+    };
+    for dy in base..=top {
+        let radius = pattern[(apex + top - dy) as usize];
+        for x in -radius..=radius {
+            for z in -radius..=radius {
+                if radius > 0 && x.abs() == radius && z.abs() == radius {
+                    continue;
+                }
+                tree.insert(offset(root, x, dy, z), (18, 1));
+            }
+        }
     }
 }
 
