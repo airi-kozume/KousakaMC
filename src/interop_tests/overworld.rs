@@ -94,6 +94,8 @@ async fn hike_to_village_open_door_return_and_restart() -> Result<()> {
             region.read_chunk(5, 2)?.is_some(),
             "unedited explored chunk saved"
         );
+        // Release the QA reader before the restarted server replaces this region on Windows.
+        drop(region);
         // Reopen with the ordinary flat defaults and a different creation seed.
         // The on-disk generator and player locations must win.
         let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
