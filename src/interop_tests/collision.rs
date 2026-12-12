@@ -22,6 +22,18 @@ fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
         .map(|(x, z)| (0, x, z))
         .collect();
     }
+    if matches!(kind, 116 | 117) {
+        for d in [
+            0.0, 0.0625, 0.1874, 0.1876, 0.2499, 0.2501, 0.3124, 0.3126, 0.3749, 0.3751, 0.4374,
+            0.4376, 0.5, 0.6874, 0.6876, 0.9375,
+        ] {
+            samples.push((0, d, 0.5));
+        }
+        for d in [0.3124, 0.3126, 0.6874, 0.6876] {
+            samples.push((0, 0.5, d));
+        }
+        return samples;
+    }
     if matches!(kind, 101 | 102) {
         return [
             (0.15, 0.15),
@@ -242,7 +254,8 @@ async fn walk(kind: u8, top: f64) -> Result<()> {
     let dir = tempfile::tempdir()?;
     {
         let mut w = World::open(dir.path())?;
-        let mut blocks = vec![(p(2, 4, 2), kind, 0), (p(5, 4, 2), kind, 4)];
+        let alternate = if matches!(kind, 96 | 107) { 4 } else { 0 };
+        let mut blocks = vec![(p(2, 4, 2), kind, 0), (p(5, 4, 2), kind, alternate)];
         if kind == 96 {
             for x in [2, 5] {
                 blocks.push((p(x, 4, 3), 1, 0));
@@ -272,14 +285,38 @@ async fn walk(kind: u8, top: f64) -> Result<()> {
     a.step([2.5, top - 0.0626, 2.5], true).await?;
     a.fence().await?;
     assert_eq!(a.corrections, start + 2);
-    b.step([5.5, 4., 2.5], true).await?;
-    a.mob_position(b.entity, |pos| pos[2] == 80).await?;
+    let (x, y) = match kind {
+        96 | 107 => (5.5, 4.),
+        117 => (5., 4.125),
+        _ => (5.5, top),
+    };
+    b.step([x, y, 2.5], true).await?;
+    a.mob_position(b.entity, |pos| {
+        pos == [(x * 32.) as i32, (y * 32.) as i32, 80]
+    })
+    .await?;
+    if kind == 117 {
+        let count = b.corrections;
+        for (x, y, expected) in [
+            (5., 4.0626, 0),
+            (5., 4.0624, 1),
+            (5.1999, 4.125, 1),
+            (5.2001, 4.125, 2),
+        ] {
+            b.step([x, y, 2.5], true).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, count + expected, "at {x},{y}");
+        }
+        // A player's full width needs to clear the post on rejoin.
+        b.step([5., 4.125, 2.5], true).await?;
+        b.fence().await?;
+    }
     game.stop().await?;
     let game = Running::start(dir.path()).await?;
     let a = Peer::join(game.addr, "Builder").await?;
     let b = Peer::join(game.addr, "Watcher").await?;
     assert_eq!(a.entry_y, top);
-    assert_eq!(b.entry_y, 4.);
+    assert_eq!(b.entry_y, y);
     game.stop().await
 }
 
@@ -914,4 +951,18 @@ async fn fence_walk(kind: u8) -> Result<()> {
     assert_eq!(b.at(16, 4, 8).meta, 4);
     assert_eq!(b.at(17, 4, 8).id, 0);
     game.stop().await
+}
+
+#[tokio::test]
+async fn enchanting_table_and_brewing_stand_support_drops_and_players_after_restart() -> Result<()>
+{
+    let stand = [
+        136, 136, 136, 136, 136, 136, 136, 160, 160, 160, 160, 160, 160, 160, 136, 136, 136, 160,
+        160, 136,
+    ];
+    for (kind, top, heights) in [(116, 4.75, [156; 20]), (117, 4.875, stand)] {
+        timeout(Duration::from_secs(15), check_ledge(kind, &heights)).await??;
+        timeout(Duration::from_secs(15), walk(kind, top)).await??;
+    }
+    Ok(())
 }

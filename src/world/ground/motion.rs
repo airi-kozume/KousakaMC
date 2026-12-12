@@ -56,6 +56,8 @@ pub(in crate::world) fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
         107 if meta & 4 != 0 => None,
         85 | 107 | 113 => Some((0., 1.5)),
         111 => Some((0., 1. / 64.)),
+        116 => Some((0., 3. / 4.)),
+        117 => Some((0., 7. / 8.)),
         _ => Some((0., 1.)),
     }
 }

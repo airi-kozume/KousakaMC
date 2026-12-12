@@ -77,6 +77,24 @@ def run(port, player):
             step((2.5, 5.4374, 2.5), True)
             return
 
+        if block in (116, 117):
+            stand = [136] * 7 + [160] * 7 + [136] * 3 + [160, 160, 136]
+            assert [heights[i] for i in range(20)] == ([156] * 20 if block == 116 else stand)
+            top = 4.75 if block == 116 else 4.875
+            step((2.5, 4., 1.5), False)
+            step((2.5, 4., 2.5), True)
+            step((2.5, top, 2.5), False)
+            assert witness.entity_positions[player.entity] == (80, int(top * 32), 80)
+            step((2.5, top - .0624, 2.5), False)
+            step((2.5, top - .0626, 2.5), True)
+            if block == 117:
+                step((2., 4.125, 2.5), False)
+                assert witness.entity_positions[player.entity] == (64, 132, 80)
+                step((2., 4.0626, 2.5), False)
+                step((2., 4.0624, 2.5), True)
+                step((2.1999, 4.125, 2.5), False)
+                step((2.2001, 4.125, 2.5), True)
+            return
         if block in (101, 102):
             assert [heights[i] for i in range(25)] == [
                 132, 132, 164, 132, 164, 132, 164, 132,

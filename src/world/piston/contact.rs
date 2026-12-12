@@ -163,6 +163,17 @@ fn static_boxes(
         }
         return intersects(base.0, base.1) || intersects(step.0, step.1);
     }
+    if id == 117 {
+        // The stand has a full-width base and one narrow central post.
+        let mut base = high;
+        base[1] = low[1] + 1. / 8.;
+        let mut post = (low, high);
+        for axis in [0, 2] {
+            post.0[axis] += 7. / 16.;
+            post.1[axis] -= 7. / 16.;
+        }
+        return intersects(low, base) || intersects(post.0, post.1);
+    }
     if id != 118 {
         return intersects(low, high);
     }
@@ -260,7 +271,7 @@ impl World {
                 | 109
                 | 113
                 | 114
-                | 118
+                | 116..=118
         )
     }
 

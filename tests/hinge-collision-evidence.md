@@ -51,3 +51,11 @@ The collision export also includes a Survival course. Use `python3 tests/referen
 All four ladder facings caught a diamond at 0.2499 blocks from the wall and let the ones at 0.2501, 0.3124 and 0.3126 through. The item radius is 1/8, leaving 1/8 for the ladder. With the supporting block at Z=4, the original accepted Z=3.6374 and corrected Z=3.6376. Climbing uses the feet cell even when the player stands clear of the rungs.
 
 Both players climbed six blocks on separate ladders. One descended at 0.15 per tick while the other stepped off the side and fell onto grass after join protection expired. The first retained all 20 health, the second dropped to 17. Both observed the other player's top and landing positions. The first then climbed and descended a supported vine column with no health loss. The synthetic clients supply the movement samples. These trials establish collision, accepted movement and fall damage for these paths. They do not measure graphical control speed, mob climbing or continuous high-speed trajectories.
+
+## Enchanting table and brewing stand
+
+Repeat the collision export above with `--shape-world "$OUT/116"` and `--shape-world "$OUT/117"`. All twenty diamonds on the table ended at packed Y=156. A player stood at 4.75, with the original accepting 4.6876 and correcting 4.6874.
+
+On the empty stand, item centers at 0.3124 and 0.3126 from the edge bracketed the central post after subtracting the 1/8 item radius. Both axes gave the same result. The player stood at Y=4.875 on that post and 4.125 on the base. The observer saw packed item heights of 160 and 136, respectively. Feet on the base reached X=2.1999 but the original corrected X=2.2001. The two Rust clients returned to both surfaces after restart.
+
+The measured cases concern an unoccupied stand. Occupied stands use the same shape. Existing brewing and enchanting tests exercise UI and recipe handling separately.
