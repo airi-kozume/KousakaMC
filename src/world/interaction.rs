@@ -196,6 +196,15 @@ impl World {
                     }
                 }
             }
+            Some(255) if held.0 == 111 => {
+                if let Some(top) = p.adjacent(1)
+                    && matches!((clicked, meta), (8 | 9, 0))
+                    && self.block(top).0 == 0
+                {
+                    changes.push(Change::new(top, 111, 0));
+                    placed = true;
+                }
+            }
             Some(side) => {
                 if let Some(target) = p.adjacent(side)
                     && self.load(target.column())?
@@ -217,6 +226,15 @@ impl World {
                         }
                     } else if matches!(id, 39 | 40) {
                         if clicked != 0 && self.block(target).0 == 0 && self.mushroom_site(target) {
+                            changes.push(Change::new(target, id, 0));
+                        }
+                    } else if id == 111 {
+                        // Direct block clicks check the settled water ID. A
+                        // later neighbor change rechecks the water level.
+                        if clicked != 0
+                            && self.block(target).0 == 0
+                            && target.adjacent(0).is_some_and(|q| self.block(q).0 == 9)
+                        {
                             changes.push(Change::new(target, id, 0));
                         }
                     } else if matches!(id, 81 | 83) {

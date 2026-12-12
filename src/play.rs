@@ -787,6 +787,24 @@ impl Game {
                 .as_ref()
                 .and_then(Item::block)
                 .unwrap_or((0, 0));
+            // Aimed lily use also targets the cell just above source water.
+            // Reuse ordinary placement so support, spending and saving agree.
+            let p = if face == Some(255) && held.0 == 111 {
+                let Some(source) = world.lily_source(&pose)? else {
+                    return Ok(((Vec::new(), None, None, false), inv));
+                };
+                if game.protected(&name, source) {
+                    let mut correction = slot_packet(selected as i16, inv.slots[selected].as_ref());
+                    if let Some(top) = source.adjacent(1) {
+                        let (id, meta) = world.block(top);
+                        correction.extend(top.packet(id as u8, meta));
+                    }
+                    return Ok(((correction, None, None, false), inv));
+                }
+                source
+            } else {
+                p
+            };
             let action = Interaction {
                 target: p,
                 face,
@@ -813,7 +831,7 @@ impl Game {
             {
                 world.launch_boat(&pose, &name, &mut inv, selected)?;
                 Default::default()
-            } else if face == Some(255) {
+            } else if face == Some(255) && held.0 != 111 {
                 world.use_bucket(&pose, &name, &mut inv, selected)?
             } else if clicked == 25 {
                 world.tune_note(p)?;
@@ -2071,7 +2089,7 @@ async fn play_loop(
                 if face == 255
                     && !inventory.slots[selected]
                         .as_ref()
-                        .is_some_and(|i| matches!(i.id, 325..=327 | 333 | 374 | 381))
+                        .is_some_and(|i| matches!(i.id, 111 | 325..=327 | 333 | 374 | 381))
                 {
                     if window.is_none()
                         && survival.start_consuming(inventory, selected, game.creative)

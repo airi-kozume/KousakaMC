@@ -2229,6 +2229,7 @@ def main():
     mode.add_argument("--brew-matrix", type=int, nargs=4, metavar=("INGREDIENT", "FIRST", "SECOND", "THIRD"))
     args.add_argument("--export-brew",type=Path,help="save the stopped original brewing fixture in a new directory")
     mode.add_argument("--fluids", action="store_true")
+    mode.add_argument("--lilies", action="store_true")
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music", "ages"))
     mode.add_argument("--lava-ignition", choices=("edge", "height", "cap", "furniture", "storage"))
@@ -2787,6 +2788,9 @@ def main():
                         trial(port, player, string, options.mushrooms, options.mushroom_tool)
                     elif options.garden:
                         garden_trial(port,player)
+                    elif options.lilies:
+                        import reference_lilies
+                        reference_lilies.run(port, player)
                     elif options.fluids:
                         fluid_trial(port,player)
                     elif options.orchard:
