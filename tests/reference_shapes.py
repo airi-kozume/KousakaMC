@@ -57,6 +57,18 @@ def run(port, player):
             )
             assert len(player.corrections) == count + int(rejected)
 
+        if block in (101, 102):
+            assert [heights[i] for i in range(25)] == [
+                132, 132, 164, 132, 164, 132, 164, 132,
+                132, 164, 164, 132, 164, 132, 164, 132, 132, 164, 132, 164,
+                132, 164, 132, 132, 164,
+            ]
+            step((2.15, 4., 1.5), False)
+            step((2.15, 4., 2.1999), False)
+            step((2.15, 4., 2.2001), True)
+            step((2.5, 5., 2.5), False)
+            return
+
         if not heights:
             boats = sorted(o[2] for o in witness.objects.values() if o[0] == 1)
             print("tread landings", boats, flush=True)

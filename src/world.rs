@@ -903,7 +903,7 @@ impl World {
                             z: cz,
                         });
                         // Thin panes and mounted blocks do not occupy a whole voxel.
-                        if matches!(id, 101 | 102 | 106) || Self::partial_shape(id) {
+                        if id == 106 || Self::partial_shape(id) {
                             continue;
                         }
                         if let Some((bottom, top)) = ground::motion::extent(id, m)

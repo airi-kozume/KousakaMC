@@ -49,6 +49,39 @@ fn static_boxes(
     let Some((low, high)) = bounds(p, id, meta) else {
         return false;
     };
+    if matches!(id, 101 | 102) {
+        let [west, east, north, south] = [4, 5, 2, 3].map(|side| {
+            p.adjacent(side).is_some_and(|q| {
+                let next = world.block(q).0;
+                next == id
+                    || matches!(next, 18 | 20)
+                    || crate::world::interaction::supports_door(next)
+            })
+        });
+        // An isolated pane has a full cross. A lone connection ends at
+        // the middle of the cell, leaving its opposite half passable.
+        let isolated = !(west || east || north || south);
+        for (axis, near, far) in [(0, west, east), (2, north, south)] {
+            if !(isolated || near || far) {
+                continue;
+            }
+            let (mut lo, mut hi) = (low, high);
+            lo[2 - axis] += 7. / 16.;
+            hi[2 - axis] -= 7. / 16.;
+            if !isolated {
+                if !near {
+                    lo[axis] += 0.5;
+                }
+                if !far {
+                    hi[axis] -= 0.5;
+                }
+            }
+            if intersects(lo, hi) {
+                return true;
+            }
+        }
+        return false;
+    }
     if matches!(id, 64 | 71) {
         // Both halves occupy the same edge. The lower half stores facing and
         // open state, while the upper half selects the direction of rotation.
@@ -174,7 +207,7 @@ impl World {
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
         matches!(
             id,
-            43 | 44 | 53 | 64 | 67 | 71 | 96 | 107 | 108 | 109 | 114 | 118
+            43 | 44 | 53 | 64 | 67 | 71 | 96 | 101 | 102 | 107 | 108 | 109 | 114 | 118
         )
     }
 

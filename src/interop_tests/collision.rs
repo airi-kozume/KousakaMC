@@ -6,6 +6,29 @@ use fastnbt::Value;
 
 fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
     let mut samples = Vec::new();
+    if matches!(kind, 101 | 102) {
+        return [
+            (0.15, 0.15),
+            (0.15, 0.3124),
+            (0.15, 0.3126),
+            (0.3124, 0.15),
+            (0.3126, 0.15),
+            (0.3749, 0.5),
+            (0.3751, 0.5),
+            (0.5, 0.15),
+        ]
+        .into_iter()
+        .chain([(0.2, 0.5); 12])
+        .chain([
+            (0.5, 0.75),
+            (0.5, 0.75),
+            (0.75, 0.5),
+            (0.75, 0.5),
+            (0.5, 0.75),
+        ])
+        .map(|(x, z)| (0, x, z))
+        .collect();
+    }
     if kind == 53 {
         for m in 0..4 {
             for d in [0.3749, 0.3751] {
@@ -70,6 +93,24 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
             _ => kind,
         };
         terrain.push((block, id, meta));
+        if matches!(kind, 101 | 102) {
+            if (5..20).contains(&i) {
+                terrain.push((p(x + 1, 4, z), kind, 0));
+            }
+            if (8..20).contains(&i) {
+                let other = [0, 1, 20, 203 - kind, kind, 44, 43, 85, 53, 18, 79, 89][i - 8];
+                terrain.push((p(x - 1, 4, z), other, 0));
+            }
+            if matches!(i, 20 | 23) {
+                terrain.push((p(x, 4, z - 1), kind, 0));
+            }
+            if matches!(i, 21 | 24) {
+                terrain.push((p(x, 4, z + 1), kind, 0));
+            }
+            if i >= 22 {
+                terrain.push((p(x - 1, 4, z), kind, 0));
+            }
+        }
         if kind == 96 {
             terrain.push((block.adjacent(((meta & 3) + 2) ^ 1).unwrap(), 1, 0));
         }
@@ -504,4 +545,100 @@ async fn paired_wood_doors_swing_clear_across_a_chunk_boundary_and_restart() -> 
         game.stop().await
     })
     .await?
+}
+
+#[tokio::test]
+async fn pane_shapes_respond_to_adjacent_materials_and_partial_arms() -> Result<()> {
+    for kind in [101, 102] {
+        timeout(
+            Duration::from_secs(15),
+            check_ledge(
+                kind,
+                &[
+                    132, 132, 164, 132, 164, 132, 164, 132, 132, 164, 164, 132, 164, 132, 164, 132,
+                    132, 164, 132, 164, 132, 164, 132, 132, 164,
+                ],
+            ),
+        )
+        .await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_builder_extends_a_pane_across_a_seam_then_reopens_the_path() -> Result<()> {
+    for kind in [101, 102] {
+        timeout(Duration::from_secs(18), pane_walk(kind)).await??;
+    }
+    Ok(())
+}
+
+async fn pane_walk(kind: u8) -> Result<()> {
+    use crate::config::Mode;
+    use enchanted_tools::{equip, mine, tool};
+    let dir = tempfile::tempdir()?;
+    let id = i16::from(kind);
+    {
+        let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+        equip(
+            &w,
+            "builder",
+            [14.5, 4., 5.5],
+            vec![Item::new(id, 3, 7), tool(278, &[])?, tool(278, &[(33, 1)])?],
+        )?;
+        supplies(&w, "watcher", [15.85, 4., 7.5], &[])?;
+    }
+    let game = Running::start(dir.path()).await?;
+    let mut a = Peer::join(game.addr, "Builder").await?;
+    let mut b = Peer::join(game.addr, "Watcher").await?;
+    let start = b.corrections;
+    for x in [15, 14, 16] {
+        a.use_face(x, 3, 8, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([x, 4, 8], kind, 0).await?;
+        }
+        if x == 15 {
+            b.step([15.15, 4., 8.1999], true).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, start);
+            b.step([15.15, 4., 8.2001], true).await?;
+            b.fence().await?;
+            assert_eq!(b.corrections, start + 1);
+        }
+        b.step([15.85, 4., 8.5], true).await?;
+        b.fence().await?;
+        let blocked = if x == 16 { 3 } else { 2 };
+        assert_eq!(b.corrections, start + blocked, "kind {kind} x {x}");
+        if x == 14 {
+            a.mob_position(b.entity, |pos| pos[2] == 272).await?;
+        }
+        b.step([15.85, 4., 7.5], true).await?;
+        a.mob_position(b.entity, |pos| pos[2] == 240).await?;
+    }
+    // A pick recovers bars. Even Silk Touch leaves the glass pane shattered.
+    environment::held(&mut a, if kind == 101 { 1 } else { 2 }, 278, 0).await?;
+    let now = std::time::Instant::now();
+    mine(&mut a, [16, 4, 8]).await?;
+    for peer in [&mut a, &mut b] {
+        peer.expect_change([16, 4, 8], 0, 0).await?;
+    }
+    assert!(now.elapsed() >= Duration::from_millis(if kind == 101 { 800 } else { 330 }));
+    if kind == 101 {
+        let drop = a.spawned_item((101, 1, 0)).await?;
+        assert_eq!(drop, b.spawned_item((101, 1, 0)).await?);
+    } else {
+        assert!(b.observed_drops(id).await?.is_empty());
+        assert!(a.observed_drops(id).await?.is_empty());
+    }
+    b.step([15.85, 4., 8.5], true).await?;
+    b.fence().await?;
+    assert_eq!(b.corrections, start + 3);
+    a.mob_position(b.entity, |pos| pos[2] == 272).await?;
+    game.stop().await?;
+    let game = Running::start(dir.path()).await?;
+    let b = Peer::join(game.addr, "Watcher").await?;
+    assert_eq!(b.entry_y, 4.);
+    assert_eq!(b.at(15, 4, 8).id, u16::from(kind));
+    assert_eq!(b.at(16, 4, 8).id, 0);
+    game.stop().await
 }
