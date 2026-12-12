@@ -1,4 +1,4 @@
-//! Fuel-slot behavior observed with tests/reference_gameplay.py --furnace-fuels.
+//! Multiplayer coverage for tests/reference_gameplay.py furnace comparisons.
 use super::{
     environment::{p, supplies},
     *,
@@ -187,4 +187,68 @@ async fn saturated(peer: &mut Peer, w: u8) -> Result<()> {
         }
     }
     progress(peer, w, |cook, burn| cook == 0 && burn < 1300).await
+}
+
+#[tokio::test]
+async fn shift_loaded_ores_produce_one_drop_each() -> Result<()> {
+    timeout(Duration::from_secs(35), async {
+        let dir = tempfile::tempdir()?;
+        let ores = [16, 21, 56, 73].map(|id| (id, 1, 0));
+        let results = [(263, 1, 0), (351, 1, 4), (264, 1, 0), (331, 1, 0)];
+        let coal = (263, 1, 0);
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.fixture_blocks(&(8..12).map(|x| (p(x, 4, 8), 61, 2)).collect::<Vec<_>>())?;
+            supplies(&world, "miner", [9.5, 4., 10.5], &ores)?;
+            supplies(&world, "stoker", [10.5, 4., 10.5], &[coal; 4])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Miner").await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        for (i, ore) in ores.into_iter().enumerate() {
+            let at = [8 + i as i32, 4, 8];
+            let slot = 30 + i as i16;
+            let (wa, _) = a.open_container(at, 2, 3).await?;
+            let (wb, _) = b.open_container(at, 2, 3).await?;
+            let (ok, slots, cursor) = a.click_mode(wa, slot, 1, Some(ore), false, true).await?;
+            assert!(ok && cursor.is_none());
+            assert_eq!(slots[0], Some(ore));
+            let (ok, _, cursor) = b.click_mode(wb, slot, 1, Some(coal), false, true).await?;
+            assert!(ok && cursor.is_none());
+            for peer in [&mut a, &mut b] {
+                peer.hotbar = -1;
+                peer.expect_change(at, 62, 2).await?;
+            }
+            if i + 1 == ores.len() {
+                tokio::try_join!(
+                    progress(&mut a, wa, |_, burn| burn < 1390),
+                    progress(&mut b, wb, |_, burn| burn < 1390)
+                )?;
+            }
+            a.socket.write_all(&[0x65, wa]).await?;
+            b.socket.write_all(&[0x65, wb]).await?;
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Miner").await?;
+        let mut b = Peer::join(game.addr, "Stoker").await?;
+        for (x, expected) in (8..12).zip(results) {
+            for peer in [&mut a, &mut b] {
+                let (w, slots) = peer.open_container([x, 4, 8], 2, 3).await?;
+                assert_eq!(slots[..3], [None, None, Some(expected)]);
+                peer.socket.write_all(&[0x65, w]).await?;
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[test]
+fn historical_smelting_controls_stay_cold() {
+    for id in [
+        74, 82, 87, 98, 103, 110, 111, 112, 121, 367, 263, 1, 2, 3, 5, 6, 13, 18, 24, 80,
+    ] {
+        assert!(crate::world::smelt(id).is_none(), "input {id}");
+    }
 }

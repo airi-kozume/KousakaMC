@@ -45,3 +45,20 @@ zero and the fuel countdown continued. Returning the sand restarted cooking.
 At 64 glass exactly one sand remained, progress stayed at zero and the
 fuel kept burning. The Rust replay additionally verified both players saw
 the same saturated inventory after restarting the server.
+
+## Smelting inputs
+
+Run `python3 tests/reference_gameplay.py "$JAR" --smelting` for a 35-input
+comparison. Both original-server clients saw 15 furnaces light and 20 leave
+coal in place. They reopened all 15 lit furnaces and agreed on each product,
+count and damage value. In particular, ordinary redstone ore (73) produced
+one redstone dust. Glowing redstone ore (74) stayed cold. Coal, lapis and
+diamond ores yielded one coal, one dye with damage 4 and one diamond
+respectively. Neither netherrack nor a clay block smelted.
+
+The Rust Survival replay shift-clicks all four newly supported ore IDs and
+coal into shared furnaces and checks both clients see each product after
+restart. The separate original probe `--furnace-shift` checked 14 automatic
+transfers. A second client saw all four ores and a dual-use log go to input,
+note blocks and jukeboxes go to fuel, and neither furnace slot receive a
+door item. Every click was accepted.
