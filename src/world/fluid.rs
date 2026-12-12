@@ -29,42 +29,72 @@ fn replaceable(id: u16) -> bool {
             ..=40 | 50 | 51 | 55 | 59 | 66 | 75 | 76 | 78 | 104 | 105 | 115
     )
 }
+// The measured side materials match sign supports, including glass,
+// leaves, fences and slabs. Ice supports a sign but leaves the flow open.
+fn waterfall_wall(id: u16) -> bool {
+    id != 79 && super::sign::support(id)
+}
+
 fn sides(p: BlockPos) -> impl Iterator<Item = BlockPos> {
     (2..6).filter_map(move |f| p.adjacent(f))
 }
 
 impl World {
-    // Horizontal water levels in straight and diagonal channels give the
-    // same 0.014 impulse. Opposing gradients cancel across the footprint.
-    pub(super) fn channel_current(&self, [cx, height, cz]: [f64; 3], half: f64) -> [f64; 2] {
+    // Individual cells contribute their flow directions. The net impulse
+    // keeps the magnitude measured for straight and diagonal channels.
+    pub(super) fn channel_current(&self, [cx, height, cz]: [f64; 3], half: f64) -> [f64; 3] {
         let Ok(y) = u8::try_from(height.floor() as i32) else {
-            return [0.; 2];
+            return [0.; 3];
         };
-        let mut sum = [0.; 2];
+        let mut sum = [0.; 3];
         for x in (cx - half).floor() as i32..=(cx + half).floor() as i32 {
             for z in (cz - half).floor() as i32..=(cz + half).floor() as i32 {
                 let p = BlockPos { x, y, z };
-                let (8 | 9, level @ 0..=7) = self.block(p) else {
+                let (8 | 9, meta) = self.block(p) else {
                     continue;
                 };
+                let depth = |m: u8| if m >= 8 { 0. } else { f64::from(m) };
                 let mut slope = [0.; 2];
+                let mut down = false;
                 for q in sides(p) {
-                    if let (8 | 9, other @ 0..=7) = self.block(q) {
-                        let delta = f64::from(other) - f64::from(level);
-                        slope[0] += delta * f64::from(q.x - x);
-                        slope[1] += delta * f64::from(q.z - z);
+                    let (id, other) = self.block(q);
+                    if meta >= 8 {
+                        down |= waterfall_wall(id)
+                            || q.adjacent(1)
+                                .is_some_and(|above| waterfall_wall(self.block(above).0));
                     }
+                    let neighbor = if matches!(id, 8 | 9) {
+                        depth(other)
+                    } else if replaceable(id)
+                        && let Some(below) = q.adjacent(0)
+                        && let (8 | 9, lower) = self.block(below)
+                    {
+                        8. + depth(lower)
+                    } else {
+                        continue;
+                    };
+                    let delta = neighbor - depth(meta);
+                    slope[0] += delta * f64::from(q.x - x);
+                    slope[1] += delta * f64::from(q.z - z);
                 }
                 let length = slope[0].hypot(slope[1]);
-                if length > 0. {
-                    sum[0] += slope[0] / length;
-                    sum[1] += slope[1] / length;
+                if length == 0. {
+                    sum[1] -= if down { 1. } else { 0. };
+                } else {
+                    // A falling stream deflected sideways produced a
+                    // six-to-one vertical to horizontal impulse.
+                    let scale = if down { 37_f64.sqrt() } else { 1. };
+                    sum[0] += slope[0] / (length * scale);
+                    sum[2] += slope[1] / (length * scale);
+                    if down {
+                        sum[1] -= 6. / scale;
+                    }
                 }
             }
         }
-        let length = sum[0].hypot(sum[1]);
+        let length = sum[0].hypot(sum[2]).hypot(sum[1]);
         if length < 1e-9 {
-            [0.; 2]
+            [0.; 3]
         } else {
             sum.map(|v| v * 0.014 / length)
         }

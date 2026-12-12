@@ -165,7 +165,7 @@ impl Float {
                 let surface = f64::from(p.y) + 1. - f64::from((level & 7) + 1) / 9.;
                 ((surface - bottom[1]) * 4.).clamp(0., 1.)
             };
-            let [x, z] = world.channel_current(bottom, 0.125);
+            let [x, _, z] = world.channel_current(bottom, 0.125);
             self.velocity[0] += x;
             self.velocity[2] += z;
         }

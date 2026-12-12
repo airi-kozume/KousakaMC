@@ -42,6 +42,28 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
     try:
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
+        if trial == "waterfalls":
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(1.4), (driver, witness)))
+            for peer in driver, witness:
+                boats = sorted(peer.entity_positions[i] for i, obj in peer.objects.items()
+                               if obj[0] == 1)
+                groups = {8: [], 11: [], 14: []}
+                for i, (stack, pos, _) in peer.drops.items():
+                    assert stack == (264, 1, 0)
+                    groups[int(pos[2])].append(peer.entity_positions[i])
+                plain, mixed, edge = [sorted(group) for group in groups.values()]
+                print("falls", boats, plain, mixed, edge, flush=True)
+                assert len(boats) == len(plain) == len(mixed) == len(edge) == 4
+                assert min(boats[0][1], boats[1][1]) > 800
+                assert boats[2:] == [(320, 784, 96), (448, 784, 96)]
+                for i in range(2):
+                    assert plain[i][1] > plain[i+2][1] + 30
+                    assert mixed[i][1] > mixed[i+2][1] + 30
+                    assert mixed[i][0] - plain[i][0] > mixed[i+2][0] - plain[i+2][0] > 0
+                    assert edge[2*i][0] == plain[2*i][0]
+                    assert edge[2*i+1][0] > plain[2*i+1][0] + 3
+            return
         if trial == "item-flow":
             witness.move(12.5, 4., 12.5)
             with ThreadPoolExecutor(max_workers=2) as pool:

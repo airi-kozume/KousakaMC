@@ -158,6 +158,18 @@ impl Vehicle {
                 .filter(|&i| old[1] < top + 0.425 - 0.12 * f64::from(i))
                 .count()
         });
+        // Probes around both cell boundaries found current only between
+        // offsets 0.101 and 0.899. The downward pull precedes lift and
+        // exactly balances it when a submerged hull starts at rest.
+        if surface.is_some() && (old[1] - 0.101).floor() == (old[1] + 0.101).floor() {
+            for (v, impulse) in self
+                .motion
+                .iter_mut()
+                .zip(world.channel_current(old, HALF[0]))
+            {
+                *v += impulse;
+            }
+        }
         if wet == 5 {
             if self.motion[1] < 0. {
                 self.motion[1] *= 0.5;
@@ -165,14 +177,6 @@ impl Vehicle {
             self.motion[1] += 0.007;
         } else {
             self.motion[1] += 0.016 * wet as f64 - 0.04;
-        }
-        // The first horizontal impulse appeared at Y=3.8989 but not
-        // Y=3.8991 above a channel occupying block layer three.
-        if surface.is_some() {
-            let [x, y, z] = old;
-            let [east, south] = world.channel_current([x, y + 0.101, z], HALF[0]);
-            self.motion[0] += east;
-            self.motion[2] += south;
         }
         let input = std::mem::take(&mut hull.input);
         if self.rider.is_some() {

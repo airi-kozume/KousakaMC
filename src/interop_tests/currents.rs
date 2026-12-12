@@ -295,3 +295,146 @@ async fn observers_follow_loose_items_along_the_channel_bed_and_resume_the_drift
     })
     .await?
 }
+
+fn falls(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = Vec::new();
+    let mut fleet = Vec::new();
+    let stationary = [
+        ("Motion", Value::List(vec![Value::Double(0.); 3])),
+        ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+    ];
+    for (index, (level, wall)) in [(0, 1), (8, 0), (8, 1), (15, 20)].into_iter().enumerate() {
+        let x = 1 + index as i32 * 4;
+        for y in 18..=36 {
+            for z in 2..=3 {
+                terrain.push((p(x, y, z), 9, level));
+                terrain.push((p(x + 1, y, z), 9, level));
+                if wall != 0 {
+                    terrain.push((p(x - 1, y, z), wall, 0));
+                }
+                if index == 0 {
+                    terrain.push((p(x + 2, y, z), 1, 0));
+                    terrain.push((p(x + z - 2, y, 1), 1, 0));
+                    terrain.push((p(x + z - 2, y, 4), 1, 0));
+                }
+            }
+        }
+        fleet.push(encounters::native_mob(
+            "Boat",
+            [f64::from(x) + 1., 24.5, 3.],
+            &stationary,
+        ));
+        for y in 4..=98 {
+            terrain.push((p(x, y, 8), 9, level.max(8)));
+            if wall != 0 {
+                terrain.push((p(x - 1, y, 8), if index == 0 { 79 } else { wall }, 0));
+            }
+            terrain.push((p(x, y, 11), 9, 8));
+            if index >= 2 {
+                terrain.push((p(x - 1, y, 11), 1, 0));
+            }
+            terrain.push((p(x + 1, y, 11), 9, if index % 2 == 0 { 1 } else { 7 }));
+        }
+        let mut drop = stationary.to_vec();
+        drop.extend([
+            (
+                "Item",
+                Value::Compound(crate::inventory::Item::new(264, 1, 0).native_stack()?),
+            ),
+            ("Health", Value::Short(5)),
+            ("Age", Value::Short(30)),
+        ]);
+        for z in [8.5, 11.5] {
+            fleet.push(encounters::native_mob(
+                "Item",
+                [f64::from(x) + 0.5, 96., z],
+                &drop,
+            ));
+        }
+        // Contain lateral updates at the ledge so water from the
+        // neighboring lanes cannot redirect the stacks after a few ticks.
+        for edge in [x, x + 1] {
+            for z in [13, 15] {
+                terrain.push((p(edge, 4, z), 1, 0));
+            }
+        }
+        terrain.push((p(x - 1, 4, 14), 1, 0));
+        terrain.push((p(x, 4, 14), 9, if index < 2 { 0 } else { 7 }));
+        if index % 2 == 1 {
+            terrain.push((p(x + 1, 3, 14), 9, 0));
+        } else {
+            // A flat open end allows a source to spread horizontally,
+            // so close the control channel with a solid bank.
+            terrain.push((p(x + 1, 4, 14), 1, 0));
+        }
+        fleet.push(encounters::native_mob(
+            "Item",
+            [f64::from(x) + 0.5, 4.125, 14.5],
+            &drop,
+        ));
+    }
+    w.fixture_blocks(&terrain)?;
+    supplies(&w, "sailor", [8.5, 4., 6.5], &[])?;
+    supplies(&w, "mate", [5.5, 4., 6.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_CURRENTS") {
+        export_region_fixture(dir, &Path::new(&out).join("falls"))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn waterfalls_and_ledges_move_boats_and_stacks_at_different_rates() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    falls(dir.path())?;
+    timeout(Duration::from_secs(20), async {
+        let game = Running::start(dir.path()).await?;
+        let (mut a, mut b) = tokio::try_join!(
+            Peer::join(game.addr, "Sailor"),
+            Peer::join(game.addr, "Mate")
+        )?;
+        for peer in [&mut a, &mut b] {
+            let mut drops = peer.expect_drops(264, 12).await?;
+            let still = drops
+                .iter()
+                .find(|d| d.2[0] == 48 && d.2[2] == 272)
+                .unwrap()
+                .0;
+            peer.mob_position(still, |p| p[1] <= 2770).await?;
+            peer.fence().await?;
+            drops.sort_by_key(|d| (d.2[2] / 32, d.2[0]));
+            let end: Vec<_> = drops
+                .into_iter()
+                .map(|(id, _, _)| peer.movement[&id])
+                .collect();
+            let mut boats: Vec<_> = peer
+                .objects
+                .iter()
+                .filter(|o| o.kind == 1)
+                .map(|o| peer.movement[&o.id])
+                .collect();
+            boats.sort();
+            eprintln!("boats {boats:?} drops {end:?}");
+            assert_eq!(boats.len(), 4);
+            assert!(boats[0][1] > 800 && boats[1][1] > 800);
+            assert_eq!(&boats[2..], &[[320, 784, 96], [448, 784, 96]]);
+            assert!(end[0][1] > end[2][1] + 30);
+            assert_eq!(end[0][1], end[1][1]);
+            assert_eq!(end[2][1], end[3][1]);
+            for i in 0..2 {
+                let fast = end[4 + i];
+                let slow = end[6 + i];
+                assert!(fast[0] - end[i][0] > slow[0] - end[i + 2][0]);
+                assert!(slow[0] > end[i + 2][0] && fast[1] > slow[1] + 30);
+                let dry = end[8 + 2 * i];
+                let lip = end[9 + 2 * i];
+                assert_eq!(dry[0], end[2 * i][0]);
+                assert!(lip[0] > end[2 * i + 1][0]);
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}
