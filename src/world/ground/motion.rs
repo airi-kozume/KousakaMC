@@ -50,14 +50,17 @@ pub(in crate::world) fn extent(id: u16, meta: u8) -> Option<(f64, f64)> {
         44 if meta & 8 != 0 => Some((0.5, 1.)),
         44 => Some((0., 0.5)),
         26 => Some((0., 0.5625)),
-        60 | 81 => Some((0., 0.9375)),
-        78 => Some((0., f64::from(meta & 7) / 8.)),
+        81 => Some((0., 0.9375)),
+        78 => Some((0., if meta & 7 < 3 { 0. } else { 0.5 })),
+        88 => Some((0., 7. / 8.)),
+        120 if meta & 4 == 0 => Some((0., 13. / 16.)),
         96 if meta & 4 == 0 => Some((0., 3. / 16.)),
         107 if meta & 4 != 0 => None,
         85 | 107 | 113 => Some((0., 1.5)),
         111 => Some((0., 1. / 64.)),
         116 => Some((0., 3. / 4.)),
         117 => Some((0., 7. / 8.)),
+        // Includes farmland and both sizes of wooden chest.
         _ => Some((0., 1.)),
     }
 }

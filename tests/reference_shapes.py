@@ -77,6 +77,27 @@ def run(port, player):
             step((2.5, 5.4374, 2.5), True)
             return
 
+        if block == 88:
+            expected = [
+                160, 158, 164, 164, 164, 150, 164, 136, 158, 132,
+                132, 132, 132, 148, 148, 148, 148, 148, 164, 164,
+                164, 132, 164, 158, 164,
+            ]
+            assert [heights[i] for i in range(25)] == expected
+            assert [witness.block((2 + i % 5 * 3, 4, 2 + i // 5 * 3)) for i in range(10,18)] == [
+                (78, m) for m in range(8)
+            ]
+            for i in [0, 1, 2, 3, 9, 7, 6, 5, 10, 12, 13, 17]:
+                x, z = 2.5 + (i % 5) * 3, 2.5 + (i // 5) * 3
+                y = (heights[i] - 4) / 32 if i != 9 else 4 + 1 / 64
+                step((x, y, z), False)
+                step((x, y - .0624, z), False)
+                step((x, y - .0626, z), True)
+                if i == 2:
+                    for dx, dz in [(.0749, .5), (.5, .0749)]:
+                        step((8 + dx, 4.8125, 2 + dz), False)
+                        step((8 + dx + .0002, 4.8125, 2 + dz + .0002), True)
+            return
         if block in (116, 117):
             stand = [136] * 7 + [160] * 7 + [136] * 3 + [160, 160, 136]
             assert [heights[i] for i in range(20)] == ([156] * 20 if block == 116 else stand)

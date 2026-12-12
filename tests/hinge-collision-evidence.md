@@ -59,3 +59,23 @@ Repeat the collision export above with `--shape-world "$OUT/116"` and `--shape-w
 On the empty stand, item centers at 0.3124 and 0.3126 from the edge bracketed the central post after subtracting the 1/8 item radius. Both axes gave the same result. The player stood at Y=4.875 on that post and 4.125 on the base. The observer saw packed item heights of 160 and 136, respectively. Feet on the base reached X=2.1999 but the original corrected X=2.2001. The two Rust clients returned to both surfaces after restart.
 
 The measured cases concern an unoccupied stand. Occupied stands use the same shape. Existing brewing and enchanting tests exercise UI and recipe handling separately.
+
+## Mixed surfaces
+
+Run the collision export followed by `python3 tests/reference_gameplay.py "$JAR" --shape-world "$OUT/88"`. The mixed grid compares 25 diamond landings and includes full stone, grass, single and paired wooden chest controls. The original and Kousaka gave the following heights above the block base.
+
+| Block | Collision height |
+| --- | --- |
+| Single and paired chests, hydrated farmland | 1 |
+| Soul sand | 7/8 |
+| End portal frame | 13/16 |
+| Frame with eye | 1 at center, 13/16 on the rim |
+| Bed | 9/16 |
+| Repeater | 1/8 |
+| Lily pad | 1/64 |
+| Snow layer metadata 0 through 2 | 0 |
+| Snow layer metadata 3 through 7 | 1/2 |
+
+The eye rose above the rim only under the central 6/16 square. Both players observed the moving player's position on the rim. Item offsets of 0.1874 and 0.1876 from the edge bracketed the rise on X. At rim height the original corrected player centers at 0.0751 but allowed 0.0749 on both X and Z.
+
+The Java movement probe additionally tested positions 0.0624 and 0.0626 below the measured surface. Rust players repeat those correction checks except where the only obstacle was the grass under thin snow. A diamond's fixed-point Y alone cannot distinguish lily height from zero, so the pad comparison uses the player's correction threshold. The scope is stationary surfaces, including drops and standing height. Soul sand walking speed, general full-cube movement validation, web motion, cactus damage to items and piston heads need separate checks.

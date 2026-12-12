@@ -4,6 +4,36 @@ use crate::{inventory::Item, world::World};
 use environment::{p, supplies};
 use fastnbt::Value;
 
+// Each row has five cells, separated by three blocks to leave room for
+// neighboring supports. The X offsets include paired edge tests.
+const GROUND_GRID: [(u8, u8, f64); 25] = [
+    (88, 0, 0.5),
+    (120, 0, 0.5),
+    (120, 4, 0.5),
+    (54, 2, 0.5),
+    (54, 2, 1.0626),
+    (26, 0, 0.5),
+    (60, 7, 0.5),
+    (93, 0, 0.5),
+    (120, 4, 0.1874),
+    (111, 0, 0.5),
+    (78, 0, 0.5),
+    (78, 1, 0.5),
+    (78, 2, 0.5),
+    (78, 3, 0.5),
+    (78, 4, 0.5),
+    (78, 5, 0.5),
+    (78, 6, 0.5),
+    (78, 7, 0.5),
+    (120, 4, 0.1876),
+    (54, 2, 0.5),
+    (1, 0, 0.5),
+    (0, 0, 0.5),
+    (120, 4, 0.8124),
+    (120, 4, 0.8126),
+    (54, 2, 1.0624),
+];
+
 fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
     let mut samples = Vec::new();
     if matches!(kind, 85 | 113) {
@@ -21,6 +51,9 @@ fn ledges(kind: u8) -> Vec<(u8, f64, f64)> {
         .chain([(0.2, 0.5); 17])
         .map(|(x, z)| (0, x, z))
         .collect();
+    }
+    if kind == 88 {
+        return GROUND_GRID.iter().map(|&(_, m, x)| (m, x, 0.5)).collect();
     }
     if matches!(kind, 116 | 117) {
         for d in [
@@ -118,8 +151,18 @@ fn platform(dir: &Path, kind: u8) -> Result<()> {
         let id = match kind {
             53 => [53, 67, 108, 109, 114][i % 5],
             44 if i >= 12 => 43,
+            88 => GROUND_GRID[i].0,
             _ => kind,
         };
+        if kind == 88 {
+            match id {
+                26 => terrain.push((p(x, 4, z + 1), 26, 8)),
+                60 => terrain.push((p(x + 1, 3, z), 9, 0)),
+                111 => terrain.push((p(x, 3, z), 9, 0)),
+                54 if i == 19 => terrain.push((p(x - 1, 4, z), 54, 2)),
+                _ => {}
+            }
+        }
         terrain.push((block, id, meta));
         if matches!(kind, 85 | 113) {
             if matches!(i, 4 | 5 | 7) {
@@ -238,6 +281,9 @@ async fn check_ledge(kind: u8, heights: &[i32]) -> Result<()> {
             observed[cell as usize] = y;
         }
         assert_eq!(observed, heights);
+    }
+    if kind == 88 {
+        walk_grid(&mut a, &mut b, heights).await?;
     }
     game.stop().await
 }
@@ -963,6 +1009,60 @@ async fn enchanting_table_and_brewing_stand_support_drops_and_players_after_rest
     for (kind, top, heights) in [(116, 4.75, [156; 20]), (117, 4.875, stand)] {
         timeout(Duration::from_secs(15), check_ledge(kind, &heights)).await??;
         timeout(Duration::from_secs(15), walk(kind, top)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn assorted_surfaces_separate_snow_layers_and_both_levels_of_an_eye_frame() -> Result<()> {
+    let heights = [
+        160, 158, 164, 164, 164, 150, 164, 136, 158, 132, 132, 132, 132, 148, 148, 148, 148, 148,
+        164, 164, 164, 132, 164, 158, 164,
+    ];
+    timeout(Duration::from_secs(14), check_ledge(88, &heights)).await?
+}
+
+async fn walk_grid(a: &mut Peer, b: &mut Peer, heights: &[i32]) -> Result<()> {
+    for (i, &(id, meta, _)) in GROUND_GRID.iter().enumerate() {
+        let at = b.at(2 + (i as i32 % 5) * 3, 4, 2 + (i as i32 / 5) * 3);
+        assert_eq!((at.id, at.meta), (u16::from(id), meta), "cell {i}");
+    }
+    for i in [0, 1, 2, 3, 9, 7, 6, 5, 10, 12, 13, 17] {
+        let x = 2.5 + (i % 5) as f64 * 3.;
+        let z = 2.5 + (i / 5) as f64 * 3.;
+        let y = if i == 9 {
+            4. + 1. / 64.
+        } else {
+            f64::from(heights[i] - 4) / 32.
+        };
+        a.step([x, y, z], true).await?;
+        b.mob_position(a.entity, |pos| {
+            pos == [(x * 32.) as i32, (y * 32.) as i32, (z * 32.) as i32]
+        })
+        .await?;
+        // Thin snow has no collision of its own. The original's correction
+        // there comes from the full grass block below the snow.
+        if matches!(i, 10 | 12) {
+            continue;
+        }
+        let count = a.corrections;
+        a.step([x, y - 0.0624, z], true).await?;
+        a.fence().await?;
+        assert_eq!(a.corrections, count, "cell {i}");
+        a.step([x, y - 0.0626, z], true).await?;
+        a.fence().await?;
+        assert_eq!(a.corrections, count + 1, "cell {i}");
+        if i == 2 {
+            for (x, z) in [(8.0749, 2.5), (8.5, 2.0749)] {
+                let count = a.corrections;
+                a.step([x, 4.8125, z], true).await?;
+                a.fence().await?;
+                assert_eq!(a.corrections, count);
+                a.step([x + 0.0002, 4.8125, z + 0.0002], true).await?;
+                a.fence().await?;
+                assert_eq!(a.corrections, count + 1);
+            }
+        }
     }
     Ok(())
 }

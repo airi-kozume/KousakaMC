@@ -163,6 +163,18 @@ fn static_boxes(
         }
         return intersects(base.0, base.1) || intersects(step.0, step.1);
     }
+    if id == 120 && meta & 4 != 0 {
+        // A filled End portal frame has a raised 6/16-square eye.
+        let mut rim = high;
+        rim[1] -= 3. / 16.;
+        let mut eye = (low, high);
+        eye.0[1] = rim[1];
+        for axis in [0, 2] {
+            eye.0[axis] += 5. / 16.;
+            eye.1[axis] -= 5. / 16.;
+        }
+        return intersects(low, rim) || intersects(eye.0, eye.1);
+    }
     if id == 117 {
         // The stand has a full-width base and one narrow central post.
         let mut base = high;
@@ -255,23 +267,29 @@ impl World {
     pub(in crate::world) fn partial_shape(id: u16) -> bool {
         matches!(
             id,
-            43 | 44
+            26 | 43 | 44
                 | 53
+                | 54
+                | 60
                 | 64
                 | 65
                 | 67
                 | 71
+                | 78
                 | 85
-                | 92
+                | 88
+                | 92..=94
                 | 96
                 | 101
                 | 102
                 | 107
                 | 108
                 | 109
+                | 111
                 | 113
                 | 114
                 | 116..=118
+                | 120
         )
     }
 
