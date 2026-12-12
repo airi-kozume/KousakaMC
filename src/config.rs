@@ -54,6 +54,8 @@ pub struct Config {
     #[serde(default)]
     pub give_players: Vec<String>,
     #[serde(default)]
+    pub spawn_protection: u32,
+    #[serde(default)]
     pub banned_players: Vec<String>,
     #[serde(default)]
     pub banned_ips: Vec<IpAddr>,

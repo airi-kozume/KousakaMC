@@ -166,6 +166,7 @@ pub struct Game {
     pub spawn_monsters: bool,
     pub(crate) access: Arc<Mutex<crate::access::Access>>,
     give_players: Vec<String>,
+    spawn_protection: u32,
     pub creative: bool,
     pub level_type: &'static str,
     containers: broadcast::Sender<(ContainerUpdate, Option<i32>)>,
@@ -198,6 +199,7 @@ impl Game {
                 |g| g.access.clone(),
             ),
             give_players: cfg.give_players.clone(),
+            spawn_protection: cfg.spawn_protection,
             stop: parent
                 .map(|g| g.stop.clone())
                 .unwrap_or_else(|| tokio::sync::watch::channel(false).0),
@@ -709,6 +711,24 @@ impl Game {
             && pose.look.iter().all(|v| v.is_finite())
     }
 
+    // The original checks the clicked block, including when placing across the edge.
+    fn protected(&self, name: &str, p: BlockPos) -> bool {
+        self.spawn_protection != 0
+            && self.dimension == Dimension::Overworld
+            && p.x
+                .abs_diff(self.origin[0])
+                .max(p.z.abs_diff(self.origin[2]))
+                <= self.spawn_protection
+            && !self.access.lock().unwrap().operator(Some(name))
+    }
+
+    async fn restore_block(&self, p: BlockPos, pose: Pose) -> Result<Vec<u8>> {
+        Ok(match self.material(p, pose, None).await? {
+            Some((block, meta)) => p.packet(block as u8, meta),
+            None => Vec::new(),
+        })
+    }
+
     async fn build(
         self: &Arc<Self>,
         actor: Builder<'_>,
@@ -723,6 +743,18 @@ impl Game {
             selected,
             inventory,
         } = actor;
+        // Check again when a pending Survival dig finishes after a role change.
+        if face != Some(255) && self.protected(name, p) {
+            let mut correction = self.restore_block(p, pose).await?;
+            if let Some(next) = face.and_then(|f| p.adjacent(f)) {
+                correction.extend(self.restore_block(next, pose).await?);
+                correction.extend(slot_packet(
+                    selected as i16,
+                    inventory.slots[selected].as_ref(),
+                ));
+            }
+            return Ok((correction, None, None, false));
+        }
         let mut inv = inventory.clone();
         let old = inv.slots[selected].clone();
         let name = name.to_ascii_lowercase();
@@ -1900,6 +1932,11 @@ async fn play_loop(
                 }
             }
             Action::Dig(status @ (0 | 2), p, face) => {
+                if game.protected(name, p) {
+                    mining = None;
+                    send(out, &game.restore_block(p, *pose).await?).await?;
+                    continue;
+                }
                 let mut mined = None;
                 if status == 0 {
                     let received = Instant::now();

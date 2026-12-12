@@ -97,6 +97,7 @@ async fn hike_to_village_open_door_return_and_restart() -> Result<()> {
         // Reopen with the ordinary flat defaults and a different creation seed.
         // The on-disk generator and player locations must win.
         let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.spawn_protection = 0;
         cfg.world = dir.path().to_owned();
         cfg.view_distance = 2;
         cfg.world_seed = Some(-1);

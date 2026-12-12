@@ -52,6 +52,7 @@ async fn named_give_permission_drops_matching_items_for_collection_in_survival()
     timeout(Duration::from_secs(15), async {
         let dir = tempfile::tempdir()?;
         let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.spawn_protection = 0;
         cfg.world = dir.path().to_owned();
         cfg.game_mode = Some(crate::config::Mode::Survival);
         cfg.give_players = vec!["stockman".into()];

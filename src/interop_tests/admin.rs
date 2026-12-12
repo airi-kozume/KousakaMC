@@ -6,6 +6,7 @@ fn settings(dir: &Path) -> Result<std::path::PathBuf> {
     doc["world"] = toml_edit::value(dir.join("village").to_str().unwrap());
     doc["operators"] = toml_edit::value(["Foreman"].into_iter().collect::<toml_edit::Array>());
     doc["view_distance"] = toml_edit::value(2);
+    doc["spawn_protection"] = toml_edit::value(0);
     doc["spawn_animals"] = toml_edit::value(false);
     doc["spawn_monsters"] = toml_edit::value(false);
     let path = dir.join("server.toml");
@@ -169,6 +170,102 @@ async fn a_failed_ban_preserves_the_session_and_reload_only_updates_whitelist_me
         assert_eq!(visitor.at(9, 4, 8).id, 20);
         reply(&mut visitor, "/ban Foreman", "Permission denied").await?;
         game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn protected_spawn_uses_the_clicked_square_and_live_operator_status() -> Result<()> {
+    let temp = tempfile::tempdir()?;
+    let path = settings(temp.path())?;
+    let mut doc = std::fs::read_to_string(&path)?.parse::<toml_edit::DocumentMut>()?;
+    doc["spawn_protection"] = toml_edit::value(16);
+    std::fs::write(&path, doc.to_string())?;
+    timeout(Duration::from_secs(20), async {
+        let game = start(&path).await?;
+        let mut op = Peer::join(game.addr, "Foreman").await?;
+        let mut b = Peer::join(game.addr, "Builder").await?;
+        for peer in [&mut op, &mut b] {
+            peer.select(1, 0).await?;
+            for x in [12, 16, 20, 24] {
+                peer.travel([x as f64 + 0.5, 4., x as f64 - 1.5], false)
+                    .await?;
+            }
+        }
+        let corner = [24, 4, 24];
+        b.use_face(24, 3, 24, 1).await?;
+        b.expect_change(corner, 0, 0).await?;
+        op.fence().await?;
+        assert!(!op.queued_change(corner, 1));
+        op.use_face(24, 3, 24, 1).await?;
+        b.expect_change(corner, 1, 0).await?;
+        b.dig(24, 4, 24).await?;
+        b.expect_change(corner, 1, 0).await?;
+        op.fence().await?;
+        assert!(!op.queued_change(corner, 0));
+
+        b.use_face(25, 3, 23, 1).await?;
+        op.expect_change([25, 4, 23], 1, 0).await?;
+        b.use_face(25, 4, 23, 4).await?;
+        op.expect_change([24, 4, 23], 1, 0).await?;
+        b.dig(25, 4, 23).await?;
+        op.expect_change([25, 4, 23], 0, 0).await?;
+        reply(&mut op, "/op Builder", "Opping Builder").await?;
+        b.dig(24, 4, 24).await?;
+        op.expect_change(corner, 0, 0).await?;
+        reply(&mut op, "/deop Builder", "De-opping Builder").await?;
+        reply(&mut op, "/deop Foreman", "De-opping Foreman").await?;
+        op.dig(24, 4, 23).await?;
+        op.expect_change([24, 4, 23], 1, 0).await?;
+        game.stop().await?;
+        let game = start(&path).await?;
+        let late = Peer::join(game.addr, "Builder").await?;
+        assert_eq!(late.at(24, 4, 23).id, 1);
+        assert_eq!(late.at(24, 4, 24).id, 0);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn a_demoted_survival_miner_keeps_the_block_and_inventory_at_spawn() -> Result<()> {
+    use crate::{config::Mode, world::World};
+    let temp = tempfile::tempdir()?;
+    let path = settings(temp.path())?;
+    let mut cfg = Config::load(Some(path.clone()))?;
+    cfg.spawn_protection = 16;
+    cfg.game_mode = Some(Mode::Survival);
+    let dir = cfg.world.clone();
+    {
+        let mut w = World::open_mode(&dir, cfg.game_mode)?;
+        w.fixture_blocks(&[(environment::p(10, 4, 8), 17, 0)])?;
+        environment::supplies(&w, "miner", [8.5, 4., 8.5], &[(20, 2, 0)])?;
+    }
+    timeout(Duration::from_secs(14), async {
+        let game = Running::listen(cfg).await?;
+        let mut op = Peer::join(game.addr, "Foreman").await?;
+        let mut miner = Peer::join(game.addr, "Miner").await?;
+        miner.use_face(9, 3, 8, 1).await?;
+        miner.expect_change([9, 4, 8], 0, 0).await?;
+        reply(&mut op, "/op Miner", "Opping Miner").await?;
+        miner.dig(10, 4, 8).await?;
+        miner.dig_status(10, 4, 8, 2).await?;
+        // The early finish produces a correction and schedules completion.
+        miner.expect_change([10, 4, 8], 17, 0).await?;
+        reply(&mut op, "/deop Miner", "De-opping Miner").await?;
+        miner.expect_change([10, 4, 8], 17, 0).await?;
+        op.fence().await?;
+        assert!(!op.queued_change([10, 4, 8], 0));
+        assert!(!op.queued_change([9, 4, 8], 20));
+        game.stop().await?;
+        let w = World::open(&dir)?;
+        assert_eq!(
+            w.player("miner")?.unwrap().1.slots[36]
+                .as_ref()
+                .map(|i| (i.id, i.count)),
+            Some((20, 2))
+        );
+        Ok::<_, anyhow::Error>(())
     })
     .await?
 }

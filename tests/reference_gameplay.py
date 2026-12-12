@@ -166,14 +166,15 @@ class ReferencePlayer:
         packet, = self.unpack(">B")
         if self.packet_trace is not None:
             self.packet_trace.append(packet)
-        sizes = {6: 12,
-                 30: 4,
+        sizes = {30: 4,
                  50: 9, 200: 5, 202: 4}
         if packet==255:
             self.disconnect_reason = self.text()
             self.done.set()
             raise ConnectionError(self.disconnect_reason)
-        if packet in sizes:
+        if packet == 6:
+            self.spawn = self.unpack(">iii")
+        elif packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
             self.send(b"\x00" + self.read(4))
@@ -2198,7 +2199,7 @@ def main():
     mode.add_argument("--water", action="store_true")
     mode.add_argument("--respawn", action="store_true")
     mode.add_argument("--terrain", action="store_true")
-    mode.add_argument("--local-admin", choices=("open", "listed"), nargs="?", const="open",
+    mode.add_argument("--local-admin", choices=("open", "listed", "spawn"), nargs="?", const="open",
                       help="exercise local moderation with an initially open or white-listed reference server")
     mode.add_argument("--winter-shore", type=Path, help="visit a Kousaka winter shoreline on a private copy")
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),

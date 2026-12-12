@@ -4,6 +4,8 @@ import time
 
 
 def trial(port, operator, string, root, mode):
+    if mode == "spawn":
+        return spawn_trial(port, operator, string)
     last_connection = {}
 
     def connect(name, octet, accept):
@@ -116,3 +118,87 @@ def trial(port, operator, string, root, mode):
     finally:
         visitor.close()
         witness.close()
+
+
+def spawn_trial(port, op, string):
+    from contextlib import closing
+
+    with closing(type(op)(port, "Builder")) as builder:
+        for peer in op, builder:
+            peer.wait(lambda: peer.position is not None)
+            peer.select(1)
+            peer.wait(lambda: peer.slots.get((0, 36)) == (1, 1, 0))
+            print("Spawn", peer.spawn, peer.position, flush=True)
+        sx, _, sz = op.spawn
+        for dx, dz in [
+            (0, 0),
+            (16, 0),
+            (17, 0),
+            (16, 16),
+            (16, 17),
+            (-16, 0),
+            (-17, 0),
+        ]:
+            x, z = sx + dx, sz + dz
+            for peer in op, builder:
+                ax, az = peer.position
+                count = max(abs(x + 2 - ax), abs(z - az)) // 4 + 1
+                for i in range(1, count + 1):
+                    peer.move(
+                        ax + 0.5 + (x + 2 - ax) * i / count,
+                        4.0,
+                        az + 0.5 + (z - az) * i / count,
+                    )
+                peer.position = (x + 2, z)
+            tile = (x, 4, z)
+            builder.changes.pop(tile, None)
+            builder.use((x, 3, z), 1, 1)
+            builder.wait(lambda: tile in builder.changes)
+            op.pump(0.15)
+            print(
+                "Place", dx, dz, builder.changes[tile], op.changes.get(tile), flush=True
+            )
+            inside = max(abs(dx), abs(dz)) <= 16
+            assert builder.changes[tile] == (int(not inside), 0)
+            assert op.changes.get(tile) == (None if inside else (1, 0))
+            if inside:
+                op.use((x, 3, z), 1, 1)
+                builder.wait(lambda: builder.changes.get(tile) == (1, 0))
+            builder.pump(0.15)
+            builder.changes.pop(tile)
+            builder.dig(tile)
+            builder.wait(lambda: tile in builder.changes)
+            builder.pump(0.15)
+            op.pump(0.15)
+            print(
+                "Dig", dx, dz, builder.changes[tile], op.changes.get(tile), flush=True
+            )
+            assert op.changes[tile] == builder.changes[tile] == (int(inside), 0)
+        # Last target is just outside, west of spawn. Place eastward into the square.
+        nearby = (sx - 17, 4, sz + 1)
+        edge = (sx - 16, 4, sz + 1)
+        op.use((nearby[0], 3, nearby[2]), 1, 1)
+        builder.wait(lambda: builder.changes.get(nearby) == (1, 0))
+        builder.use(nearby, 5, 1)
+        builder.pump(0.3)
+        op.pump(0.3)
+        print(
+            "Outside toward inside",
+            builder.changes.get(edge),
+            op.changes.get(edge),
+            flush=True,
+        )
+        assert builder.changes[edge] == op.changes[edge] == (1, 0)
+        op.send(b"\x03" + string("/deop QA"))
+        op.pump(0.4)
+        op.dig((sx - 16, 4, sz))
+        builder.pump(0.3)
+        op.pump(0.3)
+        print(
+            "No operators",
+            op.chats,
+            op.changes.get((sx - 16, 4, sz)),
+            builder.changes.get((sx - 16, 4, sz)),
+            flush=True,
+        )
+        assert op.changes[sx - 16, 4, sz] == builder.changes[sx - 16, 4, sz] == (1, 0)

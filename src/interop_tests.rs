@@ -64,6 +64,7 @@ impl Running {
         population: bool,
     ) -> Result<Self> {
         let mut cfg: Config = toml::from_str(include_str!("../server.example.toml"))?;
+        cfg.spawn_protection = 0;
         cfg.spawn_monsters = population;
         cfg.spawn_animals = population;
         cfg.view_distance = radius;

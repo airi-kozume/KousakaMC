@@ -197,6 +197,7 @@ async fn daylight_cave_spawns_use_the_light_at_each_birth() -> Result<()> {
             export_region_fixture(dir.path(), Path::new(&dest))?;
         }
         let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+        cfg.spawn_protection = 0;
         cfg.world = dir.path().to_owned();
         cfg.view_distance = 4;
         cfg.spawn_animals = false;
