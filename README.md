@@ -94,6 +94,8 @@ Set `difficulty` in server.toml and restart. The numeric choices are 0 Peaceful,
 
 ## Fire spread
 
+Set `dragon_blocks = true` to let the End dragon clear [tested building materials](tests/dragon-flight.md) in flight. This permanently removes blocks without drops. The default is off.
+
 Set `silverfish_blocks = true` to allow idle silverfish to hide in stone, cobblestone or stone bricks and injured silverfish to release nearby occupants. This is off by default to preserve existing builds. Either setting allows players to [release a silverfish by mining its host](tests/colony.md).
 
 The optional setting `enderman_blocks = true` allows endermen to pick up and set down [certain blocks](tests/enderman-blocks.md), including parts of player builds. The default is off. Both settings display carried blocks from existing saves.

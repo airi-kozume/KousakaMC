@@ -106,6 +106,48 @@ impl World {
         }
     }
 
+    /// The head leads the broad body. Limit removal to ordinary building
+    /// materials so a flight cannot invalidate inventories or moving tiles.
+    pub(super) fn dragon_contact(
+        &mut self,
+        pos: [f64; 3],
+        yaw: f32,
+        out: &mut MobEvents,
+    ) -> Result<()> {
+        let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
+        let mut changes = Vec::new();
+        for (lead, half) in [(0.5, 2.5), (5., 1.5)] {
+            let x = pos[0] - lead * sin;
+            let z = pos[2] + lead * cos;
+            for x in (x - half).floor() as i32..=(x + half).floor() as i32 {
+                for z in (z - half).floor() as i32..=(z + half).floor() as i32 {
+                    for dy in 0..=3 {
+                        let Ok(y) = u8::try_from(pos[1].floor() as i32 + dy) else {
+                            continue;
+                        };
+                        let p = BlockPos { x, y, z };
+                        if self.contains(p)
+                            && matches!(self.block(p).0, 1..=5 | 12..=17 | 19..=22 | 24 | 41 | 42 | 45 | 47 | 48 | 57 | 80 | 87 | 89 | 98 | 112)
+                        {
+                            changes.push(Change::new(p, 0, 0));
+                        }
+                    }
+                }
+            }
+        }
+        if !changes.is_empty() {
+            changes.sort_by_key(|c| c.pos);
+            changes.dedup_by_key(|c| c.pos);
+            self.update_attachments(&mut changes);
+            let mut effects = Effects::default();
+            self.update_power(&mut changes, &mut effects)?;
+            let edits = self.commit_blocks(&changes, effects)?;
+            out.packets.extend(edits.changes);
+            out.records.extend(edits.records);
+        }
+        Ok(())
+    }
+
     pub(super) fn nearest_crystal(&self, pos: [f64; 3]) -> Option<i32> {
         self.crystals
             .values()

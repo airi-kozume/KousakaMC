@@ -1902,6 +1902,25 @@ def end_trial(port, player, trial, center):
                     observer.pump(.2)
                     assert not observer.respawns and observer.block(center) == (119, 0)
             return
+        if trial in ("dragon-wall","dragon-more"):
+            from collections import Counter
+            materials = ((1,5,7,20,41,49,89,98,121) if trial == "dragon-wall" else
+                         (2,3,4,12,13,14,15,16,17,19,21,22,24,42,45,47,48,57,80,87,112))
+            sites = {(x,y,z):materials[(x+3*z+5*y)%len(materials)]
+                     for x in range(3,14) for y in range(125,135) for z in range(3,14)}
+            for peer in (player,observer):
+                peer.wait(lambda: (0,0) in peer.columns and any(m[0]==63 for m in peer.mob_spawns.values()),seconds=20)
+                peer.pump(2)
+                removed = {p:v for p,v in sites.items() if peer.block(p) == (0,0)}
+                print(peer.entity,Counter(removed.values()),Counter(p[1] for p in removed),
+                      sorted(peer.drops),flush=True)
+                assert set(removed.values()) == set(materials) - {7,49,121} and not peer.drops
+                if peer is player:
+                    prior = removed
+                else:
+                    print("shared",len(set(removed)&set(prior)),flush=True)
+                    assert removed == prior
+            return
         if trial in ("dragon", "dragon-death", "dragon-heal"):
             for peer in (player, observer):
                 peer.wait(lambda: any(m[0] == 63 for m in peer.mobs.values()), seconds=15)
@@ -2179,7 +2198,7 @@ def main():
     mode.add_argument("--spawn-light",type=Path,metavar="WORLD",help="use the saved two-bay gameplay fixture")
     mode.add_argument("--experience",type=Path,metavar="WORLD")
     mode.add_argument("--end", type=Path, metavar="WORLD", help="compare an End portal or an existing native DIM1 on a copy")
-    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
+    args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon-wall","dragon-more","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--falling-import",type=Path)
     mode.add_argument("--falling-contact",type=Path)
     mode.add_argument("--falling",choices=("sand","gravel","egg","egg-torch","egg-use","egg-dig","egg-creative","egg-builder","torch","slab","water","stack","save"))
@@ -2949,7 +2968,7 @@ def main():
                 stage_visitors(world / "world", (0,128,-9), 1, offsets=(.5,5.5))
             elif options.end_trial == "crystal-shot":
                 stage_visitors(world / "world", (x,y+1,z-11), 1, offsets=(.5,3.5))
-            elif options.end_trial in ("crystal","crystal-survival","dragon","dragon-death","dragon-heal"):
+            elif options.end_trial in ("crystal","crystal-survival","dragon-wall","dragon-more","dragon","dragon-death","dragon-heal"):
                 stage_visitors(world / "world", (x,y,z), 1)
             elif options.end_trial == "credits":
                 stage_visitors(world / "world", (x+1,y,z+1), 1)

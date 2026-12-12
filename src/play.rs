@@ -190,6 +190,7 @@ impl Game {
         world.generate_animals = cfg.spawn_animals;
         world.enderman_blocks = cfg.enderman_blocks;
         world.silverfish_blocks = cfg.silverfish_blocks;
+        world.dragon_blocks = cfg.dragon_blocks;
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {
             peers: Arc::clone(&peers),

@@ -287,3 +287,104 @@ async fn restart_during_dragon_xp_payout_then_share_the_reward() -> Result<()> {
     })
     .await?
 }
+
+const CHAMBER: [u8; 9] = [1, 5, 7, 20, 41, 49, 89, 98, 121];
+const ADDITIONAL: [u8; 21] = [
+    2, 3, 4, 12, 13, 14, 15, 16, 17, 19, 21, 22, 24, 42, 45, 47, 48, 57, 80, 87, 112,
+];
+fn flight_sample(dir: &Path, materials: &[u8]) -> Result<()> {
+    explorers(
+        dir,
+        [("pilot", [9.5, 129., 19.5]), ("wing", [6.5, 129., 19.5])],
+    )?;
+    {
+        let mut end = World::open_end(dir, Some(Mode::Creative))?;
+        let mut blocks = vec![];
+        for x in 3..=13 {
+            for y in 125..=134 {
+                for z in 3..=13 {
+                    let id = materials[(x + 3 * z + 5 * y) as usize % materials.len()];
+                    blocks.push((environment::p(x, y as u8, z), id, 0));
+                }
+            }
+        }
+        end.fixture_blocks(&blocks)?;
+    }
+    stage_boss(dir, [8.5, 128., 8.5], 200, 0)?;
+    Ok(())
+}
+
+fn check_chamber(
+    peer: &Peer,
+    enabled: bool,
+    palette: &[u8],
+) -> std::collections::BTreeSet<[i32; 3]> {
+    let mut gone = std::collections::BTreeSet::new();
+    let mut materials = std::collections::BTreeSet::new();
+    for x in 3..=13 {
+        for y in 125..=134 {
+            for z in 3..=13 {
+                let id = palette[(x + 3 * z + 5 * y) as usize % palette.len()];
+                let cell = peer.at(x, y as u8, z);
+                if cell.id == 0 {
+                    assert!(enabled && !matches!(id, 7 | 49 | 121));
+                    gone.insert([x, y, z]);
+                    materials.insert(id);
+                } else if !(id == 2 && cell.id == 3 || enabled && matches!(cell.id, 12 | 13)) {
+                    assert_eq!(cell.id, u16::from(id));
+                }
+                assert!(!peer.saw_drop(id.into()));
+            }
+        }
+    }
+    if enabled {
+        assert_eq!(
+            materials,
+            palette
+                .iter()
+                .copied()
+                .filter(|id| !matches!(id, 7 | 49 | 121))
+                .collect()
+        );
+    }
+    gone
+}
+#[tokio::test]
+async fn dragon_flight_clears_ordinary_materials_but_spares_native_end_blocks() -> Result<()> {
+    timeout(Duration::from_secs(60), async {
+        for (enabled, name, palette) in [
+            (false, "", CHAMBER.as_slice()),
+            (true, "dragon-wall", CHAMBER.as_slice()),
+            (true, "dragon-more", ADDITIONAL.as_slice()),
+        ] {
+            let dir = tempfile::tempdir()?;
+            flight_sample(dir.path(), palette)?;
+            if enabled && let Some(dest) = std::env::var_os("KOUSAKA_QA_FLIGHT") {
+                export_region_fixture(dir.path(), &Path::new(&dest).join(name))?;
+            }
+            let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+            cfg.world = dir.path().to_owned();
+            cfg.view_distance = 2;
+            cfg.dragon_blocks = enabled;
+            cfg.spawn_monsters = false;
+            cfg.spawn_animals = false;
+            let g = Running::listen(cfg).await?;
+            let mut a = Peer::join_dimension(g.addr, "Pilot", "default", 1).await?;
+            let mut b = Peer::join_dimension(g.addr, "Wing", "default", 1).await?;
+            let m = a.mob().await?;
+            assert_eq!(m.kind, 63);
+            assert_eq!(m.id, b.mob().await?.id);
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            tokio::try_join!(a.fence(), b.fence())?;
+            let gone = check_chamber(&a, enabled, palette);
+            assert_eq!(gone, check_chamber(&b, enabled, palette));
+            g.stop().await?;
+            let g = Running::start(dir.path()).await?;
+            let c = Peer::join_dimension(g.addr, "Wing", "default", 1).await?;
+            assert_eq!(gone, check_chamber(&c, enabled, palette));
+            g.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

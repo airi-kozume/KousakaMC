@@ -1376,6 +1376,9 @@ impl World {
             if changed {
                 self.store_moved_mob(key, index, dest, t)?;
             }
+            if self.dragon_blocks && mob.kind == 63 && self.dimension == super::Dimension::End {
+                self.dragon_contact(decision.pos, decision.yaw, &mut out)?;
+            }
             if let Some(Action::Pass(door)) = decision.action {
                 self.begin_passage(mob.id, door, &mut out)?;
             }
