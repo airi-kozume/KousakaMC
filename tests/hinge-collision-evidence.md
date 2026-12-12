@@ -81,3 +81,11 @@ The eye rose above the rim only under the central 6/16 square. Both players obse
 The Java movement probe additionally tested positions 0.0624 and 0.0626 below the measured surface. Rust players repeat those correction checks except where the only obstacle was the grass under thin snow. A diamond's fixed-point Y alone cannot distinguish lily height from zero, so the pad comparison uses the player's correction threshold. The scope is stationary surfaces, including drops and standing height. Soul sand walking speed, general full-cube movement validation, web motion, cactus damage to items and piston heads need separate checks.
 
 An independent repeat of the mixed grid also matched all 25 packed heights and 40 original movement checks, including the rim of the End portal eye.
+
+## Irrigated surface control
+
+The Windows assorted surfaces test observed farmland (60, 6) instead of
+(60, 7) in cell 6. Replaying plant seed 4917 on Linux reproduced the
+same change between Builder and Watcher. The water was below soil level.
+The fixture places the off-course basin at soil height and forces that
+tick before Watcher joins. Production crop and collision logic is unchanged.

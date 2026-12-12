@@ -5,8 +5,10 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Area | Current implementation | Strongest evidence and remaining gaps |
 | --- | --- | --- |
 | Village population | Cottage residents, smithy, supplies and working furnaces in new settlements | [Original villages and imported Rust save](tests/settlement-evidence.md), two players and restart. Layouts and loot weights remain approximate. |
-| Mushroom coasts | Mycelium islands, shores and giant mushrooms | [Original terrain surveys and paired foragers](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
+| Mushroom coasts | Mycelium islands, shores, giant mushrooms and native herds | [Original terrain and grass trials, paired shearing and restart](tests/MUSHROOM_ISLANDS.md). Biome shapes and seed coordinates differ. |
 | Mining | Bricks, netherrack, sponge, iron doors and silverfish release | [Paired dig trials](tests/masonry.md) including Creative and Peaceful. Silverfish colony behavior remains open. |
+| Surface collisions | Assorted surfaces with irrigated farmland | [Forced moisture tick before the second login](tests/hinge-collision-evidence.md) reproduces the old test failure under seed 4917. |
+| Falling blocks | Web capture, release and boat contact | [Paired original and Rust courses](tests/falling-blocks.md). Native fractional boat heights can affect contact. |
 | Rail vehicles | Inclined exits and cobweb contact | [Transport comparisons](tests/web-contact.md). Complex train interactions remain open. |
 | Squid | Aquatic spawn passes and groups | [Original ocean and tank observations](tests/SQUID.md) plus two observers and a restart. Exact population densities remain open. |
 | Villagers | Wooden door crossings and delayed closing | [Two hinge directions, removal and iron controls](tests/zombie-siege-evidence.md). Wider village routines remain open. |
