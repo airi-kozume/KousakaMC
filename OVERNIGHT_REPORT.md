@@ -1,5 +1,14 @@
 # KousakaMC overnight development report · December 2, 2026
 
+## December 12, 05:03 Eastern · shelter, families and rivers
+
+Build `86edb0e` is live on all three services with Ely.by. Linux and Windows each passed 649 tests, including optional fixtures. Formatting, strict Clippy and 16 extended multiplayer scenarios passed. All three processes matched the qualified binary. Verified backups of the stopped saves and previous binaries are in `/home/peridot/kousaka-backups/wetland-20261212-050350-vupp9wwj`.
+
+Windows reached **127.0.0.1:25567** and **192.168.68.71:25567** and received the expected rejection of unverified sessions. A separate LAN device and a successful genuine-client login were not tested in this rollout.
+
+Villagers can seek shelter at dusk and in rain, have children when there is housing capacity, and receive help from naturally spawned iron golems. These mechanics have focused original-server comparisons. Village layouts, pathfinding around obstacles and defense boundaries remain approximate. A full village walkthrough is still being tested.
+
+New exploration can reveal rivers, frozen water, marsh oaks, cave springs and webbed cave-spider galleries. Changes also cover fence navigation, minecarts on bends, boat and cart collisions and dragon head contact. Dragon block removal stays disabled. Later changes, including revised lava drainage and optional sieges, are outside this build.
 ## December 12, 04:41 Eastern · villages, transport and exploration
 
 Build `a9c9ccf` is running on all three services with Ely.by. Linux and Windows each passed **620 tests** including the optional import fixtures. Formatting, strict Clippy and 16 extended multiplayer scenarios across four seeds passed. The stopped-world backup and previous binaries are in `/home/peridot/kousaka-backups/delta-20261212-044148-irh44ua2`. All three running executables matched the qualified build.
