@@ -13,6 +13,25 @@
 
 ## Current priorities
 
+### Survival milestone summary
+
+This table describes the source tree. The [deployment report](OVERNIGHT_REPORT.md)
+identifies the running build. [Compatibility evidence](COMPATIBILITY.md) separates
+paired protocol clients, original-server comparisons and genuine client checks.
+
+| Milestone | Working now | Remaining work |
+| --- | --- | --- |
+| Protocol and authentication | Protocol 29 play, streaming, entity tracking, Ely.by and local admission | Complete packet audit and genuine client checks for recent changes |
+| Terrain and structures | Overworld biomes, caves, ravines, ores, villages, dungeons and strongholds | Historical noise and biome boundaries, further structure layouts and population rates |
+| Blocks and light | Doors, beds, plants, weather, partial collision, lighting and persistence | Light checks across materials, complex fluid contact and additional growth cases |
+| Survival and Creative | Mining, construction, hunger, damage, sleep, respawn, fishing and XP | Food probabilities, remaining items and movement edge cases |
+| Inventory | Shared storage, recipes, smelting, brewing, repairs and enchanting | Remaining recipes and imported brewing countdown discrepancy |
+| Creatures and combat | All 21 egg species, livestock, pets, hostile attacks, golems and drops | Habitat selection, group sizes, pathfinding and attack interactions |
+| Redstone and transport | Dust, torches, switches, repeaters, pistons, rail vehicles and boats | Same-tick ordering, competing pistons and mixed-grade trains |
+| Anvil storage | Region, player and entity persistence, original save interchange | Wider fixture coverage and uncommon native record variants |
+| Dimensions | Nether travel, fortresses, strongholds, End travel and dragon encounters | More structure variants, terrain fidelity and dragon contact |
+| Administration | Local operators, bans, optional whitelist, console, save and shutdown | Finer permissions and additional operational edge cases |
+
 ### Parallel Survival work, December 12
 
 | Area | Current scope | Acceptance checks still required |

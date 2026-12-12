@@ -11,6 +11,7 @@ The same source-use rule applies to GPL interoperability projects. A contributor
 | Source | Use recorded in this project |
 | --- | --- |
 | wiki.vg archive and ViaLegacy (GPL-3.0-or-later) | Historical field descriptions and a cross-check of protocol-29 serverbound packet IDs and field boundaries against ViaLegacy’s packet splitter. The Rust decoder and network peers are project code. [Protocol ledger](PROTOCOL.md) |
+| [Minecraft Wiki, slime chunks](https://minecraft.wiki/w/Slime_chunks) | Seed-dependent geography and low-altitude light rules. The independent Rust calculation was checked against [paired original-server sightings](tests/night-census.md). |
 | Ely.by documentation and published contract tests | Legacy endpoint, query parameters and response behavior. Our verifier and local fixtures implement that contract. [Authentication notes](AUTHENTICATION.md) |
 | Valence and Pumpkin | Architectural background. [Architecture notes](ARCHITECTURE.md) |
 
