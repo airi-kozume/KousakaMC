@@ -438,3 +438,125 @@ async fn waterfalls_and_ledges_move_boats_and_stacks_at_different_rates() -> Res
     })
     .await?
 }
+
+fn washed_rails(dir: &Path) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = vec![];
+    let mut fleet = vec![];
+    for (z, kind, flow, x, y, speed) in [
+        (1, 0, 1, 4.5, 3.35, 0.),
+        (3, 1, -1, 4.5, 3.35, 0.),
+        (5, 2, 0, 4.5, 3.35, 0.2),
+        (7, 2, 1, 4.5, 16., 0.2),
+        (9, 1, -1, 4.5, 16., 0.2),
+        (11, 0, 0, 4.5, 16., 0.2),
+        (13, 0, 1, 7.5, 3.35, 1.),
+        (15, 0, 0, 4.5, 3.35, 1.),
+    ] {
+        for i in 1..=8 {
+            let depth = match flow {
+                1 => i - 1,
+                -1 => 8 - i,
+                _ => 0,
+            };
+            terrain.push((p(i, 3, z), 9, depth as u8));
+        }
+        for (x, y) in [(x, y), (11.5, f64::max(y, 4.35))] {
+            fleet.push(encounters::native_mob(
+                "Minecart",
+                [x, y, f64::from(z) + 0.5],
+                &[
+                    ("Type", Value::Int(kind)),
+                    (
+                        "Motion",
+                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+                    ),
+                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                    ("OnGround", Value::Byte(i8::from(y < 5. && z != 15))),
+                    ("PushX", Value::Double(0.)),
+                    ("PushZ", Value::Double(0.)),
+                    ("Fuel", Value::Short(0)),
+                ],
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    supplies(&w, "driver", [1.5, 4., -3.5], &[])?;
+    supplies(&w, "watcher", [3.5, 4., -3.5], &[])?;
+    supplies(&w, "chief", [5.5, 4., -3.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(path) = std::env::var_os("KOUSAKA_QA_WASHED_RAILS") {
+        export_region_fixture(dir, Path::new(&path))?;
+    }
+    Ok(())
+}
+
+async fn check_cart_positions(peer: &mut Peer, settled: bool) -> Result<Vec<i32>> {
+    while peer.objects.len() < 16 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut markers = peer
+        .objects
+        .iter()
+        .map(|c| (c.pos[2], c.pos[0], c.id, c.kind))
+        .collect::<Vec<_>>();
+    markers.sort_unstable();
+    let landing = [
+        (144, 368),
+        (144, 368),
+        (150, 374),
+        (247, 469),
+        (247, 469),
+        (247, 469),
+        (252, 380),
+        (169, 393),
+    ];
+    for (i, &(z, _, id, kind)) in markers.iter().enumerate() {
+        assert_eq!(z, 48 + 64 * (i / 2) as i32);
+        assert_eq!(kind, [10, 11, 12, 12, 11, 10, 10, 10][i / 2]);
+        let (wet, dry) = landing[i / 2];
+        let pos = if i % 2 == 0 {
+            [wet, 107, z]
+        } else {
+            [dry, 139, z]
+        };
+        if settled {
+            assert_eq!(peer.movement[&id], pos);
+        } else {
+            timeout(Duration::from_secs(5), peer.mob_position(id, |p| p == pos))
+                .await
+                .unwrap_or_else(|_| {
+                    panic!(
+                        "cart at z={z} missed {pos:?}, last {:?}",
+                        peer.movement.get(&id)
+                    )
+                })?;
+        }
+    }
+    Ok(markers.into_iter().map(|(_, _, id, _)| id).collect())
+}
+
+#[tokio::test]
+async fn unrailed_carts_brake_on_both_water_beds_and_dry_grass() -> Result<()> {
+    timeout(Duration::from_secs(18), async {
+        let temp = tempfile::tempdir()?;
+        washed_rails(temp.path())?;
+        let game = Running::start(temp.path()).await?;
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let ids = check_cart_positions(&mut a, false).await?;
+        assert_eq!(ids, check_cart_positions(&mut b, false).await?);
+        let mut c = Peer::join(game.addr, "Chief").await?;
+        assert_eq!(ids, check_cart_positions(&mut c, true).await?);
+        game.stop().await?;
+        let game = Running::start(temp.path()).await?;
+        for name in ["Driver", "Watcher"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            check_cart_positions(&mut peer, true).await?;
+        }
+        game.stop().await
+    })
+    .await?
+}

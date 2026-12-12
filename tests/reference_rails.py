@@ -4,6 +4,56 @@ from itertools import combinations
 
 
 def run(port, builder, trial, origin):
+    if trial == "washed":
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+
+        def observe(peer, fresh=False):
+            peer.wait(lambda: len(peer.objects) >= 16)
+            markers = sorted(
+                peer.objects,
+                key=lambda i: (peer.objects[i][2][2], peer.objects[i][2][0]),
+            )
+            if not fresh:
+                peer.pump(3)
+            assert not set(markers).intersection(peer.destroyed)
+            pos = [peer.entity_positions[i] for i in markers]
+            print("Fresh carts" if fresh else "Tracking carts", pos)
+            if fresh:
+                pairs = [
+                    (144, 368),
+                    (144, 368),
+                    (150, 374),
+                    (247, 469),
+                    (247, 469),
+                    (247, 469),
+                    (252, 380),
+                    (169, 393),
+                ]
+                expected = [
+                    (x, y, 48 + 64 * n)
+                    for n, (wet, dry) in enumerate(pairs)
+                    for x, y in ((wet, 107), (dry, 139))
+                ]
+                assert pos == expected
+            else:
+                assert pos[:4] == [
+                    (144, 107, 48),
+                    (368, 139, 48),
+                    (144, 107, 112),
+                    (368, 139, 112),
+                ]
+                assert all(y < 145 for _, y, _ in pos)
+            return markers
+
+        with closing(type(builder)(port, "Watcher")) as b, ThreadPoolExecutor(
+            2
+        ) as pool:
+            ids, other = pool.map(observe, (builder, b))
+            assert ids == other
+            with closing(type(builder)(port, "Chief")) as late:
+                assert ids == observe(late, True)
+        return
     if trial == "recipes":
         from reference_enchanting import recipes
 

@@ -81,21 +81,27 @@ impl Vehicle {
     pub(super) fn move_tick(&mut self, world: &mut World, players: &[MobPlayer]) -> Result<()> {
         let Some(track) = Track::at(world, self.pos) else {
             self.motion[1] = (self.motion[1] - 0.04).max(-3.9);
+            // Wet and dry lanes gave the same stopping distance. Grounded
+            // carts brake before moving. A landing retains its full step.
+            for axis in [0, 2] {
+                self.motion[axis] = self.motion[axis].clamp(-0.4, 0.4);
+            }
+            if self.grounded {
+                self.motion = self.motion.map(|v| v * 0.5);
+            }
             for axis in [1, 0, 2] {
-                let delta = if axis == 1 {
-                    self.motion[axis]
-                } else {
-                    self.motion[axis].clamp(-0.4, 0.4)
-                };
+                let delta = self.motion[axis];
                 let step = world.clip_entity(self.pos, [0.49, 0.35, 0.49], axis, delta)?;
                 self.pos[axis] += step;
                 if step != delta {
                     self.motion[axis] = 0.;
                 }
-                self.motion[axis] *= if self.grounded { 0.5 } else { 0.95 };
                 if axis == 1 {
                     self.grounded = delta < 0. && step != delta;
                 }
+            }
+            if !self.grounded {
+                self.motion = self.motion.map(|v| v * 0.95);
             }
             return Ok(());
         };
