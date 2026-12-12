@@ -27,9 +27,9 @@
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 | Meadows | Bone meal, flowers, tall grass, grass and mycelium spread | [Original plots and multiplayer replays](tests/MEADOW.md) cover harvesting, glass, stone, cross-chunk growth and restart. Measure exact light thresholds. |
 | Dyes | Mix twelve dye recipes and color white wool | [Two-player color samples](tests/DYES.md) cover sixteen colors, negative controls, placement and restart. Check genuine client display. |
-| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [26 paired workbench cases](tests/BENCH.md) passed. Check cauldron interactions and placement variants. |
+| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Check cauldron interactions and placement variants. |
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Natural placement and client targeting need verification. |
-| Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Check native imported burn totals. |
+| Furnaces | Historical fuel and ore recipes, interruptions and full outputs | [Shared furnace tests](tests/furnace-evidence.md) cover 35 fuels, 35 inputs and 14 shift-click trials on the original. Imported totals checked for saved fuels and an empty slot. |
 
 Each area requires independent protocol players and reference comparisons. Integration checks include combined block updates, saves, Linux and Windows regression runs and multiplayer scenarios. Deployment history is in [the development report](OVERNIGHT_REPORT.md).
 

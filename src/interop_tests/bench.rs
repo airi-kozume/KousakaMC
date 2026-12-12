@@ -16,7 +16,9 @@ async fn builders_check_workbench_yields_and_show_each_other_the_finished_items(
             .lines()
             .filter(|line| !line.starts_with('#') && !line.is_empty())
         {
-            let data = row
+            let (pattern, meta) = row.split_once('|').unwrap_or((row, "0"));
+            let meta = meta.trim().parse::<i16>()?;
+            let data = pattern
                 .split_whitespace()
                 .map(str::parse::<i16>)
                 .collect::<Result<Vec<_>, _>>()?;
@@ -28,13 +30,13 @@ async fn builders_check_workbench_yields_and_show_each_other_the_finished_items(
                 .filter(|&(_, item)| item != 0)
                 .collect();
             for (i, &(_, item)) in cells.iter().enumerate() {
-                a.set_stack(36 + i as i16, item, 1, 0).await?;
+                a.set_stack(36 + i as i16, item, 1, meta).await?;
             }
             let (w, _) = a.open_container([15, 4, 6], 1, 9).await?;
             for (i, &(cell, item)) in cells.iter().enumerate() {
                 let n = i as i16;
                 assert!(
-                    a.click(w, 37 + n, n * 2 + 1, Some((item, 1, 0)), false)
+                    a.click(w, 37 + n, n * 2 + 1, Some((item, 1, meta)), false)
                         .await?
                         .0,
                     "{row}"

@@ -18,19 +18,21 @@ def trial(port, actor, string):
         for line in Path(__file__).with_name("bench.txt").read_text().splitlines():
             if not line or line.startswith("#"):
                 continue
-            result, count, damage, *grid = map(int, line.split())
+            pattern, _, raw = line.partition("|")
+            meta = int(raw or 0)
+            result, count, damage, *grid = map(int, pattern.split())
             expected = result, count, damage
             print("Trial", line, flush=True)
             for i, item in enumerate(grid):
                 if item:
-                    actor.select(item, slot=36 + i)
-            actor.use(at, 1, grid[0] or -1)
+                    actor.select(item, slot=36 + i, damage=meta)
+            actor.use(at, 1, grid[0] or -1, meta)
             actor.wait(lambda: actor.window is not None)
             w = actor.window[0]
             actor.wait(lambda: (w, 37) in actor.slots)
             for i, item in enumerate(grid):
                 if item:
-                    actor.click(w, 37 + i, i * 2 + 1, (item, 1, 0))
+                    actor.click(w, 37 + i, i * 2 + 1, (item, 1, meta))
                     actor.click(w, 1 + i, i * 2 + 2, None)
             actor.click(w, 0, 20, expected)
             actor.click(w, 37 + next(i for i, v in enumerate(grid) if v), 21, None)

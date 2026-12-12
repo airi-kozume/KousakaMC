@@ -29,17 +29,42 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
     {
         return Some(Item::new(377, 2, 0));
     }
-    if let [(_, a), (_, b)] = used.as_slice()
-        && matches!((a.id, b.id), (368, 377) | (377, 368))
-    {
-        return Some(Item::new(381, 1, 0));
+    if let [(_, a), (_, b)] = used.as_slice() {
+        let pair = (a.id.min(b.id), a.id.max(b.id));
+        match pair {
+            (368, 377) => return Some(Item::new(381, 1, 0)),
+            (341, 377) => return Some(Item::new(378, 1, 0)),
+            (360, 371) => return Some(Item::new(382, 1, 0)),
+            _ => {}
+        }
     }
-    if used.len() == 3
-        && [39, 40, 281]
-            .iter()
-            .all(|id| used.iter().any(|(_, i)| i.id == *id))
-    {
-        return Some(Item::new(282, 1, 0));
+    if let [(_, a), (_, b), (_, c)] = used.as_slice() {
+        let mut trio = [a.id, b.id, c.id];
+        trio.sort_unstable();
+        match trio {
+            [39, 40, 281] => return Some(Item::new(282, 1, 0)),
+            [39, 353, 375] => return Some(Item::new(376, 1, 0)),
+            _ => {}
+        }
+    }
+    // Only lapis lazuli can be packed into the blue storage block.
+    for (compact, unit, damage) in [
+        (41, 266, 0),
+        (42, 265, 0),
+        (57, 264, 0),
+        (22, 351, 4),
+        (266, 371, 0),
+    ] {
+        if used.len() == 1 && used[0].1.id == compact {
+            return Some(Item::new(unit, 9, damage));
+        }
+        if used.len() == 9
+            && used
+                .iter()
+                .all(|(_, item)| item.id == unit && item.damage == damage)
+        {
+            return Some(Item::new(compact, 1, 0));
+        }
     }
     let xs = used.iter().map(|(i, _)| i % width);
     let x0 = xs.clone().min()?;
@@ -57,6 +82,7 @@ pub(super) fn recipe(grid: &[Option<Item>], width: usize) -> Option<Item> {
         return Some(armor);
     }
     let (id, count) = match (w, ids.as_slice()) {
+        (3, [371, 371, 371, 371, 260, 371, 371, 371, 371]) => (322, 1),
         (3, [5, 0, 5, 0, 5, 0]) => (281, 4),
         (1, [86]) => (361, 4),
         (1, [360]) => (362, 1),
