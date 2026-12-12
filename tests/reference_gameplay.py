@@ -2349,6 +2349,7 @@ def main():
     mode.add_argument("--vehicle-exit",type=Path)
     mode.add_argument("--vehicle-portal",type=Path)
     mode.add_argument("--vehicle-web",type=Path)
+    mode.add_argument("--rail-web",type=Path)
     mode.add_argument("--orb-course", type=Path)
     mode.add_argument("--orb-web", type=Path)
     args.add_argument("--export-orbs", type=Path)
@@ -2734,8 +2735,8 @@ def main():
             shutil.copytree(options.vehicle_exit or options.vehicle_portal, world/"world")
             entry=(4,8,2) if options.vehicle_exit else (2,4,4)
             stage_visitors(world/"world",entry,offsets=(.5,2.5))
-        if options.orb_course or options.orb_web:
-            shutil.copytree(options.orb_course or options.orb_web,world/"world")
+        if options.orb_course or options.orb_web or options.rail_web:
+            shutil.copytree(options.orb_course or options.orb_web or options.rail_web,world/"world")
             stage_visitors(world/"world",(2,4,-9),offsets=(.5,3.5,5.5),names=("QA","Watcher","Chief"))
         if options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards:
             shutil.copytree(options.shape_world or options.ladder_world or options.item_slide or options.overlap_stacks or options.item_lava or options.item_hazards,world/"world")
@@ -2932,6 +2933,9 @@ def main():
                     elif options.overlap_stacks:
                         import reference_item_hazards
                         reference_item_hazards.overlap(port, player)
+                    elif options.rail_web:
+                        from reference_vehicle_web import rails
+                        rails(port,player)
                     elif options.vehicle_web:
                         from reference_vehicle_web import survey
                         survey(port,player)

@@ -561,6 +561,26 @@ async fn unrailed_carts_brake_on_both_water_beds_and_dry_grass() -> Result<()> {
     .await?
 }
 
+fn web_vehicle(name: &str, pos: [f64; 3], speed: f64, kind: i32) -> Value {
+    encounters::native_mob(
+        name,
+        pos,
+        &[
+            ("Type", Value::Int(kind)),
+            (
+                "Motion",
+                Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
+            ),
+            ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+            ("OnGround", Value::Byte(0)),
+            ("Items", Value::List(vec![])),
+            ("PushX", Value::Double(0.)),
+            ("PushZ", Value::Double(0.)),
+            ("Fuel", Value::Short(0)),
+        ],
+    )
+}
+
 fn vehicle_web(dir: &Path, boat: bool) -> Result<()> {
     let mut w = World::open(dir)?;
     let mut terrain = vec![];
@@ -588,22 +608,11 @@ fn vehicle_web(dir: &Path, boat: bool) -> Result<()> {
                 (2, 14) => (14. - half + 0.0005, 8.5, 0.),
                 _ => (center, floor, 0.24),
             };
-            fleet.push(encounters::native_mob(
+            fleet.push(web_vehicle(
                 name,
                 [cx, y, f64::from(z) + 0.5],
-                &[
-                    ("Type", Value::Int(((z + x) / 4) % 3)),
-                    (
-                        "Motion",
-                        Value::List([speed, 0., 0.].map(Value::Double).to_vec()),
-                    ),
-                    ("Rotation", Value::List(vec![Value::Float(0.); 2])),
-                    ("OnGround", Value::Byte(0)),
-                    ("Items", Value::List(vec![])),
-                    ("PushX", Value::Double(0.)),
-                    ("PushZ", Value::Double(0.)),
-                    ("Fuel", Value::Short(0)),
-                ],
+                speed,
+                ((z + x) / 4) % 3,
             ));
         }
     }
@@ -691,6 +700,131 @@ async fn webbed_vehicles_slow_on_contact_and_fall_after_release() -> Result<()> 
                 peer.expect_change([2, 5, 6], 0, 0).await?;
                 peer.mob_position(ids[4], |v| v[1] == floor).await?;
                 assert!(peer.movement[&ids[5]][1] > 180);
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+fn rail_end(dir: &Path, elevated: bool) -> Result<()> {
+    let mut w = World::open(dir)?;
+    let mut terrain = vec![];
+    let mut fleet = vec![];
+    for z in (0..16).step_by(2) {
+        for x in [1, 2, 3, 4, 11, 12, 13, 14] {
+            if elevated {
+                terrain.push((p(x, 10, z), 1, 0));
+            }
+            terrain.push((p(x, if elevated { 11 } else { 4 }, z), 66, 1));
+        }
+        if elevated {
+            for x in 5..=10 {
+                terrain.push((p(x, 10 - (z / 2) as u8, z), 1, 0));
+            }
+            for (x, v) in [(4.95, 0.2), (11.05, -0.2)] {
+                fleet.push(web_vehicle("Minecart", [x, 11.5, f64::from(z) + 0.5], v, 0));
+            }
+            continue;
+        }
+        terrain.push((p(5, if z < 8 { 4 } else { 5 }, z), 30, 0));
+        if z >= 8 {
+            terrain.push((p(10, 4, z), 30, 0));
+        }
+        let speed = [0.20, 0.26, 0.32, 0.40][(z % 8 / 2) as usize];
+        let [east, west] = match z {
+            2 => [1, 2],
+            4 | 6 => [2, 2],
+            8 => [1, 0],
+            _ => [0, 0],
+        };
+        for (x, v, kind) in [(2.5, speed, east), (13.5, -speed, west)] {
+            fleet.push(web_vehicle(
+                "Minecart",
+                [x, 4.5, f64::from(z) + 0.5],
+                v,
+                kind,
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("driver", 2.5), ("watcher", 5.5), ("chief", 7.5)] {
+        supplies(&w, name, [x, 4., -8.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(out) = std::env::var_os("KOUSAKA_QA_WEB_RAILS") {
+        export_region_fixture(
+            dir,
+            &Path::new(&out).join(if elevated { "steps" } else { "web" }),
+        )?;
+    }
+    Ok(())
+}
+
+async fn rail_stops(peer: &mut Peer, ids: &[i32], elevated: bool) -> Result<()> {
+    let endpoints = [
+        (146, 144),
+        (345, 139),
+        (151, 144),
+        (370, 144),
+        (145, 144),
+        (356, 144),
+        (145, 144),
+        (348, 139),
+        (166, 139),
+        (365, 144),
+        (170, 139),
+        (360, 144),
+        (179, 139),
+        (358, 144),
+        (187, 139),
+        (359, 144),
+    ];
+    peer.fence().await?;
+    for (i, &id) in ids.iter().enumerate() {
+        let (x, y) = if elevated {
+            let east = [177, 179, 179, 180, 180, 181, 181, 181][i / 2];
+            (
+                if i % 2 == 0 { east } else { 511 - east },
+                363 - 32 * (i / 2) as i32,
+            )
+        } else {
+            endpoints[i]
+        };
+        assert_eq!(
+            peer.movement[&id],
+            [x, y, 16 + 64 * (i / 2) as i32],
+            "cart {i}"
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn leading_edge_of_cart_catches_a_web_before_the_rail_ends() -> Result<()> {
+    timeout(Duration::from_secs(35), async {
+        for elevated in [false, true] {
+            let dir = tempfile::tempdir()?;
+            rail_end(dir.path(), elevated)?;
+            let game = Running::start(dir.path()).await?;
+            let mut a = Peer::join(game.addr, "Driver").await?;
+            let mut b = Peer::join(game.addr, "Watcher").await?;
+            let ids = web_ids(&mut a).await?;
+            assert_eq!(ids, web_ids(&mut b).await?);
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let mut c = Peer::join(game.addr, "Chief").await?;
+            assert_eq!(ids, web_ids(&mut c).await?);
+            for peer in [&mut a, &mut b, &mut c] {
+                rail_stops(peer, &ids, elevated).await?;
+            }
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            for name in ["Driver", "Watcher"] {
+                let mut peer = Peer::join(game.addr, name).await?;
+                let ids = web_ids(&mut peer).await?;
+                rail_stops(&mut peer, &ids, elevated).await?;
             }
             game.stop().await?;
         }

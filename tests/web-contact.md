@@ -73,3 +73,18 @@ python3 tests/reference_gameplay.py "$JAR" --orb-web "$OUT/orbs"
 Two observers stand outside the eight-block attraction radius of 16 native orbs. The third viewer joins after 4.8 seconds. On Java the two orbs overlapping a web by 0.0015 blocks hung at packed Y=277 and 179. Their paired 0.0005-block controls had reached the grass at Y=132. Two centered falls into floor webs gave Y=158 and 148. The horizontal launch at Y=4.126 and speed 0.24 reached packed X=344 inside the web and X=354 on grass.
 
 Existing Java viewers reported X=361 and X=363 for that grass slide through relative movement packets. The exact horizontal checks use fresh spawn coordinates. Kousaka checks settled endpoints for both existing players, a late viewer and both returning players after restart. The comparison does not establish identical movement packet cadence, attraction inside a web or genuine-client rendering.
+
+## Minecarts leaving level rails
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_WEB_RAILS="$OUT" cargo test --locked leading_edge_of_cart
+for kind in web steps
+do
+    python3 tests/reference_gameplay.py "$JAR" --rail-web "$OUT/$kind"
+done
+```
+
+An eastbound cart launched from X=2.5 at 0.20 reached X=4.588403 with the web at X=5. The center remained above the final rail at Y=4.5. Quartering the final horizontal movement after bounding-box contact, then clearing speed, matched both directions. Raising the web by one block let the cart cross the endpoint and settle at X=5.201900, Y=4.35, the same travel as the mirrored unobstructed lane. The 16 cases cover launches between 0.20 and 0.40, including passenger carts, storage carts and unlit engines.
+
+The dry control exposed two extra airborne steps on Kousaka. At the end of level track the original cart leaves the rail with its base at support height. To check this separately, another 16 carts rolled from X=4.95 and X=11.05 at speed 0.20 onto landings zero through seven blocks lower. Java eastbound endpoints ranged from X=5.534000 to X=5.676439. All 32 packed XYZ results matched in fresh snapshots. The existing Java viewers checked elevation because relative packets sometimes displaced their horizontal estimates. Two Rust players checked the same coordinates before and after restart, with a third late viewer before shutdown. Powered engines, occupied carts, slopes and curves were outside these grids.

@@ -42,3 +42,51 @@ def survey(port, driver):
             assert after.objects[ids[4]][2][1] == floor
             assert after.objects[ids[5]][2][1] > 180
             print("Released", after.objects[ids[4]], "neighbor", after.objects[ids[5]])
+
+
+def rails(port, driver):
+    endpoints = [
+        (146, 144),
+        (345, 139),
+        (151, 144),
+        (370, 144),
+        (145, 144),
+        (356, 144),
+        (145, 144),
+        (348, 139),
+        (166, 139),
+        (365, 144),
+        (170, 139),
+        (360, 144),
+        (179, 139),
+        (358, 144),
+        (187, 139),
+        (359, 144),
+    ]
+    with closing(type(driver)(port, "Watcher")) as watcher, ThreadPoolExecutor(
+        2
+    ) as pool:
+        ids = markers(driver)
+        assert ids == markers(watcher)
+        list(pool.map(lambda p: p.pump(4.2), [driver, watcher]))
+        elevated = driver.objects[ids[0]][2][1] > 300
+        if elevated:
+            endpoints = []
+            for row, east in enumerate([177, 179, 179, 180, 180, 181, 181, 181]):
+                y = 363 - 32 * row
+                endpoints.extend(((east, y), (511 - east, y)))
+        for peer in driver, watcher:
+            if elevated:
+                assert peer.entity_positions[ids[0]][1] >= 360
+                assert peer.entity_positions[ids[-1]][1] < 150
+                continue
+            for i in range(4):
+                assert peer.entity_positions[ids[2 * i]][1] == 144
+                assert peer.entity_positions[ids[2 * i + 8]][1] == 139
+                assert peer.entity_positions[ids[2 * i + 9]][1] == 144
+        with closing(type(driver)(port, "Chief")) as late:
+            assert ids == markers(late)
+            grid = [late.objects[i][2] for i in ids]
+            print("Web rail stops", grid)
+            for i, (x, y) in enumerate(endpoints):
+                assert grid[i] == (x, y, 16 + 64 * (i // 2)), (i, grid[i])

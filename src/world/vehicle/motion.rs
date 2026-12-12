@@ -158,7 +158,13 @@ impl Vehicle {
         // A fast cart can advance 0.4 on both axes through a bend.
         // Limit the largest horizontal component while following the rail.
         let limit = 0.4 / dx.abs().max(dz.abs());
-        let distance = travel.clamp(-limit, limit);
+        let mut distance = travel.clamp(-limit, limit);
+        // A cart can brush a web on the next cell while still following
+        // this rail. Apply the last fraction of a step before losing speed.
+        if self.webbed {
+            distance *= 0.25;
+            speed = 0.;
+        }
         let start = track.point(t);
         let mut next = track.point(t + distance / length);
         // A different segment can begin in the neighboring cell in this step.
@@ -189,6 +195,11 @@ impl Vehicle {
             center[axis] = next[axis];
         }
         self.pos = next;
+        // On leaving level track the wheel base is at the support
+        // surface. Keeping the rail center height adds two airborne ticks.
+        if track.span[1] == 0. && Track::at(world, next).is_none() {
+            self.pos[1] = f64::from(track.cell.y) + 0.35;
+        }
         self.grounded = false;
         if let VehicleBody::Furnace(engine) = &self.body {
             let drive = engine.thrust([speed * dx, speed * dz]);
