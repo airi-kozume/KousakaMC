@@ -150,6 +150,7 @@ mod records;
 mod redstone;
 mod repairs;
 mod shearing;
+mod slabs;
 mod soil;
 mod splash;
 mod stems;

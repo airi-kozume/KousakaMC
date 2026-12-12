@@ -27,7 +27,7 @@
 | Overworld plants | Wild cane and desert cactus on new sand banks | Both foragers harvest and revisit after restart. Original terrain also has inland and underground patches. Placement density and edge coverage remain open. |
 | Meadows | Bone meal, flowers, tall grass, grass and mycelium spread | [Original plots and multiplayer replays](tests/MEADOW.md) cover harvesting, glass, stone, cross-chunk growth and restart. Measure exact light thresholds. |
 | Dyes | Mix twelve dye recipes and color white wool | [Two-player color samples](tests/DYES.md) cover sixteen colors, negative controls, placement and restart. Check genuine client display. |
-| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Check placement variants and collision. |
+| Construction | Signs, fences, trapdoors, slabs, stairs and utility items | [43 paired workbench cases](tests/BENCH.md) passed. Stair directions and slab joins verified. Check obstruction and collision. |
 | Lilies | Planting on water, drops and spawn protection | [Original and network checks](tests/lily-evidence.md) passed. Natural placement and client targeting need verification. |
 | Bakery | Cake, cookies, sugar and returned buckets | [Two-player baking and sharing](tests/BAKERY.md) passed. Partial cake collision and overflow need checks. |
 | Cauldrons | Water storage, bottling and recovery | [Original and multiplayer trials](tests/CAULDRONS.md) include both game modes and restart. Shape and full inventory behavior need checks. |

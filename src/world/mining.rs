@@ -250,7 +250,9 @@ fn harvest_with(
         75 | 76 => (76, 0),
         93 | 94 => (356, 0),
         6 => (6, meta & 3),
-        5 | 35 | 44 | 98 => (id, meta),
+        5 | 35 | 98 => (id, meta),
+        44 => (44, meta & 7),
+        43 => return Ok(Some(Item::new(44, 2, i16::from(meta & 7)))),
         17 => (17, meta & 3),
         20 | 30 | 32 | 51 | 79 | 89 | 102 | 92 => return Ok(None),
         3

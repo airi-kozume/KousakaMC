@@ -254,7 +254,34 @@ impl World {
                 {
                     correct.push(target);
                     let (id, damage) = held;
-                    if id == 96 {
+                    if id == 44 && clicked != 0 {
+                        let variant = damage & 7;
+                        let (neighbor, data) = self.block(target);
+                        // A click on the exposed horizontal face fills the
+                        // existing slab first. A side click can join a slab
+                        // in the neighboring cell without touching its support.
+                        let exposed = (meta & 8 == 0 && side == 1) || (meta & 8 != 0 && side == 0);
+                        if clicked == 44 && meta & 7 == variant && exposed {
+                            changes.push(Change::new(p, 43, variant));
+                        } else if neighbor == 44 && data & 7 == variant {
+                            changes.push(Change::new(target, 43, variant));
+                        } else if matches!(neighbor, 0 | 8..=11) {
+                            changes.push(Change::new(
+                                target,
+                                44,
+                                variant | if side == 0 { 8 } else { 0 },
+                            ));
+                        }
+                    } else if matches!(id, 53 | 67 | 108 | 109 | 114) {
+                        if clicked != 0 && matches!(self.block(target).0, 0 | 8..=11) {
+                            let facing = [2, 1, 3, 0][usize::from(direction)];
+                            changes.push(Change::new(
+                                target,
+                                id,
+                                facing | if side == 0 { 4 } else { 0 },
+                            ));
+                        }
+                    } else if id == 96 {
                         if (2..=5).contains(&side)
                             && supports_door(clicked)
                             && self.block(target).0 == 0
@@ -499,10 +526,10 @@ impl World {
                 }
                 let held = s.inventory.slots[s.selected].as_ref();
                 if let Some(item) = super::mining::player_harvest(clicked, meta, held)? {
-                    if clicked == 80 && item.id == 332 {
-                        effects
-                            .drops
-                            .extend((0..item.count).map(|_| (p, Item::new(332, 1, 0))));
+                    if matches!((clicked, item.id), (80, 332) | (43, 44)) {
+                        effects.drops.extend(
+                            (0..item.count).map(|_| (p, Item::new(item.id, 1, item.damage))),
+                        );
                     } else {
                         effects.drops.push((p, item));
                     }
