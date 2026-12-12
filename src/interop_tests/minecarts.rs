@@ -501,3 +501,213 @@ async fn a_powered_departure_climbs_descends_and_rounds_a_curve_before_braking()
     })
     .await?
 }
+
+fn cart_hazards(dir: &Path) -> Result<()> {
+    use crate::{inventory::Item, world::World};
+    use environment::{p, supplies};
+    use fastnbt::Value;
+    let mut w = World::open(dir)?;
+    let mut terrain = vec![];
+    let mut carts = vec![];
+    for (i, (block, kind)) in [
+        (11, 0),
+        (11, 1),
+        (11, 2),
+        (51, 2),
+        (51, 1),
+        (51, 0),
+        (81, 0),
+        (9, 0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let z = i as i32 * 2 + 1;
+        let x = if block == 81 { 7 } else { 4 };
+        terrain.push((p(x, 3, z), block, 0));
+        if block == 81 {
+            terrain.push((p(x, 2, z), 12, 0));
+            for side in 2..6 {
+                terrain.push((p(x, 3, z).adjacent(side).unwrap(), 0, 0));
+            }
+        } else if block == 51 {
+            terrain.push((p(x, 2, z), 87, 0));
+        }
+        for cx in [x, 11] {
+            let mut tags = vec![
+                ("Type", Value::Int(kind)),
+                ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+                ("PushX", Value::Double(0.)),
+                ("PushZ", Value::Double(0.)),
+                ("Fuel", Value::Short(0)),
+            ];
+            if kind == 1 {
+                let mut cargo =
+                    Item::new(if block == 11 { 265 } else { 266 }, 8, 0).native_stack()?;
+                cargo.insert("Slot".into(), Value::Byte(0));
+                tags.push(("Items", Value::List(vec![Value::Compound(cargo)])));
+            }
+            let y = 16. + 0.625 * (i % 3) as f64;
+            carts.push(encounters::native_mob(
+                "Minecart",
+                [f64::from(cx) + 0.5, y, f64::from(z) + 0.5],
+                &tags,
+            ));
+        }
+    }
+    w.fixture_blocks(&terrain)?;
+    for (name, x) in [("driver", 4.5), ("watcher", 6.5), ("chief", 8.5)] {
+        supplies(&w, name, [x, 4., -11.5], &[])?;
+    }
+    drop(w);
+    encounters::seed_entities(dir, carts)?;
+    if let Some(path) = std::env::var_os("KOUSAKA_QA_CART_HAZARDS") {
+        export_region_fixture(dir, Path::new(&path))?;
+    }
+    Ok(())
+}
+
+async fn check_cart_hazards(peer: &mut Peer) -> Result<Vec<i32>> {
+    while peer.objects.len() < 16 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    let mut broken: Vec<_> = peer
+        .objects
+        .iter()
+        .filter(|o| o.pos[0] < 320 && o.pos[2] < 480)
+        .map(|o| o.id)
+        .collect();
+    broken.sort_unstable();
+    assert_eq!(broken.len(), 7);
+    for id in &broken {
+        peer.wait_destroyed(*id).await?;
+        let meta = &peer.fields[id];
+        assert_eq!(meta[&17], 10);
+        assert!(matches!(meta[&19], 10 | 19 | 28 | 37));
+    }
+    let mut drops = vec![];
+    for (kind, count) in [(328, 7), (54, 2), (61, 2), (265, 1), (266, 1)] {
+        for (id, n, _) in peer.expect_drops(kind, count).await? {
+            assert_eq!(n, if matches!(kind, 265 | 266) { 8 } else { 1 });
+            drops.push(id);
+        }
+    }
+    for obj in &peer.objects {
+        assert_eq!(peer.removed.contains(&obj.id), broken.contains(&obj.id));
+    }
+    Ok(drops)
+}
+
+async fn intact_carts(peer: &mut Peer) -> Result<()> {
+    while peer.objects.len() < 9 {
+        peer.packet(0x17).await?;
+        peer.read_object().await?;
+    }
+    peer.fence().await?;
+    assert_eq!(peer.objects.len(), 9);
+    assert!(
+        peer.objects
+            .iter()
+            .all(|o| o.pos[0] == 368 || o.pos == [144, 107, 496])
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn cart_hazards_release_components_and_cargo_once_alongside_an_earlier_toss() -> Result<()> {
+    timeout(Duration::from_secs(22), async {
+        let dir = tempfile::tempdir()?;
+        cart_hazards(dir.path())?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        a.select(264, 0).await?;
+        a.socket
+            .write_all(&[14, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+            .await?;
+        let earlier = a.spawned_item((264, 1, 0)).await?;
+        assert_eq!(earlier, b.spawned_item((264, 1, 0)).await?);
+        let drops = check_cart_hazards(&mut a).await?;
+        assert_eq!(drops, check_cart_hazards(&mut b).await?);
+        let mut c = Peer::join(game.addr, "Chief").await?;
+        intact_carts(&mut c).await?;
+        let pos = a.movement[&earlier.0];
+        b.travel(
+            [f64::from(pos[0]) / 32., 4., f64::from(pos[2]) / 32.],
+            false,
+        )
+        .await?;
+        let collector = b.entity;
+        for peer in [&mut a, &mut b] {
+            peer.collected(earlier.0, collector).await?;
+            peer.fence().await?;
+            assert!(!peer.saw_drop(264));
+            assert_eq!(peer.observed_drops(328).await?.len(), 7);
+        }
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for name in ["Driver", "Watcher"] {
+            let mut peer = Peer::join(game.addr, name).await?;
+            intact_carts(&mut peer).await?;
+            assert_eq!(
+                peer.initial_inventory
+                    .iter()
+                    .filter(|s| **s == Some((264, 1, 0)))
+                    .count(),
+                usize::from(name == "Watcher")
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+// No other items are visible when the new stack expires on its first tick.
+#[tokio::test]
+async fn cart_hazards_publish_a_single_launch_and_destroy_pair_in_an_empty_view() -> Result<()> {
+    use crate::world::World;
+    use fastnbt::Value;
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        World::open(dir.path())?.fixture_blocks(&[(environment::p(4, 3, 5), 11, 0)])?;
+        encounters::seed_entities(
+            dir.path(),
+            vec![encounters::native_mob(
+                "Minecart",
+                [4.5, 16., 5.5],
+                &[
+                    ("Type", Value::Int(0)),
+                    ("Motion", Value::List(vec![Value::Double(0.); 3])),
+                ],
+            )],
+        )?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut seen = vec![];
+        for peer in [&mut a, &mut b] {
+            let cart = peer.object(10, 0).await?;
+            peer.wait_destroyed(cart.id).await?;
+            let (drop, pos) = peer.spawned_item((328, 1, 0)).await?;
+            assert_eq!(pos, [144, 107, 176]);
+            peer.wait_destroyed(drop).await?;
+            peer.fence().await?;
+            assert!(!peer.saw_drop(328));
+            assert_eq!(peer.removed.iter().filter(|&&id| id == drop).count(), 1);
+            seen.push((cart.id, drop));
+        }
+        assert_eq!(seen[0], seen[1]);
+        let mut late = Peer::join(game.addr, "Chief").await?;
+        late.fence().await?;
+        assert!(late.objects.is_empty() && !late.saw_drop(328));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut returned = Peer::join(game.addr, "Driver").await?;
+        returned.fence().await?;
+        assert!(returned.objects.is_empty() && !returned.saw_drop(328));
+        game.stop().await
+    })
+    .await?
+}

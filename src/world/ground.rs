@@ -10,6 +10,11 @@ use crate::{
 use anyhow::{Result, ensure};
 use fastnbt::Value;
 
+pub(crate) struct Launch {
+    pub item: std::sync::Arc<GroundItem>,
+    pub destroyed: bool,
+}
+
 #[derive(Clone)]
 enum Payload {
     Stack(Item),
@@ -264,16 +269,25 @@ impl World {
             if (key.0 - x).abs() <= distance && (key.1 - z).abs() <= distance {
                 let pending = self.drop_launches.entry(viewer).or_default();
                 if pending.len() < 256 {
-                    pending.insert(id, shared.clone());
+                    pending.insert(
+                        id,
+                        Launch {
+                            item: shared.clone(),
+                            destroyed: false,
+                        },
+                    );
                 }
             }
         }
         self.ground.entry(key).or_default().push(launch);
     }
+    pub(crate) fn has_drop_launches(&self, viewer: i32) -> bool {
+        self.drop_launches.contains_key(&viewer)
+    }
     pub(crate) fn take_drop_launches(
         &mut self,
         viewer: i32,
-    ) -> std::collections::HashMap<i32, std::sync::Arc<GroundItem>> {
+    ) -> std::collections::HashMap<i32, Launch> {
         self.drop_launches.remove(&viewer).unwrap_or_default()
     }
     pub fn drop_item(
@@ -396,6 +410,15 @@ impl World {
                 item.delay = item.delay.saturating_sub(ticks).max(0);
                 item.age = item.age.saturating_add(ticks);
                 if item.age >= 6000 || item.health <= 0 {
+                    if item.health <= 0 && !item.is_orb() {
+                        // The same tick can create a drop and burn it away.
+                        // Only preserve the launch for viewers yet to see it.
+                        for pending in self.drop_launches.values_mut() {
+                            if let Some(launch) = pending.get_mut(&item.id) {
+                                launch.destroyed = true;
+                            }
+                        }
+                    }
                     expired.push(item.index);
                 } else if let Value::Compound(tag) = &mut entities[item.index] {
                     tag.insert("Age".into(), Value::Short(item.age));

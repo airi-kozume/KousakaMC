@@ -58,11 +58,11 @@ impl GroundView {
         inventory: &mut PlayerState,
     ) -> Result<Option<(Vec<u8>, bool)>> {
         if self.seen.is_empty()
-            && let Ok(mut world) = game.world.try_lock()
+            && let Ok(world) = game.world.try_lock()
+            && !world.has_drop_launches(actor)
             && !world.has_visible_drops(view)
             && !world.has_lodged_arrow(&pose)
         {
-            world.take_drop_launches(actor);
             return Ok(None);
         }
         let world = game.world.clone();
@@ -118,9 +118,13 @@ impl GroundView {
                         packet.push(0x1d);
                         packet.extend(item.id.to_be_bytes());
                     }
-                    if let Some(launch) = launches.get(&item.id).filter(|l| {
-                        old.is_none() && view.contains_key(&l.column()) && l.count() == item.count()
-                    }) {
+                    if let Some(launch) =
+                        launches.get(&item.id).map(|entry| &entry.item).filter(|l| {
+                            old.is_none()
+                                && view.contains_key(&l.column())
+                                && l.count() == item.count()
+                        })
+                    {
                         packet.extend(launch.spawn());
                         if launch.fixed() != item.fixed() {
                             packet.extend(item.movement());
@@ -132,6 +136,13 @@ impl GroundView {
                     packet.extend(item.movement());
                 }
                 seen.insert(item.id, (item.count(), item.fixed()));
+            }
+            for (id, launch) in launches {
+                if launch.destroyed && view.contains_key(&launch.item.column()) {
+                    packet.extend(launch.item.spawn());
+                    packet.push(0x1d);
+                    packet.extend(id.to_be_bytes());
+                }
             }
             for &id in previous.keys().filter(|id| !seen.contains_key(id)) {
                 packet.push(0x1d);

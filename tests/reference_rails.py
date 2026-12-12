@@ -4,6 +4,53 @@ from itertools import combinations
 
 
 def run(port, builder, trial, origin):
+    if trial == "hazards":
+        from collections import Counter
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import closing
+
+        def observe(peer):
+            peer.wait(lambda: len(peer.objects) >= 16)
+            broken = {
+                i
+                for i, (_, _, (x, _, z), _) in peer.objects.items()
+                if x < 320 and z < 480
+            }
+            assert len(broken) == 7
+            peer.wait(lambda: broken <= peer.destroyed.keys())
+            peer.pump(0.5)
+            assert peer.destroyed.keys() & peer.objects.keys() == broken
+            counts = Counter(d[0] for d in peer.drops.values())
+            print("Cart component and cargo drops", counts)
+            assert counts == Counter(
+                {
+                    (328, 1, 0): 7,
+                    (61, 1, 0): 2,
+                    (54, 1, 0): 2,
+                    (265, 8, 0): 1,
+                    (266, 8, 0): 1,
+                }
+            )
+            fields = {i: peer.vehicle_metadata.get(i, {}) for i in broken}
+            print("Final observed damage", fields)
+            for meta in fields.values():
+                assert meta[17] == (10,) and meta[19][0] in (10, 19, 28, 37)
+            return broken, peer.drops
+
+        with closing(type(builder)(port, "Watcher")) as b, ThreadPoolExecutor(
+            2
+        ) as pool:
+            a_seen, b_seen = pool.map(observe, (builder, b))
+            assert a_seen == b_seen
+            with closing(type(builder)(port, "Chief")) as late:
+                late.wait(lambda: len(late.objects) >= 9)
+                late.pump(0.3)
+                assert len(late.objects) == 9
+                assert all(
+                    x == 368 or (x, y, z) == (144, 107, 496)
+                    for _, _, (x, y, z), _ in late.objects.values()
+                )
+        return
     if trial == "washed":
         from concurrent.futures import ThreadPoolExecutor
         from contextlib import closing

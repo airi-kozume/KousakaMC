@@ -61,6 +61,9 @@ impl Neighborhood {
 }
 
 fn bump(a: &mut Vehicle, b: &mut Vehicle, heading: [f64; 2]) {
+    if b.damage > 40 {
+        return;
+    }
     let dx = b.pos[0] - a.pos[0];
     let dz = b.pos[2] - a.pos[2];
     if dx.abs() >= REACH || dz.abs() >= REACH || (a.pos[1] - b.pos[1]).abs() >= 0.7 {

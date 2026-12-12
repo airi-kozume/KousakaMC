@@ -150,6 +150,11 @@ impl Vehicle {
             self.ticks = 0;
         }
     }
+    fn impact(&mut self, damage: i32) {
+        self.damage += damage.max(1) * 10;
+        self.rocking = 10;
+        self.direction *= -1;
+    }
     fn wobble(&self) -> Vec<u8> {
         let mut pkt = vec![0x28];
         pkt.extend(self.id.to_be_bytes());
@@ -307,6 +312,9 @@ impl World {
         let mut nearby = contact::Neighborhood::new(&active);
         for _ in 0..ticks.min(32) {
             for i in 0..active.len() {
+                if active[i].damage > 40 {
+                    continue;
+                }
                 let old = column(active[i].pos);
                 if let VehicleBody::Boat(hull) = active[i].body {
                     if hull.broken {
@@ -324,6 +332,15 @@ impl World {
                 c.damage = (c.damage - 1).max(0);
                 c.rocking = (c.rocking - 1).max(0);
                 c.ticks += 1;
+                if !c.body.is_boat() && c.on_hazard(self) {
+                    c.impact(1);
+                    if c.damage > 40 {
+                        continue;
+                    }
+                    if c.ticks >= 3 {
+                        events.packets.push((column(c.pos), c.wobble()));
+                    }
+                }
                 nearby.resolve(self, &mut active, i, old);
             }
         }
@@ -333,7 +350,7 @@ impl World {
                 continue;
             };
             let before = (saved.pos, saved.motion, saved.grounded, saved.body);
-            if matches!(c.body, VehicleBody::Boat(hull) if hull.broken) {
+            if c.damage > 40 || matches!(c.body, VehicleBody::Boat(hull) if hull.broken) {
                 self.dismantle_vehicle(&c, column(before.0))?;
                 c.sync(self, &mut events, true);
                 self.vehicles.remove(&id);
@@ -405,9 +422,7 @@ impl World {
         if !vehicle.in_reach(feet) {
             return Ok(Some(events));
         }
-        vehicle.damage += i32::from(damage).max(1) * 10;
-        vehicle.rocking = 10;
-        vehicle.direction *= -1;
+        vehicle.impact(i32::from(damage));
         let key = column(vehicle.pos);
         if vehicle.damage > 40 {
             self.dismantle_vehicle(&vehicle, key)?;
