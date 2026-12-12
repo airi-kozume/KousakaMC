@@ -127,7 +127,7 @@ pub(super) fn separate(a: &mut Vehicle, b: &mut Vehicle) {
 
 // The larger horizontal offset determines the strength of an oblique push.
 // For overlapping hulls the original response falls with sqrt(gap).
-fn shove(from: [f64; 3], to: [f64; 3], reach: f64) -> [f64; 3] {
+pub(super) fn shove(from: [f64; 3], to: [f64; 3], reach: f64) -> [f64; 3] {
     let dx = to[0] - from[0];
     let dz = to[2] - from[2];
     let gap = dx.abs().max(dz.abs());

@@ -305,17 +305,19 @@ impl Vehicle {
             {
                 continue;
             }
-            let rx = self.pos[0] - player.pos[0];
-            let rz = self.pos[2] - player.pos[2];
-            // 0.49 cart half-width, 0.3 player radius and 0.2 extra reach.
-            // Keep both components until the next rail step. A direct side
-            // shove on the original starts a stationary cart rolling too.
-            let separation = rx.hypot(rz);
-            if separation >= 0.01 && rx.abs().max(rz.abs()) < 0.99 {
-                let force = 0.05 / (separation * separation.max(1.));
-                self.motion[0] += force * rx;
-                self.motion[2] += force * rz;
-            }
+            self.cart_push(player.pos, 0.99);
+        }
+    }
+    pub(super) fn cart_push(&mut self, from: [f64; 3], reach: f64) {
+        let rx = self.pos[0] - from[0];
+        let rz = self.pos[2] - from[2];
+        // Keep both components until the next rail step. A direct side
+        // shove on the original starts a stationary cart rolling too.
+        let separation = rx.hypot(rz);
+        if separation >= 0.01 && rx.abs().max(rz.abs()) < reach {
+            let force = 0.05 / (separation * separation.max(1.));
+            self.motion[0] += force * rx;
+            self.motion[2] += force * rz;
         }
     }
 }

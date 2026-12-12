@@ -341,7 +341,7 @@ impl World {
         }
         // Runtime IDs descend in insertion order. A later vehicle sees earlier movement.
         active.sort_unstable_by_key(|c| std::cmp::Reverse(c.id));
-        let mut nearby = contact::Neighborhood::new(&active);
+        let mut nearby = contact::Neighborhood::new(self, &active);
         for _ in 0..ticks.min(32) {
             for i in 0..active.len() {
                 if active[i].damage > 40 {
@@ -362,6 +362,7 @@ impl World {
                     let others = nearby.obstacles(self, &active, i);
                     let seat = Self::passenger_position(&active[i]);
                     active[i].float_tick(self, &others, players)?;
+                    contact::touch_mobs(&mut active[i], &others);
                     // Keep the seat immediately before impact, including
                     // when several motion ticks share one server update.
                     if let Some(seat) = seat
@@ -374,6 +375,7 @@ impl World {
                 } else {
                     let others = nearby.obstacles(self, &active, i);
                     active[i].move_tick(self, players, &others)?;
+                    contact::touch_mobs(&mut active[i], &others);
                 }
                 let c = &mut active[i];
                 if let VehicleBody::Furnace(ref mut engine) = c.body {

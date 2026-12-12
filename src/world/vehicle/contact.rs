@@ -4,15 +4,31 @@ use std::collections::{BTreeSet, HashMap};
 
 const REACH: f64 = 1.18;
 
-pub(super) struct Neighborhood(HashMap<Coord, BTreeSet<usize>>);
+pub(super) struct Neighborhood {
+    bins: HashMap<Coord, BTreeSet<usize>>,
+    mobs: HashMap<Coord, Vec<Body>>,
+}
+struct Body {
+    id: i32,
+    center: [f64; 3],
+    half: [f64; 3],
+}
 
 impl Neighborhood {
-    pub fn new(vehicles: &[Vehicle]) -> Self {
+    pub fn new(world: &World, vehicles: &[Vehicle]) -> Self {
         let mut bins = HashMap::<_, BTreeSet<_>>::new();
         for (i, v) in vehicles.iter().enumerate() {
             bins.entry(column(v.pos)).or_default().insert(i);
         }
-        Self(bins)
+        let mut mobs = HashMap::new();
+        if !vehicles.is_empty() {
+            for (id, center, half) in world.traffic_bodies() {
+                mobs.entry(column(center))
+                    .or_insert_with(Vec::new)
+                    .push(Body { id, center, half });
+            }
+        }
+        Self { bins, mobs }
     }
 
     fn columns([x, y, z]: [f64; 3], reach: f64) -> impl Iterator<Item = Coord> {
@@ -22,7 +38,7 @@ impl Neighborhood {
     }
 
     fn within(&self, pos: [f64; 3], reach: f64) -> impl Iterator<Item = usize> + '_ {
-        Self::columns(pos, reach).flat_map(|key| self.0.get(&key).into_iter().flatten().copied())
+        Self::columns(pos, reach).flat_map(|key| self.bins.get(&key).into_iter().flatten().copied())
     }
 
     pub fn obstacles(&self, world: &World, vehicles: &[Vehicle], i: usize) -> Vec<Obstacle> {
@@ -36,6 +52,21 @@ impl Neighborhood {
             .flatten()
             .filter(|d| (d.pos[0] - pos[0]).abs() <= 1.9 && (d.pos[2] - pos[2]).abs() <= 1.9)
             .map(|d| Obstacle::new(d.pos, half, [0.125; 3]));
+        // Include the widest ordinary mob (ghast) plus a hull and one step.
+        let creatures = Self::columns(pos, 3.2)
+            .filter_map(|key| self.mobs.get(&key))
+            .flatten()
+            .filter_map(|b| {
+                let mut shape = Obstacle::new(b.center, half, b.half);
+                if [0, 2]
+                    .iter()
+                    .any(|&k| (b.center[k] - pos[k]).abs() > shape.size[k] + 0.65)
+                {
+                    return None;
+                }
+                shape.mob = Some(b.id);
+                Some(shape)
+            });
         self.within(pos, 1.9)
             .filter_map(|j| {
                 let v = &vehicles[j];
@@ -45,6 +76,7 @@ impl Neighborhood {
                 Some(Obstacle::new(v.pos, half, half_size(v.body)))
             })
             .chain(items)
+            .chain(creatures)
             .collect()
     }
 
@@ -55,10 +87,10 @@ impl Neighborhood {
         let pos = vehicles[i].pos;
         let here = column(pos);
         if old != here {
-            if let Some(bin) = self.0.get_mut(&old) {
+            if let Some(bin) = self.bins.get_mut(&old) {
                 bin.remove(&i);
             }
-            self.0.entry(here).or_default().insert(i);
+            self.bins.entry(here).or_default().insert(i);
         }
         let is_boat = vehicles[i].body.is_boat();
         let reach = if is_boat { boat::REACH } else { REACH };
@@ -130,6 +162,7 @@ fn half_size(body: VehicleBody) -> [f64; 3] {
 }
 
 pub(super) struct Obstacle {
+    mob: Option<i32>,
     pos: [f64; 3],
     size: [f64; 3],
 }
@@ -138,6 +171,7 @@ impl Obstacle {
     pub(super) fn new(pos: [f64; 3], a: [f64; 3], b: [f64; 3]) -> Self {
         Self {
             pos,
+            mob: None,
             size: std::array::from_fn(|k| a[k] + b[k]),
         }
     }
@@ -161,4 +195,20 @@ pub(super) fn clip(pos: [f64; 3], others: &[Obstacle], axis: usize, travel: f64)
     others
         .iter()
         .fold(travel, |step, v| v.clip(pos, axis, step))
+}
+
+pub(super) fn touch_mobs(actor: &mut Vehicle, others: &[Obstacle]) {
+    for obstacle in others {
+        if obstacle.mob.is_none() || (actor.pos[1] - obstacle.pos[1]).abs() >= obstacle.size[1] {
+            continue;
+        }
+        let reach = obstacle.size[0] + 0.2;
+        if actor.body.is_boat() {
+            let push = boat::shove(obstacle.pos, actor.pos, reach);
+            actor.motion[0] += push[0];
+            actor.motion[2] += push[2];
+        } else {
+            actor.cart_push(obstacle.pos, reach);
+        }
+    }
 }

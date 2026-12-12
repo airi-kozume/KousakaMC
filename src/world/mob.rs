@@ -21,6 +21,7 @@ mod silverfish;
 mod snow;
 pub(super) mod spawner;
 mod squid;
+mod traffic;
 mod village;
 use super::{BlockPos, Column, Coord, Interaction, Tags, View, World, light::opacity};
 use crate::{

@@ -705,9 +705,12 @@ async fn derailed_carts_meet_and_a_passenger_lands_on_a_parked_cart() -> Result<
 }
 
 fn boat_marker(x: f64, z: f64, speed: f64) -> Value {
+    boat_at([x, 4.301, z], speed)
+}
+fn boat_at(pos: [f64; 3], speed: f64) -> Value {
     encounters::native_mob(
         "Boat",
-        [x, 4.301, z],
+        pos,
         &[
             (
                 "Motion",
@@ -995,4 +998,5 @@ async fn two_cart_approaches_meet_on_mirrored_bends_and_after_an_approach_save()
     .await?
 }
 
+mod animals;
 mod loose;
