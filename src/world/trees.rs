@@ -37,7 +37,7 @@ impl World {
         let root = square.unwrap_or(p);
         let width = if square.is_some() { 2 } else { 1 };
         let height = match (species, width) {
-            (3, 2) => 12 + rng.next(19),
+            (3, 2) => 12 + rng.next(20),
             (1, _) => 6 + rng.next(4),
             (2, _) => 5 + rng.next(3),
             (3, _) => 4 + rng.next(7),
@@ -74,15 +74,7 @@ impl World {
             }
         };
         if width == 2 {
-            for (dy, r) in [
-                (height - 3, 2),
-                (height - 2, 3),
-                (height - 1, 3),
-                (height, 2),
-                (height + 1, 1),
-            ] {
-                crown(dy, r);
-            }
+            jungle_canopy(&mut tree, root, height, rng);
         } else if species == 1 {
             for dy in 2..=height + 1 {
                 let below_tip = height + 1 - dy;
@@ -126,9 +118,25 @@ impl World {
         }) {
             return;
         }
-        // Giant jungle trunks carry intermittent wall vines above the base.
-        // Add them after clearance so a blocked face never cancels growth.
         if width == 2 {
+            // Leaf snapshots beside the growing trunk carry the check bit.
+            let wood: Vec<_> = tree
+                .iter()
+                .filter_map(|(&q, &(id, _))| (id == 17).then_some(q))
+                .collect();
+            for log in wood {
+                for dx in -1..=1 {
+                    for dz in -1..=1 {
+                        for dy in -1..=1 {
+                            if let Some((18, m)) = tree.get_mut(&offset(log, dx, dy, dz)) {
+                                *m |= 8;
+                            }
+                        }
+                    }
+                }
+            }
+            // Giant jungle trunks carry intermittent wall vines above the base.
+            // Add them after clearance so a blocked face never cancels growth.
             for dy in 1..height - 3 {
                 for dx in 0..2 {
                     for dz in 0..2 {
@@ -156,4 +164,92 @@ impl World {
             .collect();
         changes.extend(growth);
     }
+}
+
+/// Fit three observed foliage tiers to the main crown and each branch.
+fn jungle_canopy(
+    tree: &mut BTreeMap<BlockPos, (u8, u8)>,
+    root: BlockPos,
+    height: i32,
+    rng: &mut Draw,
+) {
+    let mut crowns = vec![(offset(root, 0, height, 0), 3)];
+    let mut tip = height - 3 - rng.next(4);
+    while tip >= height / 2 {
+        let angle = std::f64::consts::TAU * f64::from(rng.next(4096)) / 4096.;
+        let (south, east) = angle.sin_cos();
+        // The observed limb rises twice. Its outer block is offset
+        // one east and one south of the small crown's reference cell.
+        for (reach, rise) in [(1., -2), (2., -1), (3., -1), (4., 0)] {
+            let x = (1.5 + reach * east) as i32;
+            let z = (1.5 + reach * south) as i32;
+            tree.insert(offset(root, x, tip + rise, z), (17, 3));
+            if rise == 0 {
+                crowns.push((offset(root, x - 1, tip + 1, z - 1), 1));
+            }
+        }
+        tip -= 2 + rng.next(4);
+    }
+    for (center, top) in crowns {
+        for depth in 0..3 {
+            let radius = top + depth;
+            for x in -radius..=radius + 1 {
+                for z in -radius..=radius + 1 {
+                    // The northwest quadrant is shorter. The interior
+                    // fills consistently, while the rim has gaps.
+                    let outer = radius + i32::from(x >= 0 || z >= 0);
+                    let d2 = x * x + z * z;
+                    if d2 > outer * outer || d2 > (radius - 1) * (radius - 1) && rng.next(4) == 0 {
+                        continue;
+                    }
+                    tree.entry(offset(center, x, -depth, z)).or_insert((18, 3));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn giant_growth_respects_buildings_on_branches_and_outer_canopy() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut world = World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+    let root = BlockPos { x: 15, y: 4, z: 15 };
+    let sites = [(0, 0), (0, 1), (1, 0), (1, 1)].map(|(x, z)| offset(root, x, 0, z));
+    world.fixture_blocks(&sites.map(|p| (p, 6, 3)))?;
+    let mut counts = [0_usize; 3];
+    let mut heights = std::collections::BTreeSet::new();
+    for seed in 0..80 {
+        let mut shape = Vec::new();
+        world.grow_sapling(root, 3, &mut Draw(seed), &mut shape);
+        let height = shape.iter().map(|c| c.pos.y).max().unwrap() - root.y;
+        heights.insert(height);
+        for (level, n) in counts.iter_mut().enumerate() {
+            *n += shape
+                .iter()
+                .filter(|c| c.id == 18 && c.pos.y == root.y + height - level as u8)
+                .count();
+        }
+        for id in [17, 18] {
+            let target = shape
+                .iter()
+                .filter(|c| c.id == id && !sites.iter().any(|s| (s.x, s.z) == (c.pos.x, c.pos.z)))
+                .max_by_key(|c| c.pos.x.abs_diff(root.x) + c.pos.z.abs_diff(root.z))
+                .unwrap()
+                .pos;
+            let mut blocked = vec![Change::new(target, 4, 0)];
+            world.grow_sapling(root, 3, &mut Draw(seed), &mut blocked);
+            assert_eq!(blocked.len(), 1, "seed {seed}, planned {id} at {target:?}");
+            assert_eq!(world.planned(&blocked, target), (4, 0));
+            for site in sites {
+                assert_eq!(world.planned(&blocked, site), (6, 3));
+            }
+        }
+    }
+    eprintln!(
+        "80 giant samples, heights {heights:?}, crown averages {:?}",
+        counts.map(|n| n as f64 / 80.)
+    );
+    assert_eq!(heights.first(), Some(&12));
+    assert_eq!(heights.last(), Some(&31));
+    Ok(())
 }

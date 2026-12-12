@@ -53,8 +53,12 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
                 assert!(trunk >= if width == 2 { 12 } else { 4 });
                 assert_eq!(peer.at(x, 3, z).id, 3);
                 // The crown can arrive in a later column update than the trunk.
-                peer.expect_change([x + 1, 4 + trunk as i32 - 1, z], 18, species)
-                    .await?;
+                peer.expect_change(
+                    [x + 1, 4 + trunk as i32 - 1, z],
+                    18,
+                    if width == 2 { 11 } else { species },
+                )
+                .await?;
                 let leaves = (4..=40)
                     .filter(|&y| {
                         let v = peer.at(x + 1, y, z);
@@ -185,4 +189,112 @@ fn trunk_vines(peer: &Peer) -> Vec<(i32, u8, i32, u8)> {
         }
     }
     vines
+}
+
+/// Compare persistent species, excluding the transitory decay-check bit.
+fn giant_shape(peer: &Peer) -> Vec<(i32, u8, i32, u16)> {
+    let mut shape = vec![];
+    for dx in -8..=9 {
+        for dz in -8..=9 {
+            for dy in 0..35 {
+                let v = peer.at(15 + dx, 4 + dy, 15 + dz);
+                if matches!(v.id, 17 | 18) {
+                    assert_eq!(v.meta & 7, 3);
+                    shape.push((dx, dy, dz, v.id));
+                }
+            }
+        }
+    }
+    let height = |x, z| {
+        (0..35)
+            .take_while(|&y| shape.contains(&(x, y, z, 17)))
+            .count() as u8
+    };
+    let h = height(0, 0);
+    assert!((12..=31).contains(&h));
+    assert_eq!([height(0, 1), height(1, 0), height(1, 1)], [h - 1; 3]);
+    let tip = shape
+        .iter()
+        .filter_map(|&(x, y, z, id)| {
+            (id == 17 && (!(0..2).contains(&x) || !(0..2).contains(&z))).then_some(y)
+        })
+        .max()
+        .unwrap();
+    assert!((3..=6).contains(&(h - tip)));
+    let leaves = |level| {
+        shape
+            .iter()
+            .filter(|&&(_, y, _, id)| id == 18 && y == level)
+            .count()
+    };
+    assert_eq!(leaves(h + 1), 0);
+    assert!(leaves(h) >= 13 && leaves(h - 1) >= 28 && leaves(h - 2) >= 45);
+    shape
+}
+
+#[tokio::test]
+async fn giant_jungle_saplings_survive_a_blocked_attempt_before_growing_branches() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(15, 6, 16), 4, 0)])?;
+            supplies(&w, "grower", [13.5, 4., 15.5], &[(6, 4, 3), (278, 1, 0)])?;
+            supplies(&w, "helper", [15.5, 4., 13.5], &[(351, 2, 15)])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Grower").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 6, 3).await?;
+        held(&mut b, 0, 351, 15).await?;
+        let sites = [[15, 4, 15], [15, 4, 16], [16, 4, 15], [16, 4, 16]];
+        for [x, y, z] in sites {
+            a.use_face(x, 3, z, 1).await?;
+            b.expect_change([x, y, z], 6, 3).await?;
+        }
+        b.use_face(16, 4, 16, 1).await?;
+        b.fence().await?;
+        game.stop().await?;
+        {
+            let w = World::open(dir.path())?;
+            assert_eq!(
+                w.player("helper")?.unwrap().1.slots[36],
+                Some(Item::new(351, 1, 15))
+            );
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Grower").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 1, 278, 0).await?;
+        held(&mut b, 0, 351, 15).await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for [x, _, z] in sites {
+                let v = peer.at(x, 4, z);
+                assert_eq!((v.id, v.meta & 3), (6, 3));
+            }
+            assert_eq!(peer.at(15, 6, 16).id, 4);
+        }
+        enchanted_tools::mine(&mut a, [15, 6, 16]).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 6, 16], 0, 0).await?;
+        }
+        b.use_face(16, 4, 16, 1).await?;
+        for peer in [&mut a, &mut b] {
+            for pos in sites {
+                peer.expect_change(pos, 17, 3).await?;
+            }
+            peer.fence().await?;
+        }
+        let shape = giant_shape(&a);
+        assert_eq!(shape, giant_shape(&b));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut reader = Peer::join(game.addr, "Grower").await?;
+        reader.fence().await?;
+        assert_eq!(shape, giant_shape(&reader));
+        game.stop().await?;
+        Ok(())
+    })
+    .await?
 }

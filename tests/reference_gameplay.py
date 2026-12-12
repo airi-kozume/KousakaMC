@@ -985,6 +985,8 @@ def orchard_trial(port, player):
                   f"canopy at relative Y {min(p[1] for p in leaves)} to {max(p[1] for p in leaves)}, soil {soil}", flush=True)
         rx, rz = x + 34, z
         player.move(rx - 1.5, 4., rz + .5)
+        rx += 6
+        player.move(rx - 1.5, 4., rz + .5)
         player.select(6, damage=3)
         stems = [(rx + dx, 4, rz + dz) for dx in (0, 1) for dz in (0, 1)]
         for px, _, pz in stems:
@@ -1016,6 +1018,8 @@ def orchard_trial(port, player):
         assert views[0] and views[0]==views[1], views
         print("Matching trunk vines", len(views[0]), flush=True)
         print("Original 2 by 2 jungle saplings grew four trunks", heights, flush=True)
+        from reference_jungle import canopy
+        canopy((player, observer), stems[0])
 
         rx += 6
         player.move(rx - 1.5, 4., rz + .5)
@@ -1036,6 +1040,8 @@ def orchard_trial(port, player):
         assert player.block((rx, 4, rz)) == (6, 0)
         assert player.block((rx, 6, rz)) == (4, 0)
         print("A stone roof blocked oak growth; the Survival player spent one bone meal", flush=True)
+        from reference_jungle import blocked
+        blocked((player,observer), (rx+7,4,rz), string)
     finally:
         observer.close()
 
