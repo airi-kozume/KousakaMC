@@ -160,7 +160,7 @@ async fn creeper_defuses_then_explodes_and_both_peers_return_to_the_crater() -> 
     .await?
 }
 
-async fn prepare_encounter(
+pub(super) async fn prepare_encounter(
     dir: &Path,
     kind: u8,
     difficulty: u8,

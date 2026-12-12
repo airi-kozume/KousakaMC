@@ -128,6 +128,7 @@ mod food_effects;
 mod freight;
 mod fuel;
 mod gates;
+mod ghast;
 mod item_hazards;
 mod items;
 mod lava;

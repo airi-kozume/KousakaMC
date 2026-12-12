@@ -1592,6 +1592,11 @@ def mob_encounter(port, keeper, species, sample_walk=False, arrow_range=7, venom
             offset = 3.75 if blaze_impact=="melee" else 6.5 if switch else 5.5
         else:
             offset = 4.5 if species == 50 or daylight else 2.5+arrow_range if species == 51 else 9.5
+        if ghast_trial=="distant":
+            for waypoint in (5,10,15):
+                victim.move(x+waypoint,4,z+.5)
+                victim.pump(.4)
+            offset=18.5
         victim.move(x+offset, 4, z+.5)
         if sample_walk:
             victim.pump(.2)
@@ -2350,7 +2355,7 @@ def main():
     mode.add_argument("--knockback", action="store_true")
     mode.add_argument("--give", action="store_true")
     args.add_argument("--arrow-range", type=int, choices=(5,7), default=7)
-    args.add_argument("--ghast-trial",choices=("charge",))
+    args.add_argument("--ghast-trial",choices=("charge","reflect","return","distant"))
     args.add_argument("--blaze-impact",choices=("control","protected","melee","charge","volley","last"))
     args.add_argument("--spider-day",choices=("dusk","provoke"))
     args.add_argument("--venom",action="store_true",help="observe the first spider bite")

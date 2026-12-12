@@ -46,6 +46,11 @@ pub(crate) struct Projectile {
     viewers: HashSet<i32>,
 }
 impl Projectile {
+    fn publish_velocity(&self, out: &mut MobEvents) {
+        let packet = crate::protocol::velocity(self.id, self.velocity);
+        out.targeted
+            .extend(self.viewers.iter().map(|id| (*id, packet.clone())));
+    }
     fn destroy(&self) -> Vec<u8> {
         let mut p = vec![0x1d];
         p.extend(self.id.to_be_bytes());
@@ -117,6 +122,32 @@ impl World {
             }))
         })
     }
+    pub(crate) fn deflect_fireball(
+        &mut self,
+        id: i32,
+        actor: i32,
+        pose: crate::play::Pose,
+    ) -> Option<MobEvents> {
+        let shot = self
+            .projectiles
+            .iter_mut()
+            .find(|s| s.id == id && s.kind == 63)?;
+        if !shot.viewers.contains(&actor) || distance(shot.pos, pose.pos) >= 6. {
+            return None;
+        }
+        let [yaw, pitch] = pose.look.map(|a| f64::from(a).to_radians());
+        shot.velocity = [
+            -yaw.sin() * pitch.cos(),
+            -pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        ];
+        shot.acceleration = shot.velocity.map(|v| v * 0.1);
+        shot.owner = actor;
+        let mut events = MobEvents::default();
+        shot.publish_velocity(&mut events);
+        Some(events)
+    }
+
     pub(super) fn aim_ghast(
         &mut self,
         mob: &Mob,
@@ -226,6 +257,11 @@ impl World {
         let colliders: Vec<_> = self.loaded_mobs().filter(|m| m.health > 0).collect();
         for mut shot in std::mem::take(&mut self.projectiles) {
             shot.update_viewers(&self.subscriptions, &mut out);
+            let reflector = if shot.kind == 63 {
+                players.iter().find(|p| p.id == shot.owner)
+            } else {
+                None
+            };
             let original = column(shot.pos);
             let was_lodged = shot.lodged;
             let old_age = shot.age;
@@ -324,7 +360,7 @@ impl World {
                         self.detonate_crystal(id, players, &mut out)?;
                         ended = true;
                     } else if let Some(p) = players.iter().find(|p| {
-                        (shot.age >= 5
+                        ((shot.age >= 5 && shot.kind != 63)
                             || (p.id != shot.owner
                                 && !shot
                                     .arrow
@@ -407,27 +443,30 @@ impl World {
                             61 => 0,
                             60 if shot.arrow.is_some() => shot.impact_damage()?,
                             60 => 3,
+                            63 if m.kind == 56 && reflector.is_some() => {
+                                i16::try_from(m.health).unwrap_or(i16::MAX)
+                            }
                             64 if matches!(m.kind, 56 | 57 | 61 | 62) || m.potency(12) > 0 => 0,
                             _ => 5,
                         };
                         if part > 1 {
                             amount = 1 + amount / 4;
                         }
-                        let attacker =
-                            shot.arrow
-                                .as_ref()
-                                .filter(|a| !a.shooter.is_empty())
-                                .map(|a| {
-                                    (
-                                        crate::play::Pose {
-                                            pos: std::array::from_fn(|n| {
-                                                shot.pos[n] - shot.velocity[n]
-                                            }),
-                                            look: [0.; 2],
-                                        },
-                                        a.shooter.as_str(),
-                                    )
-                                });
+                        let shooter = shot
+                            .arrow
+                            .as_ref()
+                            .map(|a| a.shooter.as_str())
+                            .filter(|s| !s.is_empty())
+                            .or_else(|| reflector.map(|p| p.name.as_str()));
+                        let attacker = shooter.map(|name| {
+                            (
+                                crate::play::Pose {
+                                    pos: std::array::from_fn(|n| shot.pos[n] - shot.velocity[n]),
+                                    look: [0.; 2],
+                                },
+                                name,
+                            )
+                        });
                         if amount > 0
                             && let Some((k, i, current)) = self.locate_mob(m.id)
                             && let Some(packet) = self.damage_mob(
@@ -439,6 +478,12 @@ impl World {
                                 shot.weapon_impact(),
                             )?
                         {
+                            if current.kind == 56 && reflector.is_some() {
+                                let mut hurt = vec![0x26];
+                                hurt.extend(current.id.to_be_bytes());
+                                hurt.push(2);
+                                out.packets.push((k, hurt));
+                            }
                             out.packets.push(packet);
                         }
                         ended = true;
@@ -496,6 +541,9 @@ impl World {
                     ended = true;
                     break;
                 }
+            }
+            if reflector.is_some() && !ended && shot.age != old_age {
+                shot.publish_velocity(&mut out);
             }
             if shot.persistent() {
                 if !removed_at_impact {

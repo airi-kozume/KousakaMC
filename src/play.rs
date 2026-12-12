@@ -1687,10 +1687,13 @@ async fn play_loop(
                     MeleeStrike::from_hand(inventory, selected, *pose, sprinting, critical);
                 let hit = if target < 0 {
                     let state = game.clone();
-                    let pos = pose.pos;
+                    let from = *pose;
+                    let pos = from.pos;
                     tokio::task::spawn_blocking(move || {
                         let mut w = state.world.lock().unwrap();
-                        if let Some(events) =
+                        if let Some(events) = w.deflect_fireball(target, id, from) {
+                            state.mob_events(&mut w, events);
+                        } else if let Some(events) =
                             w.strike_vehicle(target, pos, strike.damage_against(0)?)?
                         {
                             state.mob_events(&mut w, events);
