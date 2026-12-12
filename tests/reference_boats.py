@@ -43,6 +43,37 @@ def run(port, driver, trial, origin, thrust=.02, turn_ticks=32):
         for peer in (driver, witness):
             peer.wait(lambda: peer.position is not None)
         witness.move(x - 1.5, y, z + 2.5)
+        if trial in ("pads", "launch", "pond-launch", "pad-ride"):
+            if trial != "pads":
+                boat = find_boat(driver)
+                board()
+                driver.wait(lambda: (driver.entity, boat) in driver.mounts)
+                driver.vehicle_input = (.4, 0.)
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(lambda p: p.pump(1.9), (driver, witness)))
+            driver.vehicle_input = False
+            for peer in driver, witness:
+                lanes = {o[2][2]: peer.entity_positions[i] for i, o in peer.objects.items()
+                         if o[0] == 1 and i not in peer.destroyed}
+                print("trial", trial, lanes, peer.drops, peer.mounts, flush=True)
+                if trial in ("pads", "pad-ride"):
+                    assert sorted(v[0] for v in peer.drops.values()) == [(5,1,0)]*3 + [(280,1,0)]*2
+                    if trial == "pads":
+                        assert sorted(lanes) == [240, 368]
+                        assert lanes[240][0] > 215 and lanes[368][0] == 200
+                        assert all(peer.block((7,4,k)) == (111,0) for k in (3,7,11))
+                    else:
+                        assert boat in peer.destroyed and not lanes
+                        assert peer.block((14,4,9)) == (111,0)
+                        assert all(pos[0] == 13.25 for _, pos, _ in peer.drops.values())
+                else:
+                    assert lanes[304][0] > 12*32 and lanes[304][1] < 5*32
+                    assert not peer.drops
+            if trial.endswith("launch"):
+                assert (driver.entity, -1) not in driver.mounts
+                board()
+                driver.wait(lambda: (driver.entity, -1) in driver.mounts)
+            return
         if trial == "immersion":
             with ThreadPoolExecutor(max_workers=2) as pool:
                 list(pool.map(lambda p: p.pump(.85), (driver, witness)))

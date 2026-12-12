@@ -751,3 +751,151 @@ async fn continuous_east_then_south_input_turns_the_hull_while_preserving_moment
 async fn one_final_southward_input_changes_motion_without_an_extra_look_packet() -> Result<()> {
     timeout(Duration::from_secs(14), turn_course(1)).await?
 }
+
+fn boat_course(dir: &Path, course: &str) -> Result<()> {
+    use fastnbt::Value;
+    let ramp = course.ends_with("launch");
+    let mut w = World::open_mode(dir, Some(Mode::Survival))?;
+    let mut blocks = Vec::new();
+    let mut fleet = Vec::new();
+    let mut hull = |pos, v: [f64; 3]| {
+        fleet.push(encounters::native_mob(
+            "Boat",
+            pos,
+            &[
+                ("Motion", Value::List(v.map(Value::Double).to_vec())),
+                ("Rotation", Value::List(vec![Value::Float(0.); 2])),
+            ],
+        ))
+    };
+    if ramp {
+        for x in 0..=7 {
+            for z in 7..=12 {
+                blocks.push((p(x, 13, z), 1, 0));
+            }
+        }
+        hull([6.5, 14.3, 9.5], [0.; 3]);
+    } else if course == "pads" {
+        // Two hulls straddle the original collision height. The slowest
+        // hull hits the same face without breaking.
+        for (z, y, v) in [(3, 4.31562, 0.3), (7, 4.31563, 0.3), (11, 4.31562, 0.15)] {
+            hull([6.1, y, f64::from(z) + 0.5], [v, 0.024, 0.]);
+            blocks.push((p(7, 4, z), 111, 0));
+        }
+    } else {
+        hull([6.5, 4.15, 9.5], [0.; 3]);
+        blocks.push((p(14, 4, 9), 111, 0));
+    }
+    if course != "launch" {
+        let bank = if ramp { 8 } else { 5 };
+        for x in bank..=31 {
+            for z in 0..16 {
+                for y in [2, 3] {
+                    blocks.push((p(x, y, z), 9, 0));
+                }
+            }
+        }
+    }
+    w.fixture_blocks(&blocks)?;
+    let y = if ramp { 14. } else { 4. };
+    supplies(&w, "sailor", [4.5, y, 9.5], &[])?;
+    supplies(&w, "mate", [2.5, y, 11.5], &[])?;
+    drop(w);
+    encounters::seed_entities(dir, fleet)?;
+    if let Some(dest) = std::env::var_os("KOUSAKA_QA_BOAT_COURSES") {
+        export_region_fixture(dir, &Path::new(&dest).join(course))?;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn lily_pad_height_separates_a_clear_pass_a_slow_stop_and_a_fast_wreck() -> Result<()> {
+    timeout(Duration::from_secs(12), async {
+        let dir = tempfile::tempdir()?;
+        boat_course(dir.path(), "pads")?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Sailor").await?;
+        let mut b = Peer::join(game.addr, "Mate").await?;
+        for peer in [&mut a, &mut b] {
+            for kind in [5, 5, 5, 280, 280] {
+                let (_, pos) = peer.spawned_item((kind, 1, 0)).await?;
+                // The hull can break before login and its drops drift.
+                assert!((64..160).contains(&pos[2]));
+            }
+            tokio::time::sleep(Duration::from_millis(450)).await;
+            peer.fence().await?;
+            let mut surviving = peer
+                .objects
+                .iter()
+                .filter(|o| o.kind == 1 && !peer.removed.contains(&o.id))
+                .map(|o| (o.pos[2], peer.movement[&o.id][0]))
+                .collect::<Vec<_>>();
+            surviving.sort();
+            assert!(
+                matches!(surviving.as_slice(),[(240,x),(368,200)] if *x>215),
+                "{surviving:?}"
+            );
+            for z in [3, 7, 11] {
+                assert_eq!(peer.at(7, 4, z).id, 111);
+            }
+            assert!(!peer.saw_drop(111));
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+async fn ride_off_bank(course: &str) -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    boat_course(dir.path(), course)?;
+    let game = Running::configured(dir.path(), &[], Some(Mode::Survival)).await?;
+    let mut a = Peer::join(game.addr, "Sailor").await?;
+    let mut b = Peer::join(game.addr, "Mate").await?;
+    let boat = b.object(1, 0).await?;
+    a.use_entity(boat.id).await?;
+    a.mounted(boat.id).await?;
+    b.field(a.entity, 0, 4).await?;
+    let mut cadence = tokio::time::interval(Duration::from_millis(50));
+    cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    for _ in 0..42 {
+        cadence.tick().await;
+        paddle(&mut a, 0.4, 0.).await?;
+    }
+    if course == "pad-ride" {
+        for peer in [&mut a, &mut b] {
+            peer.wait_destroyed(boat.id).await?;
+            for kind in [5, 5, 5, 280, 280] {
+                let (_, pos) = peer.spawned_item((kind, 1, 0)).await?;
+                assert_eq!((pos[0], pos[2]), (424, 304));
+            }
+            assert_eq!(peer.at(14, 4, 9).id, 111);
+            assert!(!peer.saw_drop(111));
+        }
+        a.mounted(-1).await?;
+    } else {
+        for peer in [&mut a, &mut b] {
+            peer.mob_position(boat.id, |p| p[0] > 12 * 32 && p[1] < 5 * 32)
+                .await?;
+            peer.fence().await?;
+            assert!(!peer.removed.contains(&boat.id));
+            assert!(!peer.saw_drop(5) && !peer.saw_drop(280));
+        }
+        assert!(!a.mounts.contains(&(a.entity, -1)));
+        a.use_entity(boat.id).await?;
+        a.mounted(-1).await?;
+    }
+    game.stop().await
+}
+
+#[tokio::test]
+async fn sailor_stays_aboard_after_ten_block_drop_to_land_or_water() -> Result<()> {
+    for course in ["launch", "pond-launch"] {
+        timeout(Duration::from_secs(14), ride_off_bank(course)).await??;
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn lily_pad_side_impact_wrecks_a_ridden_hull_and_releases_the_sailor() -> Result<()> {
+    timeout(Duration::from_secs(14), ride_off_bank("pad-ride")).await?
+}
