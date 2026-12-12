@@ -40,7 +40,7 @@ def stage(world, sample):
     stage_plots(world, sites(sample), disabled)
 
 
-def stage_plots(world, centers, open_yard):
+def stage_plots(world, centers, open_yard, lit_survey=False):
     reach = 10 if open_yard else 7
     plots = {}
     mobs = defaultdict(list)
@@ -51,6 +51,11 @@ def stage_plots(world, centers, open_yard):
             blocks = bytearray(4096)
             for y, block in enumerate((7, 3, 3, 2)):
                 blocks[y * 256 : (y + 1) * 256] = bytes([block]) * 256
+            if lit_survey:
+                for n in range(256):
+                    x, z = 16 * cx + n % 16, 16 * cz + n // 16
+                    if abs(x - 1152) > 7 or abs(z - 1152) > 7:
+                        blocks[768 + n] = (89, 2, 20, 2, 44, 20)[(x + z) % 6]
             plots[cx, cz] = (blocks, bytearray(2048), [4] * 256)
 
     def place(x, y, z, block, data=0):
@@ -81,7 +86,8 @@ def stage_plots(world, centers, open_yard):
         for i in range(n):
             px, pz = x - 2 + i % 5, z - 2 + i // 5
             mobs[px // 16, pz // 16].append(creature(px + .5, pz + .5, b"Villager", 20))
-    write_fields(world, [(cx, cz, *data) for (cx, cz), data in plots.items()], mobs)
+    write_fields(world, [(cx, cz, *data) for (cx, cz), data in plots.items()], mobs,
+                 block_light=bytes([255 if lit_survey else 0]) * 2048)
 
 
 def observe(a, b, seconds, sample):

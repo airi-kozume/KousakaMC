@@ -10,6 +10,9 @@ world = "world"
 # world_seed = 12613
 spawn_animals = true
 spawn_monsters = true
+# Opt in to midnight zombie waves in populated villages, even in bright areas.
+# Requires spawn_monsters and non-Peaceful difficulty. Hard zombies can break doors.
+village_sieges = false
 # Permit lava ignition, fire spread, consumption of nearby fuel and ignition of TNT.
 # Omitting the setting or starting without a file disables these effects.
 fire_spread = true

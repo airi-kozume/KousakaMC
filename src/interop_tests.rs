@@ -190,6 +190,7 @@ mod village_doors;
 mod village_families;
 mod village_guardians;
 mod village_shelter;
+mod village_waves;
 mod weather;
 mod winter;
 mod wolf_breeding;

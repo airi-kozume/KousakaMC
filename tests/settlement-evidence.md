@@ -302,3 +302,57 @@ night without a display. Rust's two TCP trials start at night, seed the
 next chance with 34799, then an operator sets daylight. Both sockets
 verify the adult's pair, the child's approach, the third status in the
 child case and the final signal about 20 seconds after the first.
+
+## Midnight siege comparisons
+
+Two reference players in a disposable flat village alternated daytime
+with time 17996, then observed the six seconds following a wave. The
+original server ran with normal monster spawning disabled. Using
+`tests/reference_gameplay.py <jar> --siege-waves 10 20` stages ten
+sheltered wooden doors, twenty adults and a brightly lit survey floor.
+`--midnights` limits the number of trials. The clients read the support,
+feet block and block-light nibble at each original zombie spawn packet.
+
+* With 26 doors and 20 residents on a plain grass floor, both observers
+  saw the same 16 zombies on the eighth midnight, including births close
+  to the players. A ten-door trial on a mixed floor produced 17 on its
+  eighth midnight. Median separation was about 150 ms with occasional
+  intervals near 300 ms. Coordinates were whole blocks.
+* In that 17-zombie trial all recorded feet cells had block light 15.
+  The fixture explicitly supplies a full BlockLight array and a pattern
+  of grass, glass, slabs and glowstone. Grass or dirt supported all the
+  zombies. Feet sometimes intersected glass, slabs, doors or glowstone.
+* A Peaceful repeat (`--difficulty 0`) produced 15 transient zombies
+  on the fourth midnight. Both peers then observed all 15 removals.
+* A nine-door, twenty-resident trial and a ten-door, ten-resident
+  trial on grass produced no visible wave in 40 opportunities each.
+  These are observations of a random event, not proof of a threshold.
+
+Rust keeps sieges **off by default**, including on old configurations,
+and requires `village_sieges = true`, `spawn_monsters = true` and a
+non-Peaceful difficulty. It requires clear feet and head cells, a
+supporting floor and a collision-free body. These are deliberate
+differences from the reference. Only siege spawns skip ordinary darkness
+and player-distance checks. Hard zombies can break wooden doors using
+the existing pursuit behavior. Leave the option disabled around builds
+where this damage is unwanted.
+
+Ten doors with 19 residents and the illuminated floor likewise produced
+no wave in 40 midnights. Rust estimates a ten-door, twenty-resident
+minimum and one chance in ten per midnight after an occupied daytime
+tick. A bounded local census tries at most eight players. The selected
+village gets up to 20 placement attempts spaced three ticks apart,
+around an estimated peripheral point. Unfinished scheduling is
+transient and stops if all nearby players leave. Existing zombies use
+ordinary saves. Exact chance, historic village boundaries, candidate
+selection, placement retries and a recently added door's effect remain
+uncertain.
+
+`village_waves` uses seed 299 for the siege decision. Two TCP observers
+see the same wave under a glowstone roof across a chunk boundary, with
+glass and blocked headroom as placement controls. They rewind the same
+midnight to check against a second wave. A returning player compares
+the loaded zombie population with saved positions using fresh runtime
+IDs. Other plots exercise the default, Peaceful, disabled monster
+spawning, nineteen residents and nine doors. A configuration without
+the key is also checked. No graphical client verification was made.

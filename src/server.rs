@@ -94,6 +94,11 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn seed_sieges(&self, seed: u64) {
+        self.game.seed_sieges(seed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_roses(&self, seed: u64) {
         self.game.seed_roses(seed);
     }

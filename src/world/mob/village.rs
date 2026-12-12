@@ -5,6 +5,7 @@ mod family;
 mod guardian;
 mod roses;
 mod shelter;
+mod waves;
 use super::{BlockPos, Mob, MobEvents, World, combat::cell};
 use crate::{
     protocol::world_effect,
@@ -13,6 +14,7 @@ use crate::{
 use anyhow::Result;
 use fastnbt::Value;
 pub(in crate::world) use roses::Rose;
+pub(in crate::world) use waves::Sieges;
 
 /// Place an adult villager. World::index_mobs assigns the runtime ID.
 pub(in crate::world) fn resident(p: BlockPos, profession: i32) -> Value {

@@ -36,7 +36,7 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
-pub(super) use village::{Passage, Rose, resident};
+pub(super) use village::{Passage, Rose, Sieges, resident};
 
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {
@@ -871,6 +871,7 @@ impl World {
         if players.is_empty() {
             self.zombie_chases.clear();
             self.villager_pairs.clear();
+            self.sieges.cancel();
             self.village_shelter.clear();
             self.roses.clear();
             return Ok(out);
@@ -882,6 +883,9 @@ impl World {
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
         if ticks > 0 && self.dimension == super::Dimension::Overworld {
+            if self.sieges.enabled {
+                self.midnight_siege(&mobs, players, clock, day)?;
+            }
             let residents = mobs
                 .iter()
                 .filter(|m| m.kind == 120 && m.health > 0)

@@ -3,7 +3,7 @@
 import struct
 
 
-def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256, upper=None, room_light=None):
+def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256, upper=None, room_light=None, block_light=bytes(2048)):
     import zlib
 
     def tag(kind, key, value):
@@ -17,7 +17,7 @@ def write_fields(world, plots, entities=None, biomes=bytes([1]) * 256, upper=Non
             tag(1, "Y", bytes([y]))
             + array("Blocks", blocks)
             + array("Data", meta)
-            + array("BlockLight", bytes(2048) if room_light is None else room_light[0])
+            + array("BlockLight", block_light if room_light is None else room_light[0])
             + array("SkyLight", sky if room_light is None else room_light[1])
             + bytes(1)
         )

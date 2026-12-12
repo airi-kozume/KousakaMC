@@ -40,6 +40,8 @@ pub struct Config {
     pub spawn_animals: bool,
     #[serde(default = "enabled")]
     pub spawn_monsters: bool,
+    #[serde(default)]
+    pub village_sieges: bool,
     // Older worlds may have unprotected wooden builds next to permanent fires.
     #[serde(default)]
     pub fire_spread: bool,

@@ -191,6 +191,7 @@ impl Game {
         world.enderman_blocks = cfg.enderman_blocks;
         world.silverfish_blocks = cfg.silverfish_blocks;
         world.dragon_blocks = cfg.dragon_blocks;
+        world.enable_sieges(cfg.village_sieges && cfg.spawn_monsters);
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {
             peers: Arc::clone(&peers),
@@ -702,6 +703,11 @@ impl Game {
     #[cfg(test)]
     pub(crate) fn seed_fishing(&self, seed: u64) {
         self.world.lock().unwrap().fishing_rng = crate::world::random::Draw(seed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_sieges(&self, seed: u64) {
+        self.world.lock().unwrap().seed_sieges(seed);
     }
 
     #[cfg(test)]

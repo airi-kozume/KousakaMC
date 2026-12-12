@@ -1202,6 +1202,9 @@ impl Peer {
             meta,
         })
     }
+    pub(super) fn queued_mobs(&self) -> &[PeerMob] {
+        &self.pigs
+    }
     pub(super) async fn mob(&mut self) -> Result<PeerMob> {
         if self.pigs.is_empty() {
             self.packet(0x18).await?;
