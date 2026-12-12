@@ -161,3 +161,18 @@ impl World {
         Ok(Some(Updates::default()))
     }
 }
+
+#[cfg(test)]
+impl World {
+    /// Preload an almost-full output without a ten-minute smelting run.
+    pub(crate) fn fixture_furnace(&mut self, p: BlockPos, slots: [Option<Item>; 3]) -> Result<()> {
+        self.fixture_blocks(&[(p, 61, 2)])?;
+        let mut chunk = self.columns[&p.column()].clone();
+        let mut tile = chunk.level.tile(p).unwrap().clone();
+        write_contents(&mut tile, &slots)?;
+        chunk.level.put_tile(p, tile);
+        self.save_batch([&chunk])?;
+        self.columns.insert(p.column(), chunk);
+        Ok(())
+    }
+}

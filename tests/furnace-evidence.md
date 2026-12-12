@@ -29,3 +29,19 @@ wooden slabs and wooden door items, then reopen all six after a clean restart.
 The unit test covers the block and inventory ID distinction. The original
 probe checked ignition and reported duration, without waiting 20,000 ticks.
 No graphical client verification was performed for this change.
+
+## Output capacity and input interruption
+
+To compare the same native furnace fixtures in both servers, point
+`KOUSAKA_QA_FURNACES` at a new directory when running
+`cargo test --locked -- saturated_outputs_and_interrupted_smelt`, then run
+`python3 tests/reference_gameplay.py "$JAR" --furnace-stacks "$KOUSAKA_QA_FURNACES"`.
+The reference probe copies the fixture to a temporary world.
+
+Both servers left an unused coal and two sand untouched when the output
+was already 64 glass or one stone. With 63 glass, both clients observed
+ignition. Removing both sand at about 30 ticks reset cooking progress to
+zero and the fuel countdown continued. Returning the sand restarted cooking.
+At 64 glass exactly one sand remained, progress stayed at zero and the
+fuel kept burning. The Rust replay additionally verified both players saw
+the same saturated inventory after restarting the server.
