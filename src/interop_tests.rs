@@ -104,6 +104,7 @@ mod bench;
 mod boats;
 mod breeding;
 mod brewing;
+mod carried;
 mod cauldron;
 mod cold_harvest;
 mod collision;

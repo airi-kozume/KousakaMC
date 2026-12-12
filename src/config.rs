@@ -43,6 +43,8 @@ pub struct Config {
     // Older worlds may have unprotected wooden builds next to permanent fires.
     #[serde(default)]
     pub fire_spread: bool,
+    #[serde(default)]
+    pub enderman_blocks: bool,
     pub max_players: u8,
     pub world: PathBuf,
     #[serde(default)]

@@ -84,6 +84,11 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn seed_carry(&self, seed: u64) {
+        self.game.seed_carry(seed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn seed_scatter(&self, seed: u64) {
         self.game.seed_scatter(seed);
     }

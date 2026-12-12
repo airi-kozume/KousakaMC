@@ -36,6 +36,10 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Enderman blocks | Native hands, paired block and metadata edits when enabled | [Java pens and two-player restarts](tests/enderman-blocks.md). Pickup rates are estimates. Disabled by default for existing builds. |
+| Taiga | Snowy forest and hill variants | [Java tree counts and storm replay](tests/TAIGA.md). Terrain boundaries still differ. |
+| Experience orbs | Water currents, cactus, fire and lava timers | [Original exposure trials and reloads](tests/orb-hazards.md). Partial fluid edges remain open. |
+| Snow golem combat | Retaliation against the golem, including target changes | [Java duels](tests/wet-mob-evidence.md) and a multiplayer three-shot regression. |
 | Maps | Crafting, per-holder updates, terrain colors, markers and saved IDs | [Paired clients, 41 Java material controls and original import](tests/maps.md). Overworld scale 3 only for exploration. Relief and water shading remain approximate. |
 | Paintings | Crafting, hanging, removal, support checks and native saves | [Paired observers](tests/paintings.md) and original-server import. Large footprints and projectile hits remain open. |
 | Vehicle contact | Extending pistons move parked and occupied vehicles | [Four Java cases](tests/vehicle-pistons.md) and Rust late-observer checks. Chest cargo and track cases passed. A returned detector sometimes stayed active longer on Java. |

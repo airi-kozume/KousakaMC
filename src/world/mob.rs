@@ -1,6 +1,7 @@
 //! Protocol-29 creatures backed by the Anvil Entities list.
 mod brain;
 mod breeding;
+mod carry;
 mod combat;
 pub(super) mod dragon;
 mod ecology;
@@ -88,6 +89,7 @@ pub struct Mob {
     saddle: bool,
     fire: bool,
     swelling: bool,
+    carried_data: u8,
     aggro: bool,
     opponent: String,
 }
@@ -104,6 +106,7 @@ impl Mob {
         };
         let variant = match kind {
             50 => u8::from(num("powered") != 0),
+            58 => num("carried") as u8,
             56 => u8::from((11..20).contains(&num("KousakaGhastAim"))),
             61 => u8::from(matches!(num("KousakaBurst"), -1 | 1..=3)),
             55 | 62 => (num("Size") + 1).clamp(1, 127) as u8,
@@ -156,6 +159,7 @@ impl Mob {
             age: tag.get("Age").and_then(Value::as_i64).unwrap_or(0) as i32,
             love: num("InLove").clamp(0, 600) as i32,
             fire: num("Fire") > 0,
+            carried_data: (num("carriedData") as u8) & 15,
             swelling: num("KousakaSwelling") != 0,
             aggro: num("Anger") > 0 || num("Angry") != 0,
             opponent: match tag.get("KousakaOpponent") {
@@ -227,7 +231,7 @@ impl Mob {
             }
             52 | 59 => out.extend([16, 0]),
             55 | 56 | 61 | 62 | 91 => out.extend([16, self.variant]),
-            58 => out.extend([16, 0, 17, 0]),
+            58 => out.extend([16, self.variant, 17, self.carried_data]),
             90 => out.extend([16, u8::from(self.saddle)]),
             95 | 98 => {
                 out.extend([16, self.flags, 145]);
@@ -259,7 +263,7 @@ impl Mob {
         (
             self.fire,
             self.swelling,
-            if matches!(self.kind, 50 | 56 | 61 | 91) {
+            if matches!(self.kind, 50 | 56 | 58 | 61 | 91) {
                 self.variant
             } else {
                 self.flags
@@ -270,7 +274,9 @@ impl Mob {
                 self.age
             },
             crate::play::Effect::color(&self.effects),
-            if self.kind == 95 && !self.owner.is_empty() {
+            if self.kind == 58 {
+                i32::from(self.carried_data)
+            } else if self.kind == 95 && !self.owner.is_empty() {
                 self.health
             } else {
                 0
@@ -292,6 +298,9 @@ impl Mob {
         }
         if self.kind == 50 {
             p.extend([16, if self.swelling { 1 } else { 255 }, 17, self.variant]);
+        }
+        if self.kind == 58 {
+            p.extend([16, self.variant, 17, self.carried_data]);
         }
         if matches!(self.kind, 56 | 61 | 91) {
             p.extend([16, self.variant]);
@@ -855,6 +864,9 @@ impl World {
                 combat::distance(p.pos, snapshot.pos) < if snapshot.kind == 63 { 160. } else { 56. }
             }) {
                 continue;
+            }
+            if self.enderman_blocks && snapshot.kind == 58 && snapshot.health > 0 {
+                self.carry_tick(snapshot, ticks, &mut out)?;
             }
             let Some((index, mut t, mut mob)) = self
                 .columns

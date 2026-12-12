@@ -13,6 +13,8 @@ spawn_monsters = true
 # Permit lava ignition, fire spread, consumption of nearby fuel and ignition of TNT.
 # Omitting the setting or starting without a file disables these effects.
 fire_spread = true
+# Allow endermen to move blocks, including blocks in player builds.
+enderman_blocks = false
 # Names are compared without ASCII case after Ely.by verifies the session.
 # With no explicit switch, a nonempty list enables the whitelist at startup.
 # whitelist_enabled = false

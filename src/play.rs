@@ -187,6 +187,7 @@ impl Game {
         parent: Option<&Arc<Game>>,
     ) -> Arc<Self> {
         world.difficulty = cfg.difficulty;
+        world.enderman_blocks = cfg.enderman_blocks;
         let peers = parent.map(|g| g.peers.clone()).unwrap_or_default();
         let shared = Arc::new(Self {
             peers: Arc::clone(&peers),
@@ -663,6 +664,11 @@ impl Game {
     #[cfg(test)]
     pub(crate) fn seed_fishing(&self, seed: u64) {
         self.world.lock().unwrap().fishing_rng = crate::world::random::Draw(seed);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn seed_carry(&self, seed: u64) {
+        self.world.lock().unwrap().carry_rng = crate::world::random::Draw(seed);
     }
 
     #[cfg(test)]
