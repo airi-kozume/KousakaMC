@@ -107,6 +107,10 @@ def trial(port, actor, string, scenario, directory, console, roof, strike_offset
         if scenario == "golem-duel":
             import reference_snowman
             target, distance, seconds, survival_observer, defender = golem_trial
+            if defender in ("iron-built","iron-provoked"):
+                import reference_iron
+                reference_iron.punch(actor, watcher, string, defender=="iron-built", survival_observer)
+                return
             if defender == "iron-damage":
                 import reference_iron
                 reference_iron.trial(directory, console, actor, watcher)

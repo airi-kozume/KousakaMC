@@ -1804,3 +1804,85 @@ async fn a_low_roof_limits_the_iron_golems_throw_and_a_creeper_is_ignored() -> R
     }
     Ok(())
 }
+
+#[tokio::test]
+async fn only_an_unbuilt_iron_golem_swings_back_at_the_player_who_hit_it() -> Result<()> {
+    use crate::config::Mode;
+    for (mode, built) in [
+        (Mode::Survival, false),
+        (Mode::Creative, false),
+        (Mode::Survival, true),
+        (Mode::Creative, true),
+    ] {
+        timeout(Duration::from_secs(12), async {
+            let dir = tempfile::tempdir()?;
+            seed_entities(
+                dir.path(),
+                vec![native_mob(
+                    "VillagerGolem",
+                    [7.5, 4., 8.5],
+                    &[("PlayerCreated", fastnbt::Value::Byte(i8::from(built)))],
+                )],
+            )?;
+            {
+                let mut w = crate::world::World::open_mode(dir.path(), Some(mode))?;
+                let mut walls = Vec::new();
+                for x in 5..=9 {
+                    for z in 6..=10 {
+                        if x == 5 || x == 9 || z == 6 || z == 10 {
+                            for y in 4..=6 {
+                                walls.push((environment::p(x, y, z), 1, 0));
+                            }
+                        }
+                    }
+                }
+                w.fixture_blocks(&walls)?;
+                environment::supplies(&w, "striker", [6.5, 4., 8.5], &[])?;
+                environment::supplies(&w, "witness", [8.5, 4., 8.5], &[])?;
+            }
+            let game = Running::configured(dir.path(), &[], Some(mode)).await?;
+            let mut a = Peer::join(game.addr, "Striker").await?;
+            let mut b = Peer::join(game.addr, "Witness").await?;
+            let guardian = a.mob().await?;
+            assert_eq!((guardian.kind, guardian.id), (99, b.mob().await?.id));
+            assert_eq!(guardian.meta[&16], i32::from(built));
+            let vulnerable = matches!(mode, Mode::Survival) && !built;
+            tokio::time::sleep(Duration::from_millis(if vulnerable { 3150 } else { 250 })).await;
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert!(!p.statuses.contains(&(guardian.id, 4)));
+            }
+            game.state.upgrade().unwrap().seed_pasture(31);
+            a.attack(guardian.id).await?;
+            for p in [&mut a, &mut b] {
+                p.status(guardian.id, 2).await?;
+                if !built {
+                    p.status(guardian.id, 4).await?;
+                }
+            }
+            if vulnerable {
+                let v = a.velocity(a.entity).await?;
+                assert_eq!(v, b.velocity(a.entity).await?);
+                assert_eq!(v[1], 5337);
+                b.status(a.entity, 2).await?;
+            } else {
+                tokio::time::sleep(Duration::from_millis(1200)).await;
+            }
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                if built {
+                    assert!(!p.statuses.contains(&(guardian.id, 4)));
+                }
+            }
+            if matches!(mode, Mode::Creative) {
+                assert!(a.vitals.is_none() && b.vitals.is_none());
+            } else {
+                assert_eq!(b.vitals.unwrap().0, 20);
+                assert_eq!(a.vitals.unwrap().0, if vulnerable { 13 } else { 20 });
+            }
+            game.stop().await
+        })
+        .await??;
+    }
+    Ok(())
+}

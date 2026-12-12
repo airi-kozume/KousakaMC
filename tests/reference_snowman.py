@@ -160,6 +160,11 @@ def offset_trial(actor, watcher):
 
 
 def stage_duel(world, target, distance, open_field=False, defender="snow"):
+    if defender in ("iron-built", "iron-provoked"):
+        import reference_iron
+
+        reference_iron.stage_punch(world, defender == "iron-built")
+        return
     from reference_plots import write_fields
 
     blocks = bytearray(4096)

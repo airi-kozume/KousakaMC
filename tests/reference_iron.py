@@ -78,3 +78,62 @@ def trial(world, console, actor, watcher):
             collections.Counter(s for _, _, s in peer.status_events),
             flush=True,
         )
+
+
+def stage_punch(world, built):
+    blocks = bytearray(4096)
+    for y, b in enumerate((7, 3, 3, 2)):
+        blocks[256 * y : 256 * (y + 1)] = bytes([b]) * 256
+    mobs = [] if built else [creature(1031.5, 1037.5, b"VillagerGolem", 100)]
+    write_fields(world, [(64, 64, blocks, bytes(2048), [4] * 256)], {(64, 64): mobs})
+
+
+def punch(actor, watcher, string, built, survival):
+    import struct, time
+
+    actor.move(1031.5, 4, 1035)
+    watcher.move(1028.5, 4, 1037.5)
+    if built:
+        actor.select(42, count=16)
+        for y, face, x, level in [
+            (3, 1, 1031, 4),
+            (4, 1, 1031, 5),
+            (5, 4, 1030, 5),
+            (5, 5, 1032, 5),
+        ]:
+            actor.use((1031, y, 1037), face, 42)
+            actor.expect({(x, level, 1037): (42, 0)})
+        actor.select(86)
+        actor.use((1031, 5, 1037), 1, 86)
+    for peer in (actor, watcher):
+        peer.wait(lambda: any(k == 99 for k, _ in peer.births.values()))
+        peer.status_events = []
+        peer.trace_entity = watcher.entity
+        peer.health_events = []
+    defender = next(i for i, (k, _) in watcher.births.items() if k == 99)
+    if survival:
+        actor.send(bytes([3]) + string("/gamemode Watcher 0"))
+        watcher.wait(lambda: (3, 0) in watcher.reasons)
+    watcher.pump(3.5)
+    x, _, z = watcher.mobs[defender][1]
+    watcher.move(x / 32 - 1.8, 4, z / 32)
+    watcher.pump(0.12)
+    assert watcher.mobs[defender][2][16] == (int(built),)
+    start = time.monotonic()
+    watcher.send(bytes([7]) + struct.pack(">iiB", watcher.entity, defender, 1))
+    watcher.pump(4)
+    actor.pump(0.2)
+    for p in (watcher, actor):
+        print(
+            "Provocation",
+            built,
+            survival,
+            p.entity,
+            [(round(t - start, 3), i, s) for t, i, s in p.status_events],
+            p.health_events,
+            p.hurt_motion[:12],
+            flush=True,
+        )
+        assert any(i == defender and s == 2 for _, i, s in p.status_events)
+        assert any(i == defender and s == 4 for _, i, s in p.status_events) != built
+    assert bool(watcher.health_events) == (survival and not built)

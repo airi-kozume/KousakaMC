@@ -348,6 +348,14 @@ impl World {
             97 | 99 => {
                 quarry = nearby_mob(16., &|k| matches!(k, 51 | 52 | 54 | 57..=61));
                 if m.kind == 99 {
+                    if m.variant == 0
+                        && let Some(name) = self.iron_opponents.get(&m.id)
+                    {
+                        enemy = nearest(16., &|p| name.eq_ignore_ascii_case(&p.name));
+                        if enemy.is_some() {
+                            quarry = None;
+                        }
+                    }
                     damage = 7;
                     reach = 2.;
                 }
@@ -429,7 +437,7 @@ impl World {
                 return result;
             }
         }
-        if self.creative {
+        if self.creative && m.kind != 99 {
             enemy = None;
         }
         if let Some(id) = self.golem_targets.get(&m.id)

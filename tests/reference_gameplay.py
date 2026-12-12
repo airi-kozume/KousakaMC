@@ -2300,7 +2300,7 @@ def main():
     args.add_argument("--weather-site", type=int, default=1032)
     args.add_argument("--golem-range", type=int, choices=range(3,13), default=6)
     args.add_argument("--golem-open", action="store_true")
-    args.add_argument("--golem-defender", choices=("snow","iron","iron-damage"), default="snow")
+    args.add_argument("--golem-defender", choices=("snow","iron","iron-damage","iron-provoked","iron-built"), default="snow")
     args.add_argument("--golem-survival-observer", action="store_true")
     args.add_argument("--golem-seconds", type=int, choices=range(1,61))
     args.add_argument("--golem-target", type=int, choices=(50,51,52,54,55,56,57,58,59,60,61,62,92), default=54)

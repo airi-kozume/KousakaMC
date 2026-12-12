@@ -786,6 +786,13 @@ impl World {
             self.save_batch([&chunk])?;
             self.columns.insert(key, chunk);
         }
+        if status == 2
+            && mob.kind == 99
+            && mob.variant == 0
+            && let Some(name) = player
+        {
+            self.iron_opponents.insert(id, name.to_owned());
+        }
         if player.is_some() || status == 3 {
             self.golem_targets.remove(&id);
         }
@@ -837,6 +844,16 @@ impl World {
         self.mob_targets.clear();
         let mobs: Vec<_> = self.loaded_mobs().collect();
         // Like other AI targets, retaliation belongs only to these live entity IDs.
+        self.iron_opponents.retain(|id, name| {
+            mobs.iter().any(|m| {
+                m.id == *id
+                    && m.kind == 99
+                    && m.health > 0
+                    && players.iter().any(|p| {
+                        p.name.eq_ignore_ascii_case(name) && combat::distance(p.pos, m.pos) < 16.
+                    })
+            })
+        });
         self.golem_targets.retain(|id, target| {
             mobs.iter().any(|m| {
                 m.id == *id
@@ -1081,7 +1098,8 @@ impl World {
                 .watch
                 .is_some_and(|(id, _)| self.golem_targets.get(&mob.id) == Some(&id));
             // Ranged replies can begin in mid-recoil. Motion already advanced the timers.
-            if !reacting || retaliating && matches!(mob.kind, 51 | 61) {
+            let provoked = mob.kind == 99 && self.iron_opponents.contains_key(&mob.id);
+            if !reacting || provoked || retaliating && matches!(mob.kind, 51 | 61) {
                 let impulse = match mob.kind {
                     52 | 59
                         if cooldown <= timer_ticks
@@ -1156,7 +1174,18 @@ impl World {
                 let previous = cooldown;
                 cooldown = (cooldown - timer_ticks).max(0);
                 if cooldown == 0 {
+                    if mob.kind == 99
+                        && let Some(Action::Melee(_, amount) | Action::StrikeMob(_, amount)) =
+                            &mut decision.action
+                    {
+                        let mut swing = vec![0x26];
+                        swing.extend(mob.id.to_be_bytes());
+                        swing.push(4);
+                        out.packets.push((dest, swing));
+                        *amount += self.pasture_rng.next(15) as i16;
+                    }
                     match decision.action {
+                        Some(Action::Melee(..)) if self.creative => cooldown = 20,
                         Some(Action::Melee(id, amount)) => {
                             let amount = match mob.kind {
                                 52 | 54 | 59 | 61 => self.hostile_damage(amount),
@@ -1176,7 +1205,10 @@ impl World {
                                     damage,
                                     source: decision.pos,
                                     impulse: None,
-                                    weapon: Default::default(),
+                                    weapon: crate::play::WeaponImpact {
+                                        push: [0., if mob.kind == 99 { 0.4 } else { 0. }, 0.],
+                                        ..Default::default()
+                                    },
                                 },
                             ));
                             cooldown = 20;
@@ -1231,15 +1263,7 @@ impl World {
                                 look: [decision.yaw, 0.],
                             };
                             let strike = if mob.kind == 99 {
-                                let mut swing = vec![0x26];
-                                swing.extend(mob.id.to_be_bytes());
-                                swing.push(4);
-                                out.packets.push((dest, swing));
-                                Strike::Swing(
-                                    damage + self.pasture_rng.next(15) as i16,
-                                    mob.id,
-                                    source,
-                                )
+                                Strike::Swing(damage, mob.id, source)
                             } else if retaliating {
                                 Strike::Retaliation(damage, mob.id, source)
                             } else {
