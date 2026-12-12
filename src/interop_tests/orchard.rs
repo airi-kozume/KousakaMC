@@ -23,7 +23,8 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
         let mut a = Peer::join(game.addr, "Grower").await?;
         let mut b = Peer::join(game.addr, "Helper").await?;
         let mut original_vines = None;
-        let roots = [(15, 8), (23, 8), (31, 8), (39, 8), (47, 15)];
+        // A large oak limb can reach five blocks toward the spruce clearance.
+        let roots = [(14, 8), (23, 8), (31, 8), (39, 8), (47, 15)];
         for (index, (x, z)) in roots.into_iter().enumerate() {
             let species = index.min(3) as u8;
             a.step([f64::from(x) - 1.5, 4., f64::from(z) + 0.5], true)
@@ -57,12 +58,8 @@ async fn plant_four_species_and_a_giant_jungle_tree_across_four_chunks() -> Resu
                     peer.expect_change([x, 4 + trunk as i32, z], 18, 9).await?;
                     verify_spruce(peer, x, z, trunk as u8);
                 } else {
-                    peer.expect_change(
-                        [x + 1, 4 + trunk as i32 - 1, z],
-                        18,
-                        if width == 2 { 11 } else { species },
-                    )
-                    .await?;
+                    peer.expect_change([x + 1, 4 + trunk as i32 - 1, z], 18, species | 8)
+                        .await?;
                 }
                 let leaves = (4..=40)
                     .filter(|&y| {
@@ -311,7 +308,7 @@ fn verify_spruce(peer: &Peer, x: i32, z: i32, trunk: u8) {
         for dx in -3_i32..=3 {
             for dz in -3_i32..=3 {
                 let v = peer.at(x + dx, 4 + dy, z + dz);
-                if v.id == 18 {
+                if v.id == 18 && v.meta & 3 == 1 {
                     assert_eq!(v.meta & 7, 1);
                     leaves.push((dx, dz));
                 }
@@ -388,6 +385,75 @@ async fn spruce_clearance_across_chunk_edge_blocks_near_stone_but_allows_far_sto
         let w = World::open(dir.path())?;
         assert!(w.player("helper")?.unwrap().1.slots[36].is_none());
         assert!(w.player("grower")?.unwrap().1.slots[36].is_none());
+        Ok(())
+    })
+    .await?
+}
+
+fn oak_branch_map(peer: &Peer) -> Vec<(i32, u8, i32, u16)> {
+    let mut shape = vec![];
+    for dx in -8..=8 {
+        for dz in -8..=8 {
+            for y in 4..=20 {
+                let v = peer.at(15 + dx, y, 15 + dz);
+                if matches!(v.id, 17 | 18) {
+                    assert_eq!(v.meta & 7, 0);
+                    shape.push((dx, y - 4, dz, v.id));
+                }
+            }
+        }
+    }
+    let top = shape.iter().map(|p| p.1).max().unwrap();
+    let branches = shape
+        .iter()
+        .filter(|&&(x, _, z, id)| id == 17 && (x != 0 || z != 0))
+        .count();
+    let leaves = shape.iter().filter(|&&(_, _, _, id)| id == 18).count();
+    eprintln!("Recorded oak top {top}, branches {branches}, leaves {leaves}");
+    assert_eq!(top, 14);
+    assert!(branches >= 10 && leaves >= 300);
+    assert_eq!(shape.iter().filter(|p| p.1 == top).count(), 5);
+    for height in 0..12 {
+        assert!(shape.contains(&(0, height, 0, 17)));
+    }
+    shape
+}
+
+#[tokio::test]
+async fn two_players_watch_an_oak_form_rising_branches_then_revisit_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            supplies(&w, "grower", [13.5, 4., 15.5], &[(6, 1, 0)])?;
+            supplies(&w, "helper", [15.5, 4., 13.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Grower").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        held(&mut a, 0, 6, 0).await?;
+        a.use_face(15, 3, 15, 1).await?;
+        a.expect_change([15, 4, 15], 6, 0).await?;
+        b.expect_change([15, 4, 15], 6, 0).await?;
+        // Two selected natural growth pulses at this site, the first
+        // setting the maturity flag and the second producing a large oak.
+        for _ in 0..2 {
+            game.state.upgrade().unwrap().replay_plant_ticks(13841)?;
+        }
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([15, 4, 15], 6, 8).await?;
+            peer.expect_change([15, 4, 15], 17, 0).await?;
+            peer.expect_change([15, 16, 15], 18, 8).await?;
+            peer.fence().await?;
+        }
+        let oak = oak_branch_map(&a);
+        assert_eq!(oak, oak_branch_map(&b));
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut reader = Peer::join(game.addr, "Helper").await?;
+        reader.fence().await?;
+        assert_eq!(oak, oak_branch_map(&reader));
+        game.stop().await?;
         Ok(())
     })
     .await?

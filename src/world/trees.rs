@@ -36,11 +36,13 @@ impl World {
             .flatten();
         let root = square.unwrap_or(p);
         let width = if square.is_some() { 2 } else { 1 };
+        let large_oak = species == 0 && rng.next(10) == 0;
         let height = match (species, width) {
             (3, 2) => 12 + rng.next(20),
             (1, _) => 6 + rng.next(4),
             (2, _) => 5 + rng.next(3),
-            (3, _) => 4 + rng.next(7),
+            (3, _) => 4 + rng.next(9),
+            _ if large_oak => 5 + rng.next(11),
             _ => 4 + rng.next(3),
         };
         if root.y == 0 || i32::from(root.y) + height + 2 > 255 {
@@ -60,6 +62,8 @@ impl World {
         let mut trunk_height = height;
         if width == 2 {
             jungle_canopy(&mut tree, root, height, rng);
+        } else if large_oak {
+            trunk_height = oak_canopy(&mut tree, root, height, rng);
         } else if species == 1 {
             // The clearance extends beyond the actual branches on narrow tiers.
             let base = 1 + rng.next(2);
@@ -85,7 +89,10 @@ impl World {
             ] {
                 for dx in -radius..=radius {
                     for dz in -radius..=radius {
-                        if dx.abs() == radius && dz.abs() == radius && rng.next(2) == 0 {
+                        if dx.abs() == radius
+                            && dz.abs() == radius
+                            && (dy == height || rng.next(2) == 0)
+                        {
                             continue;
                         }
                         tree.insert(offset(root, dx, dy, dz), (18, species));
@@ -114,19 +121,17 @@ impl World {
         }) {
             return;
         }
-        if width == 2 || species == 1 {
-            // Leaf snapshots beside the growing trunk carry the check bit.
-            let wood: Vec<_> = tree
-                .iter()
-                .filter_map(|(&q, &(id, _))| (id == 17).then_some(q))
-                .collect();
-            for log in wood {
-                for dx in -1..=1 {
-                    for dz in -1..=1 {
-                        for dy in -1..=1 {
-                            if let Some((18, m)) = tree.get_mut(&offset(log, dx, dy, dz)) {
-                                *m |= 8;
-                            }
+        // Leaf snapshots beside the growing trunk carry the check bit.
+        let wood: Vec<_> = tree
+            .iter()
+            .filter_map(|(&q, &(id, _))| (id == 17).then_some(q))
+            .collect();
+        for log in wood {
+            for dx in -1..=1 {
+                for dz in -1..=1 {
+                    for dy in -1..=1 {
+                        if let Some((18, m)) = tree.get_mut(&offset(log, dx, dy, dz)) {
+                            *m |= 8;
                         }
                     }
                 }
@@ -162,6 +167,56 @@ impl World {
             .collect();
         changes.extend(growth);
     }
+}
+
+/// Large oaks have overlapping four-level leaf clusters. Their outer
+/// boughs rise toward the base of each cluster. The shortest forms
+/// carry small side crowns without separate visible limbs.
+fn oak_canopy(
+    tree: &mut BTreeMap<BlockPos, (u8, u8)>,
+    root: BlockPos,
+    top: i32,
+    rng: &mut Draw,
+) -> i32 {
+    let trunk = top - if top < 7 { 1 } else { 2 };
+    let mut centers = vec![offset(root, 0, top - 3, 0)];
+    let per_level = match top {
+        5..=10 => 1,
+        11..=13 => 2,
+        _ => 3,
+    };
+    for level in ((top + 1) * 3 / 10..=top - 4).rev() {
+        for _ in 0..per_level {
+            let angle = f64::from(rng.next(4096)) * std::f64::consts::TAU / 4096.;
+            let reach = f64::from(top) * f64::from(9 + rng.next(28)) / 100.;
+            let x = (reach * angle.cos()).round() as i32;
+            let z = (reach * angle.sin()).round() as i32;
+            centers.push(offset(root, x, level, z));
+            let steps = x.abs().max(z.abs());
+            let rise = (steps + 1) / 2;
+            if level - rise < top / 4 + 1 {
+                continue;
+            }
+            for i in 1..=steps {
+                let interpolate = |n: i32| (f64::from(i * n) / f64::from(steps)).round() as i32;
+                let y = level - rise + interpolate(rise);
+                tree.insert(offset(root, interpolate(x), y, interpolate(z)), (17, 0));
+            }
+        }
+    }
+    for center in centers {
+        for (dy, r) in [(0, 1_i32), (1, 2), (2, 2), (3, 1)] {
+            for x in -r..=r {
+                for z in -r..=r {
+                    if x.abs() == r && z.abs() == r {
+                        continue;
+                    }
+                    tree.entry(offset(center, x, dy, z)).or_insert((18, 0));
+                }
+            }
+        }
+    }
+    trunk
 }
 
 /// Top-down spruce tiers observed on planted trees. A single-block
@@ -276,5 +331,46 @@ fn giant_growth_respects_buildings_on_branches_and_outer_canopy() -> anyhow::Res
     );
     assert_eq!(heights.first(), Some(&12));
     assert_eq!(heights.last(), Some(&31));
+    Ok(())
+}
+
+#[test]
+fn broadleaf_tops_and_branch_obstruction() -> anyhow::Result<()> {
+    let dir = tempfile::tempdir()?;
+    let mut w = World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+    let root = BlockPos { x: 8, y: 4, z: 8 };
+    for species in [0, 2, 3] {
+        w.fixture_blocks(&[(root, 6, species)])?;
+        let mut tops = std::collections::BTreeSet::new();
+        for seed in 0..512 {
+            let mut tree = vec![];
+            w.grow_sapling(root, species, &mut Draw(seed), &mut tree);
+            let top = tree.iter().map(|c| c.pos.y).max().unwrap();
+            tops.insert(top - root.y);
+            let crown: Vec<_> = tree.iter().filter(|c| c.pos.y == top).collect();
+            assert_eq!(crown.len(), 5);
+            for c in crown {
+                assert_eq!((c.id, c.meta & 7), (18, species));
+                assert!(c.pos.x.abs_diff(root.x) + c.pos.z.abs_diff(root.z) <= 1);
+            }
+            if let Some(limb) = tree
+                .iter()
+                .find(|c| c.id == 17 && (c.pos.x != root.x || c.pos.z != root.z))
+            {
+                assert_eq!(species, 0);
+                let mut blocked = vec![Change::new(limb.pos, 4, 0)];
+                w.grow_sapling(root, species, &mut Draw(seed), &mut blocked);
+                assert_eq!(blocked.len(), 1);
+                assert_eq!(w.planned(&blocked, root), (6, 0));
+                assert_eq!(w.planned(&blocked, limb.pos), (4, 0));
+            }
+        }
+        let range = match species {
+            0 => 4..=15,
+            2 => 5..=7,
+            _ => 4..=12,
+        };
+        assert_eq!(tops, range.collect());
+    }
     Ok(())
 }

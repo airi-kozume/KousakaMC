@@ -2382,6 +2382,7 @@ def main():
     mode.add_argument("--lilies", action="store_true")
     mode.add_argument("--orchard", action="store_true")
     mode.add_argument("--spruce", action="store_true")
+    mode.add_argument("--broadleaf", type=int, choices=(0, 2, 3))
     mode.add_argument("--fire-spread", choices=("dry", "rain", "controls", "materials", "tnt", "height", "music", "ages"))
     mode.add_argument("--lava-ignition", choices=("edge", "height", "cap", "furniture", "storage"))
     mode.add_argument("--furnace-burn", type=Path)
@@ -3121,6 +3122,9 @@ def main():
                         reference_lilies.run(port, player)
                     elif options.fluids:
                         fluid_trial(port,player)
+                    elif options.broadleaf is not None:
+                        from reference_broadleaf import trial
+                        trial(port, player, string, options.broadleaf)
                     elif options.spruce:
                         from reference_conifers import trial
                         trial(port, player, string)
