@@ -150,7 +150,16 @@ async fn flow(shape: &str) -> Result<()> {
     if axis == 0 {
         assert_eq!(b.movement[&a.entity], [144, 96, 464]);
     } else {
-        a.mounted(-1).await?;
+        // A crash releases the seat through destruction. Only ordinary
+        // dismounts and injury exits send a separate attach-to-none packet.
+        b.field(a.entity, 0, 0).await?;
+        let boat = a
+            .objects
+            .iter()
+            .find(|o| o.kind == 1 && o.pos[0] == 80)
+            .unwrap();
+        assert!(a.removed.contains(&boat.id) && b.removed.contains(&boat.id));
+        assert_eq!(a.mounts, [(a.entity, boat.id)]);
     }
     game.stop().await
 }
