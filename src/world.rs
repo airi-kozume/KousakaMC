@@ -9,6 +9,7 @@ mod crystal;
 mod end;
 mod eye;
 mod fire;
+mod fishing;
 mod fluid;
 mod furnace;
 mod ground;
@@ -351,6 +352,7 @@ pub struct World {
     next_mob_id: i32,
     projectiles: Vec<mob::Projectile>,
     eyes: HashMap<i32, eye::Eye>,
+    floats: HashMap<i32, fishing::Float>,
     crystals: HashMap<i32, crystal::Crystal>,
     primed: HashMap<i32, tnt::Primed>,
     vehicles: HashMap<i32, vehicle::Vehicle>,
@@ -555,6 +557,7 @@ impl World {
             next_mob_id: 1 << 30,
             projectiles: Vec::new(),
             eyes: HashMap::new(),
+            floats: HashMap::new(),
             crystals: HashMap::new(),
             primed: HashMap::new(),
             vehicles: HashMap::new(),

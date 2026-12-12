@@ -2080,6 +2080,7 @@ def main():
     mode.add_argument("--mushroom-spread", action="store_true")
     mode.add_argument("--bakery", choices=("cake", "shift", "table", "cookie"))
     mode.add_argument("--repairs", choices=("tools", "armor", "bench"))
+    mode.add_argument("--fishing", choices=("cast","water"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--meadow",choices=("grow","flowers"))
     mode.add_argument("--mushroom-room", action="store_true")
@@ -2505,6 +2506,9 @@ def main():
             from reference_repairs import kit
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=kit(options.repairs))
+        if options.fishing:
+            from reference_fishing import stage
+            stage(world/"world",stage_visitors,options.fishing)
         if options.dyes:
             from reference_dyes import kit
             (world/"world").mkdir(exist_ok=True)
@@ -2824,6 +2828,9 @@ def main():
                     elif options.repairs:
                         from reference_repairs import trial
                         trial(port, player, string, options.repairs)
+                    elif options.fishing:
+                        from reference_fishing import trial
+                        trial(port,player,string,options.fishing)
                     elif options.dyes:
                         from reference_dyes import trial
                         trial(port, player, string, options.dyes)

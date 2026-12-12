@@ -431,6 +431,8 @@ impl Game {
                 Err(e) => eprintln!("Mob reactions: {e}"),
             }
         }
+        let fishing = world.step_fishing(ticks.max(0) as u32, &positions);
+        self.mob_events(&mut world, fishing);
         match world.step_eyes(ticks.max(0) as u32) {
             Ok(events) => self.mob_events(&mut world, events),
             Err(e) => eprintln!("Eye of Ender tick: {e}"),
@@ -997,7 +999,10 @@ impl Drop for Presence<'_> {
             }
         }
         drop(avatars);
-        self.game.world.lock().unwrap().leave_view(self.id);
+        let mut world = self.game.world.lock().unwrap();
+        let events = world.stop_fishing(self.id);
+        self.game.mob_events(&mut world, events);
+        world.leave_view(self.id);
     }
 }
 
@@ -2093,6 +2098,30 @@ async fn play_loop(
                 if !correction.is_empty() {
                     send(out, &correction).await?;
                 }
+            }
+            Action::Place(_, 255)
+                if window.is_none()
+                    && inventory.slots[selected]
+                        .as_ref()
+                        .is_some_and(|s| s.id == 346) =>
+            {
+                let game_state = game.clone();
+                let mut inv = inventory.clone();
+                let owner = name.to_ascii_lowercase();
+                let aim = *pose;
+                *inventory = tokio::task::spawn_blocking(move || {
+                    let mut w = game_state.world.lock().unwrap();
+                    let events = w.use_rod(id, &owner, aim, &mut inv, selected)?;
+                    game_state.mob_events(&mut w, events);
+                    Ok::<_, anyhow::Error>(inv)
+                })
+                .await??;
+                game.equip(id, inventory, selected);
+                send(
+                    out,
+                    &slot_packet(selected as i16, inventory.slots[selected].as_ref()),
+                )
+                .await?;
             }
             Action::Place(p, face) if face < 6 || face == 255 => {
                 if face == 255
