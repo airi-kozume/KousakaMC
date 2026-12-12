@@ -99,6 +99,7 @@ mod admin;
 mod archery;
 mod armor;
 mod armor_enchantments;
+mod bench;
 mod boats;
 mod breeding;
 mod brewing;

@@ -2072,6 +2072,7 @@ def main():
     mode.add_argument("--desert-crops", choices=("farm","contact","armor","growth"))
     mode.add_argument("--mushrooms", type=int, choices=(39,40))
     args.add_argument("--mushroom-tool", choices=("hand","axe","silk"), default="axe")
+    mode.add_argument("--bench", action="store_true")
     mode.add_argument("--soil-spread", action="store_true")
     mode.add_argument("--mushroom-spread", action="store_true")
     mode.add_argument("--dyes", choices=("wool", "mix"))
@@ -2475,6 +2476,9 @@ def main():
             if options.enchanted_arrow_world: shutil.copytree(options.enchanted_arrow_world,world/"world")
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(8,4,13) if options.enchanted_arrow_world else (1032,4,1032),offsets=(.5,2.5),equipment=[(0,261,*options.enchanted_bow)])
+        if options.bench:
+            (world/"world").mkdir(exist_ok=True)
+            stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5))
         if options.soil_spread or options.mushroom_spread:
             if options.soil_spread:
                 from reference_soil import stage
@@ -2768,6 +2772,9 @@ def main():
                     elif options.desert_crops:
                         from reference_desert_crops import trial
                         trial(port, player, string, options.desert_crops)
+                    elif options.bench:
+                        from reference_bench import trial
+                        trial(port, player, string)
                     elif options.soil_spread:
                         from reference_soil import trial
                         trial(port, player)
