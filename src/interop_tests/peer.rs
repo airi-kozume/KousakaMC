@@ -459,6 +459,16 @@ impl Peer {
     pub(super) fn queued_change(&self, pos: [i32; 3], id: u8) -> bool {
         self.changes.iter().any(|c| c.0 == pos && c.1 == id)
     }
+    pub(super) async fn next_block_of_kind(&mut self, id: u8) -> Result<[i32; 3]> {
+        loop {
+            if let Some(i) = self.changes.iter().position(|v| v.1 == id) {
+                return Ok(self.changes.remove(i).0);
+            }
+            self.packet(0x35).await?;
+            let c = self.read_change().await?;
+            self.changes.push(c);
+        }
+    }
     pub(super) async fn change_at(&mut self, p: [i32; 3], id: u8) -> Result<u8> {
         loop {
             if let Some(i) = self.changes.iter().position(|v| v.0 == p && v.1 == id) {

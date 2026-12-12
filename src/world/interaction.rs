@@ -76,6 +76,34 @@ impl World {
         out
     }
 
+    pub(crate) fn move_dragon_egg(&mut self, p: BlockPos) -> Result<Updates> {
+        let mut draw = super::random::Draw(super::random::seed()?);
+        for _ in 0..1000 {
+            let x = p.x + draw.next(16) - draw.next(16);
+            let z = p.z + draw.next(16) - draw.next(16);
+            let Ok(y) = u8::try_from(i32::from(p.y) + draw.next(8) - draw.next(8)) else {
+                continue;
+            };
+            let dest = BlockPos { x, y, z };
+            if x.abs() >= 30_000_000
+                || z.abs() >= 30_000_000
+                || !self.load(dest.column())?
+                || self.block(dest).0 != 0
+            {
+                continue;
+            }
+            let mut changes = vec![Change::new(p, 0, 0), Change::new(dest, 122, 0)];
+            self.update_attachments(&mut changes);
+            let mut effects = Effects::default();
+            self.update_power(&mut changes, &mut effects)?;
+            return self.commit_blocks(&changes, effects);
+        }
+        Ok(Updates {
+            correction: self.correction(&[p]),
+            ..Default::default()
+        })
+    }
+
     pub(crate) fn eat_cake(
         &mut self,
         p: BlockPos,
@@ -1102,8 +1130,9 @@ impl World {
                 next.level.set(pos, id, meta);
                 continue;
             }
-            if matches!(old_id, 12 | 13) && old_id != u16::from(id) {
-                next.level.set_tick(pos, None, |i| matches!(i, 12 | 13));
+            if matches!(old_id, 12 | 13 | 122) && old_id != u16::from(id) {
+                next.level
+                    .set_tick(pos, None, |i| matches!(i, 12 | 13 | 122));
             }
             if matches!(old_id, 17 | 18) && u16::from(id) != old_id {
                 removed_foliage.push((pos, if old_id == 17 { 4 } else { 1 }));

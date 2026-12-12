@@ -2182,7 +2182,7 @@ def main():
     args.add_argument("--end-trial", choices=("enter","mine-bed","void","creative-void","credits","crystal","crystal-survival","crystal-shot","dragon-shot","dragon","dragon-death","dragon-heal"), default="enter")
     mode.add_argument("--falling-import",type=Path)
     mode.add_argument("--falling-contact",type=Path)
-    mode.add_argument("--falling",choices=("sand","gravel","torch","slab","water","stack","save"))
+    mode.add_argument("--falling",choices=("sand","gravel","egg","egg-torch","egg-use","egg-dig","egg-creative","egg-builder","torch","slab","water","stack","save"))
     mode.add_argument("--carried-block",choices=("death","lift","place","palette","plants"))
     mode.add_argument("--map-import",type=Path)
     mode.add_argument("--map-craft",action="store_true")

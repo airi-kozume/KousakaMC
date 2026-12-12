@@ -67,3 +67,18 @@ the top grass block to packed Y=105. Starting at Y=4.501 let it settle
 normally at packed Y=137, which the comparison above uses. The difference
 is consistent with small rounding differences at the hull's lower face.
 Exact-boundary native boat imports need additional testing.
+
+## Dragon egg
+
+Repeat the original-server command above with `egg`, `egg-torch`, `egg-use`,
+`egg-dig`, `egg-builder` and `egg-creative`. For the first two courses both
+observers received type 74, data zero and zero initial velocity about
+0.2 seconds after a side placement at Y 8. The egg landed intact on grass.
+A torch stayed lit and produced one item 122. Both Survival clicks moved
+the supported egg. In Creative, use moved the egg and digging removed it.
+Each pair agreed on a single final location or on removal.
+
+Rust clients also inspect the saved region by reconnecting after shutdown.
+The offset distribution, search budget, exact delay and vertical limits
+are provisional. The trials do not establish the outcome when all nearby
+cells are occupied or when the target is outside the build height.

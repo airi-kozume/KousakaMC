@@ -881,7 +881,14 @@ impl Game {
                 return Ok(((Vec::new(), None, None, false), inv));
             }
             let bed = matches!(target, Some((26, _)));
-            let mut updates = if let Some((92, meta)) = target {
+            let mut updates = if matches!(target, Some((122, _)))
+                || (matches!(mined, Some((122, _)))
+                    && action.in_reach
+                    && world.load(p.column())?
+                    && Some(world.block(p)) == mined)
+            {
+                world.move_dragon_egg(p)?
+            } else if let Some((92, meta)) = target {
                 world.eat_cake(p, meta, &name, &pose, &mut inv)?
             } else if face == Some(255) && inv.slots[selected].as_ref().is_some_and(|s| s.id == 381)
             {
@@ -2182,6 +2189,9 @@ async fn play_loop(
                     }
                     let ticks = if game.creative {
                         None
+                    } else if block.0 == 122 {
+                        // The initial Survival click relocates the egg.
+                        Some(0)
                     } else {
                         let wet = game.contact(*pose).await?.submerged;
                         let affinity = inventory.slots[5]

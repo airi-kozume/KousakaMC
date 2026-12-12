@@ -20,8 +20,38 @@ def trial(port, a, string, mode):
             a.use((x, y, z), 1, 1)
         a.expect({(x, 8, z): (1, 0)})
         x += 1
-        if mode in ("torch", "slab", "water"):
-            item = {"torch": 50, "slab": 44, "water": 9}[mode]
+        if mode in ("egg-use", "egg-dig", "egg-creative", "egg-builder"):
+            a.select(122)
+            a.use((x,3,z), 1, 122)
+            for peer in a,b:
+                peer.expect({(x,4,z):(122,0)})
+                peer.watched_blocks.add((x,4,z))
+            a.send(bytes([16,0,1]))
+            if mode not in ("egg-creative", "egg-builder"):
+                a.send(b"\x03" + string("/gamemode QA 0"))
+                a.wait(lambda: a.mode == 0)
+            if mode in ("egg-use", "egg-builder"):
+                a.use((x,4,z), 1, -1)
+            else:
+                a.dig((x,4,z))
+            for peer in a,b:
+                peer.pump(1.5)
+                moved = [k for k,v in peer.changes.items() if v[0] == 122]
+                print(mode, (x,4,z), moved, peer.objects, peer.drops, flush=True)
+                assert not peer.drops
+                assert any(p == (x,4,z) and v == (0,0) for _,p,v in peer.block_events)
+                assert len(moved) == int(mode != "egg-creative")
+                if peer is a:
+                    destination = moved
+                else:
+                    assert moved == destination
+                if moved:
+                    dx, dy, dz = moved[0]
+                    assert abs(dx-x) <= 15 and abs(dz-z) <= 15 and 4 <= dy <= 11
+                    assert all(v[0] == 74 for v in peer.objects.values())
+            return
+        if mode in ("torch", "slab", "water","egg-torch"):
+            item = {"egg-torch":50, "torch": 50, "slab": 44, "water": 9}[mode]
             a.select(item)
             a.use((x, 3, z), 1, item)
             a.pump(0.3)
@@ -34,7 +64,7 @@ def trial(port, a, string, mode):
             a.expect({(x, 10, z): (13, 0)})
             a.dig((x, 8, z))
         else:
-            item = 13 if mode == "gravel" else 12
+            item = 122 if mode.startswith("egg") else 13 if mode == "gravel" else 12
             a.select(item)
             a.use((x - 1, 8, z), 5, item)
         start = time.monotonic()
@@ -70,15 +100,18 @@ def trial(port, a, string, mode):
                 flush=True,
             )
         expected = [70, 71] if mode == "stack" else [71 if mode == "gravel" else 70]
+        if mode.startswith("egg"):
+            expected = [74]
+            assert a.objects == b.objects
         for p in a, b:
             assert [v[0] for v in p.objects.values()] == expected
             for eid, (kind, data, pos, motion) in p.objects.items():
                 assert data == 0 and motion is None and eid in p.destroyed
                 assert p.object_velocities[eid] == (0, 0, 0)
-            if mode in ("torch", "slab"):
-                assert any(v[0] == (12, 1, 0) for v in p.drops.values())
+            if mode in ("torch", "slab", "egg-torch"):
+                assert any(v[0] == (item, 1, 0) for v in p.drops.values())
             else:
-                assert p.block((x, 4, z)) == (13 if mode == "gravel" else 12, 0)
+                assert p.block((x, 4, z)) == (12 if mode == "stack" else item, 0)
                 if mode == "stack":
                     assert p.block((x, 5, z)) == (13, 0)
 

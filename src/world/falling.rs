@@ -1,4 +1,4 @@
-//! Protocol 29 uses distinct object types 70 and 71 and one native FallingSand record.
+//! Protocol 29 uses distinct object types 70, 71 and 74 and one native FallingSand record.
 use super::{
     BlockPos, Chunk, Column, Coord, MobEvents, Tags, World,
     eye::read_vector,
@@ -12,7 +12,7 @@ use fastnbt::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 fn loose(id: u8) -> bool {
-    matches!(id, 12 | 13)
+    matches!(id, 12 | 13 | 122)
 }
 fn open(id: u16) -> bool {
     matches!(id, 0 | 8..=11 | 51)
@@ -54,7 +54,12 @@ impl Falling {
     fn sync(&mut self, w: &World, out: &mut MobEvents, end: bool) {
         MovingObject {
             id: self.id,
-            kind: if self.block == 12 { 70 } else { 71 },
+            kind: match self.block {
+                12 => 70,
+                13 => 71,
+                122 => 74,
+                _ => unreachable!(),
+            },
             pos: self.pos,
             motion: self.motion,
             yaw: 0,
@@ -74,7 +79,7 @@ impl World {
             if !matches!(t.get("id"),Some(Value::String(id)) if id=="FallingSand") {
                 continue;
             }
-            let Some(block @ (12 | 13)) = t.get("Tile").and_then(Value::as_i64) else {
+            let Some(block @ (12 | 13 | 122)) = t.get("Tile").and_then(Value::as_i64) else {
                 continue;
             };
             let (Some(pos), Some(motion)) = (read_vector(t, "Pos"), read_vector(t, "Motion"))
@@ -114,7 +119,7 @@ impl World {
                 continue;
             };
             let (id, _) = c.level.read(p);
-            if matches!(id, 12 | 13)
+            if matches!(id, 12 | 13 | 122)
                 && !c.level.has_switch_tick(p, id as u8)
                 && p.adjacent(0)
                     .is_none_or(|below| open(c.level.read(below).0))
@@ -123,7 +128,7 @@ impl World {
                     .entry(key)
                     .or_insert_with(|| self.columns[&key].clone())
                     .level
-                    .set_tick(p, Some((id as u8, 3)), loose);
+                    .set_tick(p, Some((id as u8, if id == 122 { 5 } else { 3 })), loose);
             }
         }
     }

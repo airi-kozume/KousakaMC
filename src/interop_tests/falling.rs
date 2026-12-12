@@ -300,3 +300,107 @@ async fn two_miners_release_sand_and_gravel_over_webs_vehicles_and_running_water
     })
     .await?
 }
+
+#[tokio::test]
+async fn dragon_egg_lands_on_grass_or_drops_intact_over_a_torch() -> Result<()> {
+    timeout(Duration::from_secs(25), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[
+                (p(15, 8, 8), 1, 0),
+                (p(15, 8, 10), 1, 0),
+                (p(16, 4, 10), 50, 5),
+            ])?;
+            supplies(&w, "miner", [12.5, 4., 9.5], &[(122, 2, 0)])?;
+            supplies(&w, "watcher", [20.5, 4., 9.5], &[])?;
+        }
+        let g = Running::start(dir.path()).await?;
+        let mut a = Peer::join(g.addr, "Miner").await?;
+        let mut b = Peer::join(g.addr, "Watcher").await?;
+        held(&mut a, 0, 122, 0).await?;
+        for z in [8, 10] {
+            a.use_face(15, 8, z, 5).await?;
+            let obj = a.object(74, 0).await?;
+            assert_eq!(obj, b.object(74, 0).await?);
+            assert_eq!(obj.pos, [528, 272, z * 32 + 16]);
+            for peer in [&mut a, &mut b] {
+                peer.wait_destroyed(obj.id).await?;
+                if z == 8 {
+                    peer.expect_change([16, 4, z], 122, 0).await?;
+                } else {
+                    assert_eq!(peer.drop_of_kind(122).await?.1, (122, 1, 0));
+                }
+                peer.objects.clear();
+            }
+        }
+        g.stop().await?;
+        let g = Running::start(dir.path()).await?;
+        let a = Peer::join(g.addr, "Miner").await?;
+        assert_eq!(a.at(16, 4, 8).id, 122);
+        assert_eq!(a.at(16, 4, 10).id, 50);
+        assert_eq!(a.initial_inventory[36], None);
+        g.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn dragon_egg_survival_clicks_relocate_and_creative_dig_removes() -> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        for (mode, dig) in [
+            (Mode::Survival, true),
+            (Mode::Survival, false),
+            (Mode::Creative, true),
+            (Mode::Creative, false),
+        ] {
+            let dir = tempfile::tempdir()?;
+            {
+                let mut w = World::open_mode(dir.path(), Some(mode))?;
+                w.fixture_blocks(&[(p(15, 4, 8), 122, 0)])?;
+                supplies(&w, "keeper", [12.5, 4., 8.5], &[])?;
+                supplies(&w, "witness", [18.5, 4., 8.5], &[])?;
+            }
+            let g = Running::start(dir.path()).await?;
+            let mut a = Peer::join(g.addr, "Keeper").await?;
+            let mut b = Peer::join(g.addr, "Witness").await?;
+            if dig {
+                a.dig(15, 4, 8).await?;
+            } else {
+                a.use_face(15, 4, 8, 1).await?;
+            }
+            for peer in [&mut a, &mut b] {
+                peer.expect_change([15, 4, 8], 0, 0).await?;
+            }
+            let removed = matches!(mode, Mode::Creative) && dig;
+            if !removed {
+                let [x, y, z] = a.next_block_of_kind(122).await?;
+                b.expect_change([x, y, z], 122, 0).await?;
+                assert!((x - 15).abs() <= 15 && (z - 8).abs() <= 15 && (4..=11).contains(&y));
+                if y > 4 {
+                    let fall = a.object(74, 0).await?;
+                    assert_eq!(fall, b.object(74, 0).await?);
+                    for peer in [&mut a, &mut b] {
+                        peer.wait_destroyed(fall.id).await?;
+                        peer.expect_change([x, 4, z], 122, 0).await?;
+                    }
+                }
+            }
+            for peer in [&mut a, &mut b] {
+                peer.fence().await?;
+                assert!(!peer.saw_drop(122));
+            }
+            g.stop().await?;
+            let g = Running::start(dir.path()).await?;
+            let c = Peer::join(g.addr, "Keeper").await?;
+            let eggs = (0..=30)
+                .flat_map(|x| (-7..=23).map(move |z| (x, z)))
+                .filter(|&(x, z)| c.at(x, 4, z).id == 122)
+                .count();
+            assert_eq!(eggs, usize::from(!removed));
+            g.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
