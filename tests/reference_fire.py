@@ -13,6 +13,8 @@ def trial(port, actor, string, mode):
         actor.send(b"\x03" + string("/tp Watcher QA"))
         watcher.wait(lambda: len(watcher.corrections) >= 2)
         x, z = actor.position
+        if mode == "music":
+            return music(peers, x, z + 1)
         if mode == "height":
             return height(peers, x, z)
         if mode in ("materials", "tnt"):
@@ -163,3 +165,45 @@ def height(peers, x, z):
             ],
             flush=True,
         )
+
+
+def music(peers, x, z):
+    actor, watcher = peers
+    actor.move(x + 0.5, 4.0, z - 1.5)
+    watcher.move(x + 2.5, 4.0, z - 1.5)
+    note = x, 5, z
+    west, east = (x - 1, 5, z), (x + 1, 5, z)
+    base, fuel = (x, 4, z + 1), (x, 5, z + 2)
+    for p, block in ((note, 25), (west, 69), (east, 69), (fuel, 35)):
+        actor.select(1)
+        actor.use((p[0], 3, p[2]), 1, 1)
+        actor.select(block)
+        actor.use((p[0], 4, p[2]), 1, block)
+        watcher.wait(lambda: watcher.block(p) and watcher.block(p)[0] == block)
+    actor.select(87)
+    actor.use((x, 3, z + 1), 1, 87)
+    watcher.expect({base: (87, 0)})
+    actor.select(280)
+    actor.use(note, 1, 280)
+
+    def check(count):
+        for peer in peers:
+            peer.pump(0.25)
+            seen = [a[2:] for a in peer.block_actions if a[1] == note]
+            print("Heard", peer.entity, seen, flush=True)
+            assert seen == [(1, 1)] * count
+            assert peer.block(note)[0] == 25
+
+    check(1)
+    actor.use(west, 1, 280)
+    check(2)
+    actor.select(259)
+    actor.use(base, 1, 259)
+    watcher.expect({(x, 5, z + 1): (51, 0)})
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(lambda p: p.wait(lambda: p.block(fuel)[0] != 35, seconds=80), peers))
+    check(2)
+    actor.select(280)
+    for switch, n in [(east, 2), (west, 2), (east, 2), (west, 3)]:
+        actor.use(switch, 1, 280)
+        check(n)

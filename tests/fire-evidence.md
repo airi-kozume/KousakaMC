@@ -26,3 +26,7 @@ The network tests in [fire_spread.rs](../src/interop_tests/fire_spread.rs) use d
 The implementation processes at most 256 due sources per pass. A source spreads only within a subscribed chunk and examines already loaded terrain. Changes share the ordinary lighting, block persistence and TNT update paths. Secondary fires get independent native scheduled ticks.
 
 The weighting of material consumption, spread and inherited ages remains an estimate. Exact random sequences, humidity, rain at roof edges, all combustible materials, attachment drops and lava ignition need further work. Isolated flame aging still uses the earlier fixed schedule. No graphical client or production world was used in these trials.
+
+## Instrument and fire cross-check
+
+Run `--fire-spread music` on the original server and `cargo test --locked two_switches_hold_a_note` on the Rust server. A stone-supported note block sounds once when tuned and again on the first rising edge. Netherrack fire beside the powered instrument consumes wool on its opposite side. Trading power between levers and then releasing both stays silent. Both observers on each server heard precisely three drum notes at pitch one, including the final new rising edge.

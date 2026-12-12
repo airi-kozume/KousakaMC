@@ -235,3 +235,59 @@ async fn listeners_compare_all_surveyed_supports_to_original_instrument_bytes() 
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_switches_hold_a_note_while_wool_burns_beside_the_instrument() -> Result<()> {
+    timeout(Duration::from_secs(16), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            let mut blocks = Vec::new();
+            for x in 15..=17 {
+                blocks.push((p(x, 4, 9), 1, 0));
+                let pair = if x == 16 { (25, 0) } else { (69, 5) };
+                blocks.push((p(x, 5, 9), pair.0, pair.1));
+            }
+            blocks.extend([
+                (p(16, 4, 10), 87, 0),
+                (p(16, 4, 11), 1, 0),
+                (p(16, 5, 11), 35, 0),
+            ]);
+            w.fixture_blocks(&blocks)?;
+            supplies(&w, "keeper", [16.5, 4., 7.5], &[(259, 1, 0)])?;
+            supplies(&w, "guest", [18.5, 4., 7.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Keeper").await?;
+        let mut b = Peer::join(game.addr, "Guest").await?;
+        game.state.upgrade().unwrap().seed_fire(31);
+        let note = [16, 5, 9];
+        b.use_face(16, 5, 9, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.block_action(note, 1, 1).await?;
+        }
+        b.use_face(15, 5, 9, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.block_action(note, 1, 1).await?;
+        }
+        held(&mut a, 0, 259, 0).await?;
+        a.use_face(16, 4, 10, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([16, 5, 10], 51, 0).await?;
+            peer.expect_change([16, 5, 11], 51, 1).await?;
+            assert_eq!(peer.at(16, 5, 9).id, 25);
+        }
+        quiet(&mut [&mut a, &mut b]).await?;
+        for x in [17, 15, 17] {
+            b.use_face(x, 5, 9, 1).await?;
+            quiet(&mut [&mut a, &mut b]).await?;
+        }
+        b.use_face(15, 5, 9, 1).await?;
+        for peer in [&mut a, &mut b] {
+            peer.block_action(note, 1, 1).await?;
+        }
+        quiet(&mut [&mut a, &mut b]).await?;
+        game.stop().await
+    })
+    .await?
+}
