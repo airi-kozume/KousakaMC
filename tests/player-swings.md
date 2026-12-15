@@ -1,4 +1,4 @@
-# Survival player arm swings
+# Player arm swings
 
 Replay against a local original 1.2.5 server in two disposable flat worlds.
 
@@ -32,7 +32,6 @@ each player's own effect packet before sending swings. The cadence suggests
 about 7 ordinary ticks, 6 with Haste I and 9 with Mining Fatigue I at 20 TPS.
 The replay prints timings because scheduling and packet delivery can vary.
 It checks the identities and coalescing without enforcing exact intervals.
-Higher effect levels and combinations were outside this sample.
 
 Bare-handed digging start and finish removed a grass block without sending
 any swing to either client. Planting a fern and harvesting it with shears
@@ -40,3 +39,37 @@ also produced no swing. Repeating the harvest with a single explicit swing
 immediately before digging gave Watcher one swing and QA none. Each harvest
 removed the fern on both streams, spawned one fern item visible to both
 and consumed one point of shears durability.
+
+## Level II and overlapping effects
+
+```sh
+for trial in swing-ii swing-ii-creative swing-both swing-both-creative swing-mixed
+do
+    python3 tests/reference_gameplay.py /path/to/server.jar --meadow "$trial"
+done
+```
+
+Each run checks both game modes on login and the effect IDs and amplifiers
+received by each player. Both players send 240 requests each about 25 ms
+apart. For the separate effects QA has Haste and Watcher has Mining Fatigue.
+For the combined level II trials QA has both and Watcher is the control.
+The mixed Survival run gives QA Haste I and Mining Fatigue II (listed first
+in the save), and Watcher Haste II and Mining Fatigue I.
+
+| Mode | Actor effects | Gaps | Median (ms) | Range (ms) |
+| --- | --- | ---: | ---: | ---: |
+| Survival | None | 17 | 350 | 300–403 |
+| Survival | Haste II | 24 | 250 | 199–300 |
+| Survival | Mining Fatigue II | 11 | 550 | 547–598 |
+| Survival | Both II | 24 | 250 | 200–300 |
+| Creative | None | 17 | 349 | 302–402 |
+| Creative | Haste II | 24 | 250 | 199–300 |
+| Creative | Mining Fatigue II | 11 | 551 | 499–602 |
+| Creative | Both II | 24 | 250 | 200–347 |
+| Survival | Haste I and Mining Fatigue II | 20 | 300 | 247–361 |
+| Survival | Haste II and Mining Fatigue I | 24 | 250 | 199–305 |
+
+At 20 TPS the medians match a gap of `7 - Haste level` ticks when Haste
+is present and `7 + 2 × Mining Fatigue level` otherwise, treating absent
+fatigue as zero. Haste took precedence even at a lower level. This describes
+levels I and II only. Socket timing gives an estimate of the tick interval.

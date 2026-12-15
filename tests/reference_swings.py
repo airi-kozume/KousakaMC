@@ -1,18 +1,31 @@
-"""Two Survival players compare explicit arm swings and harvesting alone."""
+"""Two nearby players compare explicit arm swings and harvesting alone."""
 
 from concurrent.futures import ThreadPoolExecutor
 import struct
 import time
 
 
+SEPARATE = {"QA": [(3, 1)], "Watcher": [(4, 1)]}
+COMBINED = {"QA": [(3, 1), (4, 1)], "Watcher": []}
+SWING_MODES = {
+    "swings": {},
+    "swing-effects": {"QA": [(3, 0)], "Watcher": [(4, 0)]},
+    "swing-ii": SEPARATE,
+    "swing-ii-creative": SEPARATE,
+    "swing-both": COMBINED,
+    "swing-both-creative": COMBINED,
+    "swing-mixed": {"QA": [(4, 1), (3, 0)], "Watcher": [(3, 1), (4, 0)]},
+}
+
+
 def animation(player, action=1):
     return struct.pack(">BiB", 0x12, player.entity, action)
 
 
-def pulse(pool, a, b):
+def pulse(pool, a, b, samples=44, delay=.05):
     def listen(player, other):
         observed = []
-        until = time.monotonic() + 3
+        until = time.monotonic() + samples * delay + .8
         while time.monotonic() < until:
             player.packet()
             if player.animations:
@@ -23,21 +36,22 @@ def pulse(pool, a, b):
 
     seeing_b = pool.submit(listen, a, b)
     seeing_a = pool.submit(listen, b, a)
-    for _ in range(44):
+    for _ in range(samples):
         for player in (a, b):
             player.send(animation(player))
-        time.sleep(.05)
+        time.sleep(delay)
     for label, observations in (("QA", seeing_a), ("Watcher", seeing_b)):
         times = observations.result()
         gaps = [round((end - start) * 1000) for start, end in zip(times, times[1:])]
         print(label, "pulse gaps (ms)", gaps, flush=True)
-        assert 1 < len(times) < 44
+        assert 1 < len(times) < samples
 
 
-def trial(a, b, effects):
+def trial(a, b, mode):
+    effects = SWING_MODES[mode]
     for player, other in ((a, b), (b, a)):
         player.wait(lambda: other.entity in player.players.values())
-        assert player.mode == 0
+        assert player.mode == int(mode.endswith("-creative")), player.mode
     x, z = a.position
     with ThreadPoolExecutor(2) as pool:
         def read(label, actor=0, observer=0, duration=.45):
@@ -53,10 +67,13 @@ def trial(a, b, effects):
 
         read("ready")
         if effects:
-            for player, effect in ((a, 3), (b, 4)):
-                print("effects", player.entity, player.potion_events, flush=True)
-                assert any(event[:3] == (player.entity, effect, 0) for event in player.potion_events)
-            return pulse(pool, a, b)
+            for player, name in ((a, "QA"), (b, "Watcher")):
+                active = [event[1:3] for event in player.potion_events if event[0] == player.entity]
+                print(name, "effects", active, flush=True)
+                assert sorted(active) == sorted(effects[name])
+            if mode == "swing-effects":
+                return pulse(pool, a, b)
+            return pulse(pool, a, b, samples=240, delay=.025)
 
         a.send(animation(a))
         read("single", observer=1)

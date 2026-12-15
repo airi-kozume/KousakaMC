@@ -11,9 +11,9 @@ def trial(port, a, string, mode):
         peers = a, b
         for peer in peers:
             peer.wait(lambda: peer.position is not None)
-        if mode in ("swings", "swing-effects"):
+        if mode.startswith("swing"):
             from reference_swings import trial as swings
-            return swings(a, b, mode == "swing-effects")
+            return swings(a, b, mode)
         if mode == "pickup":
             return pickup(a, b)
         x, z = a.position
