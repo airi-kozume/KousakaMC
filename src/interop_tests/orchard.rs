@@ -120,7 +120,9 @@ async fn a_shaded_sapling_keeps_its_roof_while_a_daylit_one_matures_and_grows() 
             w.fixture_blocks(&[
                 (p(12, 6, 8), 4, 0),
                 (p(11, 3, 8), 4, 0),
-                (p(10, 4, 9), 3, 0),
+                // Grass can spread onto dirt mid-dig and invalidate the mined block.
+                // Start with grass so this test isolates loss of sapling support.
+                (p(10, 4, 9), 2, 0),
             ])?;
             supplies(&w, "gardener", [12.5, 4., 10.5], &[(6, 3, 2), (351, 2, 15)])?;
         }
@@ -139,7 +141,7 @@ async fn a_shaded_sapling_keeps_its_roof_while_a_daylit_one_matures_and_grows() 
         a.use_face(10, 4, 9, 1).await?;
         b.expect_change([10, 5, 9], 6, 2).await?;
         a.dig(10, 4, 9).await?;
-        tokio::time::sleep(Duration::from_millis(830)).await;
+        tokio::time::sleep(Duration::from_millis(950)).await;
         a.dig_status(10, 4, 9, 2).await?;
         b.expect_change([10, 5, 9], 0, 0).await?;
         b.spawned_item((6, 1, 2)).await?;
