@@ -2285,7 +2285,7 @@ def main():
     mode.add_argument("--fishing", choices=("cast","water","catch","player","pig"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--leaves", choices=("decay", "harvest"))
-    mode.add_argument("--meadow",choices=("grow","flowers","brush"))
+    mode.add_argument("--meadow",choices=("grow","flowers","brush","pickup"))
     mode.add_argument("--mushroom-room", action="store_true")
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
@@ -3065,7 +3065,11 @@ def main():
         if options.leaves:
             from reference_leaves import stage
             stage(world / "world", stage_visitors, options.leaves)
-        if options.meadow or options.mushrooms:
+        if options.meadow == "pickup":
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", (1032, 4, 1032), offsets=(.5, 3.5),
+                           equipment=[(0, 359, 0, 0), (1, 31, 0, 0, 2)], survival=True)
+        elif options.meadow or options.mushrooms:
             (world/"world").mkdir(exist_ok=True)
             stage_visitors(world/"world",(1032,4,1032),offsets=(.5,2.5),equipment=[(1,279,33,1)] if options.mushroom_tool=="silk" else ())
         if options.desert_crops:

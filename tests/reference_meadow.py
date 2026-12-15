@@ -11,6 +11,8 @@ def trial(port, a, string, mode):
         peers = a, b
         for peer in peers:
             peer.wait(lambda: peer.position is not None)
+        if mode == "pickup":
+            return pickup(a, b)
         x, z = a.position
         a.send(b"\x03" + string("/tp Watcher QA"))
         b.wait(lambda: len(b.corrections) >= 2)
@@ -215,3 +217,47 @@ def brush(port, a, b, x, z, both, survival):
         returning.wait(lambda: returning.slots.get((0,36)) is not None)
         print("Shears after reconnect", returning.slots[0,36], "drops", drops[0], flush=True)
         assert returning.slots[0,36] == (359,1,0)
+
+
+def pickup(a, b):
+    """Shear a fern in the player's own cell. Match spawn and pickup by entity ID."""
+    import time
+
+    x, z = a.position
+    cell = (x, 4, z)
+    for p in a, b:
+        p.wait(lambda: p.block(cell) == (0, 0))
+        assert p.mode == 0
+    fern = (31, 1, 2)
+
+    def trace(p):
+        seen = set(p.drops)
+        collected = set(p.taken)
+        p.packet_trace = []
+        p.wait(lambda: p.drops.keys() != seen or p.taken.keys() != collected)
+        start = time.monotonic()
+        fresh = p.drops.keys() - seen
+        assert len(fresh) == 1 and p.taken.keys() == collected, p.packet_trace
+        item, = fresh
+        assert p.drops[item][0] == fern
+        p.wait(lambda: item in p.taken)
+        elapsed = time.monotonic() - start
+        assert p.taken[item] == a.entity
+        order = [op for op in p.packet_trace if op in (0x15, 0x16)]
+        assert order == [0x15, 0x16], p.packet_trace
+        p.packet_trace = None
+        return item, round(elapsed, 3)
+
+    with ThreadPoolExecutor(2) as pool:
+        for i in range(8):
+            a.wait(lambda: a.slots.get((0, 37)) == fern)
+            a.send(bytes([16]) + struct.pack(">h", 1))
+            a.use((x, 3, z), 1, 31, 2)
+            for p in a, b:
+                p.wait(lambda: p.block(cell) == (31, 2))
+            a.send(bytes([16]) + struct.pack(">h", 0))
+            a.dig(cell)
+            u, v = pool.map(trace, (a, b))
+            assert u[0] == v[0]
+            print("Fern", u[0], "spawn then collect, elapsed seconds", u[1], v[1], flush=True)
+            a.wait(lambda: a.slots.get((0, 36)) == (359, 1, i + 1))
