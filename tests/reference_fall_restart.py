@@ -14,14 +14,14 @@ from reference_gameplay import ReferencePlayer, stage_visitors, string
 
 
 @contextmanager
-def server(jar, root):
+def server(jar, root, mode=1):
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     (root / "server.properties").write_text(
         f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type=FLAT\n"
         "level-seed=12529\nview-distance=3\nallow-flight=true\nspawn-monsters=false\n"
-        "gamemode=1\ndifficulty=1\nspawn-animals=false\nspawn-npcs=false\n"
+        f"gamemode={mode}\ndifficulty=1\nspawn-animals=false\nspawn-npcs=false\n"
     )
     log = root / "console.log"
     with log.open("w") as output:
