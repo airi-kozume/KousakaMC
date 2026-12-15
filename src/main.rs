@@ -15,6 +15,32 @@ use tokio::net::TcpListener;
 async fn main() -> Result<()> {
     let mut args = std::env::args_os().skip(1);
     let first = args.next();
+    if first.as_deref() == Some(std::ffi::OsStr::new("--import-player")) {
+        let (Some(path), Some(source), Some(name), None) =
+            (args.next(), args.next(), args.next(), args.next())
+        else {
+            anyhow::bail!("usage: kousaka-mc --import-player server.toml original.dat ElyName")
+        };
+        let cfg = config::Config::load(Some(path.into()))?;
+        let name = name
+            .to_str()
+            .ok_or_else(|| anyhow::anyhow!("invalid destination name"))?;
+        ensure!(
+            cfg.world.join("level.dat").is_file(),
+            "existing world required"
+        );
+        let world = world::World::open_generated(
+            &cfg.world,
+            cfg.game_mode,
+            cfg.world_generator,
+            cfg.world_seed,
+        )?;
+        world.import_player(std::path::Path::new(&source), name)?;
+        println!(
+            "Imported player data for {name}. Ely.by verification is still required at login."
+        );
+        return Ok(());
+    }
     if first.as_deref() == Some(std::ffi::OsStr::new("--repair-villages")) {
         let path = args.next().map(PathBuf::from);
         ensure!(

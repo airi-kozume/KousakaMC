@@ -37,6 +37,7 @@ pub(crate) use mob::{Mob, MobEvents, MobPlayer};
 mod object;
 mod piston;
 mod plants;
+mod player_import;
 mod portal;
 mod rail;
 pub(crate) mod random;
@@ -1030,7 +1031,14 @@ impl World {
             .take(LIMIT as u64 + 1)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT, "oversize player record");
-        let mut record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
+        self.decode_player(&bytes).map(Some)
+    }
+
+    fn decode_player(
+        &self,
+        bytes: &[u8],
+    ) -> Result<(crate::play::Pose, crate::inventory::PlayerState)> {
+        let mut record: PlayerRecord = fastnbt::from_bytes(bytes)?;
         // Life flattens XP, so serde also passes the vitals through to the
         // catch-all map. Never let stale values shadow a later health or XP edit.
         let Value::Compound(vitals) = fastnbt::to_value(record.life)? else {
@@ -1063,13 +1071,13 @@ impl World {
         inv.life.validate()?;
         inv.restore_bench(record.workbench)?;
         inv.update_result();
-        Ok(Some((
+        Ok((
             crate::play::Pose {
                 pos: record.pos,
                 look: record.rotation,
             },
             inv,
-        )))
+        ))
     }
 
     pub fn save_player(

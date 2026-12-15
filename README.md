@@ -24,11 +24,23 @@ On Windows, use `Copy-Item server.example.toml server.toml` for the first comman
 
 The overworld streams 16×16 columns around each player and supports the historical 256-block build height. The default view radius is ten chunks in each direction. Set `view_distance = 15` for additional terrain around a client using Far render distance. Fog and render distance are client video settings. Open the Creative inventory to change the five starter stacks. Chat, other players, movement and basic block placement work across chunk boundaries. Some block types still need their historical placement rules and simulation.
 
-The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Flat worlds generate missing terrain on demand. Other historical generators can serve their existing columns. New saves can also use the seeded Overworld generator. Existing saves retain their recorded generator. An activated stronghold portal leads to a separate End island saved under `DIM1/region`. Players reconnect in their saved dimension. The Nether and migration of vanilla player files remain open.
+The server creates a flat world on first run. Block edits are saved in `world/region` before they are announced to players. A disconnect or Ctrl+C saves position and inventory in `world/kousaka-players/ely.by`. To test a historical world, stop its server, copy the entire world directory and point `world` at the copy. Flat worlds generate missing terrain on demand. Other historical generators can serve their existing columns. New saves can also use the seeded Overworld generator. Existing saves retain their recorded generator. An activated stronghold portal leads to a separate End island saved under `DIM1/region`. Players reconnect in their saved dimension. Nether chunks live under `DIM-1/region`. Original player files require an explicit offline import.
 
 For test supplies, use `/give <player> <item ID> [count] [damage]`. For example, `/give Alex 383 2 92` tosses two cow eggs in front of Alex. Walk to the dropped items to collect them. Configure verified names in `give_players` for this command or in `operators` for the full local command set.
 
 Configure the MOTD and player limit in server.toml. The console and verified operators can edit local moderation records while players are online. [Example settings](server.example.toml) · [Compatibility matrix](COMPATIBILITY.md)
+
+### Import an original player
+
+Stop the server and work on a backup copy of the matching world. Confirm the intended Ely.by account with the player. Names on different providers can belong to different people. From the same working directory used to launch the server, run
+
+```sh
+cargo run --locked --release -- --import-player server.toml world/players/OldName.dat ElyName
+```
+
+The configured world must already exist. Replace the example source and account with the original 1.2.5 player file and the destination Ely.by name. The command creates a new record in the configured world's `kousaka-players/ely.by` directory. It refuses an existing destination even with different capitalization. It leaves the original file intact. Relative world paths resolve from the working directory.
+
+This transfers the saved pose, dimension, inventory, armor, bed coordinates, effects and vitals. The server controls the game mode. Active flight carries over only in Creative. The import grants no operator rights, changes no access lists and does not sign anyone in. Restart normally for Ely.by verification. See [player record evidence and limits](tests/player-nbt.md).
 
 ## Separate Survival world
 

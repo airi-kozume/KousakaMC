@@ -39,6 +39,14 @@ pub struct Pose {
 // The 1.2.5 client subtracts its single-precision eye height when reconstructing feet.
 const EYE_HEIGHT: f64 = 1.62_f32 as f64;
 impl Pose {
+    pub(crate) fn valid(&self) -> bool {
+        let [x, y, z] = self.pos;
+        x.abs() < 30_000_000.
+            && z.abs() < 30_000_000.
+            && (-4096.0..=256.0).contains(&y)
+            && self.look.iter().all(|v| v.is_finite())
+    }
+
     fn column(&self) -> Coord {
         (
             (self.pos[0].floor() as i32).div_euclid(16),
@@ -824,14 +832,6 @@ impl Game {
         }
     }
 
-    fn valid_pose(&self, pose: &Pose) -> bool {
-        let [x, y, z] = pose.pos;
-        x.abs() < 30_000_000.
-            && z.abs() < 30_000_000.
-            && (-4096.0..=256.0).contains(&y)
-            && pose.look.iter().all(|v| v.is_finite())
-    }
-
     // The original checks the clicked block, including when placing across the edge.
     fn protected(&self, name: &str, p: BlockPos) -> bool {
         self.spawn_protection != 0
@@ -1249,7 +1249,7 @@ pub async fn run(
                     )
                 })
             };
-            let reset_pose = !state.valid_pose(&pose);
+            let reset_pose = !pose.valid();
             if reset_pose || state.creative {
                 inventory.life.fall = 0.;
             }
@@ -1532,7 +1532,7 @@ async fn play_loop(
                         Impact::Potion(dose)=>survival.receive_splash(game,inventory,id,name,*pose,dose).await?,
                         Impact::Pearl(pos)=>{
                             let dest=Pose{pos,look:pose.look};
-                            if sleeping || !game.valid_pose(&dest) {continue;}
+                            if sleeping || !dest.valid() {continue;}
                             if dest.column()!=pose.column(){
                                 let Some((next, packets))=game.stream_to(id,dest,view).await? else {continue;};
                                 send(out,&packets).await?;
@@ -1930,7 +1930,7 @@ async fn play_loop(
                     pos: pos.unwrap_or(pose.pos),
                     look: look.unwrap_or(pose.look),
                 };
-                if game.valid_pose(&candidate)
+                if candidate.valid()
                     && candidate
                         .pos
                         .iter()

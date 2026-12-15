@@ -99,3 +99,34 @@ block survives, the spent inventory stays gone and the observer's record
 does not inherit the extension. The check covers semantic preservation of
 this compound. It does not establish byte-for-byte identity, arbitrary
 nested extensions in managed fields or general original player import.
+
+## Offline import checks
+
+See the [operator instructions](../README.md#import-an-original-player).
+For a two-player replay using the actual exported saves, run
+
+```sh
+KOUSAKA_ORIGINAL_PLAYERS=NEW_DIR cargo test --locked player_records
+```
+
+Without the environment variable, the tests generate equivalent input
+fields locally. The importer maps original hotbar slots 0–8 to 36–44,
+keeps 9–35 and reverses armor slots 100–103 into 8–5. The Survival pair
+checks the enchanted tool, boots, effect, pose, and a placement using
+the other player's last hotbar slot. Both return to check the edit
+and spent item. A separate Creative world checks the flight bit.
+
+The command handles gzip player records with the measured 1.2.5 fields.
+Use the matching world so that position, bed and map coordinates make
+sense. It cannot establish that two names belong to the same person.
+The destination's access list, game mode and authentication are separate.
+No automatic name matching, account merge or world conversion is attempted.
+Motion, sleep and transient damage timers are outside the replay.
+The importer rejects unsupported slot numbers, duplicates and records
+carrying a modern DataVersion. File recognition does not identify every
+historical version. Keep the source file for any later migration.
+
+The separate `cargo test --locked two_miners_exchange` check transfers
+a tagged tool from a player through a chest to another player across two
+restarts. It compares nested compounds and typed arrays on the wire,
+in the native chest and in both compressed player records.
