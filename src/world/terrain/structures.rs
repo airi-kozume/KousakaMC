@@ -33,6 +33,7 @@ impl Village {
     pub(super) fn build(
         self,
         c: &mut Column,
+        terrain: Terrain,
         raised: bool,
         features: super::Features,
     ) -> Result<()> {
@@ -47,6 +48,7 @@ impl Village {
                 place(c, w, 0, t, 13, 0);
             }
         }
+        let plots = raised && features.plots_at((c.x, c.z), self.x, self.z);
         for u in 2..=7 {
             for v in 2..=7 {
                 if u == 2 || u == 7 || v == 2 || v == 7 {
@@ -56,7 +58,11 @@ impl Village {
                     continue;
                 }
                 let edge = u == 3 || u == 6 || v == 3 || v == 6;
-                for dy in -1..=i32::from(raised) {
+                // The full-height well has eleven water layers above a stone floor.
+                if plots {
+                    place(c, u, -10, v, 4, 0);
+                }
+                for dy in (if plots { -9 } else { -1 })..=i32::from(raised) {
                     place(c, u, dy, v, if edge { 4 } else { 9 }, 0);
                 }
                 if raised && edge {
@@ -124,7 +130,28 @@ impl Village {
                 c.entities()?.push(crate::world::mob::resident(pos, 0));
             }
         }
-        // An irrigated village wheat plot with a log border.
+        if plots {
+            // One or two irrigated beds share a timber border. Draw for all
+            // wheat, even outside this column, to keep ages stable at seams.
+            let mut rng = Draw(terrain.hash(self.x, self.z, 0x4641524d));
+            let width = 7 + 6 * rng.next(2);
+            for row in 0..9 {
+                for i in 0..width {
+                    let (u, v) = (9 + i, 5 + row);
+                    match i % 6 {
+                        0 => place(c, u, 1, v, 17, 0),
+                        _ if matches!(row, 0 | 8) => place(c, u, 1, v, 17, 0),
+                        3 => place(c, u, 1, v, 9, 0),
+                        _ => {
+                            place(c, u, 1, v, 60, 0);
+                            place(c, u, 2, v, 59, (2 + rng.next(6)) as u8);
+                        }
+                    }
+                }
+            }
+            return Ok(());
+        }
+        // Preserve the old 9 by 8 plot in previously explored cells.
         let bed = i32::from(raised);
         for u in 9..=17 {
             for v in 5..=12 {
@@ -349,6 +376,70 @@ mod resident_tests {
     use fastnbt::Value;
 
     #[test]
+    fn plot_crossing_revision_three_cell_keeps_the_old_channel_in_both_orders() -> Result<()> {
+        let terrain = Terrain { seed: 86 };
+        let north = BlockPos {
+            x: 120,
+            y: 73,
+            z: 127,
+        };
+        let south = BlockPos { z: 128, ..north };
+        for (old, fresh) in [(north, south), (south, north)] {
+            assert_eq!(terrain.column(fresh.column())?.read(fresh), (9, 0));
+            let dir = tempfile::tempdir()?;
+            let before;
+            {
+                let world = World::open_generated(
+                    dir.path(),
+                    Some(Mode::Survival),
+                    Generator::Overworld,
+                    Some(86),
+                )?;
+                // A spawn column in the old cell predates the upgrade too.
+                let [x, _, z] = world.spawn;
+                let spawn_key = (x.div_euclid(16), z.div_euclid(16));
+                if (x.div_euclid(128), z.div_euclid(128)) == (0, old.z.div_euclid(128)) {
+                    let mut spawn = world.columns[&spawn_key].clone();
+                    spawn
+                        .level
+                        .extra
+                        .insert("KousakaResidents".into(), Value::Byte(3));
+                    world.save_batch([&spawn])?;
+                }
+                let mut level = terrain.generate(
+                    old.column(),
+                    true,
+                    Features {
+                        residents: 3,
+                        ..Features::CURRENT
+                    },
+                )?;
+                assert_eq!(level.read(old), (60, 7));
+                level.set(old, 35, 5);
+                world.save_batch([&Chunk {
+                    level,
+                    extra: Default::default(),
+                }])?;
+                before = world.saved_column(old.column())?;
+            }
+            for _ in 0..2 {
+                let mut world = World::open(dir.path())?;
+                let policy = world.terrain_features(fresh.column())?;
+                assert!(policy.specialists_at(fresh.column(), 132, 121));
+                assert!(!policy.plots_at(fresh.column(), 132, 121));
+                world.load(fresh.column())?;
+                world.load(old.column())?;
+                assert_eq!(world.block(old), (35, 5));
+                assert_eq!(world.block(fresh), (60, 7));
+                assert_eq!(world.block(BlockPos { x: 119, ..fresh }), (9, 0));
+                world.save_batch([&world.columns[&fresh.column()]])?;
+                assert_eq!(world.saved_column(old.column())?, before);
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn legacy_cottage_edits_and_empty_rooms_survive_generation_next_door() -> Result<()> {
         let dir = tempfile::tempdir()?;
         let terrain = Terrain { seed: 12613 };
@@ -418,7 +509,7 @@ mod resident_tests {
             )?;
             w.load(key)?;
             let col = w.columns.get_mut(&key).unwrap();
-            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(3));
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(4));
             let mobs = col.level.entities()?;
             assert_eq!(mobs.len(), 1);
             let Value::Compound(tag) = mobs.pop().unwrap() else {

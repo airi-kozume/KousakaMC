@@ -280,7 +280,7 @@ impl Terrain {
         self.mines(&mut c, features)?;
         self.dungeon(&mut c)?;
         for &village in &villages {
-            village.build(&mut c, raised, features)?;
+            village.build(&mut c, self, raised, features)?;
             village.smithy(&mut c, self, features)?;
             village.specialists(&mut c, self, features)?;
         }

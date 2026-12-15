@@ -18,8 +18,33 @@ def arrive_together(a, b):
         list(pool.map(arrive, (a, b)))
 
 
+def survey_fields(peer):
+    ages = Counter()
+    for left, front, width in [(-314, 262, 7), (-259, 320, 13)]:
+        peer.wait(lambda: all(peer.block((x, 4, z)) is not None
+                              for x in (left, left + width - 1)
+                              for z in (front, front + 8)), seconds=12)
+        for row in range(9):
+            for i in range(width):
+                x, z = left + i, front + row
+                base = peer.block((x, 4, z))[0]
+                if row in (0, 8) or i % 6 == 0:
+                    assert base == 17
+                elif i % 6 == 3:
+                    assert base in (8, 9)
+                else:
+                    assert base == 60
+                    crop, age = peer.block((x, 5, z))
+                    assert crop == 59 and 2 <= age <= 7
+                    ages[age] += 1
+    print("Wheat ages in single and double fields", ages, flush=True)
+
+
 def survey(a, b, string, imported):
     arrive_together(a, b)
+    if not imported:
+        for peer in (a, b):
+            survey_fields(peer)
     residents = {
         i: meta for i, (kind, _, meta) in a.mobs.items() if kind == 120 and i in b.mobs
     }
@@ -213,8 +238,11 @@ def walk(port, reader, string):
         grower.move(112.5, 93, 178.5)
         for p in peers:
             see(p, wheat, (59, 7))
-            see(p, (105, 93, 178), (9, 0))
-            see(p, (114, 93, 180), (9, 0))
+            see(p, (105, 82, 178), (4, 0))
+            for y in range(83, 94):
+                see(p, (105, y, 178), (9, 0))
+                see(p, (104, y, 178), (4, 0))
+            see(p, (113, 93, 180), (9, 0))
         reader.dig(wheat)
         for p in peers:
             see(p, wheat, (0, 0))

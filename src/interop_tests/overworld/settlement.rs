@@ -89,8 +89,12 @@ async fn two_neighbors_leave_the_library_harvest_and_revisit_all_five_profession
         }
         follow_road(&mut b, 112, 178).await?;
         for p in [&a, &b] {
-            assert_eq!(p.at(105, 93, 178).id, 9);
-            assert_eq!(p.at(114, 93, 180).id, 9);
+            assert_eq!(p.at(105, 82, 178).id, 4);
+            for y in 83..=93 {
+                assert_eq!(p.at(105, y, 178).id, 9);
+                assert_eq!(p.at(104, y, 178).id, 4);
+            }
+            assert_eq!(p.at(113, 93, 180).id, 9);
             assert_eq!(p.at(111, 93, 179).id, 17);
             assert_eq!((p.at(111, 94, 180).id, p.at(111, 94, 180).meta), (59, 7));
         }

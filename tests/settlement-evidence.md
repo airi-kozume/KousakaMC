@@ -389,6 +389,34 @@ This exercises one layout. It does not establish population frequency,
 natural home-seeking success or the quality of other sites. The time
 change is an operator action on the disposable test server.
 
+## Wells and irrigated fields
+
+In the original default world on seed 3, the well at X 163, Z 195
+had a cobblestone floor at Y 53. Two peers checked the four inner
+columns at X 164–165 and Z 196–197. Each contained water (IDs 8 and 9)
+from Y 54 through 64 with air above. A raised
+stone lip, two fence levels and a cobblestone roof followed. The Rust
+generator uses still water throughout and retains its own village layout.
+
+The original flat seed 12529 supplied the farm measurements.
+`--resident-census` checks two plots starting at (-314,4,262) and
+(-259,4,320). Both peers saw a 7 by 9 single field and a 13 by 9
+double field with a shared log divider. Each irrigation channel runs
+seven blocks between two pairs of farmland rows. Both peers counted
+15, 16, 16, 10, 13 and 14 wheat blocks at ages 2 through 7 respectively.
+These are observations after joining. The counts can change as the
+world ticks. Rust draws ages independently in that range and starts
+the soil at moisture 0. The larger survey found 388 farmland blocks at
+moisture 0 and 32 at moisture 7.
+
+`KousakaResidents` revision 4 enables these plots and deeper wells on
+new terrain. A village touching an older cell keeps its earlier well
+and field even across the boundary. The seed 86 test starts with
+either half of the farm saved under revision 3, then verifies the old
+irrigation layout and unchanged edited column after reopening. The
+seed 12613 multiplayer hike checks the double field and well. The
+seed 12 walk above checks the single field and well in both servers.
+
 ## Association with an occupied village
 
 `--village-patrol oak` and `iron` compare 44 iron golems around the
