@@ -659,3 +659,35 @@ offset from the midpoint. At separation 64, three golems ended
 15–20 blocks toward one side and the fourth about 18 toward the
 other. These positions alone do not resolve merged village centers.
 Rust retains its bounded local grouping for split sites.
+
+## Approaching existing doorways at night
+
+`KOUSAKA_QA_ACCESS=1 cargo test --locked overworld::access -- --nocapture`
+prints fixed-point positions from two TCP observers in each fresh Rust
+village. The world starts at time 15000. Generated residents already
+start under cover, so each Creative player adds a villager to a gravel
+road using a spawn egg. No buildings or generated residents are edited.
+
+The observers compare resident IDs and professions. At ten seconds
+they check the cell just inside each arrival's door, both door sounds
+and closure. They recheck closure and cover at sixteen seconds, beyond
+the normal route lifetime. The test checks for a roof above the current
+feet, allowing for a resident on furniture or in the chapel’s indoor
+ladder shaft. The shaft passes through the roof.
+
+| Seed | Generated adults | Approaches |
+| --- | ---: | --- |
+| 12613 | 3 | Two streets leading to mirrored cottages |
+| 12 | 7 | Chapel and north library |
+| 18 | 4 | Smithy approach and main road to cottages |
+| 31 | 7 | South library and butcher |
+| 13 | 7 | South cottage and butcher |
+
+On seed 12613 a villager starting at (87,72,38) sometimes chose the
+cottage at (90,72,34) instead of (87,72,42). Both routes count if
+the observers agree. On the other road both observers once saw the
+resident at (2117,2304,1069) and arrival at (2128,2304,1072) in wire
+units at both samples. This puts their centers only 0.36 blocks apart
+in the same cell behind the door. Successful access can still leave a
+crowded doorway. These trials do not measure natural return rates,
+collision resolution or how the original handles that crowding.

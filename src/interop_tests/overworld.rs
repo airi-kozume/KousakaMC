@@ -7,6 +7,7 @@ use crate::{
     world::{BlockPos, World},
 };
 
+mod access;
 mod habitat;
 mod irrigation;
 mod settlement;
