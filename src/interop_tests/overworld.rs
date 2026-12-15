@@ -2139,7 +2139,7 @@ async fn three_cottage_residents_respond_to_survival_players_and_resume_after_re
                     let Value::Compound(level) = &root["Level"] else {
                         unreachable!()
                     };
-                    assert_eq!(level["KousakaResidents"], Value::Byte(6));
+                    assert_eq!(level["KousakaResidents"], Value::Byte(7));
                     let Value::List(entities) = &level["Entities"] else {
                         unreachable!()
                     };

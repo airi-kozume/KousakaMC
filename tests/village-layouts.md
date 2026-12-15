@@ -61,8 +61,35 @@ seed 2012 the planned library spans X 384. The regression starts with
 either chunk saved under revision 5, preserving an edit in that chunk,
 the earlier road layout, and the empty lot after another load.
 
-The Rust settlements remain much smaller than the surveyed examples.
-They have three to eight initial residents, one or two field units and
-at most one forge, chapel and butcher. The north halls still appear as
-a group. The layout does not model the original frequency of each
-building type, branching roads or different house elevations.
+## Longer road on suitable ground
+
+Revision 7 can extend the south road by 19 blocks. A cottage and reading
+room face each other on the new stretch. A two-block-wide lane connects
+another single or double field to this road. The last seven gravel rows
+still meet the slope using the outer endpoint. Other roads retain their
+previous lengths. The original village centers and their mirrors stay
+fixed.
+
+Fifteen terrain samples must all be at least two blocks above sea level
+and within four blocks of the central elevation. This estimates the grade
+of the plots before leveling. Small dips can occur between samples.
+The extended level ground reaches 40 blocks south. The slope and tree
+margins add 11 and 8 respectively. Any earlier cell within 59 blocks
+prevents the extension. A second village candidate within 118 blocks or a
+possible mushroom island touching the reserved area also prevents it.
+These conservative checks can leave suitable sites unused.
+
+Seed 1188 has two nearby candidate villages on opposite sides of X zero.
+Both keep their original footprints. The seed 7261 regression begins
+with either side of Z 128 saved at revision 6 and checks the other side
+against revision 6 geometry. It also compares terrain through a restart
+after generating all six new columns in forward and reverse orders. Two
+Survival peers check the extra irrigation channels and walk the new road
+across Z 128, open the two doors and revisit the same seven residents by
+profession after restart.
+
+The Rust settlements still have only three to ten initial residents,
+one to four field units and at most one forge, chapel and butcher. The
+north halls still appear as a group. The layout does not model original
+building frequencies, networks of branching roads or different house
+elevations.

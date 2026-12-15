@@ -17,10 +17,17 @@ pub(super) struct Village {
     z: i32,
     y: i32,
     mirrors: bool,
+    long_lane: bool,
 }
 impl Village {
     pub(super) fn distance(self, x: i32, z: i32) -> i32 {
-        (x - self.x).abs().max((z - self.z).abs())
+        let dz = z - self.z;
+        (x - self.x)
+            .abs()
+            .max((dz - dz.clamp(0, self.extension())).abs())
+    }
+    fn extension(self) -> i32 {
+        if self.long_lane { Self::EXTENSION } else { 0 }
     }
     pub(super) fn at(self, u: i32, dy: i32, v: i32) -> BlockPos {
         BlockPos {
@@ -45,6 +52,13 @@ impl Village {
             for w in -1..=1 {
                 place(c, t, 0, w, 13, 0);
                 place(c, w, 0, t, 13, 0);
+            }
+        }
+        if self.long_lane {
+            for v in Self::LEVEL + 1..=Self::LEVEL + Self::EXTENSION {
+                for u in -1..=1 {
+                    place(c, u, 0, v, 13, 0);
+                }
             }
         }
         let plots = raised && features.plots_at((c.x, c.z), self.x, self.z);
@@ -81,21 +95,33 @@ impl Village {
         }
         self.houses(c, terrain, features)?;
         if plots {
-            // One or two irrigated beds share a timber border. Draw for all
-            // wheat, even outside this column, to keep ages stable at seams.
-            let mut rng = Draw(terrain.hash(self.x, self.z, 0x4641524d));
-            let width = 7 + 6 * rng.next(2);
-            for row in 0..9 {
-                for i in 0..width {
-                    let (u, v) = (9 + i, 5 + row);
-                    match i % 6 {
-                        0 => place(c, u, 1, v, 17, 0),
-                        _ if matches!(row, 0 | 8) => place(c, u, 1, v, 17, 0),
-                        3 => place(c, u, 1, v, 9, 0),
-                        _ => {
-                            place(c, u, 1, v, 60, 0);
-                            place(c, u, 2, v, 59, (2 + rng.next(6)) as u8);
+            let mut field = |start, front, salt| {
+                // One or two irrigated beds share a timber border. Draw for all
+                // wheat, even outside this column, to keep ages stable at seams.
+                let mut rng = Draw(terrain.hash(self.x, self.z, salt));
+                let width = 7 + 6 * rng.next(2);
+                for row in 0..9 {
+                    for i in 0..width {
+                        let (u, v) = (start + i, front + row);
+                        match i % 6 {
+                            0 => place(c, u, 1, v, 17, 0),
+                            _ if matches!(row, 0 | 8) => place(c, u, 1, v, 17, 0),
+                            3 => place(c, u, 1, v, 9, 0),
+                            _ => {
+                                place(c, u, 1, v, 60, 0);
+                                place(c, u, 2, v, 59, (2 + rng.next(6)) as u8);
+                            }
                         }
+                    }
+                }
+            };
+            field(9, 5, 0x4641524d);
+            if self.long_lane {
+                field(-21, 26, 0x43524f50);
+                // Keep a two-block lane to the field between the farm and both houses.
+                for u in -18..=-2 {
+                    for v in [24, 25] {
+                        place(c, u, 0, v, 13, 0);
                     }
                 }
             }
@@ -156,16 +182,22 @@ fn stock_chest(c: &mut Column, p: BlockPos, facing: u8, mut draws: Draw) -> Resu
 
 impl Terrain {
     pub(super) fn villages(self, key: Coord) -> Vec<Village> {
+        // Legacy repair and island selection must see the original boundaries.
+        self.planned_villages(key, super::Features::LEGACY)
+    }
+
+    pub(super) fn planned_villages(self, key: Coord, features: super::Features) -> Vec<Village> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut sites = Vec::new();
         let margin = Village::LOOKUP;
         let grid = Village::GRID_SIZE;
-        for gz in (oz - margin).div_euclid(grid)..=(oz + 15 + margin).div_euclid(grid) {
+        for gz in (oz - Village::LONG_LOOKUP).div_euclid(grid)..=(oz + 15 + margin).div_euclid(grid)
+        {
             for gx in (ox - margin).div_euclid(grid)..=(ox + 15 + margin).div_euclid(grid) {
                 let (x, z, mirrors) = self.village_candidate(gx, gz);
                 if x < ox - margin
                     || x > ox + 15 + margin
-                    || z < oz - margin
+                    || z < oz - Village::LONG_LOOKUP
                     || z > oz + 15 + margin
                 {
                     continue;
@@ -174,7 +206,17 @@ impl Terrain {
                 if y <= SEA + 1 || !matches!(biome, 1 | 2) {
                     continue;
                 }
-                sites.push(Village { x, z, y, mirrors });
+                let mut site = Village {
+                    x,
+                    z,
+                    y,
+                    mirrors,
+                    long_lane: false,
+                };
+                site.long_lane = features.long_lane_at(key, x, z) && site.suitable_for_lane(self);
+                if z >= oz - margin - site.extension() {
+                    sites.push(site);
+                }
             }
         }
         sites
@@ -453,7 +495,7 @@ mod resident_tests {
             )?;
             w.load(key)?;
             let col = w.columns.get_mut(&key).unwrap();
-            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(6));
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(7));
             let mobs = col.level.entities()?;
             assert_eq!(mobs.len(), 1);
             let Value::Compound(tag) = mobs.pop().unwrap() else {

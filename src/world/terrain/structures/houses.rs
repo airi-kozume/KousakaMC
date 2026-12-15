@@ -5,8 +5,15 @@ use anyhow::Result;
 
 #[derive(Clone, Copy)]
 enum Lot {
-    Main { left: i32, side: i32 },
-    South { library: bool },
+    Main {
+        left: i32,
+        side: i32,
+    },
+    South {
+        start: i32,
+        side: i32,
+        library: bool,
+    },
 }
 
 impl Village {
@@ -17,17 +24,33 @@ impl Village {
         // so existing crop ages, forge contents and northern halls stay stable.
         let south = if features.south_house_at(key, self.x, self.z) {
             match Draw(terrain.hash(self.x, self.z, 0x504c4f54)).next(4) {
-                0 => Some(Lot::South { library: false }),
-                1 => Some(Lot::South { library: true }),
+                0 => Some(Lot::South {
+                    start: 14,
+                    side: 1,
+                    library: false,
+                }),
+                1 => Some(Lot::South {
+                    start: 14,
+                    side: 1,
+                    library: true,
+                }),
                 _ => None,
             }
         } else {
             None
         };
-        for lot in main.into_iter().chain(south) {
+        let end = [1, -1]
+            .into_iter()
+            .filter(|_| self.long_lane)
+            .map(|side| Lot::South {
+                start: 28,
+                side,
+                library: side == 1,
+            });
+        for lot in main.into_iter().chain(south).chain(end) {
             let at = |u, y, v| match lot {
                 Lot::Main { left, side } => self.at(left + u, y, side * (4 + v)),
-                Lot::South { .. } => self.at(3 + v, y, 14 + u),
+                Lot::South { start, side, .. } => self.at(side * (3 + v), y, start + u),
             };
             let house = |c: &mut Column, u, y, v, id, m| {
                 let p = at(u, y, v);
@@ -76,8 +99,8 @@ impl Village {
                         3
                     }
                 }
-                Lot::South { .. } => {
-                    if self.mirrors {
+                Lot::South { side, .. } => {
+                    if self.mirrors ^ (side < 0) {
                         2
                     } else {
                         0
@@ -92,7 +115,7 @@ impl Village {
             house(c, 1, 1, 4, 58, 0);
             house(c, 5, 1, 4, 50, 5);
 
-            let library = matches!(lot, Lot::South { library: true });
+            let library = matches!(lot, Lot::South { library: true, .. });
             if library {
                 for u in 2..=4 {
                     for dy in 1..=2 {

@@ -55,6 +55,27 @@ impl Terrain {
         Ok(())
     }
 
+    fn island_candidate(self, gx: i32, gz: i32) -> bool {
+        self.hash(gx, gz, 0x49534c45).is_multiple_of(6)
+            && self.noise(gx * 192, gz * 192, 192, 1) <= -0.78
+    }
+
+    // A new mainland feature must not change the eligibility of a saved island.
+    pub(super) fn near_island_candidate(self, x: i32, z: i32, margin: i32) -> bool {
+        let reach = REACH + margin;
+        for gx in (x - reach).div_euclid(192)..=(x + reach).div_euclid(192) {
+            for gz in (z - reach).div_euclid(192)..=(z + reach).div_euclid(192) {
+                if (gx * 192 - x).abs() <= reach
+                    && (gz * 192 - z).abs() <= reach
+                    && self.island_candidate(gx, gz)
+                {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub(super) fn mushroom_island(self, key: Coord, features: Features) -> Option<Island> {
         let (ox, oz) = (key.0 * 16 + 8, key.1 * 16 + 8);
         let (gx, gz) = ((ox + 96).div_euclid(192), (oz + 96).div_euclid(192));
@@ -62,8 +83,7 @@ impl Terrain {
         if (x - ox).abs() > REACH + 8
             || (z - oz).abs() > REACH + 8
             || !features.island_at(key, x, z)
-            || !self.hash(gx, gz, 0x49534c45).is_multiple_of(6)
-            || self.noise(x, z, 192, 1) > -0.78
+            || !self.island_candidate(gx, gz)
         {
             return None;
         }

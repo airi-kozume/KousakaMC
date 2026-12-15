@@ -146,7 +146,7 @@ impl Terrain {
                 ("TileEntities".into(), Value::List(vec![])),
             ]),
         };
-        let villages = self.villages(key);
+        let villages = self.planned_villages(key, features);
         let island = self.mushroom_island(key, features);
         for z in oz..oz + 16 {
             for x in ox..ox + 16 {

@@ -250,3 +250,75 @@ async fn two_librarians_work_on_opposite_sides_of_a_mirrored_village_after_resta
     })
     .await?
 }
+
+#[tokio::test]
+async fn long_lane_neighbors_walk_past_a_second_field_and_two_more_homes() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(7261),
+            )?;
+            environment::supplies(&world, "east", [175.5, 91., 119.5], &[])?;
+            environment::supplies(&world, "west", [173.5, 91., 119.5], &[])?;
+        }
+        let jobs = [0, 0, 0, 0, 1, 1, 3];
+        for returning in [false, true] {
+            // At Z 128 the northern cottages are three columns away.
+            let game = Running::settings(dir.path(), &[], Some(Mode::Survival), 3, false).await?;
+            let mut a = join(&game, "East").await?;
+            let mut b = join(&game, "West").await?;
+            assert_eq!(
+                population(&mut a, jobs).await?,
+                population(&mut b, jobs).await?
+            );
+            for peer in [&a, &b] {
+                for x in 156..=174 {
+                    assert_eq!(peer.at(x, 90, 121).id, 13);
+                }
+                for z in 123..=129 {
+                    for x in [156, 162] {
+                        // Neighboring farmland can wake a source before the next fluid tick.
+                        let water = peer.at(x, 91, z);
+                        assert!(matches!(water.id, 8 | 9));
+                        assert_eq!(water.meta, 0);
+                        assert_eq!(peer.at(x + 1, 91, z).id, 60);
+                        assert_eq!(peer.at(x + 1, 92, z).id, 59);
+                    }
+                }
+                for z in 118..=136 {
+                    for x in 173..=175 {
+                        assert_eq!(peer.at(x, 90, z).id, 13);
+                        assert_eq!(peer.at(x, 91, z).id, 0);
+                        assert_eq!(peer.at(x, 92, z).id, 0);
+                    }
+                }
+                assert_eq!(peer.at(181, 91, 128).id, 47);
+                assert_eq!(peer.at(167, 91, 125).id, 58);
+                assert_eq!(peer.at(177, 91, 127).meta, if returning { 4 } else { 0 });
+                assert_eq!(peer.at(171, 91, 127).meta, if returning { 6 } else { 2 });
+            }
+            if !returning {
+                for z in 120..=128 {
+                    a.step([175.5, 91., z as f64 + 0.5], true).await?;
+                    b.step([173.5, 91., z as f64 + 0.5], true).await?;
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
+                a.use_face(177, 91, 127, 1).await?;
+                b.use_face(171, 91, 127, 1).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([177, 91, 127], 64, 4).await?;
+                    peer.expect_change([171, 91, 127], 64, 6).await?;
+                    peer.fence().await?;
+                    assert_eq!(peer.corrections, 0);
+                }
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

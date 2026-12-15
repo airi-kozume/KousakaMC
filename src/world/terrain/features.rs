@@ -25,7 +25,7 @@ pub(in crate::world) struct Features {
     #[serde(default, rename = "KousakaResidents")]
     pub(super) residents: i8,
     #[serde(skip)]
-    pub(super) prior_villages: [u16; 6],
+    pub(super) prior_villages: [u16; 7],
     #[serde(default, rename = "KousakaStrongholds")]
     pub(in crate::world) strongholds: i8,
     #[serde(default, rename = "KousakaWinter")]
@@ -51,8 +51,8 @@ impl Features {
         prior_springs: [0; 2],
         mines: 1,
         prior_mines: 0,
-        residents: 6,
-        prior_villages: [0; 6],
+        residents: 7,
+        prior_villages: [0; 7],
         strongholds: 2,
         fortresses: 1,
     };
@@ -67,7 +67,7 @@ impl Features {
         mines: 0,
         prior_mines: 0,
         residents: 0,
-        prior_villages: [0; 6],
+        prior_villages: [0; 7],
         strongholds: 0,
         fortresses: 0,
     };
@@ -104,6 +104,10 @@ impl Features {
     pub(super) fn south_house_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.residents >= 6
             && Self::clear_of_legacy(key, x, z, self.prior_villages[5], Village::LEVEL)
+    }
+    pub(super) fn long_lane_at(self, key: Coord, x: i32, z: i32) -> bool {
+        self.residents >= 7
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[6], Village::LONG_LOOKUP)
     }
     pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.winter != 0 && Self::clear_of_legacy(key, x, z, self.legacy_neighbors, 5)

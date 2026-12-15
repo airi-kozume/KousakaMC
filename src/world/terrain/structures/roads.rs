@@ -13,7 +13,7 @@ impl Village {
         ground: i32,
     ) -> Option<(i32, bool)> {
         let (dx, dz) = (x - self.x, z - self.z);
-        let along = dx.abs().max(dz.abs());
+        let along = self.distance(x, z);
         let side = dx.abs().min(dz.abs());
         if !(Self::LEVEL + 1..Self::EDGE).contains(&along)
             || side >= 4
@@ -28,7 +28,8 @@ impl Village {
         let (ex, ez) = if dx.abs() > dz.abs() {
             (self.x + dx.signum() * end_distance, self.z)
         } else {
-            (self.x, self.z + dz.signum() * end_distance)
+            let start = self.z + if dz > 0 { self.extension() } else { 0 };
+            (self.x, start + dz.signum() * end_distance)
         };
         let end = terrain.surface(ex, ez).0.max(SEA);
         let rise = (end - self.y).clamp(-length, length);
