@@ -668,9 +668,10 @@ village. The world starts at time 15000. Generated residents already
 start under cover, so each Creative player adds a villager to a gravel
 road using a spawn egg. No buildings or generated residents are edited.
 
-The observers compare resident IDs and professions. At ten seconds
-they check the cell just inside each arrival's door, both door sounds
-and closure. They recheck closure and cover at sixteen seconds, beyond
+The observers compare resident IDs and professions. Both follow movement
+packets into the first interior cell and agree on the doorway used.
+They check both door sounds, closure and occupancy at ten seconds
+and recheck closure and cover at sixteen seconds, beyond
 the normal route lifetime. The test checks for a roof above the current
 feet, allowing for a resident on furniture or in the chapel’s indoor
 ladder shaft. The shaft passes through the roof.
@@ -685,7 +686,7 @@ ladder shaft. The shaft passes through the roof.
 
 On seed 12613 a villager starting at (87,72,38) sometimes chose the
 cottage at (90,72,34) instead of (87,72,42). Both routes count if
-the observers agree. On the other road both observers once saw the
+the observers agree. Before the separation change below, both observers on the other road saw the
 resident at (2117,2304,1069) and arrival at (2128,2304,1072) in wire
 units at both samples. This puts their centers only 0.36 blocks apart
 in the same cell behind the door. Successful access can still leave a
@@ -722,3 +723,42 @@ and 14 respectively reached at most 12 wire units on both axes.
 None of the wider-room encounters did. Separation was visible without
 player intervention. These trials do not distinguish deliberate motion
 from collision responses or establish a physical collision threshold.
+
+### Making room after a crossing
+
+Rust now gives nearby idle adult villagers room just inside a wooden
+door at night. On the same floor, each can step up to 0.05 blocks
+per tick toward a horizontal separation of 20 wire units on one axis.
+A single correction is capped at 0.10 blocks. Only covered, supported
+positions with body clearance qualify. Mounted villagers and active
+crossings are excluded. The speed and cutoff are estimates. In tight
+spaces the pair can remain close, and wandering may bring them back
+together.
+
+The two `two_residents_make_room` tests use the same initial cell for
+both villagers, a stronger overlap than the original trial. Two TCP
+observers on seed 12613 and on the extended southern lane on seed 7261
+saw a gap of at least 20 wire units after 0.42–0.87 seconds from the
+egg clicks in two runs. They check a gap of at least half a block
+another half second later, a closed door and no door sounds. Separate
+tests check a fully enclosed cell, ordinary doorway crossings and
+villagers riding minecarts.
+
+### Cover on the street
+
+`--village-return eaves` places 24 villagers in separate streets on
+the original. A block of exposed gravel separates a wooden doorway
+from the neighboring overhang. In two runs both observers saw all six
+villagers starting under the overhang, all six on the road and all six
+without an overhang inside by 30 seconds. Neither observer saw any of
+the six iron-door controls inside. In the first trial five of the six
+starting under the overhang were inside at ten seconds.
+
+In generated Rust villages a short wander could take a villager off
+the north road under a neighboring roof before its first shelter
+search. At night a covered villager beside walkable open sky now
+considers a door facing it across the street within an estimated six
+blocks. A transparent obstruction in the exposed cell prevents this
+retry. On seed 12 the chapel approach can also lead to the cottage at
+(90,93,178). The observers check the door actually used, since the
+arrival may subsequently wander inside.

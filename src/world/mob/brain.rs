@@ -549,6 +549,16 @@ impl World {
             door.waypoint(m.pos)
         } else if m.kind == 120
             && target.is_none()
+            && ticks > 0
+            && let Some(pos) = self.make_room_inside(m, mobs, day, ticks)
+        {
+            if cell(pos) != cell(m.pos) {
+                self.village_shelter.remove(&m.id);
+            }
+            result.pos = pos;
+            return result;
+        } else if m.kind == 120
+            && target.is_none()
             && let Some(inside) = self.shelter_goal(m, day, clock, ticks)
         {
             speed = 0.15;

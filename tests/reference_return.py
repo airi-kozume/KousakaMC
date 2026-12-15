@@ -53,6 +53,13 @@ def stage(world, sample):
         if b == 1:
             heights[i % 256] = max(y + 1, heights[i % 256])
 
+    if sample == "eaves":
+        from reference_eaves import stage_eaves
+
+        stage_eaves(place, mobs)
+        write_fields(world, [(x, z, *data) for (x, z), data in plots.items()], mobs)
+        return
+
     if sample == "pairs":
         from reference_pairs import stage_pairs
 
@@ -125,6 +132,11 @@ def stage(world, sample):
 
 
 def observe(a, b, string, sample):
+    if sample == "eaves":
+        from reference_eaves import observe_eaves
+
+        return observe_eaves(a, b)
+
     if sample == "pairs":
         from reference_pairs import observe_pairs
 

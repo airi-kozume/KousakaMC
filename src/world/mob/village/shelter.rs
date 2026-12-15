@@ -16,7 +16,7 @@ pub(in crate::world) struct Shelter {
 }
 
 impl World {
-    fn shelter_night(&self, day: i64) -> bool {
+    pub(super) fn shelter_night(&self, day: i64) -> bool {
         self.dimension == Dimension::Overworld && (12540..23460).contains(&day.rem_euclid(24000))
     }
 
@@ -29,7 +29,13 @@ impl World {
                 .is_some_and(|face| passage.base.adjacent(face ^ 1) == cell(passage.exit))
     }
 
-    fn nearby_entrance(&self, mob: &Mob, feet: BlockPos, clock: i64) -> Option<Shelter> {
+    fn nearby_entrance(
+        &self,
+        mob: &Mob,
+        feet: BlockPos,
+        clock: i64,
+        under_eaves: bool,
+    ) -> Option<Shelter> {
         let (cx, cz) = feet.column();
         let mut candidates = Vec::new();
         // Check three floor slices per loaded column. An inaccessible entrance
@@ -61,6 +67,18 @@ impl World {
                         let Some(face) = self.inside_face(door) else {
                             continue;
                         };
+                        if under_eaves {
+                            // A short approach across a street, from outside
+                            // the entrance. Keep indoor wanderers in their room.
+                            let outside = door.adjacent(face ^ 1)?;
+                            if d > 36
+                                || (feet.x - door.x) * (outside.x - door.x)
+                                    + (feet.z - door.z) * (outside.z - door.z)
+                                    <= 0
+                            {
+                                continue;
+                            }
+                        }
                         candidates.push((d, door, face));
                     }
                 }
@@ -113,10 +131,24 @@ impl World {
             }
             route
         } else {
-            if shaded || (clock + i64::from(mob.id)).rem_euclid(32) >= i64::from(ticks) {
+            if (clock + i64::from(mob.id)).rem_euclid(32) >= i64::from(ticks) {
                 return None;
             }
-            self.nearby_entrance(mob, feet, clock)?
+            // A roof can overhang the street opposite the intended door.
+            if shaded
+                && !(night
+                    && (2..=5).any(|side| {
+                        feet.adjacent(side).is_some_and(|p| {
+                            let [x, y, z] = center(p);
+                            self.columns.get(&p.column()).is_some_and(|col| {
+                                col.level.height_map[p.index() % 256] <= i32::from(p.y)
+                            }) && self.can_stand(mob, x, y, z)
+                        })
+                    }))
+            {
+                return None;
+            }
+            self.nearby_entrance(mob, feet, clock, shaded)?
         };
         let inside = route.door.adjacent(route.face)?;
         if feet == inside && shaded {
@@ -155,6 +187,38 @@ mod tests {
     use anyhow::Result;
     use fastnbt::Value;
     use std::time::Instant;
+
+    #[test]
+    fn overhang_next_to_an_exposed_street_is_not_an_indoor_destination() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut w = World::open(dir.path())?;
+        let at = |x, y, z| BlockPos { x, y, z };
+        let mut blocks = vec![(at(6, 4, 6), 64, 1), (at(6, 5, 6), 64, 8)];
+        for x in 2..=10 {
+            for z in 1..=5 {
+                blocks.push((at(x, 7, z), 1, 0));
+            }
+            blocks.push((at(x, 7, 8), 1, 0));
+            for y in [4, 5] {
+                blocks.push((at(x, y, 9), 1, 0));
+            }
+        }
+        w.fixture_blocks(&blocks)?;
+        let species = SPECIES.iter().find(|s| s.0 == 120).unwrap();
+        let m = Mob::from_tag(&tag(center(at(4, 4, 8)), 1, species)).unwrap();
+        let clock = 32 - i64::from(m.id);
+        assert!(w.shelter_goal(&m, 6000, clock, 1).is_none());
+        assert_eq!(
+            w.shelter_goal(&m, 15000, clock, 1),
+            Some(center(at(6, 4, 7)))
+        );
+        w.village_shelter.clear();
+        // A transparent obstruction leaves the sky sample open but
+        // removes the only walkable exposed cell next to this resident.
+        w.fixture_blocks(&[(at(4, 4, 7), 20, 0), (at(4, 5, 7), 20, 0)])?;
+        assert!(w.shelter_goal(&m, 15000, clock, 1).is_none());
+        Ok(())
+    }
 
     #[test]
     fn idle_villager_can_open_exit_again_at_dawn() -> Result<()> {
