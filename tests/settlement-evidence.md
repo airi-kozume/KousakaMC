@@ -333,6 +333,33 @@ feet block and block-light nibble at each original zombie spawn packet.
   trial on grass produced no visible wave in 40 opportunities each.
   These are observations of a random event, not proof of a threshold.
 
+### Siege observer positions
+
+Run `python3 tests/reference_gameplay.py "$JAR" --siege-waves 26 20 --midnights 42 --siege-view roof`
+and substitute each view below. Two peers on the same side of the boundary
+confirmed all 20 villagers before the first trial. Positions are offsets
+from the middle of the two rows of 13 doors, before player offsets of
++0.5 and −1.5 on X and +0.5 on Z. Raised observers stood on glass.
+
+| View | East, up, south | Trial of first visible wave | Zombies per observer |
+| --- | --- | --- | --- |
+| roof | 0, 10, 0 | 17 | 11 |
+| east | 30, 0, 0 | 4 | 16 |
+| south | 0, 0, 31 | 16 | 14 |
+| loft | 0, 10, 31 | 16 | 15 |
+| rim | 0, 0, 32 | 2 | 11 |
+| outer | 0, 0, 33 | None in 42 | 0 |
+| beyond | 0, 0, 34 | None in 42 | 0 |
+| corner | 26, 0, 26 | None in 42 | 0 |
+| far | 38, 0, 0 | None in 42 | 0 |
+
+These samples support a three-dimensional distance below 33 blocks for
+this small village. The exact boundary and larger settlements remain
+uncertain. The Rust rooftop regression originally saw no siege. With a
+resident anchoring the census, both TCP observers now agree on births
+at roof, south, loft and rim, and absence at corner and outer. The
+seeded Rust plot uses ten doors and keeps the existing light controls.
+
 Rust keeps sieges **off by default**, including on old configurations,
 and requires `village_sieges = true`, `spawn_monsters = true` and a
 non-Peaceful difficulty. It requires clear feet and head cells, a

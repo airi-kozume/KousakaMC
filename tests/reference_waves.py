@@ -8,11 +8,19 @@ from reference_guardians import stage_plots
 from reference_residents import arrive_together
 
 
-def stage(world, sample):
+def stage(world, sample, view):
     doors, residents = sample
+    dx, dy, dz = {"center": (0,0,0), "roof": (0,10,0), "east": (30,0,0),
+                  "corner": (26,0,26), "far": (38,0,0),
+                  "south": (0,0,31), "loft": (0,10,31),
+                  "rim": (0,0,32), "outer": (0,0,33), "beyond": (0,0,34)}[view]
+    pos = (1152 + dx, 4 + dy, 1152 + dz)
+    print("Siege observers", view, pos, flush=True)
     stage_plots(
-        world, {(1152, 1152): (doors, residents, 1, "oak")}, False, lit_survey=True
+        world, {(1152, 1152): (doors, residents, 1, "oak")}, False, lit_survey=True,
+        balcony=pos if dy else None,
     )
+    return pos
 
 
 def observe(a, b, sample, string, attempts):

@@ -2511,6 +2511,7 @@ def main():
     args.add_argument("--villager-sample",choices=("doors","capacity","ages"),default="doors")
     mode.add_argument("--village-patrol", choices=("oak","iron","edge","single"))
     mode.add_argument("--siege-waves",type=int,nargs=2,metavar=("DOORS","RESIDENTS"))
+    args.add_argument("--siege-view", choices=("center","roof","east","corner","far","south","loft","rim","outer","beyond"), default="center")
     args.add_argument("--midnights",type=int,default=40)
     mode.add_argument("--golem-roses",choices=("day","night"))
     mode.add_argument("--fence-pens", action="store_true")
@@ -2783,8 +2784,8 @@ def main():
             stage_visitors(world / "world", (1152,4,1152), offsets=(.5,-1.5))
         elif options.siege_waves:
             import reference_waves
-            reference_waves.stage(world / "world", options.siege_waves)
-            stage_visitors(world / "world", (1152,4,1152), offsets=(.5,-1.5))
+            pos = reference_waves.stage(world / "world", options.siege_waves, options.siege_view)
+            stage_visitors(world / "world", pos, offsets=(.5,-1.5))
         elif options.golem_roses:
             import reference_roses
             reference_roses.stage(world / "world", options.golem_roses)

@@ -11,6 +11,12 @@ use std::collections::BTreeMap;
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Plot {
     Active,
+    Roof,
+    South,
+    Corner,
+    Loft,
+    Rim,
+    Outer,
     Default,
     MonstersOff,
     Peaceful,
@@ -71,10 +77,32 @@ fn stage(dir: &Path, plot: Plot) -> Result<Config> {
             }
         }
     }
+    // The ten entrances average to (7, 4, 5). Both observers share
+    // the same side of the test radius, including at balcony height.
+    let (x, y, z) = match plot {
+        Plot::Roof => (7, 14, 2),
+        Plot::South => (7, 4, 36),
+        Plot::Corner => (33, 4, 31),
+        Plot::Rim => (7, 4, 37),
+        Plot::Outer => (7, 4, 38),
+        Plot::Loft => (7, 14, 36),
+        _ => (7, 4, 2),
+    };
+    if y == 14 {
+        for u in x..=x + 1 {
+            blocks.push((p(u, 13, z), 20, 0));
+        }
+    }
     w.fixture_blocks(&blocks)?;
     w.save_time(6000)?;
-    supplies(&w, "builder", [7.5, 4., 2.5], &[])?;
-    supplies(&w, "watcher", [8.5, 4., 2.5], &[])?;
+    for (name, u) in [("builder", x), ("watcher", x + 1)] {
+        supplies(
+            &w,
+            name,
+            [f64::from(u) + 0.5, f64::from(y), f64::from(z) + 0.5],
+            &[],
+        )?;
+    }
     Ok(cfg)
 }
 
@@ -113,6 +141,10 @@ async fn midnight(plot: Plot) -> Result<()> {
     let births = waves(&a);
     assert_eq!(births, waves(&b));
     eprintln!("{plot:?} siege {births:?}");
+    if matches!(plot, Plot::Roof | Plot::South | Plot::Loft | Plot::Rim) {
+        assert!(!births.is_empty(), "{plot:?}");
+        return game.stop().await;
+    }
     if plot != Plot::Active {
         assert!(births.is_empty(), "{plot:?}");
         return game.stop().await;
@@ -200,5 +232,20 @@ async fn no_wave_on_default_peaceful_monsters_off_or_small_settlement() -> Resul
     let cfg: Config =
         toml::from_str("bind='127.0.0.1:25565'\nmotd='old'\nmax_players=5\nworld='test'")?;
     assert!(!cfg.village_sieges);
+    Ok(())
+}
+
+#[tokio::test]
+async fn village_observers_above_the_roofs_and_near_the_radius() -> Result<()> {
+    for plot in [
+        Plot::Roof,
+        Plot::South,
+        Plot::Corner,
+        Plot::Loft,
+        Plot::Rim,
+        Plot::Outer,
+    ] {
+        timeout(Duration::from_secs(15), midnight(plot)).await??;
+    }
     Ok(())
 }

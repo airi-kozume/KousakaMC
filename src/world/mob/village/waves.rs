@@ -1,9 +1,9 @@
 //! Optional village sieges. One midnight opportunity, local to occupied,
 //! already loaded villages. Do not change ordinary hostile spawning.
-use super::{BlockPos, Mob, World, cell, census::close};
+use super::{BlockPos, Mob, World, cell};
 use crate::world::{
     interaction::supports_door,
-    mob::{MobPlayer, SPECIES, tag},
+    mob::{MobPlayer, SPECIES, combat::distance, tag},
     random::Draw,
 };
 use anyhow::{Context, Result};
@@ -21,6 +21,16 @@ struct Wave {
     origin: BlockPos,
     next: i64,
     left: u8,
+}
+
+// The small test village admitted observers 32 blocks south and on
+// a balcony 31 south and 10 up. A square door-search box misses both
+// elevation and the diagonal cutoff. Keep this separate from the census.
+fn within_village(p: BlockPos, center: BlockPos) -> bool {
+    let dx = f64::from(p.x) - f64::from(center.x);
+    let dy = f64::from(p.y) - f64::from(center.y);
+    let dz = f64::from(p.z) - f64::from(center.z);
+    dx * dx + dy * dy + dz * dz < 33. * 33.
 }
 
 impl Sieges {
@@ -70,7 +80,7 @@ impl World {
         };
         if !players
             .iter()
-            .any(|p| cell(p.pos).is_some_and(|pos| close(pos, wave.center, 32)))
+            .any(|p| cell(p.pos).is_some_and(|pos| within_village(pos, wave.center)))
         {
             return Ok(());
         }
@@ -105,11 +115,20 @@ impl World {
             let Some(pos) = cell(player.pos) else {
                 continue;
             };
-            let Some(site) = self.census(pos, mobs) else {
+            // Discover doors from a resident, so a player approaching from
+            // the outskirts does not shift the center or truncate the count.
+            let anchor = mobs
+                .iter()
+                .filter(|m| m.kind == 120 && m.health > 0)
+                .map(|m| (m, distance(player.pos, m.pos)))
+                .filter(|(_, d)| *d < 80.)
+                .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.id.cmp(&b.0.id)))
+                .and_then(|(m, _)| cell(m.pos));
+            let Some(site) = anchor.and_then(|p| self.census(p, mobs)) else {
                 continue;
             };
             let center = site.center;
-            if site.homes < 10 || site.villagers < 20 || !close(pos, center, 32) {
+            if site.homes < 10 || site.villagers < 20 || !within_village(pos, center) {
                 continue;
             }
             let theta = f64::from(self.sieges.rng.next(65536)) * std::f64::consts::TAU / 65536.;

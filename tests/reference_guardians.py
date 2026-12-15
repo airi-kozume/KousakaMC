@@ -40,7 +40,7 @@ def stage(world, sample):
     stage_plots(world, sites(sample), disabled)
 
 
-def stage_plots(world, centers, open_yard, lit_survey=False, patrol=()):
+def stage_plots(world, centers, open_yard, lit_survey=False, patrol=(), balcony=None):
     reach = 10 if open_yard else 7
     plots = {}
     mobs = defaultdict(list)
@@ -92,6 +92,10 @@ def stage_plots(world, centers, open_yard, lit_survey=False, patrol=()):
             if created:
                 g = g[:-1] + b"\x01\x00\x0dPlayerCreated\x01\x00"
             mobs[gx // 16, gz // 16].append(g)
+    if balcony:
+        x, y, z = balcony
+        for u in range(x - 2, x + 1):
+            place(u, y - 1, z, 20)
     write_fields(world, [(cx, cz, *data) for (cx, cz), data in plots.items()], mobs,
                  block_light=bytes([255 if lit_survey else 0]) * 2048)
 
