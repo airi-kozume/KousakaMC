@@ -386,6 +386,15 @@ async fn sneaking_survives_a_sprint_toggle_and_a_late_observer() -> Result<()> {
     .await?
 }
 
+// The first player learns about later arrivals on a subsequent server tick.
+// Only count swings once all nearby observers have seen the relevant players.
+async fn observe_swingers(a: &mut Peer, b: &mut Peer, c: &mut Peer) -> Result<()> {
+    a.wait_player(b.entity).await?;
+    b.wait_player(a.entity).await?;
+    c.wait_player(a.entity).await?;
+    c.wait_player(b.entity).await
+}
+
 #[tokio::test]
 async fn arm_swings_are_visible_to_nearby_observers_and_coalesce_per_player() -> Result<()> {
     timeout(Duration::from_secs(15), async {
@@ -402,6 +411,7 @@ async fn arm_swings_are_visible_to_nearby_observers_and_coalesce_per_player() ->
         for peer in [&mut a, &mut b, &mut c, &mut far] {
             peer.fence().await?;
         }
+        observe_swingers(&mut a, &mut b, &mut c).await?;
         let swing = crate::protocol::animation(a.entity, 1);
         a.socket.write_all(&swing.repeat(6)).await?;
         b.socket
@@ -457,6 +467,7 @@ async fn haste_and_fatigue_change_the_actors_swing_cadence() -> Result<()> {
         let mut a = Peer::join(game.addr, "Swift").await?;
         let mut b = Peer::join(game.addr, "Slow").await?;
         let mut c = Peer::join(game.addr, "Witness").await?;
+        observe_swingers(&mut a, &mut b, &mut c).await?;
         let first = crate::protocol::animation(a.entity, 1);
         let second = crate::protocol::animation(b.entity, 1);
         for _ in 0..64 {

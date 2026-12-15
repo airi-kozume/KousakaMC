@@ -73,3 +73,17 @@ At 20 TPS the medians match a gap of `7 - Haste level` ticks when Haste
 is present and `7 + 2 × Mining Fatigue level` otherwise, treating absent
 fatigue as zero. Haste took precedence even at a lower level. This describes
 levels I and II only. Socket timing gives an estimate of the tick interval.
+
+## Synchronizing the Rust observers
+
+In a Windows release run, Swift recorded seven of Slow's animations
+while Witness recorded eight. The joining client receives nearby players
+in its initial state. Existing clients learn about arrivals on a later
+server tick. A swing sent before that introduction is invisible to
+that observer. The count alone cannot identify which packet was absent.
+
+Both TCP tests now wait for each nearby observer to receive packet 14
+(hexadecimal) for the players it must observe before sending swings.
+The distant observer stays outside tracking range. Counts must agree
+exactly among the nearby observers, with no self-echo. This changes only
+when the test starts measuring.

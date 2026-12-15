@@ -1398,6 +1398,14 @@ impl Peer {
 }
 
 impl Peer {
+    pub(super) async fn wait_player(&mut self, entity: i32) -> Result<()> {
+        while !self.movement.contains_key(&entity) {
+            self.packet(0x14).await?;
+            self.observe_packet(0x14).await?;
+        }
+        Ok(())
+    }
+
     pub(super) async fn wait_destroyed(&mut self, entity: i32) -> Result<()> {
         while !self.removed.contains(&entity) {
             self.packet(0x1d).await?;
