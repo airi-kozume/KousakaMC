@@ -558,14 +558,22 @@ async fn survival_lava_burns_after_exit_and_water_extinguishes_after_a_restart()
         let mut a = Peer::join(game.addr, "Diver").await?;
         let mut b = Peer::join(game.addr, "Spotter").await?;
         tokio::time::sleep(Duration::from_millis(3100)).await;
+        // Drain both login streams before timing the dive. Reading Spotter's
+        // queued metadata between hits would also time the observer's socket.
+        tokio::try_join!(a.fence(), b.fence())?;
         a.step([10.5, 3., 8.5], true).await?;
         let start = std::time::Instant::now();
         assert_eq!(a.health().await?.0, 16);
+        let first = start.elapsed();
+        assert_eq!(a.health().await?.0, 12);
+        let second = start.elapsed();
+        assert!(
+            second < Duration::from_millis(1300),
+            "lava damage after entry: first hit {first:?}, second hit {second:?}"
+        );
+        a.step([8.5, 4., 8.5], true).await?;
         b.field(a.entity, 0, 1).await?;
         b.status(a.entity, 2).await?;
-        assert_eq!(a.health().await?.0, 12);
-        assert!(start.elapsed().as_secs_f64() < 1.3);
-        a.step([8.5, 4., 8.5], true).await?;
         let mut c = Peer::join(game.addr, "Onlooker").await?;
         c.field(a.entity, 0, 1).await?;
         assert_eq!(a.health().await?.0, 11);
