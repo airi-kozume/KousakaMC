@@ -385,3 +385,100 @@ async fn sneaking_survives_a_sprint_toggle_and_a_late_observer() -> Result<()> {
     })
     .await?
 }
+
+#[tokio::test]
+async fn arm_swings_are_visible_to_nearby_observers_and_coalesce_per_player() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            environment::supplies(&w, "distant", [120.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Builder").await?;
+        let mut b = Peer::join(game.addr, "Helper").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        let mut far = Peer::join(game.addr, "Distant").await?;
+        for peer in [&mut a, &mut b, &mut c, &mut far] {
+            peer.fence().await?;
+        }
+        let swing = crate::protocol::animation(a.entity, 1);
+        a.socket.write_all(&swing.repeat(6)).await?;
+        b.socket
+            .write_all(&crate::protocol::animation(b.entity, 1))
+            .await?;
+        a.animation(b.entity, 1).await?;
+        b.animation(a.entity, 1).await?;
+        c.animation(a.entity, 1).await?;
+        c.animation(b.entity, 1).await?;
+        tokio::time::sleep(Duration::from_millis(450)).await;
+        for action in [0, 2, 3, 6, 7] {
+            a.socket
+                .write_all(&crate::protocol::animation(a.entity, action))
+                .await?;
+        }
+        a.socket.write_all(&swing).await?;
+        b.animation(a.entity, 1).await?;
+        c.animation(a.entity, 1).await?;
+        for peer in [&mut a, &mut b, &mut c, &mut far] {
+            peer.fence().await?;
+            assert!(
+                peer.animations.is_empty(),
+                "unexpected swing or echo {:?}",
+                peer.animations
+            );
+        }
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn haste_and_fatigue_change_the_actors_swing_cadence() -> Result<()> {
+    timeout(Duration::from_secs(15), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for (name, id, x) in [("swift", 3, 7.5), ("slow", 4, 9.5)] {
+                let pose = crate::play::Pose {
+                    pos: [x, 4., 8.5],
+                    look: [0.; 2],
+                };
+                let mut inv = crate::inventory::PlayerState::empty();
+                inv.effects.push(Effect {
+                    id,
+                    amplifier: 0,
+                    duration: 6000,
+                });
+                w.save_player(name, &pose, &inv)?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Swift").await?;
+        let mut b = Peer::join(game.addr, "Slow").await?;
+        let mut c = Peer::join(game.addr, "Witness").await?;
+        let first = crate::protocol::animation(a.entity, 1);
+        let second = crate::protocol::animation(b.entity, 1);
+        for _ in 0..64 {
+            a.socket.write_all(&first).await?;
+            b.socket.write_all(&second).await?;
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        tokio::try_join!(a.fence(), b.fence())?;
+        tokio::try_join!(a.fence(), b.fence(), c.fence())?;
+        let swings = |peer: &Peer, id| {
+            peer.animations
+                .iter()
+                .filter(|&&pair| pair == (id, 1))
+                .count()
+        };
+        let rapid = swings(&c, a.entity);
+        let slow = swings(&c, b.entity);
+        assert!(rapid > slow && slow >= 2, "Haste {rapid}, fatigue {slow}");
+        assert_eq!(swings(&a, b.entity), slow);
+        assert_eq!(swings(&b, a.entity), rapid);
+        assert_eq!(swings(&a, a.entity) + swings(&b, b.entity), 0);
+        game.stop().await
+    })
+    .await?
+}

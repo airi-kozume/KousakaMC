@@ -1065,6 +1065,16 @@ struct Mining {
     due: Instant,
     pending: bool,
 }
+// Explicit arm animation is separate from block damage and tool speed.
+fn swing_interval(effects: &[Effect]) -> i64 {
+    let haste = i64::from(Effect::potency(effects, 3));
+    if haste > 0 {
+        (7 - haste).max(1)
+    } else {
+        7 + 2 * i64::from(Effect::potency(effects, 4))
+    }
+}
+
 async fn finish_dig(
     game: &Arc<Game>,
     id: i32,
@@ -1444,6 +1454,7 @@ async fn play_loop(
     let mut containers = game.containers.subscribe();
     let mut pending_sign = None;
     let mut rejected = None;
+    let mut next_swing = 0;
     let mut last_click = None;
     let mut mining: Option<Mining> = None;
     let mut pending_strike: Option<(i32, tokio::sync::oneshot::Receiver<bool>)> = None;
@@ -1826,6 +1837,13 @@ async fn play_loop(
                         game.equip(id, inventory, selected);
                         send(out, &window_items(0, &inventory.slots)).await?;
                     }
+                }
+            }
+            Action::Swing => {
+                let tick = game.ticks.load(std::sync::atomic::Ordering::Relaxed);
+                if tick >= next_swing {
+                    next_swing = tick + swing_interval(&inventory.effects);
+                    game.player_event(id, crate::protocol::animation(id, 1));
                 }
             }
             Action::Flight(flying) => inventory.flying = game.creative && flying,

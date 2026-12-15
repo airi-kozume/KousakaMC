@@ -48,6 +48,7 @@ paired protocol clients, original-server comparisons and genuine client checks.
 | Mob tracking | Observers receive an absolute position after 400 ticks even for a stationary mob | [Paired original traces and Rust tests](tests/mob-position-refresh.md). Late-arrival timing remains approximate. |
 | Rail junctions | Graded turnouts on rolling and powered approaches | [Five original-server courses](tests/graded-turnouts.md). Settled carts match. Transient positions for observers joining mid-run can differ. |
 | Item collection | Pending item spawns precede pickup for delayed observers | [Two TCP players and 24 original fern cuts](tests/fern-pickup.md). Packet order relative to block edits can vary. |
+| Arm swings | Nearby peers see the sender swing once per interval | [Original timing trials](tests/player-swings.md) cover effect levels I and II. Rust TCP tests check bursts, visibility, no self-echo and differing effect rates. Higher levels and effect changes mid-swing remain unverified. |
 | Flight state | Creative flight survives reconnects and a clean restart | [Original and Rust CA checks](PROTOCOL.md#serverbound-packet-coverage) include a Survival control. Genuine client retest pending. |
 | Player posture | Independent sneaking and sprinting flags | [Three-player trace](PROTOCOL.md). Kousaka also sends current posture to a late arrival. |
 | Village life | Daytime flower displays and child approaches | [Paired daytime and nighttime checks](tests/settlement-evidence.md). Display frequency remains approximate. |

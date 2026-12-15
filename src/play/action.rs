@@ -24,6 +24,7 @@ pub(super) enum Action {
     LeaveBed,
     MovementFlag(u8, bool),
     Flight(bool),
+    Swing,
     Close(u8),
     Exit,
     Ignore,
@@ -156,8 +157,11 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             Action::Exit
         }
         0x12 => {
-            r.read_exact(&mut [0; 5]).await?;
-            Action::Ignore
+            let _sender = r.read_i32().await?;
+            match r.read_u8().await? {
+                1 => Action::Swing,
+                _ => Action::Ignore,
+            }
         }
         0xca => {
             let mut flags = [0; 4];
