@@ -96,3 +96,31 @@ def sneak(port, actor):
                 print("Sneak and sprint", p.entity, trace(p), flush=True)
             assert trace(actor) == trace(watcher) == [2, 10, 8, 10, 2, 0]
             assert trace(late)[-1] == 0
+
+
+def flight(port, a, string):
+    """Toggle personal flight in a disposable world and reconnect twice."""
+    import time
+    with closing(type(a)(port, "Watcher")) as b:
+        for peer in (a, b):
+            peer.wait(lambda: peer.position is not None)
+            peer.pump(.25)
+            print("Login", peer.mode, peer.abilities, flush=True)
+            assert peer.abilities == [(peer.mode, 0, peer.mode, peer.mode)]
+        current = a
+        for toggle in (1, 0):
+            current.send(bytes([202, a.mode, toggle, a.mode, a.mode]))
+            current.send(b"\x03" + string("ready"))
+            for peer in (current,b):
+                peer.wait(lambda: "<QA> ready" in peer.chats)
+                peer.chats.clear()
+            print("Toggle", toggle, current.abilities, b.abilities, flush=True)
+            current.close()
+            time.sleep(.4)
+            current = type(a)(port,"QA")
+            current.wait(lambda: current.position is not None)
+            current.pump(.25)
+            print("Rejoin", current.mode, current.abilities, flush=True)
+            assert current.abilities == [(a.mode, toggle * a.mode, a.mode, a.mode)]
+            assert b.abilities == [(b.mode, 0, b.mode, b.mode)]
+        current.close()

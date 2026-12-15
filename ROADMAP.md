@@ -36,6 +36,7 @@ paired protocol clients, original-server comparisons and genuine client checks.
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Village layout | New terrain can have a south-road cottage or a second library | [Eleven original flat sites and revision 6](tests/village-layouts.md). Three to eight residents in Rust compared with 18 to 35 in the sample. Branching roads and larger lots remain open. |
 | Village farming | Irrigation, harvest and replanting across chunks | [Two imported layouts](tests/settlement-evidence.md#harvesting-after-irrigation-and-reload) and [two Java growth samples](tests/wheat-age.md). The rate comparison uses projected Rust draws. |
 | Village walkthrough | A generated library, roads, well and farm with all five professions | [Three clients in the same village](tests/settlement-evidence.md) on Rust and Java, plus a Rust restart. New terrain includes [deep wells and irrigated fields](tests/settlement-evidence.md#wells-and-irrigated-fields) and [graded approaches](tests/settlement-evidence.md#gravel-approaches-on-slopes). Older plots retain their layout. Exact terrain fit and planting remain partial. |
 | Village patrols | Idle golems return toward occupied villages | [Original distance plots](tests/settlement-evidence.md) and [door detection across levels](tests/settlement-evidence.md#which-half-of-a-door-can-a-resident-discover). Association radius and arrival distance remain estimates. |
@@ -43,6 +44,7 @@ paired protocol clients, original-server comparisons and genuine client checks.
 | Animal passengers | Mobs can ride moving carts until displacement, death or unload | [Paired animal courses](tests/animal-traffic.md). [Seated villagers](tests/animal-traffic.md#villagers-in-passenger-carts) count toward guardians and leave doors closed. |
 | Livestock | Later herd attempts use stored light and grass under cover | [Light threshold plots](tests/PASTURE.md). Actual spawn rates remain estimates. |
 | Island habitat | Squid schools start outside mushroom biomes | [Paired tanks and spawner controls](tests/ISLAND_HABITAT.md). Mixed hostile groups remain open. |
+| Flight state | Creative flight survives reconnects and a clean restart | [Original and Rust CA checks](PROTOCOL.md#serverbound-packet-coverage) include a Survival control. Genuine client retest pending. |
 | Player posture | Independent sneaking and sprinting flags | [Three-player trace](PROTOCOL.md). Kousaka also sends current posture to a late arrival. |
 | Village life | Daytime flower displays and child approaches | [Paired daytime and nighttime checks](tests/settlement-evidence.md). Display frequency remains approximate. |
 | Lakes | Enclosed Overworld ponds in newly generated cells | [Bucket and native refill tests](tests/PONDS.md). Placement frequency and shape still differ. |

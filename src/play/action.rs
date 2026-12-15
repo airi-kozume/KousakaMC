@@ -23,6 +23,7 @@ pub(super) enum Action {
     Respawn,
     LeaveBed,
     MovementFlag(u8, bool),
+    Flight(bool),
     Close(u8),
     Exit,
     Ignore,
@@ -154,15 +155,16 @@ pub(super) async fn action(r: &mut (impl AsyncRead + Unpin)) -> Result<Action> {
             string(r, 256).await?;
             Action::Exit
         }
-        _ => {
-            let n = match id {
-                0x12 => 5,
-
-                0xca => 4,
-                _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
-            };
-            r.read_exact(&mut [0; 9][..n]).await?;
+        0x12 => {
+            r.read_exact(&mut [0; 5]).await?;
             Action::Ignore
         }
+        0xca => {
+            let mut flags = [0; 4];
+            r.read_exact(&mut flags).await?;
+            // Invulnerability, permission to fly and Creative are server-owned.
+            Action::Flight(flags[1] != 0)
+        }
+        _ => anyhow::bail!("Unsupported play packet {id:#04x}"),
     })
 }

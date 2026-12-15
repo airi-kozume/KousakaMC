@@ -126,6 +126,7 @@ mod falling;
 mod fire_spread;
 mod fishing;
 mod fleece;
+mod flight;
 mod following;
 mod food_effects;
 mod freight;

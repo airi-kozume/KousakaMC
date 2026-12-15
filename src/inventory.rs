@@ -139,6 +139,7 @@ pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
 #[derive(Clone)]
 pub struct PlayerState {
     pub dimension: crate::world::Dimension,
+    pub flying: bool,
     pub bed_spawn: Option<crate::world::BlockPos>,
     pub life: crate::play::Life,
     pub(crate) effects: Vec<crate::play::Effect>,
@@ -160,6 +161,7 @@ impl PlayerState {
             enchant_costs: [0; 3],
             bed_spawn: None,
             dimension: Default::default(),
+            flying: false,
             life: Default::default(),
             effects: Vec::new(),
         }
@@ -183,6 +185,7 @@ impl PlayerState {
             enchant_costs: [0; 3],
             bed_spawn: None,
             dimension: Default::default(),
+            flying: false,
             life: Default::default(),
             effects: Vec::new(),
         }
@@ -262,6 +265,7 @@ impl PlayerState {
             enchant_costs: [0; 3],
             bed_spawn: None,
             dimension: Default::default(),
+            flying: false,
             life: Default::default(),
             effects: Vec::new(),
         })

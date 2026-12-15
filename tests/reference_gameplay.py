@@ -59,6 +59,7 @@ class ReferencePlayer:
         self.drops = {}
         self.taken = {}
         self.entity_positions = {}
+        self.abilities = []
         self.mode = None
         self.health = None
         self.health_events = []
@@ -173,13 +174,15 @@ class ReferencePlayer:
         if self.packet_trace is not None:
             self.packet_trace.append(packet)
         sizes = {30: 4,
-                 50: 9, 200: 5, 202: 4}
+                 50: 9, 200: 5}
         if packet==255:
             self.disconnect_reason = self.text()
             self.done.set()
             raise ConnectionError(self.disconnect_reason)
         if packet == 6:
             self.spawn = self.unpack(">iii")
+        elif packet == 202:
+            self.abilities.append(tuple(self.read(4)))
         elif packet in sizes:
             self.read(sizes[packet])
         elif packet == 0:
@@ -2263,6 +2266,7 @@ def main():
     mode.add_argument("--infested", choices=("creative","hand","pick","alarm","remote","ten","eleven","quiet","stone","cobble","brick","mossy","plank"))
     mode.add_argument("--outfit-shift", action="store_true")
     mode.add_argument("--chat-actions", action="store_true")
+    mode.add_argument("--flight-state", choices=("creative", "survival"))
     mode.add_argument("--sneaking", action="store_true")
     mode.add_argument("--self-respawn", choices=("creative", "survival", "early"))
     mode.add_argument("--ladder-mount", action="store_true")
@@ -3121,7 +3125,7 @@ def main():
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
             f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
-            f"level-seed={1 if options.smithy or options.library else options.shaft_survey[0] if options.shaft_survey else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
+            f"level-seed={1 if options.smithy or options.library else options.shaft_survey[0] if options.shaft_survey else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.flight_state == 'survival' or options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={10 if options.end_trial == 'dragon-contact' else 8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.village_return or options.village_patrol or options.siege_waves or options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.village_walk or options.library_import or options.island_habitat or options.pasture or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.island_habitat or options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.village_return or options.village_patrol or options.siege_waves or options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.village_walk or options.library_import or options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
         (world / "ops.txt").write_text("QA\nWatcher\n" if options.jukebox or options.notes or options.furnace_fuels or options.furnace_stacks or options.smelting or options.furnace_shift or options.furnace_burn else "QA\n")
@@ -3445,6 +3449,9 @@ def main():
                     elif options.self_respawn:
                         from reference_messages import self_respawn
                         self_respawn(port, player, string, options.self_respawn)
+                    elif options.flight_state:
+                        from reference_messages import flight
+                        flight(port, player, string)
                     elif options.sneaking:
                         from reference_messages import sneak
                         sneak(port, player)

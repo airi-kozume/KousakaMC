@@ -42,7 +42,20 @@ The protocol-29 serverbound ID list and field boundaries were checked against Vi
 | 12, 13 | Swing and entity-action fields are consumed. Entity actions 1 and 2 begin and end sneaking. Entity action 3 leaves a bed. Entity actions 4 and 5 start and stop sprinting. |
 | 65, 66, 6A–6C | Container close, click, acknowledgment, Creative set-slot and window-button layouts. Creative slot updates work. Ordinary clicks and acknowledgments handle the player grid, table, chest and furnace. |
 | 82 | Decode signed world coordinates and four bounded UTF-16 strings. Only the session that placed a sign can commit its pending edit. Standing and wall signs use native NBT tile entities. |
-| CA, FA | Consume the four ability booleans and bounded custom payloads. Server-side game mode governs permissions. |
+| CA | Four booleans in order of invulnerability, flying, flight permission and Creative mode. A Creative player can toggle flying. The server derives the other three fields from game mode. |
+| FA | Consume bounded custom payloads. |
+
+Run `python3 tests/reference_gameplay.py "$JAR" --flight-state creative`
+and repeat with `survival`. On the original server two fresh Creative players
+received CA bytes `01 00 01 01`. When the first player switched flight on,
+the observer received no abilities update. The first player's next login
+returned `01 01 01 01`. After switching flight off and rejoining, the same
+player received the original four bytes again. Survival remained all zero
+through both reconnects. The `personal_flight` TCP regression also exercises
+a full Rust restart and a game mode change. KousakaMC stores the player's
+last flying bit in its own player record. Older records default to off.
+These observations cover abilities and persistence only. No movement
+validation, fall damage or speed rule is inferred from CA.
 
 The paired `--sneaking` original trial sends 13 actions 1, 1, 4, 2, 1, 5 and 2.
 The sender and observer received metadata byte zero values 2, 10, 8, 10, 2 and 0.

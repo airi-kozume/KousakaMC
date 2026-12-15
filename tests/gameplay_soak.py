@@ -21,6 +21,7 @@ SCENARIOS = (
 
 
 VILLAGES = (
+    "interop_tests::overworld::settlement::two_librarians_work_on_opposite_sides_of_a_mirrored_village_after_restart",
     "interop_tests::overworld::irrigation::generated_wheat_draws_water_across_chunks_and_can_be_replanted_after_reload",
     "interop_tests::village_patrol::guards_recognize_a_top_half_four_below_but_not_a_base_four_above",
     "interop_tests::village_waves::lighting_border_zombie_only_reaches_the_observer_in_range",

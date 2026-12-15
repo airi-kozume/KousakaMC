@@ -1038,6 +1038,7 @@ impl World {
             -1 => Dimension::Nether,
             other => anyhow::bail!("unsupported saved player dimension {other}"),
         };
+        inv.flying = self.creative && record.flying;
         inv.cursor = record.cursor;
         inv.enchant_item = record.enchant_item;
         inv.drop_cursor_on_close = record.drop_cursor_on_close;
@@ -1092,6 +1093,7 @@ impl World {
             pos: pose.pos,
             rotation: pose.look,
             dimension: inventory.dimension as i32,
+            flying: inventory.flying,
             inventory: Some(inventory.records()),
             cursor: inventory.cursor.clone(),
             enchant_item: inventory.enchant_item.clone(),
@@ -1127,6 +1129,8 @@ struct PlayerRecord {
     pos: [f64; 3],
     rotation: [f32; 2],
     dimension: i32,
+    #[serde(default, rename = "KousakaFlying")]
+    flying: bool,
     #[serde(default)]
     inventory: Option<Vec<crate::inventory::SavedSlot>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

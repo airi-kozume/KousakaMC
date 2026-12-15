@@ -1252,7 +1252,7 @@ pub async fn run(
             init.extend([
                 0xca,
                 u8::from(state.creative),
-                0,
+                u8::from(state.creative && inventory.flying),
                 u8::from(state.creative),
                 u8::from(state.creative),
             ]);
@@ -1824,6 +1824,7 @@ async fn play_loop(
                     }
                 }
             }
+            Action::Flight(flying) => inventory.flying = game.creative && flying,
             Action::MovementFlag(mask, on) => {
                 if let Some(flags) = game.set_flag(id, mask, on) {
                     send(out, &flags).await?;

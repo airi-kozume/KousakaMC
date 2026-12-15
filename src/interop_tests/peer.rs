@@ -81,6 +81,7 @@ pub(super) struct Peer {
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
     pub(super) mode: i32,
+    pub(super) flying: bool,
     pub(super) difficulty: u8,
     pub(super) initial_inventory: Vec<Stack>,
     pub(super) initial_time: i64,
@@ -139,10 +140,11 @@ impl Peer {
         assert_eq!(s.read_u8().await?, 0xca);
         let mut abilities = [0; 4];
         s.read_exact(&mut abilities).await?;
+        assert!(abilities[1] <= 1);
         assert_eq!(
             abilities,
             if mode == 1 {
-                [1, 0, 1, 1]
+                [1, abilities[1], 1, 1]
             } else {
                 [0, 0, 0, 0]
             }
@@ -239,6 +241,7 @@ impl Peer {
             signs,
             chunks,
             mode,
+            flying: abilities[1] != 0,
             difficulty,
             vitals,
             weather,
