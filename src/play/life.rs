@@ -12,6 +12,8 @@ pub struct Life {
     pub(crate) xp: crate::world::Experience,
     #[serde(rename = "Health")]
     pub health: i16,
+    #[serde(rename = "FallDistance")]
+    pub(super) fall: f32,
     #[serde(rename = "Fire")]
     pub fire: i16,
     #[serde(rename = "Air")]
@@ -30,6 +32,7 @@ impl Default for Life {
         Self {
             xp: Default::default(),
             health: 20,
+            fall: 0.,
             fire: 0,
             air: 300,
             food: 20,
@@ -45,6 +48,8 @@ impl Life {
             self.xp.level >= 0
                 && self.xp.total >= 0
                 && (0.0..1.0).contains(&self.xp.progress)
+                && self.fall.is_finite()
+                && self.fall >= 0.
                 && (-19..=300).contains(&self.air)
                 && (0..=20).contains(&self.health)
                 && (0..=20).contains(&self.food)
@@ -309,7 +314,6 @@ pub(super) struct Survival {
     armor_remainder: i16,
     pub meal: Option<(Instant, usize, super::Item)>,
     pub bow: Option<(Instant, usize)>,
-    pub fall: f64,
     pub grounded: bool,
 }
 impl Default for Survival {
@@ -322,7 +326,6 @@ impl Default for Survival {
             hurt_until: Some(Instant::now() + Duration::from_secs(3)),
             meal: None,
             bow: None,
-            fall: 0.,
             grounded: true,
         }
     }
@@ -425,7 +428,7 @@ impl Survival {
         if !game.creative && ticks > 0 && state.life.health > 0 {
             let contact = game.contact(pose).await?;
             if contact.wet {
-                self.fall = 0.;
+                state.life.fall = 0.;
             }
             let old = state.life.air;
             let remaining = if contact.submerged {

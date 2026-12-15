@@ -861,3 +861,107 @@ async fn creative_self_respawn_does_not_remove_a_builders_inventory() -> Result<
     })
     .await?
 }
+
+#[tokio::test]
+async fn airborne_rejoin_preserves_descent_but_respects_login_grace() -> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            for (name, x) in [("diver", 8.5), ("watcher", 11.5), ("early", 14.5)] {
+                world.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 16., 8.5],
+                        look: [0.; 2],
+                    },
+                    &PlayerState::empty(),
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        let mut c = Peer::join(game.addr, "Early").await?;
+        for p in [&mut a, &mut b, &mut c] {
+            for y in (10..16).rev() {
+                p.step([p.pos[0], f64::from(y), 8.5], false).await?;
+            }
+            p.fence().await?;
+        }
+        let id = a.entity;
+        drop(a);
+        b.wait_destroyed(id).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        assert_eq!(a.pos[1], 10.);
+        tokio::time::sleep(Duration::from_millis(3300)).await;
+        let id = c.entity;
+        drop(c);
+        b.wait_destroyed(id).await?;
+        let mut c = Peer::join(game.addr, "Early").await?;
+        assert_eq!(c.pos[1], 10.);
+        for p in [&mut c, &mut a, &mut b] {
+            for y in (4..10).rev() {
+                p.step([p.pos[0], f64::from(y), 8.5], y == 4).await?;
+            }
+            p.fence().await?;
+        }
+        assert_eq!(c.vitals.unwrap().0, 20);
+        assert_eq!(b.vitals.unwrap().0, 12);
+        assert_eq!(a.vitals.unwrap().0, 12);
+        game.stop().await
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn airborne_restart_keeps_fractional_descent_only_for_the_player_who_missed_the_ledge()
+-> Result<()> {
+    timeout(Duration::from_secs(30), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut world = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            world.fixture_blocks(&[(crate::world::BlockPos { x: 11, y: 9, z: 8 }, 1, 0)])?;
+            let mut state = PlayerState::empty();
+            state.life.food = 16; // Keep regeneration out of the landing comparison.
+            for (name, x) in [("diver", 8.5), ("watcher", 11.5)] {
+                world.save_player(
+                    name,
+                    &Pose {
+                        pos: [x, 16.25, 8.5],
+                        look: [0.; 2],
+                    },
+                    &state,
+                )?;
+            }
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        tokio::time::sleep(Duration::from_millis(3300)).await;
+        for y in (10..16).rev() {
+            a.step([8.5, f64::from(y), 8.5], false).await?;
+            b.step([11.5, f64::from(y), 8.5], y == 10).await?;
+        }
+        a.fence().await?;
+        assert_eq!(b.health().await?.0, 17);
+        a.status(b.entity, 2).await?;
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Diver").await?;
+        let mut b = Peer::join(game.addr, "Watcher").await?;
+        assert_eq!((a.pos[1], b.pos[1]), (10., 10.));
+        tokio::time::sleep(Duration::from_millis(3300)).await;
+        b.step([12.5, 10., 8.5], false).await?;
+        for y in (4..10).rev() {
+            a.step([8.5, f64::from(y), 8.5], y == 4).await?;
+            b.step([12.5, f64::from(y), 8.5], y == 4).await?;
+        }
+        assert_eq!(a.health().await?.0, 11);
+        assert_eq!(b.health().await?.0, 15);
+        a.status(b.entity, 2).await?;
+        b.status(a.entity, 2).await?;
+        game.stop().await
+    })
+    .await?
+}

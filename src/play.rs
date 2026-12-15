@@ -1200,6 +1200,7 @@ pub async fn run(
                     inv = PlayerState::empty();
                     inv.bed_spawn = bed;
                 }
+                inv.life.fall = 0.;
                 inv.dimension = state.dimension;
                 let pose = if state.dimension == Dimension::End || portal_arrival {
                     let (pose, updates) = if portal_arrival {
@@ -1247,7 +1248,11 @@ pub async fn run(
                     )
                 })
             };
-            if !state.valid_pose(&pose) {
+            let reset_pose = !state.valid_pose(&pose);
+            if reset_pose || state.creative {
+                inventory.life.fall = 0.;
+            }
+            if reset_pose {
                 pose = spawn;
             }
             world.release_grid(&pose, &username.to_ascii_lowercase(), &mut inventory)?;
@@ -1540,7 +1545,7 @@ async fn play_loop(
                                 rejected=None;
                             }
                             *pose=dest;
-                            survival.fall=0.;
+                            inventory.life.fall=0.;
                             mining=None;
                             {
                                 let mut avatars=game.avatars.lock().unwrap();
@@ -1695,7 +1700,7 @@ async fn play_loop(
         if !awaiting_respawn_position && let Action::Move(_, look, grounded) = &incoming {
             if let Some((seated, _)) = game.rider_look(id, *look) {
                 pose.look = seated.look;
-                survival.fall = 0.;
+                inventory.life.fall = 0.;
                 survival.grounded = false;
                 continue;
             }
@@ -1709,7 +1714,7 @@ async fn play_loop(
                     && let Some((seated, vehicle)) = game.rider_look(id, look)
                 {
                     pose.look = seated.look;
-                    survival.fall = 0.;
+                    inventory.life.fall = 0.;
                     survival.grounded = false;
                     game.world.lock().unwrap().steer_boat(vehicle, id, dx, dz);
                 }
@@ -1859,7 +1864,7 @@ async fn play_loop(
                     (a.flags & 8 != 0, a.riding.is_some())
                 };
                 let critical = if target >= 0
-                    && survival.fall > 0.
+                    && inventory.life.fall > 0.
                     && !survival.grounded
                     && !riding
                     && inventory.potency(15) == 0
@@ -1919,7 +1924,7 @@ async fn play_loop(
                 }
             }
             Action::Move(pos, look, grounded)
-                if pos.is_some() || look.is_some() || (grounded && survival.fall > 0.) =>
+                if pos.is_some() || look.is_some() || (grounded && inventory.life.fall > 0.) =>
             {
                 let candidate = Pose {
                     pos: pos.unwrap_or(pose.pos),
@@ -1956,9 +1961,9 @@ async fn play_loop(
                             .last_position = Some(Instant::now());
                     }
                     if !grounded {
-                        survival.fall += (pose.pos[1] - candidate.pos[1]).max(0.);
+                        inventory.life.fall += (pose.pos[1] - candidate.pos[1]).max(0.) as f32;
                     }
-                    if survival.fall > 0. {
+                    if inventory.life.fall > 0. {
                         let safe = if grounded && game.creative {
                             true
                         } else {
@@ -1966,12 +1971,12 @@ async fn play_loop(
                             contact.wet || contact.climbing || contact.webbed
                         };
                         if safe {
-                            survival.fall = 0.;
+                            inventory.life.fall = 0.;
                         }
                     }
                     if !game.creative
                         && grounded
-                        && survival.fall > 0.0
+                        && inventory.life.fall > 0.0
                         && candidate.pos[1] >= 1.
                         && candidate.pos[1] <= 256.
                     {
@@ -1982,12 +1987,12 @@ async fn play_loop(
                         };
                         let floor_id = game.material(floor, candidate, None).await?.map(|v| v.0);
                         if matches!(floor_id, Some(8 | 9)) {
-                            survival.fall = 0.;
+                            inventory.life.fall = 0.;
                         } else if floor_id.is_some_and(|id| {
                             !matches!(id, 0 | 6 | 31 | 32 | 50 | 55 | 59 | 69 | 75..=77)
                         }) {
-                            let hit = (survival.fall - 3.).ceil() as i16;
-                            survival.fall = 0.;
+                            let hit = (inventory.life.fall - 3.).ceil() as i16;
+                            inventory.life.fall = 0.;
                             if hit > 0 {
                                 let packet = survival
                                     .damage(
