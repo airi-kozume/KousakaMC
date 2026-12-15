@@ -124,3 +124,45 @@ def flight(port, a, string):
             assert current.abilities == [(a.mode, toggle * a.mode, a.mode, a.mode)]
             assert b.abilities == [(b.mode, 0, b.mode, b.mode)]
         current.close()
+
+
+def fall(port, a, string, early):
+    """Compare descents with and without a midair reconnect."""
+    import struct
+    import time
+
+    def login(player, y):
+        player.grounded = False
+        player.wait(lambda: player.health and player.position is not None)
+        print("Joined", player.mode, player.corrections, player.health, flush=True)
+        assert player.mode == 0 and player.health[0] == 20
+        assert player.corrections[-1][2] == y
+
+    def descend(players, heights):
+        for y in heights:
+            for player in players:
+                x, z = player.position
+                player.send(struct.pack(">BddddB", 11, x + .5, y, y + 1.62, z + .5, int(y == 4)))
+                player.grounded = y == 4
+            time.sleep(.05)
+
+    with closing(type(a)(port, "Watcher")) as b:
+        login(a, 16)
+        login(b, 16)
+        time.sleep(3.3)
+        descend((a, b), range(15, 9, -1))
+        a.send(b"\x03" + string("halfway"))
+        a.wait(lambda: "<QA> halfway" in a.chats)
+        print("Halfway", a.health, a.corrections, flush=True)
+        a.close()
+        time.sleep(.5)
+        with closing(type(a)(port, "QA")) as rejoined:
+            login(rejoined, 10)
+            if not early:
+                time.sleep(3.3)
+            descend((rejoined, b), range(9, 3, -1))
+            for player in (rejoined, b):
+                player.pump(.4)
+                print("Landed", player.entity, player.health, player.health_events, player.corrections, flush=True)
+            assert b.health[0] == 12
+            assert rejoined.health[0] == (20 if early else 12)

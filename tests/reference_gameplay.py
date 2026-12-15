@@ -2274,7 +2274,7 @@ def main():
     mode.add_argument("--infested", choices=("creative","hand","pick","alarm","remote","ten","eleven","quiet","stone","cobble","brick","mossy","plank"))
     mode.add_argument("--outfit-shift", action="store_true")
     mode.add_argument("--chat-actions", action="store_true")
-    mode.add_argument("--flight-state", choices=("creative", "survival"))
+    mode.add_argument("--flight-state", choices=("creative", "survival", "fall", "fall-early"))
     mode.add_argument("--sneaking", action="store_true")
     mode.add_argument("--self-respawn", choices=("creative", "survival", "early"))
     mode.add_argument("--ladder-mount", action="store_true")
@@ -2569,7 +2569,7 @@ def main():
     args.add_argument("--credit-delay", choices=(0,6), type=int, default=0)
     args.add_argument("--nether-import",type=Path,help="copy a prepared portal or fluid range for a Nether trial")
     args.add_argument("--export-nether", type=Path, help="copy the newly generated Nether trial world to a new local directory")
-    mode.add_argument("--nether", choices=("frame-x","frame-z","creative-x","survival-x","survey","return","return-short","environment","ecology","blaze","wart","overworld-wart","linked-roundtrip","growth","overworld-growth"))
+    mode.add_argument("--nether", choices=("frame-x","frame-z","creative-x","survival-x","flying-x","walking-x","survey","return","return-short","environment","ecology","blaze","wart","overworld-wart","linked-roundtrip","growth","overworld-growth"))
     mode.add_argument("--archery", choices=("shots","recipes"))
     mode.add_argument("--recover-arrow", type=Path, metavar="WORLD")
     mode.add_argument("--mob-experience", action="store_true")
@@ -3106,6 +3106,9 @@ def main():
         if options.brew_import:
             shutil.copytree(options.brew_import,world/"world")
             stage_visitors(world/"world",(9,4,8),offsets=(.5,2.5))
+        if options.flight_state in ("fall", "fall-early"):
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", (1032, 16, 1032), offsets=(.5, 3.5), survival=True)
         if options.nether_import:
             shutil.copytree(options.nether_import, world / "world")
             starting = list(options.cage)
@@ -3145,7 +3148,7 @@ def main():
         if options.starvation:
             stage_visitors(world / "world", (-371,4,199), offsets=(0.5,2.5,4.5), names=("QA","Watcher","Hungry"), starving=True)
         (world / "server.properties").write_text(
-            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall')).lower()}\n"
+            f"server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nlevel-type={'DEFAULT' if options.terrain or options.wild_stalks or options.forest or options.winter_terrain or options.winter_shore or options.terrain_import or options.eyes else 'FLAT'}\ngenerate-structures=true\nallow-flight={str(bool(options.water or options.eyes or options.end or options.armor_trial == 'fall' or options.flight_state in ('fall','fall-early'))).lower()}\n"
             f"level-seed={1 if options.smithy or options.library else options.shaft_survey[0] if options.shaft_survey else options.ridges[0] if options.ridges else options.island[0] if options.island else options.wolf_census if options.wolf_census is not None else 12529}\ndifficulty={options.storm_difficulty if options.weather else options.difficulty}\ngamemode={0 if options.flight_state == 'survival' or options.starvation or options.zombie_survival or options.mob_encounter or options.walk_cadence or options.respawn else 1}\n"
             f"view-distance={10 if options.end_trial == 'dragon-contact' else 8 if options.weather in ('lightning-life','lightning-injury','storm-fire') else 12 if options.terrain_import else 9 if options.nether in ('growth','overworld-growth') else 6 if options.village_return or options.village_patrol or options.siege_waves or options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.village_walk or options.library_import or options.island_habitat or options.pasture or options.island_pasture or options.smithy or options.smithy_import or options.resident_import or options.resident_census or options.map_craft or options.squid_tank or options.cat_census or options.wild_stalks or options.forest or options.slime_census or options.night_census or options.population or options.spawn_light or options.nether in ('ecology','blaze') else 3}\nspawn-animals={str(not options.no_herds and not (options.guardian_watch and options.guardian_sample != 'controls') and options.cat_census != 'monsters' and not (options.squid_tank or '').endswith('-disabled')).lower()}\n"
             f"spawn-monsters={str(bool(options.island_habitat or options.infested or options.cat_census in ('both', 'monsters') or options.weather in ('golem-blazes','sunburn', 'lightning-life', 'ordinary-fuse', 'charged-fuse') or options.wolf_defense in ('zombie','seated-zombie','seated-spider','seated-skeleton') or options.record_hunt or options.slime_census or options.night_census or options.population or options.zombie_survival or options.knockback or options.spawn_light or options.dungeon or options.stronghold or options.sunlight_experience or options.splash_mob or options.melee_mob or options.nether in ('ecology','blaze'))).lower()}\nspawn-npcs={str(bool(options.village_return or options.village_patrol or options.siege_waves or options.golem_roses or options.fence_pens or options.village_defense or options.shelter or options.villager_watch or options.guardian_watch or options.library or options.village_walk or options.library_import or options.smithy or options.smithy_import or options.resident_census or options.resident_import or options.weather and options.weather.startswith('siege-'))).lower()}\n")
@@ -3470,6 +3473,9 @@ def main():
                     elif options.self_respawn:
                         from reference_messages import self_respawn
                         self_respawn(port, player, string, options.self_respawn)
+                    elif options.flight_state in ("fall", "fall-early"):
+                        from reference_messages import fall
+                        fall(port, player, string, options.flight_state == "fall-early")
                     elif options.flight_state:
                         from reference_messages import flight
                         flight(port, player, string)

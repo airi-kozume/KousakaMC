@@ -1,5 +1,6 @@
 """Observe obsidian portal frames and Nether travel on the period server."""
 
+from contextlib import closing
 import struct
 import time
 
@@ -197,7 +198,15 @@ def portal(port, player, string, trial, at):
             player.wait(lambda: player.mode == 0)
         entry = at(1, 5)
         start = time.monotonic()
-        player.move(entry[0] + 0.5, entry[1], entry[2] + 0.5)
+        if trial in ("flying-x", "walking-x"):
+            player.packet_trace = []
+        if trial == "flying-x":
+            player.send(bytes([202, 1, 1, 1, 1]))
+            player.grounded = False
+            feet = entry[1] + .25
+            player.send(struct.pack(">BddddB", 11, entry[0] + .5, feet, feet + 1.62, entry[2] + .5, 0))
+        else:
+            player.move(entry[0] + 0.5, entry[1], entry[2] + 0.5)
         player.wait(lambda: any(r[0][0] == -1 for r in player.respawns), seconds=16)
         duration = time.monotonic() - start
         corrections = len(player.corrections)
@@ -217,6 +226,20 @@ def portal(port, player, string, trial, at):
         other.pump(0.3)
         assert not other.respawns
         player.pump(1.1)
+        if trial in ("flying-x", "walking-x"):
+            transition = [p for p in player.packet_trace if p in (6, 9, 13, 202)]
+            print("Transfer", player.abilities, other.abilities, transition, flush=True)
+            assert player.abilities == other.abilities == [(1, 0, 1, 1)]
+            assert transition == [9, 13]
+            player.close()
+            time.sleep(.6)
+            with closing(type(player)(port, "QA")) as rejoined:
+                rejoined.wait(lambda: rejoined.position is not None)
+                rejoined.pump(.4)
+                print("Rejoin", rejoined.login_dimension, rejoined.abilities, rejoined.corrections, flush=True)
+                assert rejoined.login_dimension == -1 and rejoined.abilities == [(1, int(trial == "flying-x"), 1, 1)]
+                assert rejoined.corrections[-1] == player.corrections[-1]
+            return
         x, _, y, z = player.corrections[-1]
         cx, cy, cz = map(int, (x // 1, y // 1, z // 1))
         portal_tiles = [
