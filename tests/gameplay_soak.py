@@ -21,6 +21,7 @@ SCENARIOS = (
 
 
 VILLAGES = (
+    "interop_tests::overworld::settlement::long_lane_neighbors_walk_past_a_second_field_and_two_more_homes",
     "interop_tests::overworld::access::night_on_mirrored_cottage_roads",
     "interop_tests::overworld::access::night_at_the_chapel_and_library",
     "interop_tests::overworld::access::night_on_the_smithy_approach",
