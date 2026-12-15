@@ -36,3 +36,22 @@ with flight inactive. There was no spawn point update.
 In all four trials the witness remained at the source portal, received
 destroy entity 1d for the traveller, and saw neither credits nor any of
 the four tracked transfer packets.
+
+## Creative flight
+
+Run [the flight replay](reference_end_flight.py) with
+`python3 tests/reference_end_flight.py /path/to/server.jar`.
+A Creative pilot entered the End while flying and reconnected there.
+Login reported CA with 01 01 01 01. Without another flight toggle,
+acknowledging credits produced two CA packets with 01 00 01 01,
+followed by 09 and 0D. The next Overworld login retained the new return
+position near spawn with flight off. A separate uninterrupted round trip
+with portals at the same coordinates reached the exit without a credits
+event, even after waiting away from the exit. Its cause remains unknown.
+
+The Rust dragon course flies into the generated exit, checks the two
+resets and rejoins after a clean restart with flight off. The Survival
+credits test separately reconnects on the credits screen. Rust keeps the
+camera at the source until destination terrain is available and sends
+one position correction on End entry. Exact correction order differs
+from the original.

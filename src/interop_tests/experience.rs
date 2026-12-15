@@ -66,7 +66,7 @@ async fn survival_players_collect_native_orbs_level_up_and_recover_the_death_dro
         let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
         utf(&mut request, "flat");
         a.socket.write_all(&request).await?;
-        a.packet(9).await?;
+        a.respawn_header().await?;
         assert_eq!(a.socket.read_i32().await?, 0);
         assert_eq!(a.socket.read_u32().await?, 0x01000100);
         assert_eq!(text(&mut a.socket).await?, "flat");

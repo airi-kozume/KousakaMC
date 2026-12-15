@@ -1408,8 +1408,26 @@ impl Peer {
 }
 
 impl Peer {
+    pub(super) async fn respawn_header(&mut self) -> Result<()> {
+        let expected = if self.mode == 1 { [1, 0, 1, 1] } else { [0; 4] };
+        self.packet(0xca).await?;
+        let mut fields = [0; 4];
+        self.socket.read_exact(&mut fields).await?;
+        assert_eq!(fields, expected);
+        assert_eq!(self.socket.read_u8().await?, 0xca);
+        self.socket.read_exact(&mut fields).await?;
+        assert_eq!(fields, expected);
+        assert_eq!(self.socket.read_u8().await?, 9);
+        self.flying = false;
+        Ok(())
+    }
+
     pub(super) async fn arrive(&mut self, dimension: i32, kind: &str) -> Result<()> {
-        self.packet(9).await?;
+        if self.dimension == 1 && dimension == 0 {
+            self.respawn_header().await?;
+        } else {
+            self.packet(9).await?;
+        }
         assert_eq!(self.socket.read_i32().await?, dimension);
         assert_eq!(self.socket.read_u8().await?, self.difficulty);
         assert_eq!(i32::from(self.socket.read_u8().await?), self.mode);
@@ -1426,12 +1444,6 @@ impl Peer {
         self.drops.clear();
         self.fields.clear();
         self.removed.clear();
-        if self.dimension != -1 && dimension != -1 {
-            self.packet(6).await?;
-            skip(&mut self.socket, 12).await?;
-            self.packet(0xca).await?;
-            skip(&mut self.socket, 4).await?;
-        }
         self.dimension = dimension;
         self.packet(0x0d).await?;
         let x = self.socket.read_f64().await?;

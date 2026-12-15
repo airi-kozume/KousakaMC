@@ -348,7 +348,7 @@ async fn sleeping_sets_a_survival_respawn_point_across_a_restart() -> Result<()>
         let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
         utf(&mut request, "flat");
         resident.socket.write_all(&request).await?;
-        resident.packet(9).await?;
+        resident.respawn_header().await?;
         resident.socket.read_exact(&mut [0; 8]).await?;
         assert_eq!(text(&mut resident.socket).await?, "flat");
         assert_eq!(resident.socket.read_u8().await?, 0x0d);
@@ -408,7 +408,7 @@ async fn distant_respawn_has_a_floor_before_the_camera_and_ignores_inflight_move
         boats::paddle(&mut a, 0.1, 0.03).await?;
         a.step([8.5, 1., 8.5], false).await?;
         a.socket.write_all(&request).await?;
-        a.packet(9).await?;
+        a.respawn_header().await?;
         a.socket.read_exact(&mut [0; 8]).await?;
         assert_eq!(text(&mut a.socket).await?, "flat");
         assert!(
@@ -627,7 +627,7 @@ async fn hunger_trial(difficulty: u8, expected: [i16; 3]) -> Result<()> {
         let mut request = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
         utf(&mut request, "flat");
         c.socket.write_all(&request).await?;
-        c.packet(9).await?;
+        c.respawn_header().await?;
         assert_eq!(c.socket.read_i32().await?, 0);
         assert_eq!(c.socket.read_u8().await?, 3);
         assert_eq!(c.socket.read_u8().await?, 0);
@@ -833,7 +833,7 @@ async fn respawn_flat(b: &mut Peer) -> Result<()> {
     let mut packet = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
     utf(&mut packet, "flat");
     b.socket.write_all(&packet).await?;
-    b.packet(9).await?;
+    b.respawn_header().await?;
     assert_eq!(b.socket.read_i32().await?, 0);
     assert_eq!(b.socket.read_u8().await?, 1);
     assert_eq!(b.socket.read_u8().await?, 0);

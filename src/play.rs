@@ -1200,6 +1200,9 @@ pub async fn run(
                     inv = PlayerState::empty();
                     inv.bed_spawn = bed;
                 }
+                if state.dimension == Dimension::Overworld && !portal_arrival {
+                    inv.flying = false;
+                }
                 inv.life.fall = 0.;
                 inv.dimension = state.dimension;
                 let pose = if state.dimension == Dimension::End || portal_arrival {
@@ -1258,25 +1261,21 @@ pub async fn run(
             world.release_grid(&pose, &username.to_ascii_lowercase(), &mut inventory)?;
             let mut init = Vec::new();
             if transferred {
+                if state.dimension == Dimension::Overworld && !portal_arrival {
+                    crate::protocol::respawn_abilities(&mut init, state.creative);
+                }
                 init.push(9);
                 init.extend((state.dimension as i32).to_be_bytes());
                 init.extend([state.difficulty, u8::from(state.creative)]);
                 init.extend(256u16.to_be_bytes());
                 put_string(&mut init, state.level_type);
             }
-            // Neither leg of a Nether portal trip repeats spawn position or abilities.
-            if !portal_arrival {
+            if !transferred {
                 init.push(6);
                 for v in state.origin {
                     init.extend(v.to_be_bytes());
                 }
-                init.extend([
-                    0xca,
-                    u8::from(state.creative),
-                    u8::from(state.creative && inventory.flying),
-                    u8::from(state.creative),
-                    u8::from(state.creative),
-                ]);
+                init.extend(crate::protocol::abilities(state.creative, inventory.flying));
             }
             if !state.creative || inventory.life.health < 20 {
                 init.extend(inventory.life.packet());

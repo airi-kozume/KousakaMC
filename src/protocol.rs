@@ -39,6 +39,24 @@ pub fn velocity(entity: i32, motion: [f64; 3]) -> Vec<u8> {
     out
 }
 
+pub fn abilities(creative: bool, flying: bool) -> [u8; 5] {
+    let allowed = u8::from(creative);
+    [
+        0xca,
+        allowed,
+        u8::from(creative && flying),
+        allowed,
+        allowed,
+    ]
+}
+
+// The original sends both ability resets immediately before the respawn header.
+pub fn respawn_abilities(out: &mut Vec<u8>, creative: bool) {
+    let reset = abilities(creative, false);
+    out.extend(reset);
+    out.extend(reset);
+}
+
 pub fn login(
     entity: i32,
     max: u8,

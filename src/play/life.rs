@@ -888,6 +888,7 @@ impl Game {
         .await??;
         // The same-dimension client keeps its terrain. Supply a missing landing
         // column while it is dead, then release the camera directly at its feet.
+        crate::protocol::respawn_abilities(&mut out, self.creative);
         out.push(9);
         out.extend(0i32.to_be_bytes());
         out.extend([self.difficulty, u8::from(self.creative)]);

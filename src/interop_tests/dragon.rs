@@ -116,6 +116,7 @@ async fn two_fliers_fight_the_generated_dragon_restart_during_its_ascent_and_exi
         game.stop().await?;
         let game = Running::start(dir.path()).await?;
         let a = Peer::join(game.addr, "Pilot").await?;
+        assert!(!a.flying);
         assert_eq!(a.hotbar, 276);
         let b = Peer::join_dimension(game.addr, "Wing", "default", 1).await?;
         assert_eq!(b.at(x, 68, z).id, 122);
