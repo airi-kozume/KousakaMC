@@ -1,0 +1,42 @@
+# Survival player arm swings
+
+Replay against a local original 1.2.5 server in two disposable flat worlds.
+
+```sh
+python3 tests/reference_gameplay.py /path/to/server.jar --meadow swings
+python3 tests/reference_gameplay.py /path/to/server.jar --meadow swing-effects
+```
+
+Two Survival clients three blocks apart wait for each other's player spawn.
+With an empty hand, QA sent animation packet `0x12` with QA's entity ID
+and action 1. Watcher received one `0x12` with that ID and action. QA
+received none. Six consecutive requests in one write gave the same result.
+A batch of actions 0, 2, 3, 6 and 7 produced no animation on either stream.
+When both sent action 1 together, each received only the other player's swing.
+
+Pairs of requests spaced 50, 100, 150, 200, 250 and 300 ms apart each
+produced one swing in the recorded trial. At 350 ms both came through.
+To sample repeated swings both clients sent 44 requests each at roughly
+50 ms intervals. The table gives consecutive gaps measured at the receiving
+socket in milliseconds, grouped by the player making the swing.
+
+| Actor | First sample | Repeat with effects |
+| --- | --- | --- |
+| QA, normal | 351, 350, 350, 349, 351, 350 | |
+| Watcher, normal | 350, 350, 353, 353, 346, 349 | |
+| QA, Haste I | 301, 298, 299, 303, 297, 301, 349 | 301, 262, 334, 254, 297, 348, 351 |
+| Watcher, Mining Fatigue I | 499, 402, 449, 452 | 459, 438, 448, 549 |
+
+The effects trial stages both effects on the respective players and checks
+each player's own effect packet before sending swings. The cadence suggests
+about 7 ordinary ticks, 6 with Haste I and 9 with Mining Fatigue I at 20 TPS.
+The replay prints timings because scheduling and packet delivery can vary.
+It checks the identities and coalescing without enforcing exact intervals.
+Higher effect levels and combinations were outside this sample.
+
+Bare-handed digging start and finish removed a grass block without sending
+any swing to either client. Planting a fern and harvesting it with shears
+also produced no swing. Repeating the harvest with a single explicit swing
+immediately before digging gave Watcher one swing and QA none. Each harvest
+removed the fern on both streams, spawned one fern item visible to both
+and consumed one point of shears durability.

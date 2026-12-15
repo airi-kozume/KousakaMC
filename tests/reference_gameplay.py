@@ -1823,7 +1823,7 @@ def knockback(port, attacker):
         observer.close()
 
 
-def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False, starving=False, survival=False):
+def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_progress=0., equipment=(), target_equipment=(), target_health=20, blindness=False, names=("QA","Watcher"), target_fireproof=False, starving=False, survival=False, swing_effects=False):
     """Create minimal native player records only in the disposable reference copy."""
     x,y,z = cage
     def named(kind, name, value):
@@ -1843,7 +1843,12 @@ def stage_visitors(world, cage, dimension=0, offsets=(1.5,-1.5), xp_level=0, xp_
                   named(3,"playerGameType",struct.pack(">i",int(not starving and not survival))))
         if starving:
             fields+=named(3,"foodLevel",struct.pack(">i",0))+named(5,"foodSaturationLevel",struct.pack(">f",0.))
-        if (blindness and name=="QA") or (target_fireproof and name=="Watcher"):
+        if swing_effects:
+            effect = (named(1, "Id", bytes([3 if name == "QA" else 4])) +
+                      named(1, "Amplifier", bytes([0])) +
+                      named(3, "Duration", struct.pack(">i", 1600)) + bytes(1))
+            fields += named(9, "ActiveEffects", struct.pack(">Bi", 10, 1) + effect)
+        elif (blindness and name=="QA") or (target_fireproof and name=="Watcher"):
             effect = named(1,"Id",bytes([15 if name=="QA" else 12])) + named(1,"Amplifier",bytes([0])) + named(3,"Duration",struct.pack(">i",1600 if name=="QA" else 6000)) + bytes(1)
             fields += named(9,"ActiveEffects",struct.pack(">Bi",10,1)+effect)
         if target_health!=20 and name=="Watcher": fields+=named(3,"foodLevel",struct.pack(">i",16))
@@ -2285,7 +2290,7 @@ def main():
     mode.add_argument("--fishing", choices=("cast","water","catch","player","pig"))
     mode.add_argument("--dyes", choices=("wool", "mix"))
     mode.add_argument("--leaves", choices=("decay", "harvest"))
-    mode.add_argument("--meadow",choices=("grow","flowers","brush","pickup"))
+    mode.add_argument("--meadow",choices=("grow","flowers","brush","pickup","swings","swing-effects"))
     mode.add_argument("--mushroom-room", action="store_true")
     mode.add_argument("--garden", action="store_true")
     mode.add_argument("--stems", action="store_true")
@@ -3065,7 +3070,12 @@ def main():
         if options.leaves:
             from reference_leaves import stage
             stage(world / "world", stage_visitors, options.leaves)
-        if options.meadow == "pickup":
+        if options.meadow in ("swings", "swing-effects"):
+            (world / "world").mkdir(exist_ok=True)
+            stage_visitors(world / "world", (1032, 4, 1032), offsets=(.5, 3.5),
+                           equipment=[(1, 359, 0, 0), (2, 31, 0, 0, 2), (3, 31, 0, 0, 2)], survival=True,
+                           swing_effects=options.meadow == "swing-effects")
+        elif options.meadow == "pickup":
             (world / "world").mkdir(exist_ok=True)
             stage_visitors(world / "world", (1032, 4, 1032), offsets=(.5, 3.5),
                            equipment=[(0, 359, 0, 0), (1, 31, 0, 0, 2)], survival=True)
