@@ -2530,6 +2530,7 @@ def main():
     mode.add_argument("--smithy-import",type=Path)
     mode.add_argument("--resident-import",type=Path)
     mode.add_argument("--resident-census", action="store_true")
+    args.add_argument("--wheat-age", type=int, metavar="TICKS")
     mode.add_argument("--wild-stalks", type=int, nargs=2, metavar=("X","Z"))
     mode.add_argument("--winter-terrain", type=int, nargs=2, metavar=("X", "Z"),
                       help="survey two explorers' copy of fresh terrain near these coordinates")
@@ -2562,6 +2563,10 @@ def main():
     mode.add_argument("--livestock-loot", action="store_true")
     mode.add_argument("--pumpkin-golems", action="store_true")
     options = args.parse_args()
+    if options.wheat_age is not None and (
+        not options.resident_census or not 100 <= options.wheat_age <= 11000 or options.wheat_age % 100
+    ):
+        args.error("--wheat-age requires --resident-census and 100 to 11000 daylight ticks in steps of 100")
     if options.no_herds and not options.island:
         args.error("--no-herds requires --island")
     if options.village_roads:
@@ -3671,7 +3676,11 @@ def main():
                     elif options.resident_census or options.resident_import:
                         import reference_residents
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
-                            reference_residents.survey(player, watcher, string, bool(options.resident_import))
+                            if options.wheat_age:
+                                from reference_wheat_age import survey
+                                survey(player, watcher, options.wheat_age)
+                            else:
+                                reference_residents.survey(player, watcher, string, bool(options.resident_import))
                     elif options.wild_stalks:
                         from reference_stalk_survey import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
