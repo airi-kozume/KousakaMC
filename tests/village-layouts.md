@@ -130,3 +130,27 @@ ground steps were at most one block in both directions through all six
 rows after the gravel. Trees and cacti can still stand on natural ground
 beyond the paving. The survey prints those observations separately.
 It does not guarantee a clear walk through the surrounding wilderness.
+
+### Occupied entrances and overhangs
+
+Run `cargo test --locked occupied_entrances` to inspect revision 7 blocks
+at 14 entrances on seeds 12, 13, 18, 31, 12613 and 7261. The test checks
+both door halves, two blocks of headroom on each side and the overhead
+cover along each door's axis. All five cells sampled inward have cover.
+Ordinary cottage approaches have one covered cell outside. The two
+opposing houses on seed 7261 have two because each roof projects one
+block over the road.
+
+At the north halls, four of the five outward samples are under the
+opposite cottage roof. The one exposed cell is on the gravel lane.
+On seed 13 the grass at (198, 82, 37) and (199, 82, 37), given as feet
+positions, lies below a plank at height 88 and a stair at 87 respectively.
+On mirrored seed 31 the grass at (220, 76, 208) lies below a stair at 79.
+From each position one step north reaches open gravel, with level access
+to the butcher's door at (198, 82, 35) or (224, 76, 206).
+
+On seed 12 the gravel at (95, 93, 174) connects both to the chapel at
+(95, 93, 170) and to the cottage at (90, 93, 178). The chapel has no
+cover on the five exterior samples. Both paths have clear headroom.
+These checks establish the available routes independently of which
+entrance a moving visitor chooses.

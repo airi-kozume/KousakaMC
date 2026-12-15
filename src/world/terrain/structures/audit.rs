@@ -170,3 +170,90 @@ fn inspect(t: Terrain, s: Village) -> usize {
     }
     columns.len()
 }
+
+// Coordinates are in world space, independent of the lot transforms. A villager
+// can be standing under the *opposite* cottage's roof while still on the street.
+#[test]
+fn occupied_entrances_have_clear_approaches_and_more_cover_inside() {
+    use crate::world::{BlockPos, light::opacity};
+    let mut columns = BTreeMap::new();
+    // Door, inward step, five exterior samples (nearest first, 1 means shaded).
+    for (seed, y, x, z, dx, dz, shade) in [
+        (13, 82, 198, 35, 0, -1, 0b01111),
+        (31, 76, 224, 206, 0, -1, 0b01111),
+        (12, 93, 109, 162, 0, -1, 0b01111),
+        (12, 93, 95, 170, 0, -1, 0),
+        (12, 93, 90, 178, 0, 1, 0b10000),
+        (13, 82, 215, 64, 1, 0, 0b10000),
+        (31, 76, 207, 235, -1, 0, 0b10000),
+        (18, 66, 68, 36, 0, 1, 0b10000),
+        (18, 66, 47, 28, 0, -1, 0b10000),
+        (12613, 72, 66, 34, 0, -1, 0b10000),
+        (12613, 72, 87, 42, 0, 1, 0b10000),
+        (12613, 72, 90, 34, 0, -1, 0b10000),
+        (7261, 91, 171, 127, -1, 0, 0b10001),
+        (7261, 91, 177, 127, 1, 0, 0b10001),
+    ] {
+        let mut block = |x, y, z| {
+            let p = BlockPos { x, y, z };
+            columns
+                .entry((seed, p.column()))
+                .or_insert_with(|| Terrain { seed }.column(p.column()).unwrap())
+                .read(p)
+        };
+        let context = (seed, x, z);
+        let meta = match (dx, dz) {
+            (1, 0) => 0,
+            (0, -1) => 1,
+            (-1, 0) => 2,
+            (0, 1) => 3,
+            _ => unreachable!(),
+        };
+        assert_eq!(block(x, y, z), (64, meta), "{context:?}");
+        assert_eq!(block(x, y + 1, z), (64, 8), "{context:?}");
+        for d in [-1, 1] {
+            let (a, b) = (x + d * dx, z + d * dz);
+            assert_eq!(
+                block(a, y - 1, b).0,
+                if d < 0 { 13 } else { 4 },
+                "{context:?}"
+            );
+            assert_eq!(block(a, y, b).0, 0, "{context:?}");
+            assert_eq!(block(a, y + 1, b).0, 0, "{context:?}");
+        }
+        let mut cover = |side| {
+            (1..=5).fold(0, |mask, i| {
+                let (a, b) = (x + side * i * dx, z + side * i * dz);
+                let roof = (y..=255).any(|h| opacity(block(a, h, b).0) > 0);
+                (mask << 1) | i32::from(roof)
+            })
+        };
+        assert_eq!(cover(1), 0b11111, "{context:?}");
+        assert_eq!(cover(-1), shade, "{context:?}");
+        // Both buildings can serve the visitor starting at (95, 174).
+        if seed == 12 && matches!(x, 90 | 95) {
+            let across = (x..=95).map(|a| (a, 174));
+            let approach = (1..=3).map(|d| (x, z - d * dz));
+            for (a, b) in across.chain(approach) {
+                assert_eq!(block(a, y - 1, b).0, 13);
+                assert!((y..=y + 1).all(|h| block(a, h, b).0 == 0));
+            }
+        }
+        // The rear eave is above grass. One step north leads onto the open
+        // gravel strip running east-west immediately outside the butcher.
+        let eaves: &[(i32, u8, u16)] = match (seed, x) {
+            (13, 198) => &[(198, 88, 5), (199, 87, 53)],
+            (31, 224) => &[(220, 79, 53)],
+            _ => &[],
+        };
+        for &(a, roof, id) in eaves {
+            assert_eq!(block(a, y - 1, z + 2).0, 2);
+            assert!((y..roof).all(|h| block(a, h, z + 2).0 == 0));
+            assert_eq!(block(a, roof, z + 2).0, id);
+            for u in x.min(a)..=x.max(a) {
+                assert_eq!(block(u, y - 1, z + 1).0, 13);
+                assert!((y..=255).all(|h| block(u, h, z + 1).0 == 0));
+            }
+        }
+    }
+}
