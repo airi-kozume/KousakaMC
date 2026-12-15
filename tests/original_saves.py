@@ -1,4 +1,4 @@
-"""Build local animal saves via protocol players on an operator-supplied server.
+"""Build local animal and optional player saves via protocol players on an operator-supplied server.
 
 Omit --output for disposable saves. No jar or exported region is distributed.
 """
@@ -24,10 +24,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("jar", type=Path)
     parser.add_argument(
-        "--output", type=Path, help="retain the four saves in a new directory"
+        "--output", type=Path, help="retain the generated fixtures in a new directory"
     )
     parser.add_argument(
         "--full", action="store_true", help="also run the standard release suite"
+    )
+    parser.add_argument(
+        "--players", action="store_true", help="also export and test original player records"
     )
     args = parser.parse_args()
     jar = args.jar.resolve(strict=True)
@@ -52,6 +55,22 @@ def main():
                 check=True,
             )
             env[key] = str(dest)
+        if args.players:
+            dest = Path(folder).resolve() / "players"
+            subprocess.run(
+                [sys.executable, ROOT / "tests/reference_player_nbt.py", jar,
+                 "--export-players", dest],
+                cwd=ROOT,
+                check=True,
+            )
+            env["KOUSAKA_ORIGINAL_PLAYERS"] = str(dest)
+            if not args.full:
+                subprocess.run(
+                    ["cargo", "test", "--locked", "interop_tests::player_records::"],
+                    cwd=ROOT,
+                    env=env,
+                    check=True,
+                )
         selection = (
             ["--release", "--", "--include-ignored"]
             if args.full
