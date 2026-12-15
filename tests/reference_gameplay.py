@@ -2397,7 +2397,7 @@ def main():
     args.add_argument("--dispenser-fireproof",action="store_true")
     args.add_argument("--dispenser-item",type=int,default=1)
     args.add_argument("--dispenser-data",type=int,default=0)
-    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","boost-turn","boost-hill","boost-down","boost-bend","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume","shove","shove-side","shove-corner","washed","meet","meet-bend","livestock-boats","livestock-cargo","livestock-seats","livestock-return","loose-flat","loose-rail","loose-moving","loose-boat","loose-drop","free","stacked","deck","offset","offset-empty","cart-first","boat-first","hazards"))
+    mode.add_argument("--rails", choices=("recipes","junctions","slopes","power","detector","connections","rigid","incremental","power-break","press","bridge","shelf","supports","water","handoff","reopen","cart","ride","push","grade","brake","boost","chest-cart","furnace-cart","reopen-station","boost-turn","boost-hill","boost-down","boost-bend","curve-down","cart-shaft","engine","engine-reverse","engine-creative","charcoal","engine-stack","engine-dismantle","engine-resume","engine-burnout","engine-overflow","engine-relight","freight-moving","freight-break","freight-load","freight-resume","freight-access","freight-cursor","bump-engine","bump-rider","bump-wagons","bump-storage","bump-headon","bump-parallel","bump-engine-storage","bump-resume","shove","shove-side","shove-corner","washed","meet","meet-bend","turnout","turnout-trace","turnout-up","turnout-down","livestock-boats","livestock-cargo","livestock-seats","livestock-return","loose-flat","loose-rail","loose-moving","loose-boat","loose-drop","free","stacked","deck","offset","offset-empty","cart-first","boat-first","hazards"))
     mode.add_argument("--ladder-world", type=Path)
     mode.add_argument("--shape-world", type=Path)
     mode.add_argument("--item-hazards", type=Path)
@@ -2672,7 +2672,7 @@ def main():
         args.error("cow target trials require --dispenser-item 262 or 385")
     if options.dispenser_fireproof and options.dispenser!="target":
         args.error("--dispenser-fireproof requires --dispenser target")
-    if options.rails in ("washed","meet","meet-bend","livestock-boats","livestock-cargo","livestock-seats","livestock-return","loose-flat","loose-rail","loose-moving","loose-boat","loose-drop","free","stacked","deck","offset","offset-empty","cart-first","boat-first","hazards") and not options.rail_world:
+    if options.rails in ("washed","meet","meet-bend","turnout","turnout-trace","turnout-up","turnout-down","livestock-boats","livestock-cargo","livestock-seats","livestock-return","loose-flat","loose-rail","loose-moving","loose-boat","loose-drop","free","stacked","deck","offset","offset-empty","cart-first","boat-first","hazards") and not options.rail_world:
         args.error(f"--rails {options.rails} requires --rail-world")
     if options.export_orbs and (not options.orb_course or options.export_orbs.exists()):
         args.error("provide --orb-course and a new export directory")
@@ -2989,7 +2989,9 @@ def main():
                 stage_visitors(world/"world",(1,4,2),offsets=(4.5,2.5,.5),names=("QA","Watcher","Chief"))
             elif options.rails in ("stacked","deck","loose-drop","offset","offset-empty"):
                 stage_visitors(world/"world",(9,8,6),offsets=(.5,2.5,4.5),names=("QA","Watcher","Chief"))
-            elif options.rails in ("meet","meet-bend","livestock-boats","livestock-cargo","loose-flat","loose-rail","loose-moving","loose-boat","free","boat-first","cart-first"):
+            elif options.rails in ("turnout-up","turnout-down"):
+                stage_visitors(world/"world",(4,4,10),offsets=(.5,1.5,-.5),names=("QA","Watcher","Chief"))
+            elif options.rails in ("meet","meet-bend","turnout","turnout-trace","livestock-boats","livestock-cargo","loose-flat","loose-rail","loose-moving","loose-boat","free","boat-first","cart-first"):
                 stage_visitors(world/"world",(2,4,-9),offsets=(.5,3.5,5.5),names=("QA","Watcher","Chief"))
             elif options.rails == "hazards":
                 stage_visitors(world/"world",(4,4,-12),offsets=(.5,2.5,4.5),names=("QA","Watcher","Chief"))

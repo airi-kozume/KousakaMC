@@ -24,6 +24,18 @@ def run(port, builder, trial, origin):
         from reference_vehicle_drops import compare
 
         return compare(port,builder,trial[6:])
+    if trial in ("turnout-up", "turnout-down"):
+        from reference_turnout import powered
+
+        return powered(port, builder, trial == "turnout-up")
+    if trial == "turnout-trace":
+        from reference_turnout import tracking
+
+        return tracking(port, builder)
+    if trial == "turnout":
+        from reference_turnout import observe
+
+        return observe(port, builder)
     if trial == "meet-bend":
         from reference_cart_meeting import bend
 
