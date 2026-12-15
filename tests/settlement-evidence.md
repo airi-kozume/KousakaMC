@@ -206,7 +206,11 @@ Both observers must see an entry (relative Z below 6) before an exit
 both observers saw the roofless resident enter and the resident of
 roofed lane 7 return outside by tick 6319. Six villagers re-emerged
 in the desert and five on the plains. The iron door held in both.
-These crossings leave the reason for choosing a particular door open.
+On the plains, lane 3 was occupied at tick 6099, outside at 6199 and
+occupied again at 6219. In the desert the same sequence for lane 5
+appeared at 6119, 6239 and 6299. These are one-second samples from
+the observers' latest time packets. The precise crossing times and
+reasons for choosing a particular door remain uncertain.
 
 Rust uses estimated hours 12540 through 23459 and the global Overworld
 rain flag. Searches for one-sided shelter use the same wooden door
@@ -217,17 +221,24 @@ entrance and use the existing crossing and closing behavior.
 Wandering, obstructions, long journeys over uneven terrain and precise
 dawn timing remain approximate.
 
-`village_shelter` includes eight simulated players watching a time
-change and two watching a rain command in a desert. All observe five
-villagers entering, paired sounds and the doors closing, with iron
-and roofless controls. A returning observer checks the villagers'
-positions and closed doors after restart, then watches for another
-1.5 seconds to catch a newly scheduled exit. The roofless control
-checks the Rust shelter decision in these fixed lanes. In two original
-desert rain trials with this mixed layout, the roofless resident also
-crossed. One sheltered resident later left while it was still raining.
-Rust's idle exit restriction is stricter in this situation. Visual
-timing in a genuine client remains unverified.
+`village_shelter` includes eight simulated players watching a change
+to dusk. They see five villagers enter, paired sounds and closed doors,
+with iron and roofless controls. A returning observer checks the
+villagers' positions and closed doors after restart and again 1.5
+seconds later. The roofless control checks the Rust shelter decision
+in these fixed lanes. Exact wandering around roofless doors and visual
+timing in a genuine client remain unverified.
+
+The two daytime TCP tests trigger rain at 6000 on the plains and in
+the desert. Two keepers track all five roofed wooden lanes and check
+that the same villager enters, leaves and returns while rain continues.
+They also check door sounds and the iron control. Both cases completed
+the first round trip within seven seconds of the rain command in the
+focused run. The earlier desert test with the new round-trip assertion
+timed out at 30 seconds before the fix. Rust releases the
+shelter route after the crossing and allows ordinary wandering, then
+searches for shelter again when outside. The rate of excursions and
+the length of time spent outside remain approximate.
 
 Three optimized Linux runs of `cargo test --release -- --ignored
 --nocapture profile_dusk` with 64 villagers, 32 entrances and eight
@@ -258,7 +269,7 @@ precise route, departure probability or dawn threshold.
 Rust tries up to three nearby doors using the same level path search
 as following pets. Each search expands at most 128 nodes. A waypoint
 is reconsidered on arrival or after 32 ticks. Idle residents avoid
-opening a sheltered doorway outward at night and in rain. A threat
+opening a sheltered doorway outward at night. A threat
 can still take priority. The search does not plan jumps over low walls.
 
 `two_neighbors_watch_courtyard_detours_at_night` checks two TCP

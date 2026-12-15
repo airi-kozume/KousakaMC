@@ -5,7 +5,7 @@ use super::{
 };
 use crate::world::World;
 
-fn lanes(dir: &Path, desert: bool) -> Result<()> {
+fn lanes(dir: &Path, biome: u8) -> Result<()> {
     encounters::seed_entities(
         dir,
         (1..=13)
@@ -38,9 +38,7 @@ fn lanes(dir: &Path, desert: bool) -> Result<()> {
         }
     }
     w.fixture_blocks(&blocks)?;
-    if desert {
-        w.fixture_biome((0, 0), 2)?;
-    }
+    w.fixture_biome((0, 0), biome)?;
     w.save_time(6000)?;
     for i in 0..8 {
         supplies(&w, &format!("keeper{i}"), [15.5, 4., i as f64 + 4.5], &[])?;
@@ -48,9 +46,51 @@ fn lanes(dir: &Path, desert: bool) -> Result<()> {
     Ok(())
 }
 
-async fn shelter(rain: bool, n: usize) -> Result<()> {
+async fn rainy_crossings(
+    peer: &mut Peer,
+    lanes: &std::collections::BTreeMap<i32, i32>,
+) -> Result<i32> {
+    // Daytime rain draws residents inside, but does not lock them in.
+    // Watch every crossing instead of sampling a single final position.
+    let mut entered = std::collections::HashSet::new();
+    let mut exited = std::collections::HashSet::new();
+    let mut returned = None;
+    while entered.len() < 5 || returned.is_none() {
+        let (_, id, [u, _, z]) = peer.next_movement().await?;
+        let x = u.div_euclid(32);
+        assert_eq!(lanes[&x], id);
+        if x == 13 {
+            assert!(z > 7 * 32);
+        } else if x <= 9 {
+            if z < 6 * 32 {
+                entered.insert(id);
+                if exited.contains(&id) {
+                    returned.get_or_insert(id);
+                }
+            } else if z > 7 * 32 && entered.contains(&id) {
+                exited.insert(id);
+            }
+        }
+    }
+    assert_eq!(peer.weather.last(), Some(&(1, 0)));
+    assert_eq!(peer.at(13, 4, 6).meta, 1);
+    let id = returned.unwrap();
+    let x = peer.movement[&id][0] / 32;
+    assert!(
+        peer.effects
+            .iter()
+            .filter(|&&(k, pos, _)| k == 1003 && pos == [x, 5, 6])
+            .count()
+            >= 5
+    );
+    Ok(id)
+}
+
+async fn shelter(rain_biome: Option<u8>) -> Result<()> {
     let dir = tempfile::tempdir()?;
-    lanes(dir.path(), rain)?;
+    let rain = rain_biome.is_some();
+    let n = if rain { 2 } else { 8 };
+    lanes(dir.path(), rain_biome.unwrap_or(1))?;
     let game = Running::with_operators(dir.path(), &["Keeper0"]).await?;
     let mut peers = Vec::new();
     let mut lanes = std::collections::BTreeMap::new();
@@ -75,6 +115,19 @@ async fn shelter(rain: bool, n: usize) -> Result<()> {
             "/time set 12700"
         })
         .await?;
+    if rain {
+        let (first, second) = peers.split_at_mut(1);
+        let (a, b) = tokio::try_join!(
+            rainy_crossings(&mut first[0], &lanes),
+            rainy_crossings(&mut second[0], &lanes)
+        )?;
+        assert_eq!(a, b);
+        eprintln!(
+            "Both keepers saw entry, exit and re-entry in rain after {:?}",
+            started.elapsed()
+        );
+        return game.stop().await;
+    }
     for peer in &mut peers {
         for (&x, &id) in lanes.range(..=9) {
             peer.mob_position(id, |pos| pos[2] < 6 * 32).await?;
@@ -85,9 +138,6 @@ async fn shelter(rain: bool, n: usize) -> Result<()> {
     tokio::time::sleep(Duration::from_millis(1250)).await;
     for peer in &mut peers {
         peer.fence().await?;
-        if rain {
-            assert!(peer.weather.contains(&(1, 0)));
-        }
         for (&x, &id) in lanes.range(..=9) {
             assert_eq!(peer.at(x, 4, 6).meta, 1);
             assert!(peer.movement[&id][2] < 6 * 32);
@@ -138,11 +188,16 @@ async fn shelter(rain: bool, n: usize) -> Result<()> {
 }
 #[tokio::test]
 async fn eight_keepers_watch_villagers_head_indoors_at_dusk() -> Result<()> {
-    timeout(Duration::from_secs(30), shelter(false, 8)).await?
+    timeout(Duration::from_secs(30), shelter(None)).await?
 }
 #[tokio::test]
 async fn rain_sends_desert_villagers_indoors_in_daylight() -> Result<()> {
-    timeout(Duration::from_secs(30), shelter(true, 2)).await?
+    timeout(Duration::from_secs(30), shelter(Some(2))).await?
+}
+
+#[tokio::test]
+async fn plains_villagers_venture_out_and_return_during_daytime_rain() -> Result<()> {
+    timeout(Duration::from_secs(30), shelter(Some(1))).await?
 }
 
 // Face two rows of courtyards toward one another. All four villagers

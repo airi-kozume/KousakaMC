@@ -16,15 +16,14 @@ pub(in crate::world) struct Shelter {
 }
 
 impl World {
-    fn shelter_time(&self, day: i64) -> bool {
-        self.dimension == Dimension::Overworld
-            && (self.weather.raining() || (12540..23460).contains(&day.rem_euclid(24000)))
+    fn shelter_night(&self, day: i64) -> bool {
+        self.dimension == Dimension::Overworld && (12540..23460).contains(&day.rem_euclid(24000))
     }
 
     // Idle villagers still wander inside. They avoid opening an exit to the
     // street at night, even if first loaded under the roof.
     pub(in crate::world::mob) fn leaving_shelter(&self, passage: Passage, day: i64) -> bool {
-        self.shelter_time(day)
+        self.shelter_night(day)
             && self
                 .inside_face(passage.base)
                 .is_some_and(|face| passage.base.adjacent(face ^ 1) == cell(passage.exit))
@@ -97,7 +96,8 @@ impl World {
             return None;
         }
         // The reference's desert villagers also head inside during rain.
-        if !self.shelter_time(day) {
+        let night = self.shelter_night(day);
+        if !(night || self.dimension == Dimension::Overworld && self.weather.raining()) {
             self.village_shelter.remove(&mob.id);
             return None;
         }
@@ -118,6 +118,11 @@ impl World {
         };
         let inside = route.door.adjacent(route.face)?;
         if feet == inside && shaded {
+            // Daytime rain prompts shelter seeking, but residents can wander
+            // outside again once they have completed their crossing.
+            if !night {
+                self.village_shelter.remove(&mob.id);
+            }
             return Some(mob.pos);
         }
         let outer = route.door.adjacent(route.face ^ 1)?;
