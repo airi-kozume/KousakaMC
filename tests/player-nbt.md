@@ -8,6 +8,27 @@ The script stops the server, reads all three records, inserts markers,
 starts a new process on the same disposable world, checks the login
 abilities and stops again to compare records.
 
+## Optional player fixtures
+
+To retain the two synthetic player files after the second clean stop, run
+
+```sh
+python3 tests/reference_player_nbt.py /path/to/server.jar --export-players NEW_DIR
+```
+
+The parent directory must exist and `NEW_DIR` must be new. Only `QA.dat`
+and `Watcher.dat` are exported. Without the flag the replay retains no
+files. Use the files for offline tests in a disposable world. Keep the
+generated binaries outside version control.
+
+QA starts at (1032.5, 4, 1032.5) in Survival with a Silk Touch I diamond
+axe (slot 0, damage 7), one cobblestone (slot 9), diamond boots (slot 100)
+and Blindness I. The second save includes the spawn coordinates and
+surviving item markers described below. Watcher starts at (1035.5, 4,
+1032.5) in Creative with one plank block in slot 8 and flight active.
+Both have zero XP. Read the printed second-save values for the precise
+remaining effect duration, which varies with elapsed server ticks.
+
 ## Observed schema
 
 Each `world/players/<name>.dat` is gzip compressed with an unnamed NBT

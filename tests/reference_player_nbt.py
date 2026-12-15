@@ -120,7 +120,13 @@ def examine(world, name, again):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("jar", type=Path)
-    jar = parser.parse_args().jar.resolve(strict=True)
+    parser.add_argument("--export-players", type=Path, metavar="NEW_DIR",
+                        help="retain QA.dat and Watcher.dat after the second clean stop")
+    options = parser.parse_args()
+    jar = options.jar.resolve(strict=True)
+    output = options.export_players
+    if output is not None and (output.exists() or output.is_symlink()):
+        parser.error("--export-players requires a new directory")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         world = root / "world"
@@ -147,6 +153,12 @@ def main():
                     p.wait(lambda: f"<{name}> ready" in p.chats)
             for name in names:
                 examine(world, name, again)
+        if output is not None:
+            output.mkdir(mode=0o700)
+            for filename in ("QA.dat", "Watcher.dat"):
+                with (output / filename).open("xb") as target:
+                    target.write((world / "players" / filename).read_bytes())
+            print("Saved synthetic player fixtures in", output, flush=True)
 
 
 if __name__ == "__main__":
