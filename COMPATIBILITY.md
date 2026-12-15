@@ -14,6 +14,8 @@ A genuine client is the licensed Minecraft 1.2.5 client. A network peer is an in
 | Animal passengers | Mobs can ride moving carts until displacement, death or unload | [Paired animal courses](tests/animal-traffic.md). [Seated villagers](tests/animal-traffic.md#villagers-in-passenger-carts) count toward guardians and leave doors closed. |
 | Livestock | Later herd attempts use stored light and grass under cover | [Light threshold plots](tests/PASTURE.md). Actual spawn rates remain estimates. |
 | Island habitat | Squid schools start outside mushroom biomes | [Paired tanks and spawner controls](tests/ISLAND_HABITAT.md). Mixed hostile groups remain open. |
+| Mob tracking | Observers receive an absolute position after 400 ticks even for a stationary mob | [Paired original traces and Rust tests](tests/mob-position-refresh.md). Late-arrival timing remains approximate. |
+| Rail junctions | Graded turnouts on rolling and powered approaches | [Five original-server courses](tests/graded-turnouts.md). Settled carts match. Transient positions for observers joining mid-run can differ. |
 | Flight state | Creative flight survives reconnects and a clean restart | [Original and Rust CA checks](PROTOCOL.md#serverbound-packet-coverage) include a Survival control. Genuine client retest pending. |
 | Player posture | Independent sneaking and sprinting flags | [Three-player trace](PROTOCOL.md). Kousaka also sends current posture to a late arrival. |
 | Village life | Daytime flower displays and child approaches | [Paired daytime and nighttime checks](tests/settlement-evidence.md). Display frequency remains approximate. |
