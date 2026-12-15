@@ -165,10 +165,10 @@ impl Terrain {
                         road |= paved;
                     }
                 }
-                let village_floor = road || villages.iter().any(|v| v.distance(x, z) <= 21);
+                let village_floor = road || villages.iter().any(|v| v.foundation(x, z));
                 let biome = if matches!(biome, 2..=4)
                     && features.ridges_at(key, x, z)
-                    && !villages.iter().any(|v| v.distance(x, z) <= 32)
+                    && !villages.iter().any(|v| v.reserves(x, z, 0))
                 {
                     self.ridge_biome(x, z, h, biome)
                 } else {
@@ -176,7 +176,7 @@ impl Terrain {
                 };
                 let idx = ((z - oz) * 16 + x - ox) as usize;
                 c.biomes[idx] = if self.wetland(x, z, h, biome)
-                    && !villages.iter().any(|v| v.distance(x, z) <= 32)
+                    && !villages.iter().any(|v| v.reserves(x, z, 0))
                 {
                     6
                 } else {
@@ -421,7 +421,7 @@ impl Terrain {
                 for _ in 0..3 + rng.next(4) {
                     let (x, z, facing) =
                         (x + rng.next(9) - 4, z + rng.next(9) - 4, rng.next(4) as u8);
-                    if !inside(c, x, z) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                    if !inside(c, x, z) || villages.iter().any(|v| v.reserves(x, z, 0)) {
                         continue;
                     }
                     let i = ((z - oz) * 16 + x - ox) as usize;
@@ -561,7 +561,7 @@ impl Terrain {
             let mut rng = Draw(self.hash(x, z, 0x5354414c4b));
             let cane = y == SEA && rng.next(if desert { 20 } else { 65 }) == 0;
             let cactus = desert && rng.next(320) == 0;
-            if !(cane || cactus) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+            if !(cane || cactus) || villages.iter().any(|v| v.reserves(x, z, 0)) {
                 continue;
             }
             let base = BlockPos { x, y: y as u8, z };
@@ -607,7 +607,7 @@ impl Terrain {
                 let center = (gx * 24 + r.next(24), gz * 24 + r.next(24));
                 for _ in 0..=r.next(3) {
                     let (x, z) = (center.0 + r.next(7) - 3, center.1 + r.next(7) - 3);
-                    if !inside(c, x, z) || villages.iter().any(|v| v.distance(x, z) <= 32) {
+                    if !inside(c, x, z) || villages.iter().any(|v| v.reserves(x, z, 0)) {
                         continue;
                     }
                     let i = ((z - oz) * 16 + x - ox) as usize;
@@ -650,7 +650,7 @@ impl Terrain {
                 let (h, b) = self.land_surface((c.x, c.z), features, x, z, villages);
                 if h <= SEA + 1
                     || matches!(b, 2 | 16 | 21 | 22)
-                    || villages.iter().any(|v| v.distance(x, z) <= 32)
+                    || villages.iter().any(|v| v.reserves(x, z, 0))
                 {
                     continue;
                 }

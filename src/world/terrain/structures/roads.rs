@@ -15,23 +15,29 @@ impl Village {
         let (dx, dz) = (x - self.x, z - self.z);
         let along = dx.abs().max(dz.abs());
         let side = dx.abs().min(dz.abs());
-        if !(22..32).contains(&along) || side >= 4 || !features.roads_at(key, self.x, self.z) {
+        if !(Self::LEVEL + 1..Self::EDGE).contains(&along)
+            || side >= 4
+            || !features.roads_at(key, self.x, self.z)
+        {
             return None;
         }
         // Sample the same endpoint from either side of a chunk boundary.
         // Across seven new rows the lane can rise or fall at most seven blocks.
+        let length = 7;
+        let end_distance = Self::LEVEL + length;
         let (ex, ez) = if dx.abs() > dz.abs() {
-            (self.x + dx.signum() * 28, self.z)
+            (self.x + dx.signum() * end_distance, self.z)
         } else {
-            (self.x, self.z + dz.signum() * 28)
+            (self.x, self.z + dz.signum() * end_distance)
         };
         let end = terrain.surface(ex, ez).0.max(SEA);
-        let rise = (end - self.y).clamp(-7, 7);
-        let lane = self.y + (rise * (along - 21).min(7)) / 7;
+        let rise = (end - self.y).clamp(-length, length);
+        let lane = self.y + (rise * (along - Self::LEVEL).min(length)) / length;
         // Blend the shoulders and the unpaved end back into the hillside.
-        let weight = ((4 - side) as f64 / 3.).min(1.) * ((32 - along) as f64 / 4.).min(1.);
+        let weight = ((4 - side) as f64 / 3.).min(1.)
+            * ((Self::EDGE - along) as f64 / f64::from(Self::EDGE - end_distance)).min(1.);
         let height = blend(ground as f64, lane as f64, weight).round() as i32;
-        Some((height, along <= 28 && side <= 1))
+        Some((height, along <= end_distance && side <= 1))
     }
 }
 

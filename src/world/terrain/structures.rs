@@ -1,5 +1,6 @@
 //! Period structures assembled from original layouts in world coordinates.
 mod houses;
+mod margins;
 mod roads;
 mod smithy;
 mod specialists;
@@ -21,10 +22,6 @@ impl Village {
     pub(super) fn distance(self, x: i32, z: i32) -> i32 {
         (x - self.x).abs().max((z - self.z).abs())
     }
-    pub(super) fn grade(self, x: i32, z: i32, h: i32) -> i32 {
-        let t = ((self.distance(x, z) - 21) as f64 / 11.).clamp(0., 1.);
-        blend(self.y as f64, h as f64, smooth(t)).round() as i32
-    }
     pub(super) fn at(self, u: i32, dy: i32, v: i32) -> BlockPos {
         BlockPos {
             x: self.x + if self.mirrors { -u } else { u },
@@ -44,7 +41,7 @@ impl Village {
             put(c, p.x, i32::from(p.y), p.z, id, m)
         };
         // Connect four plots to a gravel crossroads, with a covered well beside it.
-        for t in -21..=21 {
+        for t in -Self::LEVEL..=Self::LEVEL {
             for w in -1..=1 {
                 place(c, t, 0, w, 13, 0);
                 place(c, w, 0, t, 13, 0);
@@ -161,12 +158,11 @@ impl Terrain {
     pub(super) fn villages(self, key: Coord) -> Vec<Village> {
         let (ox, oz) = (key.0 * 16, key.1 * 16);
         let mut sites = Vec::new();
-        // Reserve 32 blocks around the village plus the full reach of a canopy.
-        let margin = 32 + super::jungle::REACH;
-        for gz in (oz - margin).div_euclid(256)..=(oz + 15 + margin).div_euclid(256) {
-            for gx in (ox - margin).div_euclid(256)..=(ox + 15 + margin).div_euclid(256) {
-                let mut r = Draw(self.hash(gx, gz, 67));
-                let (x, z) = (gx * 256 + 32 + r.next(192), gz * 256 + 32 + r.next(192));
+        let margin = Village::LOOKUP;
+        let grid = Village::GRID_SIZE;
+        for gz in (oz - margin).div_euclid(grid)..=(oz + 15 + margin).div_euclid(grid) {
+            for gx in (ox - margin).div_euclid(grid)..=(ox + 15 + margin).div_euclid(grid) {
+                let (x, z, mirrors) = self.village_candidate(gx, gz);
                 if x < ox - margin
                     || x > ox + 15 + margin
                     || z < oz - margin
@@ -178,12 +174,7 @@ impl Terrain {
                 if y <= SEA + 1 || !matches!(biome, 1 | 2) {
                     continue;
                 }
-                sites.push(Village {
-                    x,
-                    z,
-                    y,
-                    mirrors: r.next(2) == 0,
-                });
+                sites.push(Village { x, z, y, mirrors });
             }
         }
         sites

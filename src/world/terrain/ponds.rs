@@ -9,9 +9,7 @@ fn natural(id: u16) -> bool {
 impl Terrain {
     pub(super) fn pond(self, c: &mut Column, villages: &[Village], features: Features) {
         let (cx, cz) = (16 * c.x + 8, 16 * c.z + 8);
-        if !features.pond_at((c.x, c.z), cx, cz)
-            || villages.iter().any(|v| v.distance(cx, cz) <= 40)
-        {
+        if !features.pond_at((c.x, c.z), cx, cz) || villages.iter().any(|v| v.reserves(cx, cz, 8)) {
             return;
         }
         let mut r = Draw(self.hash(c.x, c.z, 0x504f4e44));

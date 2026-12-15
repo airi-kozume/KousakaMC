@@ -76,7 +76,7 @@ impl Terrain {
         let key = (c.x, c.z);
         let (ox, oz) = (16 * c.x, 16 * c.z);
         if !features.spring_at(key, ox + 8, oz + 8)
-            || villages.iter().any(|v| v.distance(ox + 8, oz + 8) <= 40)
+            || villages.iter().any(|v| v.reserves(ox + 8, oz + 8, 8))
         {
             return;
         }

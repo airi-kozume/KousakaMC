@@ -20,8 +20,7 @@ impl Terrain {
                     continue;
                 }
                 let (x, z) = (gx * 8 + r.next(8), gz * 8 + r.next(8));
-                if !features.marsh_at(key, x, z) || villages.iter().any(|v| v.distance(x, z) <= 32)
-                {
+                if !features.marsh_at(key, x, z) || villages.iter().any(|v| v.reserves(x, z, 0)) {
                     continue;
                 }
                 let (h, b) = self.land_surface(key, features, x, z, villages);

@@ -15,7 +15,7 @@ impl Terrain {
         let climate = self.noise(x, z, 360, 132);
         if height < SEA - 14
             || !features.winter_at(key, x, z)
-            || villages.iter().any(|s| s.distance(x, z) <= 32)
+            || villages.iter().any(|s| s.reserves(x, z, 0))
         {
             return base;
         }

@@ -19,7 +19,7 @@ impl Terrain {
             && self.noise(x, z, 360, 132) < -0.63
             && features.river_weight(key, x, z) >= 0.5
             && features.winter_at(key, x, z)
-            && !villages.iter().any(|v| v.distance(x, z) <= 32)
+            && !villages.iter().any(|v| v.reserves(x, z, 0))
         {
             return (h, 10);
         }
@@ -42,7 +42,7 @@ impl Terrain {
         let inland = smooth((f64::from(low - (SEA - 4)) / 6.).clamp(0., 1.));
         let mut weight = inland * features.river_weight(key, x, z);
         for v in villages {
-            weight = weight.min(smooth(((v.distance(x, z) - 21) as f64 / 11.).clamp(0., 1.)));
+            weight = weight.min(v.ground_weight(x, z));
         }
         if weight == 0. {
             return (h, biome);

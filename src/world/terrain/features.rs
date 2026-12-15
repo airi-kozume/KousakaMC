@@ -1,5 +1,5 @@
 //! Version multi-column generation within an aligned 128-block area.
-use super::Coord;
+use super::{Coord, structures::Village};
 use crate::world::World;
 use anyhow::Result;
 use fastanvil::Region;
@@ -82,22 +82,28 @@ impl Features {
     }
     pub(super) fn residents_at(self, key: Coord, x: i32, z: i32) -> bool {
         // Skip entire settlements touching a cell generated without residents.
-        self.residents >= 1 && Self::clear_of_legacy(key, x, z, self.prior_villages[0], 21)
+        self.residents >= 1
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[0], Village::LEVEL)
     }
     pub(super) fn smithy_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.residents >= 2 && Self::clear_of_legacy(key, x, z, self.prior_villages[1], 21)
+        self.residents >= 2
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[1], Village::LEVEL)
     }
     pub(super) fn specialists_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.residents >= 3 && Self::clear_of_legacy(key, x, z, self.prior_villages[2], 21)
+        self.residents >= 3
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[2], Village::LEVEL)
     }
     pub(super) fn plots_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.residents >= 4 && Self::clear_of_legacy(key, x, z, self.prior_villages[3], 21)
+        self.residents >= 4
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[3], Village::LEVEL)
     }
     pub(super) fn roads_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.residents >= 5 && Self::clear_of_legacy(key, x, z, self.prior_villages[4], 31)
+        self.residents >= 5
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[4], Village::EDGE - 1)
     }
     pub(super) fn south_house_at(self, key: Coord, x: i32, z: i32) -> bool {
-        self.residents >= 6 && Self::clear_of_legacy(key, x, z, self.prior_villages[5], 21)
+        self.residents >= 6
+            && Self::clear_of_legacy(key, x, z, self.prior_villages[5], Village::LEVEL)
     }
     pub(super) fn winter_at(self, key: Coord, x: i32, z: i32) -> bool {
         self.winter != 0 && Self::clear_of_legacy(key, x, z, self.legacy_neighbors, 5)

@@ -79,7 +79,7 @@ impl Terrain {
                 if self
                     .villages((x / 16 + dx, z / 16 + dz))
                     .iter()
-                    .any(|v| v.distance(x, z) <= REACH + 32)
+                    .any(|v| v.reserves(x, z, REACH))
                 {
                     return None;
                 }
