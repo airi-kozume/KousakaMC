@@ -569,3 +569,6 @@ fn older_mine_frontier_excludes_cage_and_webs_on_both_sides() -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod audit;

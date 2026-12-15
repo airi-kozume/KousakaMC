@@ -63,7 +63,11 @@ impl Village {
                 }
             }
         }
-        true
+        Self {
+            long_lane: true,
+            ..self
+        }
+        .walkable_exit(terrain)
     }
 
     pub(in crate::world::terrain) fn foundation(self, x: i32, z: i32) -> bool {

@@ -93,3 +93,40 @@ one to four field units and at most one forge, chapel and butcher. The
 north halls still appear as a group. The layout does not model original
 building frequencies, networks of branching roads or different house
 elevations.
+
+## South road exit survey
+
+`cargo test --locked south_lane_sample` inspects four sites. For a broader
+survey run the command below. Including ignored tests alone does not select
+the wider sample.
+
+```sh
+KOUSAKA_QA_VILLAGE_SWEEP=1 cargo test --locked south_lane_sample -- --nocapture
+```
+
+The wider run uses seeds 1 through 32 and both village grid coordinates
+from −8 through 7. Of 8,192 candidates, 3,384 were village sites. The
+centers, elevations and mirrors agreed with the earlier site selection.
+In the initial revision 7 trial 415 sites qualified for extensions. At 25
+sites at least one strip of road ended in a drop of two or more blocks.
+At four of those the step off the last gravel block was six or seven
+blocks into a cave. Seed 20 at (−1200,392) was one such site.
+
+During qualification the planner gained a check for all three strips
+from the last gravel row through six more rows, including three beyond
+the taper. A river cut, a surface opening, submerged ground or a grade
+steeper than one block per step rules out the whole extension. The
+shorter original road stays in place. The planner samples a full river
+profile so the village decision does not depend on which chunk sees the
+edge of an older river cell.
+
+The repeat run retained 361 extended sites and inspected 2,253 columns.
+The sample covered 252 plains and 109 desert centers at elevations 64
+through 101, with 188 mirrored layouts. Across both end houses the test
+checks roof height, clear space above the roof, floor support, door
+halves and the route through each entrance. It also checks the second
+field, its side lane and gravel support and headroom. The measured
+ground steps were at most one block in both directions through all six
+rows after the gravel. Trees and cacti can still stand on natural ground
+beyond the paving. The survey prints those observations separately.
+It does not guarantee a clear walk through the surrounding wilderness.

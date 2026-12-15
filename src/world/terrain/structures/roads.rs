@@ -3,6 +3,46 @@ use super::{Coord, SEA, Terrain, Village, blend};
 use crate::world::terrain::Features;
 
 impl Village {
+    const PAVING: i32 = 7;
+
+    // Evaluate the proposed lane before committing to its extra plots.
+    // The last gravel row is protected from carving. The next three rows
+    // taper back to natural ground, so check those and three beyond them.
+    pub(super) fn walkable_exit(self, terrain: Terrain) -> bool {
+        let end = self.z + self.extension() + Self::LEVEL + Self::PAVING;
+        for x in self.x - 1..=self.x + 1 {
+            let mut last = None;
+            for z in end..=self.z + self.extension() + Self::EDGE + 2 {
+                let key = (x.div_euclid(16), z.div_euclid(16));
+                // Always probe with the full river profile. Its influence near
+                // an old cell can vary by chunk, but the lot decision must not.
+                let (h, _) = terrain.land_surface(key, Features::CURRENT, x, z, &[self]);
+                if z > end && h != terrain.surface(x, z).0 {
+                    return false;
+                }
+                let graded = self.grade(x, z, h);
+                let height = self
+                    .approach(terrain, key, Features::CURRENT, x, z, graded)
+                    .map_or(graded, |(y, _)| y);
+                if height < SEA || last.is_some_and(|prev: i32| prev.abs_diff(height) > 1) {
+                    return false;
+                }
+                if z > end
+                    && height > SEA + 1
+                    && (terrain.gallery_mouth(x, z, height)
+                        || terrain
+                            .ravine(key)
+                            .and_then(|r| r.span(x, z))
+                            .is_some_and(|(lo, hi)| (lo..=hi).contains(&height)))
+                {
+                    return false;
+                }
+                last = Some(height);
+            }
+        }
+        true
+    }
+
     pub(in crate::world::terrain) fn approach(
         self,
         terrain: Terrain,
@@ -23,7 +63,7 @@ impl Village {
         }
         // Sample the same endpoint from either side of a chunk boundary.
         // Across seven new rows the lane can rise or fall at most seven blocks.
-        let length = 7;
+        let length = Self::PAVING;
         let end_distance = Self::LEVEL + length;
         let (ex, ez) = if dx.abs() > dz.abs() {
             (self.x + dx.signum() * end_distance, self.z)
