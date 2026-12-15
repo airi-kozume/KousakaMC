@@ -21,6 +21,11 @@ SCENARIOS = (
 
 
 VILLAGES = (
+    "interop_tests::overworld::access::night_on_mirrored_cottage_roads",
+    "interop_tests::overworld::access::night_at_the_chapel_and_library",
+    "interop_tests::overworld::access::night_on_the_smithy_approach",
+    "interop_tests::overworld::access::night_at_the_second_library_and_butcher",
+    "interop_tests::overworld::access::night_at_the_south_cottage_and_butcher",
     "interop_tests::overworld::settlement::two_librarians_work_on_opposite_sides_of_a_mirrored_village_after_restart",
     "interop_tests::overworld::irrigation::generated_wheat_draws_water_across_chunks_and_can_be_replanted_after_reload",
     "interop_tests::village_patrol::guards_recognize_a_top_half_four_below_but_not_a_base_four_above",
