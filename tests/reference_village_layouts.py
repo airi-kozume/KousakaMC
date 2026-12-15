@@ -16,7 +16,7 @@ from pathlib import Path
 from reference_gameplay import ReferencePlayer, stage_visitors
 
 
-def generate(jar, path, seed):
+def generate(jar, path, seed, *, early_stop=False):
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
@@ -42,8 +42,14 @@ def generate(jar, path, seed):
             else:
                 raise TimeoutError("reference server startup")
             with contextlib.closing(ReferencePlayer(port, "QA")) as peer:
-                peer.wait(lambda: peer.position and len(peer.columns) >= 60, seconds=25)
-                peer.pump(1)
+                if early_stop:
+                    # Terrain has loaded by login. Minimize AI ticks before saving occupants.
+                    peer.wait(lambda: hasattr(peer, "entity"), seconds=25)
+                else:
+                    peer.wait(
+                        lambda: peer.position and len(peer.columns) >= 60, seconds=25
+                    )
+                    peer.pump(1)
 
         finally:
             if proc.poll() is None:

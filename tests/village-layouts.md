@@ -28,6 +28,8 @@ default world frequency, spacing or exact initial population.
 | 15 | 67, 195 | 75 × 94 | 29 | 20 | 8 | 3 | 2 | 0 | 3 |
 | 16 | -1773, 771 | 75 × 65 | 18 | 10 | 10 | 1 | 1 | 1 | 1 |
 
+The [building survey](village-rooms.md) also checks raised floors and adds one door on seed 6.
+
 The median was 25 villagers and 16 wooden doors. Doors count lower
 halves at Y 5. A double field counts as two units of 28 farmland blocks.
 Seven of the eleven sites had multiple libraries. Eight had multiple
