@@ -140,3 +140,7 @@ python3 tests/original_saves.py /local/path/to/server.jar
 ```
 
 The runner creates fresh sheep, wolf, wolf-family and cat-family saves using paired protocol players on the original server. Four normally skipped Rust tests then load private copies. Add `--full` to include the standard release suite. Add `--output /new/directory` to retain the generated saves locally. The default temporary directory is removed on exit. These comparisons use synthetic clients.
+
+## License
+
+KousakaMC is released under the [MIT License](LICENSE). Dependencies retain their own licenses. See [third-party notices](THIRD_PARTY_NOTICES.md) for the dependency inventory, research sources and distribution guidance.
