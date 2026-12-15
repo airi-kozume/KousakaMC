@@ -537,6 +537,33 @@ irrigation layout and unchanged edited column after reopening. The
 seed 12613 multiplayer hike checks the double field and well. The
 seed 12 walk above checks the single field and well in both servers.
 
+## Harvesting after irrigation and reload
+
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_QA_IRRIGATION="$OUT" cargo test --locked generated_wheat_draws
+python3 tests/reference_gameplay.py "$JAR" --village-irrigation "$OUT" --field-seed 12
+python3 tests/reference_gameplay.py "$JAR" --village-irrigation "$OUT" --field-seed 12613
+```
+
+The Rust run replays 64 batches of 200 ticks of random plant draws
+starting at seed 12529. Two Survival peers inspect every row before and
+after the draws. All 28 planted cells on seed 12 and all 56 on seed
+12613 reached moisture 7. In one run the mature crops increased from
+3 to 9 and 6 to 17 respectively. A neighboring soil update can change
+a channel block from still water to active water. Both IDs 8 and 9 at
+level 0 count as sources. The beds span chunk boundaries at X 112
+and X 64, with planted rows receiving water from the next chunk.
+
+After restart both peers checked the soil, water, timber borders and
+wheat again. From the border one harvested wheat while the other
+replanted it. Both saw the same wheat drop ID and the new age-zero
+crop. The original server read separate copies of the post-tick Rust
+saves. Its peers saw the hydrated plots, harvested and replanted at
+(111,94,180) and (62,73,45). This compares saved fields and interaction
+results. The accelerated Rust draws do not establish a matching growth
+rate or simulate the full elapsed time of other world systems.
+
 ## Gravel approaches on slopes
 
 Run `python3 tests/reference_gameplay.py "$JAR" --village-roads` to sample

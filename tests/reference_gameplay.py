@@ -2523,6 +2523,8 @@ def main():
     mode.add_argument("--guardian-watch",type=int,metavar="SECONDS")
     mode.add_argument("--library",action="store_true")
     mode.add_argument("--village-walk", type=Path)
+    mode.add_argument("--village-irrigation", type=Path)
+    args.add_argument("--field-seed", type=int, choices=(12, 12613), default=12)
     mode.add_argument("--library-import",type=Path)
     mode.add_argument("--smithy",action="store_true")
     mode.add_argument("--smithy-import",type=Path)
@@ -2818,6 +2820,10 @@ def main():
             import reference_guardians
             reference_guardians.stage(world / "world", options.guardian_sample)
             stage_visitors(world / "world", (1152,4,1152), offsets=(.5,-.5))
+        elif options.village_irrigation:
+            import reference_irrigation
+            reference_irrigation.stage(world / "world", options.village_irrigation,
+                                       options.field_seed, stage_visitors)
         elif options.village_walk:
             root = world / "world"
             shutil.copytree(options.village_walk, root)
@@ -3648,6 +3654,9 @@ def main():
                         import reference_guardians
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             reference_guardians.observe(player, watcher, options.guardian_watch, options.guardian_sample)
+                    elif options.village_irrigation:
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            reference_irrigation.observe(player, watcher, options.field_seed)
                     elif options.village_walk:
                         from reference_residents import walk
                         walk(port, player, string)
