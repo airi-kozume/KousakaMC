@@ -63,6 +63,10 @@ impl World {
         [dx, dz]: [f64; 2],
         clock: i64,
     ) -> Option<Passage> {
+        // A seated villager can face a nearby entrance without using it.
+        if self.carries_mob(mob.id) {
+            return None;
+        }
         let axis = if dx.abs() > dz.abs() { 0 } else { 2 };
         let direction = if axis == 0 { dx.signum() } else { dz.signum() };
         let mut ahead = mob.pos;

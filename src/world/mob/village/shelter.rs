@@ -62,6 +62,10 @@ impl World {
         clock: i64,
         ticks: u32,
     ) -> Option<[f64; 3]> {
+        if self.carries_mob(mob.id) {
+            self.village_shelter.remove(&mob.id);
+            return None;
+        }
         // The reference's desert villagers also head inside during rain.
         if self.dimension != Dimension::Overworld
             || (!self.weather.raining() && !(12540..23460).contains(&day.rem_euclid(24000)))

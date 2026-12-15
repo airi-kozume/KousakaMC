@@ -1,11 +1,13 @@
 """Two observers compare seven villagers in separate level lanes."""
 
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import time
 
 from reference_plots import write_fields
 from reference_residents import arrive_together
 from reference_snowman import creature
+from reference_village_transport import northbound
 from reference_weather import stage_level
 
 
@@ -32,7 +34,8 @@ def stage(world, sample):
         for z in range(15):
             for y in (4, 5):
                 for u in (x - 1, x + 1):
-                    place(u, y, z, 1)
+                    if sample != "carts" or u != 14:
+                        place(u, y, z, 1)
                 if z in (0, 14):
                     place(x, y, z, 1)
             if z <= 5 and sample != "open":
@@ -40,7 +43,18 @@ def stage(world, sample):
         door = 71 if sample == "iron" else 64
         place(x, 4, 6, door, 1)
         place(x, 5, 6, door, 8)
-        people.append(creature(1152.5 + x, 1163.5, b"Villager", 20))
+        px, pz = 1152.5 + x, 1163.5
+        if sample == "carts":
+            if x <= 5:
+                for z in range(7, 14):
+                    place(x, 4, z, 66)
+                if x == 1:
+                    pz = 1158.73
+                people.append(northbound(px, pz + .97))
+            elif x == 13:
+                px = 1166.
+                people.append(northbound(px, 1164.75, boat=True))
+        people.append(creature(px, pz, b"Villager", 20))
     write_fields(
         world,
         [(72, 72, blocks, meta, heights)],
@@ -56,6 +70,14 @@ def observe(a, b, sample):
         if k == 120 and i in b.births and 1152 <= p[0] < 1168 and 1152 <= p[2] < 1168
     )
     assert len(ids) == 7
+    if sample == "carts":
+        seats = {1153: 240, 1155: 393, 1157: 393}
+        riders = {i: seats[x] for i in ids if (x := a.births[i][1][0]) in seats}
+        assert len(riders) == 3
+        for peer in (a, b):
+            assert Counter(d[0] for d in peer.drops.values()) == {
+                (5, 1, 0): 3, (280, 1, 0): 2,
+            }
     start = time.monotonic()
 
     def line(peer):
@@ -68,6 +90,17 @@ def observe(a, b, sample):
             u, v = line(a), line(b)
             occupied.update(i for i, x, y in zip(ids, u, v) if x < 6 and y < 6)
             print("Day tick", a.time, u, v, "effects", len(a.effects), len(b.effects), flush=True)
+            if sample == "carts":
+                for peer in (a, b):
+                    for i, z in riders.items():
+                        _, pos, fields = peer.mobs[i]
+                        assert fields[0][0] & 4 and pos[1:] == (134, 1152 * 32 + z), pos
+                    assert not any(
+                        effect == 1003 and x in seats and z == 1158
+                        for effect, x, _, z, _ in peer.effects
+                    )
+    if sample == "carts":
+        assert occupied and occupied.isdisjoint(riders)
     print("Both saw these villagers enter", sorted(occupied), flush=True)
     if sample == "iron":
         assert not occupied
