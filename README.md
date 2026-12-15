@@ -129,6 +129,8 @@ With Cargo and Python 3.9 or later on the native test platform, run the courtyar
 python3 tests/gameplay_soak.py --seed 20261202 --rounds 16
 ```
 
+Add `--villages` to run the fixed village scenarios once before the seeded rounds. They cover a generated settlement, families, shelter at dusk and in rain, guardian behavior and an opt-in siege. Each scenario has a separate trace.
+
 For a single focused case, use `cargo test --locked --release <test-name> -- --nocapture`. The compatibility matrix includes the command for differential tests against an operator-supplied 1.2.5 reference jar.
 
 ### Replay original animal saves

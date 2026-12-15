@@ -1,7 +1,7 @@
 //! A midnight siege can spawn in an illuminated village without using
 //! the normal low-light spawning rules. Only enabled in dedicated tests.
 use super::{
-    encounters::{native_mob, seed_entities},
+    encounters::{native_mob, seed_column_entities, seed_entities},
     environment::{p, supplies},
     *,
 };
@@ -174,8 +174,10 @@ async fn midnight(plot: Plot) -> Result<()> {
     // and coordinates to the new observer instead of reusing old IDs.
     let mut saved = {
         let mut w = World::open(dir.path())?;
-        w.view(1, (0, 0), 2, &Default::default())?;
-        w.loaded_mobs()
+        // Lighting loads an extra border. Only streamed chunks send spawns.
+        let (view, _) = w.view(1, (0, 0), 2, &Default::default())?.unwrap();
+        w.mobs(&view, Default::default())
+            .into_iter()
             .filter(|m| m.kind == 54)
             .map(|m| m.fixed().0)
             .collect::<Vec<_>>()
@@ -192,8 +194,13 @@ async fn midnight(plot: Plot) -> Result<()> {
     }
     let game = Running::start(dir.path()).await?;
     let mut c = Peer::join(game.addr, "Watcher").await?;
+    eprintln!("Restart zombie positions {saved:?}");
     while !saved.is_empty() {
-        let m = c.mob().await?;
+        let m = timeout(Duration::from_secs(5), c.mob())
+            .await
+            .unwrap_or_else(|_| {
+                panic!("Missing zombie spawn packets after restart at {saved:?}")
+            })?;
         if m.kind != 54 {
             continue;
         }
@@ -248,4 +255,43 @@ async fn village_observers_above_the_roofs_and_near_the_radius() -> Result<()> {
         timeout(Duration::from_secs(15), midnight(plot)).await??;
     }
     Ok(())
+}
+
+#[tokio::test]
+async fn lighting_border_zombie_only_reaches_the_observer_in_range() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    {
+        let mut w = World::open(dir.path())?;
+        // The western edge of the first view is X -32. Confine the
+        // zombie one block beyond it so it cannot wander across mid-test.
+        let mut blocks = vec![(p(-33, 6, -8), 1, 0)];
+        for (x, z) in [(-34, -8), (-32, -8), (-33, -9), (-33, -7)] {
+            for y in [4, 5] {
+                blocks.push((p(x, y, z), 20, 0));
+            }
+        }
+        w.fixture_blocks(&blocks)?;
+        supplies(&w, "watcher", [8.5, 4., 2.5], &[])?;
+        supplies(&w, "scout", [-8.5, 4., 2.5], &[])?;
+    }
+    seed_column_entities(
+        dir.path(),
+        (-3, -1),
+        vec![native_mob("Zombie", [-32.5, 4., -7.5], &[])],
+    )?;
+    {
+        let mut w = World::open(dir.path())?;
+        let (view, _) = w.view(1, (0, 0), 2, &Default::default())?.unwrap();
+        assert!(w.loaded_mobs().any(|m| m.kind == 54));
+        assert!(w.mobs(&view, Default::default()).is_empty());
+    }
+    let game = Running::start(dir.path()).await?;
+    let mut watcher = Peer::join(game.addr, "Watcher").await?;
+    let mut scout = Peer::join(game.addr, "Scout").await?;
+    let zombie = timeout(Duration::from_secs(5), scout.mob()).await??;
+    assert_eq!(zombie.kind, 54);
+    assert_eq!(zombie.pos[0].div_euclid(512), -3);
+    watcher.fence().await?;
+    assert!(watcher.queued_mobs().is_empty());
+    game.stop().await
 }

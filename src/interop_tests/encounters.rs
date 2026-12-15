@@ -539,15 +539,27 @@ async fn build_both_golems_then_watch_them_defend_against_a_zombie() -> Result<(
 
 /// Seed only the initial native Entities list in this test's disposable Anvil file.
 pub(super) fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result<()> {
+    seed_column_entities(dir, (0, 0), entities)
+}
+pub(super) fn seed_column_entities(
+    dir: &Path,
+    (x, z): (i32, i32),
+    entities: Vec<fastnbt::Value>,
+) -> Result<()> {
+    let col = (x.rem_euclid(32) as usize, z.rem_euclid(32) as usize);
     use fastnbt::Value;
     let world = crate::world::World::open_mode(dir, Some(crate::config::Mode::Creative))?;
     drop(world);
     let file = std::fs::OpenOptions::new()
         .read(true)
         .write(true)
-        .open(dir.join("region/r.0.0.mca"))?;
+        .open(dir.join(format!(
+            "region/r.{}.{}.mca",
+            x.div_euclid(32),
+            z.div_euclid(32)
+        )))?;
     let mut region = fastanvil::Region::from_stream(file)?;
-    let mut root: Value = fastnbt::from_bytes(&region.read_chunk(0, 0)?.unwrap())?;
+    let mut root: Value = fastnbt::from_bytes(&region.read_chunk(col.0, col.1)?.unwrap())?;
     let Value::Compound(root_tag) = &mut root else {
         unreachable!()
     };
@@ -555,7 +567,7 @@ pub(super) fn seed_entities(dir: &Path, entities: Vec<fastnbt::Value>) -> Result
         unreachable!()
     };
     level.insert("Entities".into(), Value::List(entities));
-    region.write_chunk(0, 0, &fastnbt::to_bytes(&root)?)?;
+    region.write_chunk(col.0, col.1, &fastnbt::to_bytes(&root)?)?;
     Ok(())
 }
 pub(super) fn native_mob(

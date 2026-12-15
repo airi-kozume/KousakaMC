@@ -412,6 +412,20 @@ feet block and block-light nibble at each original zombie spawn packet.
   trial on grass produced no visible wave in 40 opportunities each.
   These are observations of a random event, not proof of a threshold.
 
+### Replaying village scenarios
+
+Run `python3 tests/gameplay_soak.py --villages --rounds 1` to execute
+the fixed village scenarios followed by one seed of the construction
+and survival scenarios. Each case must report one executed, passing
+test. The runner records independent packet traces in a new directory.
+
+A restart trial once timed out waiting for a zombie at packed position
+(−1054, 128, −229). Its chunk (−3, −1) was cached for lighting outside
+the observer's view of chunks −2 through 2. The restart comparison now
+uses the streamed view and still checks the saved location of every
+observed siege birth. A separate two-client control places a zombie at
+X −32.5, only visible to the western observer.
+
 ### Siege observer positions
 
 Run `python3 tests/reference_gameplay.py "$JAR" --siege-waves 26 20 --midnights 42 --siege-view roof`
