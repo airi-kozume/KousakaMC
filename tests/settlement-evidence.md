@@ -615,3 +615,47 @@ golem can walk home without gaining authority to retaliate against a
 player. `village_patrol` includes an assembled golem and an unbuilt one,
 a second player populating a house, movement across a chunk boundary
 and a restart. An iron entrance does not attract the pair.
+
+## Which half of a door can a resident discover?
+
+Run `python3 tests/reference_gameplay.py "$JAR" --village-patrol SAMPLE`
+with the samples below. Each plot has four golems starting 44 blocks
+away along X. Two clients report positions every five seconds. The
+table counts golems whose remaining X distance was below 32 at the
+30-second sample on the original. Both clients agreed on the counts.
+Offsets are door base minus resident feet in whole blocks.
+
+| Sample | Offsets or controls in order | Golems out of four |
+| --- | --- | --- |
+| east | X +6, +15, +16, +17 | 3, 2, 0, 0 |
+| west | X −6, −15, −16, −17 | 2, 3, 4, 0 |
+| south | Z +6, +15, +16, +17 | 4, 4, 0, 0 |
+| north | Z −6, −15, −16, −17 | 4, 4, 4, 0 |
+| above | Y 0, +3, +4, +5 | 3, 2, 0, 0 |
+| below | Y 0, −4, −5, −6 | 3, 3, 4, 0 |
+| shade | oak, iron, equal cover, unequal cover | 2, 0, 0, 4 |
+| sill | Y 0, −4, −5, −5 with raised sill | 3, 3, 0, 4 |
+| halves | Y 0, +3, −5, equal cover | 3, 0, 4, 0 |
+
+The sill is a single block beside the door at its base height.
+Raising it one block changes the −5 result. In `halves` the sill
+balances overhead cover on the opposite side only at the base.
+This allows recognition from the top half even when the base has
+equal shade. In an earlier Z trial with plots farther from the
+observers, the +15 group did not approach. The north and south
+trials above keep residents within 64 blocks along Z. Wandering
+and ticking at the edge of the loaded area can affect this signal.
+
+The Rust census now tests each half at X and Z offsets −16 through
++15 and Y offsets −4 through +3. It uses the first qualifying half
+in bottom-up order and counts each doorway once. A unit test spans
+negative chunk coordinates and a door crossing Y=15 to Y=16.
+`village_patrol` also checks a door five blocks below a resident and
+one four blocks above, with two TCP observers and a restart.
+
+The `split` trial puts one resident at each of two doors separated
+along Z by 16, 32, 48 or 64 blocks. It prints X distance and Z
+offset from the midpoint. At separation 64, three golems ended
+15–20 blocks toward one side and the fourth about 18 toward the
+other. These positions alone do not resolve merged village centers.
+Rust retains its bounded local grouping for split sites.

@@ -2511,7 +2511,7 @@ def main():
     args.add_argument("--guardian-sample",choices=("controls","disabled","threshold","carts"),default="controls")
     args.add_argument("--villager-sample",choices=("doors","capacity","ages"),default="doors")
     mode.add_argument("--village-return", nargs="?", const="rooms", choices=("rooms", "steps"))
-    mode.add_argument("--village-patrol", choices=("oak","iron","edge","single"))
+    mode.add_argument("--village-patrol", choices=("oak","iron","edge","single","above","below","east","west","north","south","sill","halves","shade","split"))
     mode.add_argument("--siege-waves",type=int,nargs=2,metavar=("DOORS","RESIDENTS"))
     args.add_argument("--siege-view", choices=("center","roof","east","corner","far","south","loft","rim","outer","beyond"), default="center")
     args.add_argument("--midnights",type=int,default=40)

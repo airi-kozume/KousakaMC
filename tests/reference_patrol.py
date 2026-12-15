@@ -9,7 +9,25 @@ from reference_guardians import stage_plots
 from reference_residents import arrive_together
 
 
+SURVEYS = {
+    "above": (0, 3, 4, 5),
+    "below": (0, -4, -5, -6),
+    "east": (6, 15, 16, 17),
+    "west": (-6, -15, -16, -17),
+    "north": (-6, -15, -16, -17),
+    "south": (6, 15, 16, 17),
+    "halves": ("same", "above", "below", "equal"),
+    "sill": (0, -4, -5, "raised"),
+    "shade": ("oak", "iron", "balanced", "unequal"),
+    "split": (16, 32, 48, 64),
+}
+
+
 def stage(world, sample):
+    if sample in SURVEYS:
+        from reference_homes import stage_homes
+        stage_homes(world, sample, SURVEYS[sample])
+        return
     offsets = (
         (40, 48, 54, 58, 62, 66, 70, 74)
         if sample == "edge"
@@ -28,6 +46,10 @@ def stage(world, sample):
 
 
 def observe(a, b, sample):
+    if sample in SURVEYS:
+        from reference_homes import observe_homes
+        observe_homes(a, b, sample, SURVEYS[sample])
+        return
     arrive_together(a, b)
     start = time.monotonic()
     subjects = {

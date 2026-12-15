@@ -6,7 +6,7 @@ use super::{
 };
 use crate::world::World;
 
-async fn home(door: u8) -> Result<()> {
+async fn home(door: u8, base: u8, feet: u8, returns: bool) -> Result<()> {
     let dir = tempfile::tempdir()?;
     seed_entities(
         dir.path(),
@@ -14,19 +14,22 @@ async fn home(door: u8) -> Result<()> {
     )?;
     {
         let mut w = World::open(dir.path())?;
+        // Keep the elevated resident's platform off the door's shade axis.
         let mut blocks = vec![
-            (p(44, 4, 6), door, 1),
-            (p(44, 5, 6), door, 8),
-            (p(44, 7, 5), 1, 0),
+            (p(46, base - 1, 6), 1, 0),
+            (p(44, feet - 1, 9), 1, 0),
+            (p(46, base, 6), door, 1),
+            (p(46, base + 1, 6), door, 8),
+            (p(46, base + 3, 5), 1, 0),
         ];
         for (x, z) in [(43, 9), (45, 9), (44, 8), (44, 10)] {
-            for y in 4..=5 {
+            for y in feet..=feet + 1 {
                 blocks.push((p(x, y, z), 20, 0));
             }
         }
         w.fixture_blocks(&blocks)?;
         supplies(&w, "maker", [7.5, 4., 9.5], &[])?;
-        supplies(&w, "watcher", [44.5, 4., 12.5], &[])?;
+        supplies(&w, "watcher", [44.5, f64::from(feet), 12.5], &[])?;
     }
     let game = Running::settings(dir.path(), &[], None, 3, false).await?;
     let mut a = Peer::join(game.addr, "Maker").await?;
@@ -53,10 +56,10 @@ async fn home(door: u8) -> Result<()> {
         (99, 1, b.mob().await?.id)
     );
     b.select(383, 120).await?;
-    b.use_face(44, 3, 9, 1).await?;
+    b.use_face(44, feet - 1, 9, 1).await?;
     let resident = b.mob().await?;
     assert_eq!((resident.kind, resident.id), (120, a.mob().await?.id));
-    if door == 64 {
+    if returns {
         for id in [wild.id, built.id] {
             tokio::try_join!(
                 a.mob_position(id, |q| q[0] >= 16 * 32),
@@ -80,7 +83,7 @@ async fn home(door: u8) -> Result<()> {
         let m = late.mob().await?;
         if m.kind == 99 {
             origins.push(m.meta[&16]);
-            assert_eq!(m.pos[0] >= 16 * 32, door == 64);
+            assert_eq!(m.pos[0] >= 16 * 32, returns);
         }
     }
     origins.sort_unstable();
@@ -90,9 +93,15 @@ async fn home(door: u8) -> Result<()> {
 
 #[tokio::test]
 async fn golems_of_both_origins_walk_back_to_an_occupied_home() -> Result<()> {
-    timeout(Duration::from_secs(33), home(64)).await?
+    timeout(Duration::from_secs(33), home(64, 4, 4, true)).await?
 }
 #[tokio::test]
 async fn an_iron_door_does_not_draw_in_guards() -> Result<()> {
-    timeout(Duration::from_secs(18), home(71)).await?
+    timeout(Duration::from_secs(18), home(71, 4, 4, false)).await?
+}
+
+#[tokio::test]
+async fn guards_recognize_a_top_half_four_below_but_not_a_base_four_above() -> Result<()> {
+    timeout(Duration::from_secs(33), home(64, 4, 9, true)).await??;
+    timeout(Duration::from_secs(18), home(64, 8, 4, false)).await?
 }

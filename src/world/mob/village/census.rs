@@ -26,7 +26,7 @@ impl World {
         Some(shaded)
     }
 
-    pub(super) fn inside_face(&self, p: BlockPos) -> Option<u8> {
+    fn door_axis(&self, p: BlockPos) -> Option<u8> {
         let (64, meta @ 0..=7) = self.block(p) else {
             return None;
         };
@@ -34,14 +34,37 @@ impl World {
             return None;
         }
         // The lower half's orientation gives the normal even when swung open.
-        let face = if meta & 1 == 0 { 4 } else { 2 };
+        Some(if meta & 1 == 0 { 4 } else { 2 })
+    }
+
+    pub(super) fn inside_face(&self, p: BlockPos) -> Option<u8> {
+        self.shaded_side(p, self.door_axis(p)?)
+    }
+
+    fn shaded_side(&self, p: BlockPos, face: u8) -> Option<u8> {
         let a = self.shelter(p, face)?;
         let b = self.shelter(p, face + 1)?;
         (a != b).then_some(face + u8::from(a < b))
     }
 
-    fn house(&self, p: BlockPos) -> bool {
-        self.inside_face(p).is_some()
+    // In the single-door patrol trials either half could qualify. Check
+    // the lower half first and include at most one position per doorway.
+    fn known_home(
+        &self,
+        base: BlockPos,
+        anchor: BlockPos,
+        residents: &[BlockPos],
+    ) -> Option<BlockPos> {
+        let face = self.door_axis(base)?;
+        [base, base.adjacent(1)?].into_iter().find(|&p| {
+            close(p, anchor, 32)
+                && residents.iter().any(|v| {
+                    (-16..16).contains(&(p.x - v.x))
+                        && (-16..16).contains(&(p.z - v.z))
+                        && (-4..4).contains(&(i16::from(p.y) - i16::from(v.y)))
+                })
+                && self.shaded_side(p, face).is_some()
+        })
     }
 
     pub(super) fn census(&self, anchor: BlockPos, mobs: &[Mob]) -> Option<Census> {
@@ -62,8 +85,10 @@ impl World {
                 };
                 for section in &col.level.sections {
                     let base = section.y as u8 * 16;
+                    // A qualifying top half at the bottom of a section
+                    // needs the doorway base from the preceding section.
                     if anchor.y.saturating_add(4) < base
-                        || anchor.y.saturating_sub(4) > base + 15
+                        || anchor.y.saturating_sub(5) > base + 15
                         || !section.blocks.contains(&64)
                     {
                         continue;
@@ -77,10 +102,7 @@ impl World {
                             z: z * 16 + ((i / 16) % 16) as i32,
                             y: base + (i / 256) as u8,
                         };
-                        if close(p, anchor, 32)
-                            && nearby.iter().any(|&v| close(p, v, 16))
-                            && self.house(p)
-                        {
+                        if let Some(p) = self.known_home(p, anchor, &nearby) {
                             sums[0] += i64::from(p.x);
                             sums[1] += i64::from(p.y);
                             sums[2] += i64::from(p.z);
@@ -126,6 +148,66 @@ mod tests {
         BlockPos { x, y, z }
     }
 
+    fn resident(pos: BlockPos) -> Mob {
+        use crate::world::mob::{SPECIES, tag};
+        let species = SPECIES.iter().find(|s| s.0 == 120).unwrap();
+        let at = [
+            f64::from(pos.x) + 0.5,
+            f64::from(pos.y),
+            f64::from(pos.z) + 0.5,
+        ];
+        Mob::from_tag(&tag(at, 1, species)).unwrap()
+    }
+
+    #[test]
+    fn door_discovery_straddles_negative_columns_and_section_boundary() -> Result<()> {
+        let tmp = tempfile::tempdir()?;
+        let mut w = World::open(tmp.path())?;
+        let base = p(-16, 15, -16);
+        let top = p(-16, 16, -16);
+        w.fixture_blocks(&[(base, 64, 1), (top, 64, 8), (p(-16, 18, -17), 1, 0)])?;
+        for (offset, found) in [(-17, false), (-16, true), (15, true), (16, false)] {
+            for at in [
+                p(base.x - offset, 15, base.z),
+                p(base.x, 15, base.z - offset),
+            ] {
+                let home = w.census(at, &[resident(at)]);
+                assert_eq!(
+                    home.map(|c| (c.homes, c.center)),
+                    found.then_some((1, base)),
+                    "{at:?}"
+                );
+            }
+        }
+        for (height, expected) in [
+            (11, None),
+            (12, Some(base)),
+            (19, Some(base)),
+            (20, Some(top)),
+            (21, None),
+        ] {
+            let at = p(-10, height, -16);
+            let home = w.census(at, &[resident(at)]);
+            assert_eq!(
+                home.map(|c| (c.homes, c.center)),
+                expected.map(|q| (1, q)),
+                "y={height}"
+            );
+        }
+        // Balanced at y=15, asymmetric at y=16. A villager with
+        // both halves in range still counts exactly one entrance.
+        w.fixture_blocks(&[(p(-16, 15, -15), 1, 0)])?;
+        let low = p(-10, 12, -16);
+        let high = p(-10, 15, -16);
+        assert!(w.census(low, &[resident(low)]).is_none());
+        let home = w.census(high, &[resident(high), resident(low)]).unwrap();
+        assert_eq!((home.homes, home.center), (1, top));
+        w.fixture_blocks(&[(p(-16, 18, -17), 0, 0)])?;
+        let above = p(-10, 20, -16);
+        assert!(w.census(above, &[resident(above)]).is_none());
+        Ok(())
+    }
+
     #[test]
     fn open_door_keeps_its_axis_and_unloaded_sky_is_not_a_wall() -> Result<()> {
         let tmp = tempfile::tempdir()?;
@@ -139,15 +221,15 @@ mod tests {
         ])?;
         w.view(1, (0, 0), 1, &Default::default())?;
         let adjacent = w.columns.remove(&(1, 0)).unwrap();
-        assert!(!w.house(door));
+        assert!(w.inside_face(door).is_none());
         w.columns.insert((1, 0), adjacent);
-        assert!(w.house(door));
+        assert!(w.inside_face(door).is_some());
         w.fixture_blocks(&[(p(16, 7, 8), 1, 0)])?;
-        assert!(!w.house(door));
+        assert!(w.inside_face(door).is_none());
         w.fixture_blocks(&[(p(19, 7, 8), 1, 0)])?;
-        assert!(w.house(door));
+        assert!(w.inside_face(door).is_some());
         w.fixture_blocks(&[(p(14, 5, 8), 0, 0)])?;
-        assert!(!w.house(door));
+        assert!(w.inside_face(door).is_none());
         Ok(())
     }
 }
