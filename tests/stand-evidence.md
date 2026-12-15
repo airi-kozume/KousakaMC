@@ -35,25 +35,52 @@ bottle on ordinary insertion, removes it on extraction and verifies the
 inventory ordering and empty stand after restart. No graphical client
 check was performed for these new cases.
 
-## Native countdown discrepancy
+## Native countdown on reload
 
-Export two fresh fixtures by setting `KOUSAKA_EXPORT_BREW_TIMERS` to a new
-directory for `cargo test --locked -- native_brewing_countdown_fixtures`.
-Pass the resulting `1` and `80` subdirectories independently to
-`python3 tests/reference_gameplay.py "$JAR" --brew-import DIRECTORY`.
+Create five disposable saves and replay them independently with an
+operator-supplied original 1.2.5 server.
 
-Each fixture contains three water bottles, two wart and a native
-`Cauldron` tile. Two observers agreed on the three resulting awkward
-potions with one wart remaining. At one tick remaining the original had
-already finished when the clients opened the stand. At 80 ticks the first
-observed countdown reached 393 and completion took about 21 seconds.
-An independent run using a copy of the multiplayer fixture gave the same
-outcome and a maximum of 392.
+```sh
+OUT=$(mktemp -d)
+KOUSAKA_EXPORT_BREW_TIMERS="$OUT/stands" cargo test --locked native_brewing_countdown_fixtures
+for ticks in 1 2 3 80 400
+do
+    python3 tests/reference_gameplay.py "$JAR" --brew-import "$OUT/stands/$ticks"
+done
+```
 
-Kousaka retains the saved time in both cases. Previous Kousaka saves and
-original stands use the same native fields. There is no reliable marker
-on a stand to distinguish their origin. Preserving existing worlds takes
-precedence over changing all mid-brew restarts.
+The stand is a native `Cauldron` tile with three water bottles and two
+nether wart. Each original run ended with three awkward potions and one
+wart. Both players checked the potions. Elapsed time starts after both
+windows open. The largest observed property can miss early ticks.
+
+| Saved ticks | Maximum observed by first player | Seconds to observed completion |
+| ---: | ---: | ---: |
+| 1 | 0 | 0.25 |
+| 2 | 393 | 20.76 |
+| 3 | 393 | 21.79 |
+| 80 | 395 | 21.70 |
+| 400 | 391 | 20.70 |
+
+The one-tick batch finished before the first sample. The two-tick batch
+behaved like a fresh cycle. Earlier 80-tick and multiplayer-save trials
+reached maxima of 393 and 392 respectively.
+
+KousakaMC and original stands share native fields. There is no reliable
+per-stand origin marker. To preserve older worlds, omitting
+`restart_brewing_on_load` or setting it to `false` resumes saved progress.
+With `true`, each loaded stand at 2 through 400 ticks is reset for recipe
+validation on the next station update. A final tick can still complete.
+The option applies to every loaded stand, including the spawn column. Only
+the countdown changes on load. No ingredients are spent until completion.
+
+Rust's two-player regression exercises both sides of the boundary, reads
+window progress, checks all four slots, then restarts with a third reader.
+The original failure showed a progress value of 2. A separate test covers
+a distant column loaded later and confirms a second lookup keeps the
+running timer. Station updates are batched, so exact packet timing and
+all intermediate countdown values remain unverified. No genuine client
+has checked the new option.
 
 ## Repeated potion doses
 

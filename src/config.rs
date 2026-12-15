@@ -42,6 +42,8 @@ pub struct Config {
     pub spawn_monsters: bool,
     #[serde(default)]
     pub village_sieges: bool,
+    #[serde(default)]
+    pub restart_brewing_on_load: bool,
     // Older worlds may have unprotected wooden builds next to permanent fires.
     #[serde(default)]
     pub fire_spread: bool,

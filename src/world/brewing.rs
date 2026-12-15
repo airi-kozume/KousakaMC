@@ -38,7 +38,34 @@ pub(super) fn changed(tag: &mut Tags, old: &[Option<Item>], new: &[Option<Item>]
     };
     tag.insert("BrewTime".into(), Value::Short(ticks));
 }
+impl super::Column {
+    pub(super) fn restart_brewing(&mut self) {
+        let Some(Value::List(tiles)) = self.extra.get_mut("TileEntities") else {
+            return;
+        };
+        for tile in tiles {
+            // A saved final tick still completes on the first update.
+            // Reset only active batches. The ordinary tick validates the
+            // recipe and starts a fresh cycle without spending a reagent.
+            if let Value::Compound(tag) = tile
+                && matches!(tag.get("id"), Some(Value::String(id)) if id == "Cauldron")
+                && matches!(tag.get("BrewTime"), Some(Value::Short(2..=400)))
+            {
+                tag.insert("BrewTime".into(), Value::Short(0));
+            }
+        }
+    }
+}
+
 impl World {
+    pub(crate) fn enable_brewing_restarts(&mut self) {
+        self.restart_brewing_on_load = true;
+        // Spawn is loaded before the game receives its configuration.
+        for chunk in self.columns.values_mut() {
+            chunk.level.restart_brewing();
+        }
+    }
+
     pub(crate) fn brew_time(&self, p: BlockPos) -> i16 {
         self.columns
             .get(&p.column())
@@ -141,6 +168,22 @@ impl World {
     }
 }
 
+#[cfg(test)]
+impl World {
+    pub(crate) fn fixture_brewing(path: &std::path::Path, p: BlockPos, ticks: i16) -> Result<()> {
+        let mut world = World::open(path)?;
+        world.fixture_blocks(&[(p, 117, 7)])?;
+        let mut chunk = world.columns[&p.column()].clone();
+        let tag = chunk.level.tile_mut(p).unwrap();
+        let mut slots = vec![Some(Item::new(373, 1, 0)); 3];
+        slots.push(Some(Item::new(372, 2, 0)));
+        write_contents(tag, &slots)?;
+        tag.insert("BrewTime".into(), Value::Short(ticks));
+        world.save_batch([&chunk])?;
+        Ok(())
+    }
+}
+
 #[test]
 fn native_brewing_countdown_fixtures() -> Result<()> {
     // Existing Rust saves and original saves have identical tile fields.
@@ -153,23 +196,30 @@ fn native_brewing_countdown_fixtures() -> Result<()> {
         dir.path().to_owned()
     };
     let p = BlockPos { x: 9, y: 4, z: 7 };
-    for ticks in [1, 80] {
+    for ticks in [1, 2, 3, 80, 400] {
         let path = root.join(ticks.to_string());
-        {
-            let mut world = World::open(&path)?;
-            world.fixture_blocks(&[(p, 117, 7)])?;
-            let mut chunk = world.columns[&p.column()].clone();
-            let tag = chunk.level.tile_mut(p).unwrap();
-            let mut slots = vec![Some(Item::new(373, 1, 0)); 3];
-            slots.push(Some(Item::new(372, 2, 0)));
-            write_contents(tag, &slots)?;
-            tag.insert("BrewTime".into(), Value::Short(ticks));
-            world.save_batch([&chunk])?;
-        }
+        World::fixture_brewing(&path, p, ticks)?;
         // Avoid ticking the saved comparison fixture itself.
         let mut world = World::open(&path)?;
         world.load(p.column())?;
         assert_eq!(world.brew_time(p), ticks);
     }
+    Ok(())
+}
+
+#[test]
+fn brewing_restart_applies_once_when_a_distant_column_loads() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let p = BlockPos { x: 104, y: 4, z: 7 };
+    World::fixture_brewing(dir.path(), p, 80)?;
+    let mut world = World::open(dir.path())?;
+    assert!(!world.columns.contains_key(&p.column()));
+    world.enable_brewing_restarts();
+    world.load(p.column())?;
+    assert_eq!(world.brew_time(p), 0);
+    assert!(world.brew(p, 10)?);
+    assert!(world.brew(p, 10)?);
+    world.load(p.column())?;
+    assert_eq!(world.brew_time(p), 390);
     Ok(())
 }

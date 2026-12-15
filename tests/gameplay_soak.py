@@ -21,6 +21,8 @@ SCENARIOS = (
 
 
 VILLAGES = (
+    "interop_tests::overworld::irrigation::generated_wheat_draws_water_across_chunks_and_can_be_replanted_after_reload",
+    "interop_tests::village_patrol::guards_recognize_a_top_half_four_below_but_not_a_base_four_above",
     "interop_tests::village_waves::lighting_border_zombie_only_reaches_the_observer_in_range",
     "interop_tests::village_shelter::two_observers_track_one_block_steps_to_shelter",
     "interop_tests::village_shelter::plains_villagers_venture_out_and_return_during_daytime_rain",

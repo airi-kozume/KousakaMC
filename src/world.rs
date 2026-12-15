@@ -401,6 +401,7 @@ pub struct World {
     pristine: HashSet<Coord>,
     subscriptions: HashMap<i32, (Coord, i32)>,
     dirty_timers: HashSet<Coord>,
+    restart_brewing_on_load: bool,
     circuit_clock: i64,
     torch_offs: VecDeque<(i64, BlockPos)>,
     dir: PathBuf,
@@ -637,6 +638,7 @@ impl World {
             pristine: Default::default(),
             subscriptions: Default::default(),
             dirty_timers: HashSet::new(),
+            restart_brewing_on_load: false,
             circuit_clock: 0,
             torch_offs: VecDeque::new(),
             dir: dir.to_owned(),
@@ -769,6 +771,9 @@ impl World {
             let mut chunk: Chunk = fastnbt::from_bytes(&bytes)?;
             chunk.level.validate()?;
             chunk.level.restore_furnace_totals();
+            if self.restart_brewing_on_load {
+                chunk.level.restart_brewing();
+            }
             // Occupancy belongs to connected players. A crash can leave the native bit set.
             for section in &mut chunk.level.sections {
                 for (i, id) in section.blocks.iter().enumerate() {

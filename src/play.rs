@@ -188,6 +188,9 @@ impl Game {
     ) -> Arc<Self> {
         world.difficulty = cfg.difficulty;
         world.generate_animals = cfg.spawn_animals;
+        if cfg.restart_brewing_on_load {
+            world.enable_brewing_restarts();
+        }
         world.enderman_blocks = cfg.enderman_blocks;
         world.silverfish_blocks = cfg.silverfish_blocks;
         world.dragon_blocks = cfg.dragon_blocks;

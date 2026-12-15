@@ -130,6 +130,8 @@ def resume(port, player, string):
                 break
         else:
             raise AssertionError("Original did not finish the Kousaka batch")
+        for p in (player, other):
+            assert p.slots[p.window[0], 3] == (372, 1, 0), "expected one wart left"
         print(
             "Imported stand completed in",
             round(time.monotonic() - start, 2),

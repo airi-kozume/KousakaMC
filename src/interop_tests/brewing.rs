@@ -394,3 +394,56 @@ async fn stand_shift_clicks_move_supplies_between_hotbar_and_backpack() -> Resul
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_brewers_watch_native_one_and_two_tick_batches_after_loading() -> Result<()> {
+    timeout(Duration::from_secs(42), async {
+        for ticks in [1, 2] {
+            let dir = tempfile::tempdir()?;
+            World::fixture_brewing(dir.path(), environment::p(9, 4, 7), ticks)?;
+            let mut cfg: Config = toml::from_str(include_str!("../../server.example.toml"))?;
+            cfg.world = dir.path().to_owned();
+            cfg.spawn_protection = 0;
+            cfg.view_distance = 2;
+            cfg.spawn_monsters = false;
+            cfg.spawn_animals = false;
+            assert!(!cfg.restart_brewing_on_load);
+            cfg.restart_brewing_on_load = true;
+            let game = Running::listen(cfg).await?;
+            let mut a = Peer::join(game.addr, "Brewer").await?;
+            let mut b = Peer::join(game.addr, "Helper").await?;
+            let (wa, mut sa) = a.open_container(STAND, 5, 4).await?;
+            let (wb, mut sb) = b.open_container(STAND, 5, 4).await?;
+            if ticks == 1 {
+                // A peer can open the window either side of the first
+                // station update. A final tick must finish in that batch.
+                for (peer, w, slots) in [(&mut a, wa, &mut sa), (&mut b, wb, &mut sb)] {
+                    if slots[3] == Some((372, 2, 0)) {
+                        *slots = timeout(Duration::from_secs(3), products(peer, w, 16)).await??;
+                    }
+                }
+            } else {
+                assert_eq!(sa[..4], sb[..4]);
+                assert_eq!(sa[3], Some((372, 2, 0)));
+                assert_eq!(sa[..3], [Some((373, 1, 0)); 3]);
+                for (peer, w) in [(&mut a, wa), (&mut b, wb)] {
+                    let first = tick_property(peer, w, 400).await?;
+                    assert!(first > 300, "reloaded batch showed {first}");
+                }
+                (sa, sb) = tokio::try_join!(products(&mut a, wa, 16), products(&mut b, wb, 16))?;
+            }
+            for slots in [&sa, &sb] {
+                assert_eq!(slots[..3], [Some((373, 1, 16)); 3]);
+                assert_eq!(slots[3], Some((372, 1, 0)));
+            }
+            game.stop().await?;
+            let game = Running::start(dir.path()).await?;
+            let mut c = Peer::join(game.addr, "Visitor").await?;
+            let (_, after) = c.open_container(STAND, 5, 4).await?;
+            assert_eq!(after[..4], sa[..4]);
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

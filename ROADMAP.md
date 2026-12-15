@@ -25,19 +25,20 @@ paired protocol clients, original-server comparisons and genuine client checks.
 | Terrain and structures | Overworld biomes, caves, ravines, ores, villages, dungeons and strongholds | Historical noise and biome boundaries, further structure layouts and population rates |
 | Blocks and light | Doors, beds, plants, weather, partial collision, lighting and persistence | Light checks across materials, complex fluid contact and additional growth cases |
 | Survival and Creative | Mining, construction, hunger, damage, sleep, respawn, fishing and XP | Food probabilities, remaining items and movement edge cases |
-| Inventory | Shared storage, recipes, smelting, brewing, repairs and enchanting | Remaining recipes and imported brewing countdown discrepancy |
+| Inventory | Shared storage, recipes, smelting, brewing, repairs and enchanting | Remaining recipes and exact brewing update timing |
 | Creatures and combat | All 21 egg species, livestock, pets, hostile attacks, golems and drops | Habitat selection, group sizes, pathfinding and attack interactions |
 | Redstone and transport | Dust, torches, switches, repeaters, pistons, rail vehicles and boats | Same-tick ordering, competing pistons and mixed-grade trains |
 | Anvil storage | Region, player and entity persistence, original save interchange | Wider fixture coverage and uncommon native record variants |
 | Dimensions | Nether travel, fortresses, strongholds, End travel and dragon encounters | More structure variants, terrain fidelity and dragon contact |
 | Administration | Local operators, bans, optional whitelist, console, save and shutdown | Finer permissions and additional operational edge cases |
 
-### Parallel Survival work, December 12
+### Parallel Survival work, December 14
 
 | Area | Current scope | Acceptance checks still required |
 | --- | --- | --- |
+| Village farming | Irrigation, harvest and replanting across chunks | [Two imported layouts](tests/settlement-evidence.md#harvesting-after-irrigation-and-reload) and [two Java growth samples](tests/wheat-age.md). The rate comparison uses projected Rust draws. |
 | Village walkthrough | A generated library, roads, well and farm with all five professions | [Three clients in the same village](tests/settlement-evidence.md) on Rust and Java, plus a Rust restart. New terrain includes [deep wells and irrigated fields](tests/settlement-evidence.md#wells-and-irrigated-fields) and [graded approaches](tests/settlement-evidence.md#gravel-approaches-on-slopes). Older plots retain their layout. Exact terrain fit and planting remain partial. |
-| Village patrols | Idle golems return toward occupied villages | [Original distance plots](tests/settlement-evidence.md). Association radius and arrival distance remain estimates. |
+| Village patrols | Idle golems return toward occupied villages | [Original distance plots](tests/settlement-evidence.md) and [door detection across levels](tests/settlement-evidence.md#which-half-of-a-door-can-a-resident-discover). Association radius and arrival distance remain estimates. |
 | Siege waves | Optional midnight zombie waves in occupied villages | [Light, population and observer distance](tests/settlement-evidence.md#siege-observer-positions) checked with two synthetic clients. Larger village boundaries remain uncertain. Disabled by default. Requires monsters and excludes Peaceful. |
 | Animal passengers | Mobs can ride moving carts until displacement, death or unload | [Paired animal courses](tests/animal-traffic.md). [Seated villagers](tests/animal-traffic.md#villagers-in-passenger-carts) count toward guardians and leave doors closed. |
 | Livestock | Later herd attempts use stored light and grass under cover | [Light threshold plots](tests/PASTURE.md). Actual spawn rates remain estimates. |
