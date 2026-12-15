@@ -3,7 +3,12 @@ use crate::world::Mob;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet, hash_map::Entry};
 
+// On the original, even an idle villager gets a full position after
+// 400 ticks, at the next three-tick tracking update (about 20.1 seconds).
+const POSITION_REFRESH_TICKS: i64 = 400;
+
 struct SeenMob {
+    last_absolute: i64,
     position: [i32; 3],
     look: [u8; 2],
     head: u8,
@@ -11,10 +16,11 @@ struct SeenMob {
     motion: Option<[f64; 3]>,
 }
 
-impl From<&Mob> for SeenMob {
-    fn from(mob: &Mob) -> Self {
+impl SeenMob {
+    fn new(mob: &Mob, tick: i64) -> Self {
         let (position, look) = mob.fixed();
         Self {
+            last_absolute: tick,
             position,
             look,
             head: mob.head_angle(),
@@ -22,21 +28,22 @@ impl From<&Mob> for SeenMob {
             motion: mob.tracked_motion,
         }
     }
-}
 
-impl SeenMob {
-    fn write_movement(&self, id: i32, old: &Self, out: &mut Vec<u8>) {
+    fn write_movement(&mut self, id: i32, old: &Self, tick: i64, out: &mut Vec<u8>) {
+        self.last_absolute = old.last_absolute;
+        let refresh = tick - self.last_absolute > POSITION_REFRESH_TICKS;
         let moved = self.position != old.position;
         let turned = self.look != old.look;
-        if !moved && !turned {
+        if !refresh && !moved && !turned {
             return;
         }
         let delta: [i32; 3] =
             std::array::from_fn(|i| self.position[i].saturating_sub(old.position[i]));
-        let packet = if !moved {
-            0x20
-        } else if delta.iter().any(|&n| i8::try_from(n).is_err()) {
+        let packet = if refresh || delta.iter().any(|&n| i8::try_from(n).is_err()) {
+            self.last_absolute = tick;
             0x22
+        } else if !moved {
+            0x20
         } else if turned {
             0x21
         } else {
@@ -122,14 +129,15 @@ impl MobView {
             }
         }
         self.stationary = present;
+        let tick = game.ticks.load(std::sync::atomic::Ordering::Relaxed);
         for mob in mobs {
             if let Entry::Vacant(entry) = self.seen.entry(mob.id)
                 && let Some(birth) = births.get(&mob.id)
             {
                 out.extend(birth.spawn());
-                entry.insert(SeenMob::from(birth));
+                entry.insert(SeenMob::new(birth, tick));
             }
-            let current = SeenMob::from(&mob);
+            let mut current = SeenMob::new(&mob, tick);
             match self.seen.get(&mob.id) {
                 None => {
                     out.extend(mob.spawn());
@@ -149,7 +157,7 @@ impl MobView {
                             current.motion.unwrap_or([0.; 3]),
                         ));
                     }
-                    current.write_movement(mob.id, old, &mut out);
+                    current.write_movement(mob.id, old, tick, &mut out);
                     if old.head != current.head {
                         out.extend(mob.head_look());
                     }
@@ -215,6 +223,7 @@ mod tests {
     #[test]
     fn relative_steps_use_signed_bytes_and_teleports_establish_the_next_baseline() {
         let seen = |position, look| SeenMob {
+            last_absolute: 0,
             position,
             look,
             head: 0,
@@ -230,9 +239,9 @@ mod tests {
             ([96, 128, -1], [8, 9], 0x1f, vec![1, 0, 0]),
             ([-33, 128, -1], [8, 9], 0x22, vec![]),
         ] {
-            let next = seen(pos, look);
+            let mut next = seen(pos, look);
             let mut packet = vec![];
-            next.write_movement(42, &old, &mut packet);
+            next.write_movement(42, &old, 399, &mut packet);
             assert_eq!(&packet[..5], &[opcode, 0, 0, 0, 42]);
             if opcode == 0x22 {
                 let mut absolute: Vec<_> = pos.into_iter().flat_map(i32::to_be_bytes).collect();
@@ -244,7 +253,16 @@ mod tests {
             old = next;
         }
         let mut idle = vec![];
-        old.write_movement(42, &old, &mut idle);
+        // The out-of-range move at tick 399 supersedes the periodic refresh.
+        let mut still = seen(old.position, old.look);
+        still.write_movement(42, &old, 402, &mut idle);
         assert!(idle.is_empty());
+        let mut refreshed = seen(old.position, old.look);
+        refreshed.write_movement(42, &still, 801, &mut idle);
+        assert_eq!(idle[0], 0x22);
+        let mut next = seen([-32, 128, -1], old.look);
+        let mut step = vec![];
+        next.write_movement(42, &refreshed, 804, &mut step);
+        assert_eq!(step, [0x1f, 0, 0, 0, 42, 1, 0, 0]);
     }
 }

@@ -2522,7 +2522,7 @@ def main():
     mode.add_argument("--golem-roses",choices=("day","night"))
     mode.add_argument("--fence-pens", action="store_true")
     mode.add_argument("--village-defense", choices=("wild","lethal","iron","empty","built","creative","snow"))
-    mode.add_argument("--shelter", choices=("night","dusk","rain","desert","rain-mixed","desert-mixed","clear","open","iron","carts"))
+    mode.add_argument("--shelter", choices=("night","dusk","rain","desert","rain-mixed","desert-mixed","clear","open","iron","carts","refresh"))
     mode.add_argument("--villager-watch",type=int,metavar="SECONDS")
     mode.add_argument("--guardian-watch",type=int,metavar="SECONDS")
     mode.add_argument("--library",action="store_true")

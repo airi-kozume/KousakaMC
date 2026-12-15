@@ -12,6 +12,8 @@ from reference_weather import stage_level
 
 
 def stage(world, sample):
+    if sample == "refresh":
+        sample = "carts"
     mixed = sample.endswith("-mixed")
     rain = mixed or sample in ("rain", "desert")
     day = 6000 if rain or sample == "clear" else 12000 if sample == "dusk" else 18000
@@ -71,6 +73,8 @@ def observe(a, b, sample):
         if k == 120 and i in b.births and 1152 <= p[0] < 1168 and 1152 <= p[2] < 1168
     )
     assert len(ids) == 7
+    if sample == "refresh":
+        return refresh(a, b, ids)
     if sample == "carts":
         seats = {1153: 240, 1155: 393, 1157: 393}
         riders = {i: seats[x] for i in ids if (x := a.births[i][1][0]) in seats}
@@ -122,3 +126,29 @@ def observe(a, b, sample):
         assert not occupied
     if sample in ("dusk", "night", "rain", "desert"):
         assert len(occupied) >= 4
+
+
+def refresh(a, b, ids):
+    """Track the first seated resident and a neighbor on foot, one per connection."""
+    lanes = {a.births[i][1][0] - 1152: i for i in ids}
+    for peer, x in ((a, 1), (b, 7)):
+        peer.trace_entity = lanes[x]
+        assert bool(peer.mobs[lanes[x]][2][0][0] & 4) == (x == 1)
+
+    def corrections(peer):
+        events = []
+        for _ in range(2):
+            peer.wait(lambda: any(op == 0x22 for _, op, _ in peer.movement_samples), seconds=27)
+            when, _, pos = next(row for row in peer.movement_samples if row[1] == 0x22)
+            events.append((peer.time, when, pos))
+            peer.movement_samples.clear()
+        assert 380 <= events[1][0] - events[0][0] <= 420, events
+        print("Entity", peer.trace_entity, "absolute positions", events,
+              "seconds apart", round(events[1][1] - events[0][1], 3), flush=True)
+        return events
+
+    with ThreadPoolExecutor(2) as pool:
+        seated, walking = pool.map(corrections, (a, b))
+    assert seated[0][2] == seated[1][2] == (36912, 134, 37104)
+    for rider, walker in zip(seated, walking):
+        assert abs(rider[0] - walker[0]) <= 20

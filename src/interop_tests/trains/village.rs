@@ -182,3 +182,63 @@ async fn mounted_residents_still_count_toward_the_defender_population() -> Resul
     })
     .await?
 }
+
+// Observe both subjects on each connection. The rider stays still, the
+// pedestrian reaches shelter in small steps before the full position update.
+async fn refreshes(peer: &mut Peer, rider: i32, walker: i32) -> Result<()> {
+    let mut walking = false;
+    let mut seated = false;
+    let mut inside = false;
+    while !seated || !inside {
+        let (packet, id, pos) = peer.next_movement().await?;
+        if id == rider && packet == 0x22 {
+            assert_eq!(pos, [48, 134, 240]);
+            assert!(!seated);
+            seated = true;
+        }
+        if id == walker {
+            if packet == 0x22 {
+                assert!(walking && pos[2] < 6 * 32);
+                assert!(!inside);
+                inside = true;
+            } else {
+                walking = true;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn keepers_receive_full_positions_after_short_steps_and_while_seated() -> Result<()> {
+    timeout(Duration::from_secs(38), async {
+        let dir = tempfile::tempdir()?;
+        lanes(dir.path())?;
+        let game = Running::with_operators(dir.path(), &["Driver"]).await?;
+        let start = std::time::Instant::now();
+        let mut a = Peer::join(game.addr, "Driver").await?;
+        let mut b = Peer::join(game.addr, "Guard").await?;
+        let mut lanes = HashMap::new();
+        for peer in [&mut a, &mut b] {
+            for _ in 0..7 {
+                let m = peer.mob().await?;
+                assert_eq!(m.kind, 120);
+                let x = m.pos[0] / 32;
+                assert_eq!(*lanes.entry(x).or_insert(m.id), m.id);
+            }
+            peer.field(lanes[&1], 0, 4).await?;
+        }
+        a.chat("/time set 18000").await?;
+        tokio::try_join!(
+            refreshes(&mut a, lanes[&1], lanes[&7]),
+            refreshes(&mut b, lanes[&1], lanes[&7])
+        )?;
+        eprintln!(
+            "Both keepers received absolute positions after {:?}",
+            start.elapsed()
+        );
+        assert!(start.elapsed() >= Duration::from_secs(19));
+        game.stop().await
+    })
+    .await?
+}
