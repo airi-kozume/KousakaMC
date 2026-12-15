@@ -58,3 +58,23 @@ compound, including the axe's outer slot.
 
 This measures one marker type on these fixtures. The original's omissions
 do not require another implementation to discard unfamiliar fields.
+
+## Kousaka extension fields
+
+Kousaka keeps local player records in `kousaka-players/ely.by`. The
+server treats unknown root fields as opaque data associated with that
+player. This local preservation policy differs from the original behavior
+above. The server continues to use its own inventory slot numbering,
+compressed item tags and `KousakaFlying`. It does not load arbitrary
+original player files into authenticated accounts.
+
+Run `cargo test --locked player_extensions` for a disposable two-peer
+check. The test adds a compound with a signed integer array and a nested
+string named Health, then removes FallDistance to simulate an older save.
+It checks that no managed vitals enter the extension data. A second player
+sees the first player's block placement. The file is inspected immediately
+after that edit and again after death, respawn and a clean restart. The
+block survives, the spent inventory stays gone and the observer's record
+does not inherit the extension. The check covers semantic preservation of
+this compound. It does not establish byte-for-byte identity, arbitrary
+nested extensions in managed fields or general original player import.

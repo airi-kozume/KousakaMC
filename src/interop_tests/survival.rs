@@ -829,7 +829,7 @@ async fn self_respawn_obeys_protection_and_drops_one_stack_before_a_clean_return
     .await?
 }
 
-async fn respawn_flat(b: &mut Peer) -> Result<()> {
+pub(super) async fn respawn_flat(b: &mut Peer) -> Result<()> {
     let mut packet = vec![9, 0, 0, 0, 0, 1, 0, 1, 0];
     utf(&mut packet, "flat");
     b.socket.write_all(&packet).await?;

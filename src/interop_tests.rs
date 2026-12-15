@@ -160,6 +160,7 @@ mod pigmen;
 mod piston_mounts;
 mod pistons;
 mod plates;
+mod player_records;
 mod potions;
 mod rails;
 mod rain_exposure;

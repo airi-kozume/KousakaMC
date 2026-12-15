@@ -1030,7 +1030,13 @@ impl World {
             .take(LIMIT as u64 + 1)
             .read_to_end(&mut bytes)?;
         ensure!(bytes.len() <= LIMIT, "oversize player record");
-        let record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
+        let mut record: PlayerRecord = fastnbt::from_bytes(&bytes)?;
+        // Life flattens XP, so serde also passes the vitals through to the
+        // catch-all map. Never let stale values shadow a later health or XP edit.
+        let Value::Compound(vitals) = fastnbt::to_value(record.life)? else {
+            anyhow::bail!("invalid player vitals compound")
+        };
+        record.extra.retain(|key, _| !vitals.contains_key(key));
         let mut inv = crate::inventory::PlayerState::restore(record.inventory)?;
         inv.dimension = match record.dimension {
             0 => Dimension::Overworld,
@@ -1038,6 +1044,7 @@ impl World {
             -1 => Dimension::Nether,
             other => anyhow::bail!("unsupported saved player dimension {other}"),
         };
+        inv.extra = record.extra.into();
         inv.flying = self.creative && record.flying;
         inv.cursor = record.cursor;
         inv.enchant_item = record.enchant_item;
@@ -1085,6 +1092,7 @@ impl World {
         inventory: &crate::inventory::PlayerState,
     ) -> Result<Vec<u8>> {
         let record = PlayerRecord {
+            extra: (*inventory.extra).clone(),
             spawn_x: inventory.bed_spawn.map(|p| p.x),
             spawn_y: inventory.bed_spawn.map(|p| i32::from(p.y)),
             spawn_z: inventory.bed_spawn.map(|p| p.z),
@@ -1141,6 +1149,8 @@ struct PlayerRecord {
     drop_cursor_on_close: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     workbench: Vec<crate::inventory::SavedSlot>,
+    #[serde(flatten)]
+    extra: Tags,
 }
 
 #[cfg(test)]

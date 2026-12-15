@@ -856,8 +856,7 @@ impl Game {
             pos: [x as f64 + 0.5, y as f64, z as f64 + 0.5],
             look: [0.; 2],
         };
-        let mut next = PlayerState::empty();
-        next.bed_spawn = state.bed_spawn;
+        let mut next = state.after_death();
         let world = self.world.clone();
         let key = name.to_ascii_lowercase();
         let radius = self.distance;

@@ -138,6 +138,8 @@ pub fn window_items(window: u8, slots: &[Option<Item>]) -> Vec<u8> {
 
 #[derive(Clone)]
 pub struct PlayerState {
+    // Opaque, per-player storage extensions never affect protocol or permissions.
+    pub(crate) extra: std::sync::Arc<std::collections::HashMap<String, fastnbt::Value>>,
     pub dimension: crate::world::Dimension,
     pub flying: bool,
     pub bed_spawn: Option<crate::world::BlockPos>,
@@ -160,10 +162,18 @@ impl PlayerState {
             enchant_item: None,
             enchant_costs: [0; 3],
             bed_spawn: None,
+            extra: Default::default(),
             dimension: Default::default(),
             flying: false,
             life: Default::default(),
             effects: Vec::new(),
+        }
+    }
+    pub(crate) fn after_death(&self) -> Self {
+        Self {
+            bed_spawn: self.bed_spawn,
+            extra: self.extra.clone(),
+            ..Self::empty()
         }
     }
     pub fn starter() -> Self {
@@ -184,6 +194,7 @@ impl PlayerState {
             enchant_item: None,
             enchant_costs: [0; 3],
             bed_spawn: None,
+            extra: Default::default(),
             dimension: Default::default(),
             flying: false,
             life: Default::default(),
@@ -264,6 +275,7 @@ impl PlayerState {
             enchant_item: None,
             enchant_costs: [0; 3],
             bed_spawn: None,
+            extra: Default::default(),
             dimension: Default::default(),
             flying: false,
             life: Default::default(),

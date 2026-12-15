@@ -1196,9 +1196,7 @@ pub async fn run(
             let (mut pose, mut inventory) = if let Some(transfer) = arrival {
                 let mut inv = transfer.inventory;
                 if inv.life.health == 0 {
-                    let bed = inv.bed_spawn;
-                    inv = PlayerState::empty();
-                    inv.bed_spawn = bed;
+                    inv = inv.after_death();
                 }
                 if state.dimension == Dimension::Overworld && !portal_arrival {
                     inv.flying = false;
