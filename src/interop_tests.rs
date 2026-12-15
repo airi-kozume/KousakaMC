@@ -134,6 +134,7 @@ mod fuel;
 mod gates;
 mod ghast;
 mod item_hazards;
+mod item_tags;
 mod items;
 mod lava;
 mod leaves;
