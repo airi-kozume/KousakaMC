@@ -1,4 +1,5 @@
 //! Period structures assembled from original layouts in world coordinates.
+mod houses;
 mod roads;
 mod smithy;
 mod specialists;
@@ -81,56 +82,7 @@ impl Village {
                 }
             }
         }
-        for (left, side) in [(-17, -1), (7, -1), (-14, 1)] {
-            // All three entrances face the main road.
-            let house = |c: &mut Column, u: i32, y, v: i32, id, m| {
-                place(c, left + u, y, side * (4 + v), id, m)
-            };
-            for u in 0..7 {
-                for v in 0..6 {
-                    house(c, u, 0, v, 4, 0);
-                    for y in 1..=3 {
-                        let edge = u == 0 || u == 6 || v == 0 || v == 5;
-                        let corner = (u == 0 || u == 6) && (v == 0 || v == 5);
-                        let block = if corner {
-                            17
-                        } else if !edge {
-                            0
-                        } else if y == 2 && ((u == 3 && v == 5) || ((u == 0 || u == 6) && v == 2)) {
-                            102
-                        } else {
-                            5
-                        };
-                        house(c, u, y, v, block, 0);
-                    }
-                }
-            }
-            // Stairs rise towards the ridge. Reflect their orientation along with the house.
-            for u in -1i32..=7 {
-                let dy = 4 + (3 - (u - 3).abs()).max(0);
-                for v in -1..=6 {
-                    if (0..=6).contains(&u) && (v == 0 || v == 5) {
-                        for y in 4..dy {
-                            house(c, u, y, v, 5, 0);
-                        }
-                    }
-                    let m = u8::from((u > 3) ^ self.mirrors);
-                    house(c, u, dy, v, if u == 3 { 5 } else { 53 }, m);
-                }
-            }
-            house(c, 3, 1, 0, 64, if side < 0 { 1 } else { 3 });
-            house(c, 3, 2, 0, 64, 8);
-            for v in -3..0 {
-                house(c, 3, 0, v, 13, 0);
-            }
-            house(c, 1, 1, 4, 58, 0);
-            house(c, 5, 1, 4, 50, 5);
-            // Only the column containing the resident creates the entity.
-            let pos = self.at(left + 2, 1, side * 7);
-            if pos.column() == (c.x, c.z) && features.residents_at(pos.column(), self.x, self.z) {
-                c.entities()?.push(crate::world::mob::resident(pos, 0));
-            }
-        }
+        self.houses(c, terrain, features)?;
         if plots {
             // One or two irrigated beds share a timber border. Draw for all
             // wheat, even outside this column, to keep ages stable at seams.
@@ -510,7 +462,7 @@ mod resident_tests {
             )?;
             w.load(key)?;
             let col = w.columns.get_mut(&key).unwrap();
-            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(5));
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(6));
             let mobs = col.level.entities()?;
             assert_eq!(mobs.len(), 1);
             let Value::Compound(tag) = mobs.pop().unwrap() else {

@@ -41,3 +41,28 @@ corner posts, and larger plank floors, after subtracting measured forge
 and butcher contributions. The three groups ranged from 3–7, 3–6 and
 1–5 per settlement. The building markers are estimates. Adjacent lots
 may share edges, and a moving villager does not identify its birthplace.
+
+## South road lot
+
+Rust revision 6 of `KousakaResidents` gives newly generated villages
+a south road lot within the existing level building area. A site draw
+leaves half of eligible lots empty. A quarter get another farmer cottage
+and a quarter get a small library. These are independent design choices.
+The same draw applies in every chunk, independent of the draw for
+the northern halls and the draws for fields and forge contents. A
+revision 5 or earlier cell touching the 21-block building area keeps the
+lot empty on both sides of the boundary.
+
+Seed 13 checks a fourth cottage across a chunk boundary. On seed 31 two
+Survival clients see two adult librarians and five other residents.
+One client enters the south library from the road. Both open separate
+crafting tables and check the room fixtures again after restart. On
+seed 2012 the planned library spans X 384. The regression starts with
+either chunk saved under revision 5, preserving an edit in that chunk,
+the earlier road layout, and the empty lot after another load.
+
+The Rust settlements remain much smaller than the surveyed examples.
+They have three to eight initial residents, one or two field units and
+at most one forge, chapel and butcher. The north halls still appear as
+a group. The layout does not model the original frequency of each
+building type, branching roads or different house elevations.

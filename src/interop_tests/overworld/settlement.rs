@@ -3,6 +3,10 @@ use super::*;
 use std::collections::BTreeMap;
 
 async fn residents(p: &mut Peer) -> Result<BTreeMap<i32, i32>> {
+    population(p, [0, 0, 0, 1, 2, 3, 4]).await
+}
+
+async fn population(p: &mut Peer, expected: [i32; 7]) -> Result<BTreeMap<i32, i32>> {
     let mut residents = BTreeMap::new();
     for _ in 0..7 {
         let m = p.mob().await?;
@@ -11,7 +15,7 @@ async fn residents(p: &mut Peer) -> Result<BTreeMap<i32, i32>> {
     }
     let mut jobs: Vec<_> = residents.values().copied().collect();
     jobs.sort_unstable();
-    assert_eq!(jobs, [0, 0, 0, 1, 2, 3, 4]);
+    assert_eq!(jobs, expected);
     Ok(residents)
 }
 
@@ -185,6 +189,60 @@ async fn two_neighbors_climb_a_gravel_approach_across_a_generation_cell() -> Res
             for p in [&mut a, &mut b] {
                 p.fence().await?;
                 assert_eq!(p.corrections, 0);
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}
+
+#[tokio::test]
+async fn two_librarians_work_on_opposite_sides_of_a_mirrored_village_after_restart() -> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(31),
+            )?;
+            environment::supplies(&world, "north", [200.5, 76., 204.5], &[])?;
+            environment::supplies(&world, "south", [208.5, 76., 235.5], &[])?;
+        }
+        let jobs = [0, 0, 0, 1, 1, 2, 4];
+        for restored in [false, true] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "North").await?;
+            let mut b = join(&game, "South").await?;
+            assert_eq!(
+                population(&mut a, jobs).await?,
+                population(&mut b, jobs).await?
+            );
+            for peer in [&a, &b] {
+                assert_eq!(peer.at(202, 78, 201).id, 47);
+                assert_eq!(peer.at(203, 77, 235).id, 47);
+                assert_eq!(peer.at(205, 77, 237).id, 72);
+                assert_eq!(peer.at(208, 75, 235).id, 13);
+                assert_eq!(peer.at(207, 76, 235).meta, if restored { 6 } else { 2 });
+            }
+            if !restored {
+                b.use_face(207, 76, 235, 1).await?;
+                for peer in [&mut a, &mut b] {
+                    peer.expect_change([207, 76, 235], 64, 6).await?;
+                }
+                for x in [207, 206, 205] {
+                    b.step([x as f64 + 0.5, 76., 235.5], true).await?;
+                    tokio::time::sleep(Duration::from_millis(150)).await;
+                }
+                b.fence().await?;
+                assert_eq!(b.corrections, 0);
+            }
+            for (p, pos) in [(&mut a, [199, 76, 204]), (&mut b, [203, 76, 233])] {
+                let (id, slots) = p.open_container(pos, 1, 9).await?;
+                assert_eq!(slots[..10], [None; 10]);
+                p.socket.write_all(&[0x65, id]).await?;
             }
             game.stop().await?;
         }
