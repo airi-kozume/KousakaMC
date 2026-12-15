@@ -329,3 +329,154 @@ async fn two_neighbors_watch_courtyard_detours_at_night() -> Result<()> {
     })
     .await?
 }
+
+// Eight single-file lanes and one wider court with a gap off to the side.
+const GRADES: [(i32, &str); 9] = [
+    (0, "ridge"),
+    (3, "terrace"),
+    (6, "higher"),
+    (9, "lower"),
+    (14, "offset"),
+    (0, "double"),
+    (4, "awning"),
+    (8, "ceiling"),
+    (12, "fence"),
+];
+
+fn steps(dir: &Path) -> Result<()> {
+    encounters::seed_entities(
+        dir,
+        GRADES
+            .iter()
+            .enumerate()
+            .map(|(i, &(x, kind))| {
+                let y = if kind == "lower" { 5. } else { 4. };
+                encounters::native_mob(
+                    "Villager",
+                    [x as f64 + 0.5, y, if i < 5 { 0.5 } else { 15.5 }],
+                    &[],
+                )
+            })
+            .collect(),
+    )?;
+    let mut world = World::open(dir)?;
+    let mut blocks = vec![];
+    for (i, (x, kind)) in GRADES.into_iter().enumerate() {
+        let door = if i < 5 { -11 } else { 26 };
+        let floor = if kind == "higher" { 5 } else { 4 };
+        let width = if kind == "offset" { 3i32 } else { 1 };
+        for dx in -width..=width {
+            for dz in -7..=14 {
+                let z = if i < 5 { door + dz } else { door - dz };
+                let col = x + dx;
+                if dx.abs() == width || matches!(dz, -7 | 14) || dz == 0 && dx != 0 {
+                    for y in 4..=7 {
+                        blocks.push((p(col, y, z), 1, 0));
+                    }
+                    continue;
+                }
+                if dz < 0 {
+                    blocks.push((p(col, floor + 3, z), 1, 0));
+                }
+                let raised = match kind {
+                    "higher" => dz <= 5,
+                    "lower" => dz >= 5,
+                    "terrace" => (4..=7).contains(&dz),
+                    _ => dz == 5,
+                };
+                if raised {
+                    blocks.push((p(col, 4, z), if kind == "fence" { 85 } else { 1 }, 0));
+                }
+                if dz == 5 && (kind == "double" || kind == "offset" && dx != 2) {
+                    blocks.push((p(col, 5, z), 1, 0));
+                }
+                if kind == "ceiling" && dz == 5 || kind == "awning" && dz == 6 {
+                    blocks.push((p(col, 6, z), 1, 0));
+                }
+            }
+        }
+        blocks.push((p(x, floor, door), 64, 1));
+        blocks.push((p(x, floor + 1, door), 64, 8));
+    }
+    world.fixture_blocks(&blocks)?;
+    world.save_time(6000)?;
+    supplies(&world, "mayor", [4.5, 4., 7.5], &[])?;
+    supplies(&world, "baker", [11.5, 4., 7.5], &[])
+}
+
+#[tokio::test]
+async fn two_observers_track_one_block_steps_to_shelter() -> Result<()> {
+    timeout(Duration::from_secs(24), async {
+        let dir = tempfile::tempdir()?;
+        steps(dir.path())?;
+        let game = Running::with_operators(dir.path(), &["Mayor"]).await?;
+        let mut a = Peer::join(game.addr, "Mayor").await?;
+        let mut b = Peer::join(game.addr, "Baker").await?;
+        let mut ids = [0; 9];
+        for peer in [&mut a, &mut b] {
+            for _ in GRADES {
+                let m = peer.mob().await?;
+                assert_eq!(m.kind, 120);
+                let i = GRADES
+                    .iter()
+                    .enumerate()
+                    .find(|(i, (x, _))| {
+                        (*i < 5) == (m.pos[2] < 8 * 32) && m.pos[0].div_euclid(32) == *x
+                    })
+                    .unwrap()
+                    .0;
+                if ids[i] != 0 {
+                    assert_eq!(ids[i], m.id);
+                }
+                ids[i] = m.id;
+            }
+        }
+        assert!(!ids.contains(&0));
+        a.chat("/time set 15000").await?;
+        for peer in [&mut a, &mut b] {
+            let mut crossed = [false; 5];
+            let mut entered = [false; 5];
+            while !entered.iter().all(|&v| v) {
+                let (_, id, [x, y, z]) = peer.next_movement().await?;
+                let Some(i) = ids.iter().position(|&m| m == id) else {
+                    continue;
+                };
+                let (col, kind) = GRADES[i];
+                if i >= 5 {
+                    assert_eq!(y, 128, "{kind}");
+                    assert!(z < 21 * 32, "{kind}");
+                    continue;
+                }
+                if (-6 * 32..-5 * 32).contains(&z) {
+                    assert_eq!(y, 160, "{kind}");
+                    if kind == "offset" {
+                        assert_eq!(x.div_euclid(32), col + 2);
+                    }
+                    crossed[i] = true;
+                }
+                if z < -11 * 32 {
+                    assert!(crossed[i], "{kind}");
+                    assert_eq!(y, if kind == "higher" { 160 } else { 128 });
+                    entered[i] = true;
+                }
+            }
+        }
+        tokio::time::sleep(Duration::from_millis(1250)).await;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            for (i, (x, kind)) in GRADES.into_iter().enumerate() {
+                let door = if i < 5 { -11 } else { 26 };
+                let y = if kind == "higher" { 5 } else { 4 };
+                assert_eq!(peer.at(x, y, door).meta, 1);
+                let sounds = peer
+                    .effects
+                    .iter()
+                    .filter(|&&(k, pos, _)| k == 1003 && pos == [x, i32::from(y) + 1, door])
+                    .count();
+                assert_eq!(sounds, if i < 5 { 2 } else { 0 }, "{kind}");
+            }
+        }
+        game.stop().await
+    })
+    .await?
+}

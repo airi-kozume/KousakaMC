@@ -214,10 +214,10 @@ reasons for choosing a particular door remain uncertain.
 
 Rust uses estimated hours 12540 through 23459 and the global Overworld
 rain flag. Searches for one-sided shelter use the same wooden door
-assessment as the village census. The search spans up to 16 blocks at
-the villager's level across loaded columns. Searches are staggered
-and successful choices last at most 240 ticks. Villagers approach an
-entrance and use the existing crossing and closing behavior.
+assessment as the village census. The search spans up to 16 blocks
+across loaded columns and one block above or below the villager.
+Searches are staggered and successful choices last at most 240 ticks.
+Villagers use the existing crossing and closing behavior.
 Wandering, obstructions, long journeys over uneven terrain and precise
 dawn timing remain approximate.
 
@@ -266,11 +266,10 @@ Observers can join after movement begins. These samples establish
 reachable rooms and continued occupancy, without identifying the
 precise route, departure probability or dawn threshold.
 
-Rust tries up to three nearby doors using the same level path search
+Rust tries up to three nearby doors using the same bounded search
 as following pets. Each search expands at most 128 nodes. A waypoint
 is reconsidered on arrival or after 32 ticks. Idle residents avoid
-opening a sheltered doorway outward at night. A threat
-can still take priority. The search does not plan jumps over low walls.
+opening a sheltered doorway outward at night. A threat can still take priority.
 
 `two_neighbors_watch_courtyard_detours_at_night` checks two TCP
 clients' movement packets at the gaps in both walls and the staggered
@@ -278,6 +277,27 @@ barriers. Each sees three crossings into another chunk, the doors
 closing and continued occupancy after route expiry. The fourth
 courtyard has no gap. `idle_villager_can_open_exit_again_at_dawn`
 compares an identical outward wander just before and at tick 23460.
+
+## One-block steps on the way to shelter
+
+`python3 tests/reference_gameplay.py "$JAR" --village-return steps`
+starts nine villagers eleven blocks from wooden doors at night. In
+two 35-second samples on the original, both observers saw arrivals across
+a one-block ridge, a four-block-long terrace and a raised gap offset
+two blocks to one side. The residents whose doorways were one block
+higher and lower than their starting floor also entered. A two-block
+wall, fence, low ceiling above the ridge and low overhang immediately
+before it kept the other four out.
+
+`two_observers_track_one_block_steps_to_shelter` uses narrower lanes
+with the same elevations and a five-block-wide offset court. Both TCP
+observers check crossing height, lateral movement through the offset
+gap, arrival height, door sounds and closed doors. Villagers can
+straddle adjacent floor heights while stepping. The planner checks
+headroom over the lower side and limits each search to one block
+above and below the current level. Pets retain level paths and full
+footprint support. Rust steps change height discretely. Jump arcs,
+partial blocks and long flights of stairs remain unverified.
 
 ## Injury to a villager
 

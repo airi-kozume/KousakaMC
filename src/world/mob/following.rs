@@ -148,7 +148,7 @@ impl World {
             return path.waypoint;
         }
         let waypoint = self
-            .level_waypoint(pet, owner)
+            .walk_waypoint(pet, owner)
             .filter(|point| *point != owner);
         self.pet_paths.insert(
             pet.id,
@@ -162,8 +162,8 @@ impl World {
     }
 
     /// Return the target if directly reachable, a safe intermediate
-    /// waypoint around an obstacle, or None when no level route is found.
-    pub(super) fn level_waypoint(&self, walker: &Mob, destination: [f64; 3]) -> Option<[f64; 3]> {
+    /// waypoint around an obstacle, or None when no route is found.
+    pub(super) fn walk_waypoint(&self, walker: &Mob, destination: [f64; 3]) -> Option<[f64; 3]> {
         use std::{
             cmp::Reverse,
             collections::{BinaryHeap, HashMap},
@@ -171,7 +171,10 @@ impl World {
         let [x, y, z] = walker.pos;
         // Sweep the walker's footprint, including the inside of each turn.
         // Actual motion still goes through ground_step on every tick.
-        let clear = |[tx, _, tz]: [f64; 3]| {
+        let clear = |[tx, ty, tz]: [f64; 3]| {
+            if ty != y {
+                return false;
+            }
             let n = ((tx - x).hypot(tz - z) * 5.).ceil() as i32;
             (1..=n).all(|i| {
                 let f = f64::from(i) / f64::from(n);
@@ -181,8 +184,15 @@ impl World {
         if clear(destination) {
             return Some(destination);
         }
-        let cell = |[x, _, z]: [f64; 3]| (x.floor() as i32, z.floor() as i32);
-        let center = |(x, z): (i32, i32)| [f64::from(x) + 0.5, y, f64::from(z) + 0.5];
+        let cell = |[x, h, z]: [f64; 3]| (x.floor() as i32, z.floor() as i32, (h - y) as i32);
+        let center = |(x, z, dy): (i32, i32, i32)| {
+            [f64::from(x) + 0.5, y + f64::from(dy), f64::from(z) + 0.5]
+        };
+        let rises: &[i32] = if walker.kind == 120 {
+            &[0, 1, -1]
+        } else {
+            &[0]
+        };
         let start = cell(walker.pos);
         let goal = cell(destination);
         let mut open = BinaryHeap::from([Reverse((0, 0, start))]);
@@ -192,7 +202,8 @@ impl World {
             let Reverse((_, _, mut at)) = open.pop()?;
             if at == goal {
                 while at != start {
-                    if clear(center(at)) {
+                    // Keep elevation changes as individual cardinal steps.
+                    if clear(center(at)) || (at.2 != 0 && paths[&at].1 == start) {
                         return Some(center(at));
                     }
                     at = paths[&at].1;
@@ -201,17 +212,35 @@ impl World {
             }
             let cost = paths[&at].0 + 1;
             for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
-                let next = (at.0 + dx, at.1 + dz);
-                if paths.get(&next).is_some_and(|&(best, _)| best <= cost) {
-                    continue;
+                for &rise in rises {
+                    let next = (at.0 + dx, at.1 + dz, at.2 + rise);
+                    if !(-1..=1).contains(&next.2)
+                        || paths.get(&next).is_some_and(|&(best, _)| best <= cost)
+                    {
+                        continue;
+                    }
+                    let [nx, ny, nz] = center(next);
+                    if !self.can_stand(walker, nx, ny, nz) {
+                        continue;
+                    }
+                    if rise != 0 {
+                        // Crossing a step needs an extra block of headroom
+                        // over the lower side in both directions.
+                        let lower = if rise > 0 { at } else { next };
+                        let Some(head) = super::combat::cell(center(lower))
+                            .and_then(|p| p.adjacent(1))
+                            .and_then(|p| p.adjacent(1))
+                        else {
+                            continue;
+                        };
+                        if self.any_collision_box(head, |_, _| true) {
+                            continue;
+                        }
+                    }
+                    let h = (next.0 - goal.0).abs() + (next.1 - goal.1).abs();
+                    paths.insert(next, (cost, at));
+                    open.push(Reverse((cost + h, h, next)));
                 }
-                let [nx, _, nz] = center(next);
-                if !self.can_stand(walker, nx, y, nz) {
-                    continue;
-                }
-                let h = (next.0 - goal.0).abs() + (next.1 - goal.1).abs();
-                paths.insert(next, (cost, at));
-                open.push(Reverse((cost + h, h, next)));
             }
         }
         None

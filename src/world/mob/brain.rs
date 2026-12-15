@@ -54,6 +54,10 @@ impl World {
             return false;
         }
         let [w, h, _] = mob.half_size();
+        // A villager can straddle the edge of a single step. Keep full
+        // footprint support for standing checks, pets and other walkers.
+        let straddling = mob.kind == 120 && (from[0] != x || from[2] != z);
+        let mut supported = false;
         // A face exactly at the next cell boundary occupies no area in that cell.
         for cx in (x - w + 1e-9).floor() as i32..=(x + w - 1e-9).floor() as i32 {
             for cz in (z - w + 1e-9).floor() as i32..=(z + w - 1e-9).floor() as i32 {
@@ -68,9 +72,19 @@ impl World {
                 let overlaps_footprint = |lo: [f64; 3], hi: [f64; 3]| {
                     x + w > lo[0] && x - w < hi[0] && z + w > lo[2] && z - w < hi[2]
                 };
-                if !self.any_collision_box(feet.adjacent(0).unwrap(), |lo, hi| {
-                    overlaps_footprint(lo, hi) && hi[1] == y
-                }) {
+                let floor = feet.adjacent(0).unwrap();
+                if self.any_collision_box(floor, |lo, hi| overlaps_footprint(lo, hi) && hi[1] == y)
+                {
+                    supported = true;
+                } else if !straddling
+                    || self
+                        .any_collision_box(floor, |lo, hi| overlaps_footprint(lo, hi) && hi[1] > y)
+                    || !floor.adjacent(0).is_some_and(|below| {
+                        self.any_collision_box(below, |lo, hi| {
+                            overlaps_footprint(lo, hi) && hi[1] == y - 1.
+                        })
+                    })
+                {
                     return false;
                 }
                 for cy in feet.y..=(y + 2. * h).floor() as u8 {
@@ -98,7 +112,7 @@ impl World {
                 }
             }
         }
-        true
+        supported
     }
 
     pub(super) fn in_sun(&self, m: &Mob, day: i64) -> bool {

@@ -1,4 +1,4 @@
-//! Look for a sheltered entrance at the villager's current level.
+//! Look for a sheltered entrance within one block of the villager's elevation.
 use super::{BlockPos, Mob, Passage, World, cell};
 use crate::world::Dimension;
 
@@ -32,35 +32,37 @@ impl World {
     fn nearby_entrance(&self, mob: &Mob, feet: BlockPos, clock: i64) -> Option<Shelter> {
         let (cx, cz) = feet.column();
         let mut candidates = Vec::new();
-        // Search only the nine loaded floor slices. An inaccessible entrance
+        // Check three floor slices per loaded column. An inaccessible entrance
         // must not hide an accessible one farther down the same street.
         for x in cx - 1..=cx + 1 {
             for z in cz - 1..=cz + 1 {
-                let Some(section) = self
-                    .columns
-                    .get(&(x, z))
-                    .and_then(|c| c.level.sections.iter().find(|s| s.y == feet.section()))
-                else {
-                    continue;
-                };
-                let offset = usize::from(feet.y % 16) * 256;
-                for (index, &id) in section.blocks[offset..offset + 256].iter().enumerate() {
-                    if id != 64 {
-                        continue;
-                    }
-                    let door = BlockPos {
-                        x: x * 16 + (index % 16) as i32,
-                        y: feet.y,
-                        z: z * 16 + (index / 16) as i32,
-                    };
-                    let d = (feet.x - door.x).pow(2) + (feet.z - door.z).pow(2);
-                    if d > 16 * 16 {
-                        continue;
-                    }
-                    let Some(face) = self.inside_face(door) else {
+                for y in feet.y.saturating_sub(1)..=feet.y.saturating_add(1) {
+                    let Some(section) = self
+                        .columns
+                        .get(&(x, z))
+                        .and_then(|c| c.level.sections.iter().find(|s| s.y == (y / 16) as i8))
+                    else {
                         continue;
                     };
-                    candidates.push((d, door, face));
+                    let offset = usize::from(y % 16) * 256;
+                    for (index, &id) in section.blocks[offset..offset + 256].iter().enumerate() {
+                        if id != 64 {
+                            continue;
+                        }
+                        let door = BlockPos {
+                            x: x * 16 + (index % 16) as i32,
+                            y,
+                            z: z * 16 + (index / 16) as i32,
+                        };
+                        let d = (feet.x - door.x).pow(2) + (feet.z - door.z).pow(2);
+                        if d > 16 * 16 {
+                            continue;
+                        }
+                        let Some(face) = self.inside_face(door) else {
+                            continue;
+                        };
+                        candidates.push((d, door, face));
+                    }
                 }
             }
         }
@@ -70,7 +72,7 @@ impl World {
             let inner = center(door.adjacent(face)?);
             if self.can_stand(mob, outer[0], outer[1], outer[2])
                 && self.can_stand(mob, inner[0], inner[1], inner[2])
-                && let Some(waypoint) = self.level_waypoint(mob, outer)
+                && let Some(waypoint) = self.walk_waypoint(mob, outer)
             {
                 return Some(Shelter {
                     door,
@@ -132,7 +134,7 @@ impl World {
             let reached =
                 (mob.pos[0] - route.waypoint[0]).hypot(mob.pos[2] - route.waypoint[2]) <= 0.05;
             if reached || clock >= route.recheck {
-                let Some(next) = self.level_waypoint(mob, center(outer)) else {
+                let Some(next) = self.walk_waypoint(mob, center(outer)) else {
                     self.village_shelter.remove(&mob.id);
                     return None;
                 };

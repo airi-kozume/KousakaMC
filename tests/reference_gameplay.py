@@ -2510,7 +2510,7 @@ def main():
     mode.add_argument("--forest", type=int, nargs=2, metavar=("X", "Z"))
     args.add_argument("--guardian-sample",choices=("controls","disabled","threshold","carts"),default="controls")
     args.add_argument("--villager-sample",choices=("doors","capacity","ages"),default="doors")
-    mode.add_argument("--village-return",action="store_true")
+    mode.add_argument("--village-return", nargs="?", const="rooms", choices=("rooms", "steps"))
     mode.add_argument("--village-patrol", choices=("oak","iron","edge","single"))
     mode.add_argument("--siege-waves",type=int,nargs=2,metavar=("DOORS","RESIDENTS"))
     args.add_argument("--siege-view", choices=("center","roof","east","corner","far","south","loft","rim","outer","beyond"), default="center")
@@ -2784,7 +2784,7 @@ def main():
             stage_visitors(world / "world", (8,65,8), offsets=(.5,1.5))
         if options.village_return:
             import reference_return
-            reference_return.stage(world / "world")
+            reference_return.stage(world / "world", options.village_return)
             stage_visitors(world / "world", (1152,4,1152), offsets=(.5,-1.5))
         elif options.village_patrol:
             import reference_patrol
@@ -3615,7 +3615,7 @@ def main():
                     elif options.village_return:
                         import reference_return
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
-                            reference_return.observe(player, watcher, string)
+                            reference_return.observe(player, watcher, string, options.village_return)
                     elif options.village_patrol:
                         import reference_patrol
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
