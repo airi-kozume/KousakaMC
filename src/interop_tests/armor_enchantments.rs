@@ -120,12 +120,35 @@ async fn a_bowyer_compares_projectile_protection_with_plain_and_fireproof_chestp
         }
         tokio::time::sleep(Duration::from_millis(3110)).await;
         let mut losses = vec![];
+        let mut shots = Vec::new();
         for b in &mut peers {
             a.travel([b.pos[0], 4., 5.5], false).await?;
+            // Every target can see the earlier lanes. Drain those spawns
+            // before matching this lane's projectile by owner and kind.
+            a.fence().await?;
+            b.fence().await?;
+            let earlier = b
+                .objects
+                .iter()
+                .filter(|o| o.kind == 60 && o.owner == a.entity)
+                .map(|o| o.id)
+                .collect::<Vec<_>>();
+            assert_eq!(earlier, shots);
+            a.objects.clear();
+            b.objects.clear();
+            assert_eq!(b.vitals.take().unwrap().0, 20);
             archery::draw(&mut a, 0., 805).await?;
             let shot = a.object(60, a.entity).await?;
             assert_eq!(b.object(60, a.entity).await?, shot);
-            let hp = b.health().await?.0;
+            assert!(!shots.contains(&shot.id), "repeated projectile {shot:?}");
+            shots.push(shot.id);
+            // A direct health update can precede the broadcast object packet.
+            // Only a packet received since the checkpoint can fill vitals.
+            let hp = match b.vitals {
+                Some((hp, _, _)) => hp,
+                None => b.health().await?.0,
+            };
+            eprintln!("Target {} saw {shot:?}, health {hp}", b.entity);
             a.status(b.entity, 2).await?;
             let (_, bag, _) = b.click(0, 9, 1, None, false).await?;
             assert!(bag[6].unwrap().2 > 0);
