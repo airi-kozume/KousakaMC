@@ -81,6 +81,7 @@ pub(super) struct Peer {
     pub(super) signs: HashMap<[i32; 3], [String; 4]>,
     chunks: HashMap<(i32, i32), Column>,
     pub(super) mode: i32,
+    dimension: i32,
     pub(super) flying: bool,
     pub(super) difficulty: u8,
     pub(super) initial_inventory: Vec<Stack>,
@@ -241,6 +242,7 @@ impl Peer {
             signs,
             chunks,
             mode,
+            dimension,
             flying: abilities[1] != 0,
             difficulty,
             vitals,
@@ -1424,10 +1426,13 @@ impl Peer {
         self.drops.clear();
         self.fields.clear();
         self.removed.clear();
-        self.packet(6).await?;
-        skip(&mut self.socket, 12).await?;
-        self.packet(0xca).await?;
-        skip(&mut self.socket, 4).await?;
+        if self.dimension != -1 && dimension != -1 {
+            self.packet(6).await?;
+            skip(&mut self.socket, 12).await?;
+            self.packet(0xca).await?;
+            skip(&mut self.socket, 4).await?;
+        }
+        self.dimension = dimension;
         self.packet(0x0d).await?;
         let x = self.socket.read_f64().await?;
         let stance = self.socket.read_f64().await?;

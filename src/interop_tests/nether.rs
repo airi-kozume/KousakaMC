@@ -639,3 +639,51 @@ async fn walk_a_generated_nether_fortress_from_its_garden_to_a_working_blaze_bal
     })
     .await?
 }
+
+#[tokio::test]
+async fn creative_nether_entry_preserves_personal_flight_without_repeating_login_packets()
+-> Result<()> {
+    timeout(Duration::from_secs(45), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Creative))?;
+            let mut frame = Vec::new();
+            for x in 7..=10 {
+                for y in 4..=8 {
+                    if x == 7 || x == 10 || y == 4 || y == 8 {
+                        frame.push((environment::p(x, y, 10), 49, 0));
+                    }
+                }
+            }
+            w.fixture_blocks(&frame)?;
+            environment::supplies(&w, "pilot", [8.5, 4., 8.5], &[])?;
+            environment::supplies(&w, "walker", [9.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Pilot").await?;
+        let mut b = Peer::join(game.addr, "Walker").await?;
+        a.select(259, 0).await?;
+        a.use_face(8, 4, 10, 1).await?;
+        b.expect_change([8, 5, 10], 90, 0).await?;
+        a.travel([8.5, 5.25, 10.5], true).await?;
+        a.arrive(-1, "flat").await?;
+        b.wait_destroyed(a.entity).await?;
+        b.fence().await?;
+        assert_eq!(b.at(8, 5, 10).id, 90);
+        b.step([9.5, 5., 10.5], true).await?;
+        b.arrive(-1, "flat").await?;
+        let positions = [a.pos, b.pos];
+        game.stop().await?;
+        let game = Running::start(dir.path()).await?;
+        for (name, flight, pos) in [
+            ("Pilot", true, positions[0]),
+            ("Walker", false, positions[1]),
+        ] {
+            let p = Peer::join_dimension(game.addr, name, "flat", -1).await?;
+            assert_eq!(p.flying, flight);
+            assert_eq!(p.pos, pos);
+        }
+        game.stop().await
+    })
+    .await?
+}

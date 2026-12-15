@@ -74,3 +74,23 @@ Watcher regenerated one point in the first run, going from 17 to 18 HP
 before dropping to 16. The replay checks individual health decreases so
 regeneration does not obscure the landing damage. The results support
 retaining fractional airborne distance and clearing it on stone contact.
+
+## Nether round trips
+
+Run [the two-way replay](reference_portal_return.py) with
+`python3 tests/reference_portal_return.py /path/to/server.jar`.
+Two runs each included a Creative walker and a Survival walker making
+a round trip. All eight transfers sent 09, 98 column allocation changes,
+0D, 04, 68, 67, C8, 08 and 2B. Neither 06 nor CA appeared during the
+portal crossing or the 1.1 seconds following the correction. Switching
+to Survival before entering the portal separately produced CA.
+The observer watched the outbound leg only.
+
+The Rust Survival party test follows both directions. The Creative test
+sends a flying pilot and a walker into the Nether, verifies the pilot
+disappears from the walker's Overworld view and checks both positions and
+personal flight flags after restarting in the Nether. The peer decoder
+rejects a repeated spawn position or abilities packet on either portal
+leg. Rust sends terrain before the camera correction for safe entry.
+The comparison covers selected packets and leaves exact terrain ordering
+and timing open.

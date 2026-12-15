@@ -1264,17 +1264,20 @@ pub async fn run(
                 init.extend(256u16.to_be_bytes());
                 put_string(&mut init, state.level_type);
             }
-            init.push(6);
-            for v in state.origin {
-                init.extend(v.to_be_bytes());
+            // Neither leg of a Nether portal trip repeats spawn position or abilities.
+            if !portal_arrival {
+                init.push(6);
+                for v in state.origin {
+                    init.extend(v.to_be_bytes());
+                }
+                init.extend([
+                    0xca,
+                    u8::from(state.creative),
+                    u8::from(state.creative && inventory.flying),
+                    u8::from(state.creative),
+                    u8::from(state.creative),
+                ]);
             }
-            init.extend([
-                0xca,
-                u8::from(state.creative),
-                u8::from(state.creative && inventory.flying),
-                u8::from(state.creative),
-                u8::from(state.creative),
-            ]);
             if !state.creative || inventory.life.health < 20 {
                 init.extend(inventory.life.packet());
             }
