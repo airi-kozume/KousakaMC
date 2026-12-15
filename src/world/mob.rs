@@ -36,7 +36,7 @@ pub(super) use following::{PetPath, YoungPath};
 pub(super) use pets::{Lure, WolfOrder};
 pub(super) use siege::Chase;
 use std::collections::{BTreeMap, HashMap};
-pub(super) use village::{Passage, Rose, Sieges, resident};
+pub(super) use village::{Passage, Rose, Shelter, Sieges, resident};
 
 #[derive(Clone, Copy)]
 enum MobAttacker<'a> {
@@ -884,8 +884,7 @@ impl World {
             return Ok(out);
         }
         self.guard_routes.retain(|_, (_, until)| clock < *until);
-        self.village_shelter
-            .retain(|_, (_, _, expires)| clock < *expires);
+        self.village_shelter.retain(|_, route| clock < route.until);
         self.grazing_since
             .retain(|_, start| clock - *start < 40 + i64::from(ticks));
         self.mob_targets.clear();

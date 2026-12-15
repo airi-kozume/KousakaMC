@@ -15,6 +15,7 @@ use crate::{
 use anyhow::Result;
 use fastnbt::Value;
 pub(in crate::world) use roses::Rose;
+pub(in crate::world) use shelter::Shelter;
 pub(in crate::world) use waves::Sieges;
 
 /// Place an adult villager. World::index_mobs assigns the runtime ID.

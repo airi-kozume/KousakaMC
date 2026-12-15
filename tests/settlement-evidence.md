@@ -200,8 +200,8 @@ Rust uses estimated hours 12540 through 23459 and the global Overworld
 rain flag. Searches for one-sided shelter use the same wooden door
 assessment as the village census. The search spans up to 16 blocks at
 the villager's level across loaded columns. Searches are staggered
-and successful choices last at most 200 ticks. Villagers approach a
-visible entrance and use the existing crossing and closing behavior.
+and successful choices last at most 240 ticks. Villagers approach an
+entrance and use the existing crossing and closing behavior.
 Wandering, obstructions, long journeys over uneven terrain and precise
 dawn timing remain approximate.
 
@@ -209,8 +209,13 @@ dawn timing remain approximate.
 change and two watching a rain command in a desert. All observe five
 villagers entering, paired sounds and the doors closing, with iron
 and roofless controls. A returning observer checks the villagers'
-positions and closed doors after restart. Visual timing in a genuine
-client remains unverified.
+positions and closed doors after restart, then watches for another
+1.5 seconds to catch a newly scheduled exit. The roofless control
+checks the Rust shelter decision in these fixed lanes. In two original
+desert rain trials with this mixed layout, the roofless resident also
+crossed. One sheltered resident later left while it was still raining.
+Rust's idle exit restriction is stricter in this situation. Visual
+timing in a genuine client remains unverified.
 
 Three optimized Linux runs of `cargo test --release -- --ignored
 --nocapture profile_dusk` with 64 villagers, 32 entrances and eight
@@ -219,6 +224,37 @@ mob updates per run, median time was 0.35–0.42 ms, p95 was 2.22–2.58
 ms, p99 was 3.91–4.85 ms and the slowest step was 6.57 ms. This times
 `step_mobs` alone on a shared host. The separate optimized TCP test
 observed all five entrances close at 5.15 seconds on eight connections.
+
+## Returning through obstructed courtyards
+
+`python3 tests/reference_gameplay.py "$JAR" --village-return` starts
+nine separate courtyards at time 15000. In a 75-second original server
+sample both observers recorded the same seven villagers indoors.
+Those included the resident already under the roof, two unobstructed
+starts, walls five and eleven blocks wide, two staggered barriers and
+a low wall. The low-wall resident reached Y=5. The iron door and
+completely blocked courtyard kept their residents outside.
+
+No observer recorded a resident back in the courtyard after entering
+during the night. After the operator set the time to 6000, the low-wall
+resident returned outside about 24 seconds later. The other six stayed
+inside for the remaining daylight observation (55 seconds total).
+Observers can join after movement begins. These samples establish
+reachable rooms and continued occupancy, without identifying the
+precise route, departure probability or dawn threshold.
+
+Rust tries up to three nearby doors using the same level path search
+as following pets. Each search expands at most 128 nodes. A waypoint
+is reconsidered on arrival or after 32 ticks. Idle residents avoid
+opening a sheltered doorway outward at night and in rain. A threat
+can still take priority. The search does not plan jumps over low walls.
+
+`two_neighbors_watch_courtyard_detours_at_night` checks two TCP
+clients' movement packets at the gaps in both walls and the staggered
+barriers. Each sees three crossings into another chunk, the doors
+closing and continued occupancy after route expiry. The fourth
+courtyard has no gap. `idle_villager_can_open_exit_again_at_dawn`
+compares an identical outward wander just before and at tick 23460.
 
 ## Injury to a villager
 
