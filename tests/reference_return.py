@@ -35,7 +35,7 @@ grades = dict(
 
 
 def stage(world, sample):
-    stage_level(world, "clear", 15000)
+    stage_level(world, "clear", 6000 if sample == "pairs" else 15000)
     plots = {}
     mobs = defaultdict(list)
 
@@ -52,6 +52,13 @@ def stage(world, sample):
         meta[i // 2] |= m << (4 * (i % 2))
         if b == 1:
             heights[i % 256] = max(y + 1, heights[i % 256])
+
+    if sample == "pairs":
+        from reference_pairs import stage_pairs
+
+        stage_pairs(place, mobs)
+        write_fields(world, [(x, z, *data) for (x, z), data in plots.items()], mobs)
+        return
 
     if sample == "steps":
         for (x, z), label in grades.items():
@@ -118,6 +125,10 @@ def stage(world, sample):
 
 
 def observe(a, b, string, sample):
+    if sample == "pairs":
+        from reference_pairs import observe_pairs
+
+        return observe_pairs(a, b, string)
     plots = grades if sample == "steps" else rooms
     arrive_together(a, b)
     subjects = {

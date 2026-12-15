@@ -691,3 +691,34 @@ units at both samples. This puts their centers only 0.36 blocks apart
 in the same cell behind the door. Successful access can still leave a
 crowded doorway. These trials do not measure natural return rates,
 collision resolution or how the original handles that crowding.
+
+## Two villagers behind one door
+
+`python3 tests/reference_gameplay.py "$JAR" --village-return pairs`
+places 24 pairs on the original flat server. Twelve rooms have a
+one-block-wide interior and twelve are five blocks wide. In half
+of each group one villager starts indoors. In the other half both
+start outside. After joining, two clients watch 35 seconds from the
+operator's change to night. Both saw both villagers indoors in all
+24 rooms on two runs.
+
+The probe combines position changes less than 30 ms apart. It starts
+a close interval when both centers are indoors and less than 20 wire
+units apart on each horizontal axis (20/32 = 0.625 blocks). It ends
+when either axis reaches that gap. No interval ran off the end or
+ended in an exit. Packet intervals depend on update timing, network
+delivery and rounding. Multiple encounters can involve the same pair.
+
+| Room width | Run | Pairs seen close | Intervals | Median seconds | Longest seconds |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | 1 | 7 | 31 | 0.249 | 0.502 |
+| 1 | 2 | 6 | 35 | 0.246 | 1.463 |
+| 5 | 1 | 5 | 5 | 0.049 | 0.099 |
+| 5 | 2 | 6 | 6 | 0.050 | 0.100 |
+
+Times use the first observer. The second reported the same counts,
+with maxima within 0.012 seconds. Of the narrow-room encounters, 19
+and 14 respectively reached at most 12 wire units on both axes.
+None of the wider-room encounters did. Separation was visible without
+player intervention. These trials do not distinguish deliberate motion
+from collision responses or establish a physical collision threshold.
