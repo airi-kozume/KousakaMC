@@ -157,10 +157,15 @@ impl Terrain {
                     self.land_surface(key, features, x, z, &villages)
                 };
                 let mushroom = matches!(biome, 14 | 15);
+                let mut road = false;
                 for village in &villages {
                     h = village.grade(x, z, h);
+                    if let Some((height, paved)) = village.approach(self, key, features, x, z, h) {
+                        h = height;
+                        road |= paved;
+                    }
                 }
-                let village_floor = villages.iter().any(|v| v.distance(x, z) <= 21);
+                let village_floor = road || villages.iter().any(|v| v.distance(x, z) <= 21);
                 let biome = if matches!(biome, 2..=4)
                     && features.ridges_at(key, x, z)
                     && !villages.iter().any(|v| v.distance(x, z) <= 32)
@@ -236,7 +241,9 @@ impl Terrain {
                     {
                         if y < 10 { 11 } else { 0 }
                     } else if y == h {
-                        if sand {
+                        if road {
+                            13
+                        } else if sand {
                             12
                         } else if (marsh || channel) && h < SEA {
                             3

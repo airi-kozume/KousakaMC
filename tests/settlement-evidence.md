@@ -465,6 +465,36 @@ irrigation layout and unchanged edited column after reopening. The
 seed 12613 multiplayer hike checks the double field and well. The
 seed 12 walk above checks the single field and well in both servers.
 
+## Gravel approaches on slopes
+
+Run `python3 tests/reference_gameplay.py "$JAR" --village-roads` to sample
+the south lane on default seed 12. Both peers observed an unbroken
+three-block-wide gravel strip at X 227 through 229. From Z 340 through
+349 the gravel stood at Y 67. From Z 350 through 362 it stood at Y 66.
+The 69 blocks rested on sand or dirt. Some outer blocks had cobblestone
+stairs above them near buildings. The road crossed Z 352 without a gap.
+
+`KousakaResidents` revision 5 extends the Rust crossroads from 21 to
+28 blocks in each direction. Each approach samples the height at the
+outer end and limits the change to one block per row. The three gravel
+blocks in a row share one height. Shoulders blend into the surrounding
+terrain through distance 31. This is an approximation. The house plots
+remain level, and a steep hillside can still rise or fall abruptly beyond
+the gravel. The two generators place villages at different coordinates.
+
+`two_neighbors_climb` uses Rust seed 12. The pair follow opposite
+edges of a lane through X 128, reach the higher end at X 129 and
+return after restarting. Both verify the surface, support and headroom.
+`revision_four_beside` saves an edited revision 4 chunk on either side
+of the same boundary. The adjoining terrain keeps its earlier grade
+and short roads through a second load while revision 4 fields remain
+enabled. The edited column stays byte-identical.
+
+The seed 12613 regression covers all four approaches in a mirrored
+village. Starting at Y 71, the west lane climbs to 78 and the east
+lane falls to 64. Both remaining lanes end at 69. Every tested row
+has three supported gravel blocks and two clear blocks above.
+
 ## Association with an occupied village
 
 `--village-patrol oak` and `iron` compare 44 iron golems around the

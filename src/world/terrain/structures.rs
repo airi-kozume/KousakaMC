@@ -1,4 +1,5 @@
 //! Period structures assembled from original layouts in world coordinates.
+mod roads;
 mod smithy;
 mod specialists;
 use super::{Column, Coord, Draw, SEA, Terrain, blend, put, smooth};
@@ -509,7 +510,7 @@ mod resident_tests {
             )?;
             w.load(key)?;
             let col = w.columns.get_mut(&key).unwrap();
-            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(4));
+            assert_eq!(col.level.extra["KousakaResidents"], Value::Byte(5));
             let mobs = col.level.entities()?;
             assert_eq!(mobs.len(), 1);
             let Value::Compound(tag) = mobs.pop().unwrap() else {

@@ -2487,6 +2487,7 @@ def main():
     mode.add_argument("--coast", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--fort-survey",action="store_true")
     mode.add_argument("--shaft-survey", type=int, nargs=3, metavar=("SEED","X","Z"))
+    mode.add_argument("--village-roads", action="store_true")
     mode.add_argument("--ridges", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island", type=int, nargs=3, metavar=("SEED","X","Z"))
     mode.add_argument("--island-habitat", choices=[
@@ -2560,6 +2561,8 @@ def main():
     options = args.parse_args()
     if options.no_herds and not options.island:
         args.error("--no-herds requires --island")
+    if options.village_roads:
+        options.ridges = [12, 228, 340]
     if options.spring_survey:
         options.ridges = options.spring_survey
     if options.swamp_survey:
@@ -3572,6 +3575,10 @@ def main():
                         from reference_swamp import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
                             survey(player, watcher)
+                    elif options.village_roads:
+                        from reference_residents import roads
+                        with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:
+                            roads(player, watcher)
                     elif options.ridges:
                         from reference_ridges import survey
                         with contextlib.closing(ReferencePlayer(port, "Watcher")) as watcher:

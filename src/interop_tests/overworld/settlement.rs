@@ -137,3 +137,58 @@ async fn two_neighbors_leave_the_library_harvest_and_revisit_all_five_profession
     })
     .await?
 }
+
+#[tokio::test]
+async fn two_neighbors_climb_a_gravel_approach_across_a_generation_cell() -> Result<()> {
+    timeout(Duration::from_secs(50), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let world = World::open_generated(
+                dir.path(),
+                Some(Mode::Survival),
+                Generator::Overworld,
+                Some(12),
+            )?;
+            environment::supplies(&world, "hiker", [122.5, 93., 173.5], &[])?;
+            environment::supplies(&world, "guide", [122.5, 93., 175.5], &[])?;
+        }
+        for returning in [false, true] {
+            let game = start(dir.path()).await?;
+            let mut a = join(&game, "Hiker").await?;
+            let mut b = join(&game, "Guide").await?;
+            for p in [&a, &b] {
+                assert_eq!(p.pos[0], if returning { 129.5 } else { 122.5 });
+                assert_eq!(p.pos[1], if returning { 94. } else { 93. });
+                for x in 122..=129 {
+                    let y = if x == 129 { 93 } else { 92 };
+                    for z in 173..=175 {
+                        assert_eq!(p.at(x, y, z).id, 13);
+                        assert!(matches!(p.at(x, y - 1, z).id, 1 | 3 | 12 | 24));
+                        assert_eq!(p.at(x, y + 1, z).id, 0);
+                        assert_eq!(p.at(x, y + 2, z).id, 0);
+                    }
+                }
+            }
+            for step in 1..=7 {
+                let x = if returning { 129 - step } else { 122 + step };
+                for p in [&mut a, &mut b] {
+                    let z = p.pos[2];
+                    // Rise before crossing the step uphill, leave the ledge before descending.
+                    if x == 129 || (returning && step == 1) {
+                        p.step([128.5, 94., z], false).await?;
+                    }
+                    let y = if x == 129 { 94. } else { 93. };
+                    p.step([x as f64 + 0.5, y, z], true).await?;
+                }
+                tokio::time::sleep(Duration::from_millis(150)).await;
+            }
+            for p in [&mut a, &mut b] {
+                p.fence().await?;
+                assert_eq!(p.corrections, 0);
+            }
+            game.stop().await?;
+        }
+        Ok(())
+    })
+    .await?
+}

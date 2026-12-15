@@ -257,3 +257,18 @@ def walk(port, reader, string):
             visitor.wait(lambda: visitor.block(wheat) is not None, seconds=15)
             assert visitor.block(wheat)[0] == 59
             print("Late visitor saw all residents and new wheat", visitor.block(wheat), flush=True)
+
+
+def roads(a, b):
+    """Follow the south lane from an original desert village on default seed 12."""
+    arrive_together(a, b)
+    for p in (a, b):
+        p.wait(lambda: p.block((228, 66, 362)) is not None, seconds=12)
+        for z in range(340, 363):
+            y = 67 if z < 350 else 66
+            for x in range(227, 230):
+                assert p.block((x, y, z)) == (13, 0), (x, y, z)
+                assert p.block((x, y - 1, z))[0] in (3, 12)
+                assert p.block((x, y + 1, z))[0] in (0, 67)
+                assert p.block((x, y + 2, z))[0] == 0
+    print("Both peers saw 69 supported gravel blocks, descending at Z 350")
