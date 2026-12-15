@@ -45,9 +45,10 @@ A Creative pilot entered the End while flying and reconnected there.
 Login reported CA with 01 01 01 01. Without another flight toggle,
 acknowledging credits produced two CA packets with 01 00 01 01,
 followed by 09 and 0D. The next Overworld login retained the new return
-position near spawn with flight off. A separate uninterrupted round trip
-with portals at the same coordinates reached the exit without a credits
-event, even after waiting away from the exit. Its cause remains unknown.
+position near spawn with flight off. A [continuous replay](end-direct.md)
+also verified the return without reconnecting. At coincident portal coordinates
+the original sent credits immediately. The earlier probe cleared that event
+before reading it. At a separate exit, credits followed the step inside.
 
 The Rust dragon course flies into the generated exit, checks the two
 resets and rejoins after a clean restart with flight off. The Survival
