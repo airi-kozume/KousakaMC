@@ -1,16 +1,38 @@
 //! Look for a sheltered entrance at the villager's current level.
-use super::{BlockPos, Mob, World, cell};
+use super::{BlockPos, Mob, Passage, World, cell};
 use crate::world::Dimension;
 
 fn center(p: BlockPos) -> [f64; 3] {
     [f64::from(p.x) + 0.5, f64::from(p.y), f64::from(p.z) + 0.5]
 }
 
+#[derive(Clone, Copy)]
+pub(in crate::world) struct Shelter {
+    door: BlockPos,
+    face: u8,
+    waypoint: [f64; 3],
+    recheck: i64,
+    pub(in crate::world::mob) until: i64,
+}
+
 impl World {
-    fn nearby_entrance(&self, mob: &Mob, feet: BlockPos) -> Option<(BlockPos, u8)> {
+    fn shelter_time(&self, day: i64) -> bool {
+        self.dimension == Dimension::Overworld
+            && (self.weather.raining() || (12540..23460).contains(&day.rem_euclid(24000)))
+    }
+
+    // Idle villagers still wander inside. They avoid opening an exit to the
+    // street at night, even if first loaded under the roof.
+    pub(in crate::world::mob) fn leaving_shelter(&self, passage: Passage, day: i64) -> bool {
+        self.shelter_time(day)
+            && self
+                .inside_face(passage.base)
+                .is_some_and(|face| passage.base.adjacent(face ^ 1) == cell(passage.exit))
+    }
+
+    fn nearby_entrance(&self, mob: &Mob, feet: BlockPos, clock: i64) -> Option<Shelter> {
         let (cx, cz) = feet.column();
-        let mut nearest = None;
-        let mut best = 16 * 16 + 1;
+        let mut candidates = Vec::new();
         // Search only the nine loaded floor slices. An inaccessible entrance
         // must not hide an accessible one farther down the same street.
         for x in cx - 1..=cx + 1 {
@@ -33,26 +55,34 @@ impl World {
                         z: z * 16 + (index / 16) as i32,
                     };
                     let d = (feet.x - door.x).pow(2) + (feet.z - door.z).pow(2);
-                    if d >= best {
+                    if d > 16 * 16 {
                         continue;
                     }
                     let Some(face) = self.inside_face(door) else {
                         continue;
                     };
-                    let outer = center(door.adjacent(face ^ 1)?);
-                    let inner = center(door.adjacent(face)?);
-                    if !self.sees(mob, outer)
-                        || !self.can_stand(mob, outer[0], outer[1], outer[2])
-                        || !self.can_stand(mob, inner[0], inner[1], inner[2])
-                    {
-                        continue;
-                    }
-                    nearest = Some((door, face));
-                    best = d;
+                    candidates.push((d, door, face));
                 }
             }
         }
-        nearest
+        candidates.sort_by_key(|c| c.0);
+        for (_, door, face) in candidates.into_iter().take(3) {
+            let outer = center(door.adjacent(face ^ 1)?);
+            let inner = center(door.adjacent(face)?);
+            if self.can_stand(mob, outer[0], outer[1], outer[2])
+                && self.can_stand(mob, inner[0], inner[1], inner[2])
+                && let Some(waypoint) = self.level_waypoint(mob, outer)
+            {
+                return Some(Shelter {
+                    door,
+                    face,
+                    waypoint,
+                    recheck: clock + 32,
+                    until: clock + 240,
+                });
+            }
+        }
+        None
     }
 
     pub(in crate::world::mob) fn shelter_goal(
@@ -62,53 +92,81 @@ impl World {
         clock: i64,
         ticks: u32,
     ) -> Option<[f64; 3]> {
+        if self.carries_mob(mob.id) {
+            self.village_shelter.remove(&mob.id);
+            return None;
+        }
         // The reference's desert villagers also head inside during rain.
-        if self.dimension != Dimension::Overworld
-            || (!self.weather.raining() && !(12540..23460).contains(&day.rem_euclid(24000)))
-        {
+        if !self.shelter_time(day) {
             self.village_shelter.remove(&mob.id);
             return None;
         }
         let feet = cell(mob.pos)?;
         let shaded = self.columns.get(&feet.column())?.level.height_map[feet.index() % 256]
             > i32::from(feet.y);
-        let (door, face) = if let Some(&(p, dir, _)) = self.village_shelter.get(&mob.id) {
-            if self.inside_face(p) != Some(dir) {
+        let mut route = if let Some(route) = self.village_shelter.get(&mob.id).copied() {
+            if self.inside_face(route.door) != Some(route.face) {
                 self.village_shelter.remove(&mob.id);
                 return None;
             }
-            (p, dir)
+            route
         } else {
-            // Stagger searches so dusk doesn't scan every villager on one tick.
             if shaded || (clock + i64::from(mob.id)).rem_euclid(32) >= i64::from(ticks) {
                 return None;
             }
-            let (p, dir) = self.nearby_entrance(mob, feet)?;
-            self.village_shelter.insert(mob.id, (p, dir, clock + 200));
-            (p, dir)
+            self.nearby_entrance(mob, feet, clock)?
         };
-        let inside = door.adjacent(face)?;
+        let inside = route.door.adjacent(route.face)?;
         if feet == inside && shaded {
             return Some(mob.pos);
         }
-        // First line up just outside. The normal passage action takes over
-        // on the final step, including opening and closing the wooden door.
-        let outer = door.adjacent(face ^ 1)?;
-        if feet == outer || feet == door || feet == inside {
-            Some(center(inside))
+        let outer = route.door.adjacent(route.face ^ 1)?;
+        let goal = if feet == outer || feet == route.door || feet == inside {
+            center(inside)
         } else {
-            Some(center(outer))
-        }
+            let reached =
+                (mob.pos[0] - route.waypoint[0]).hypot(mob.pos[2] - route.waypoint[2]) <= 0.05;
+            if reached || clock >= route.recheck {
+                let Some(next) = self.level_waypoint(mob, center(outer)) else {
+                    self.village_shelter.remove(&mob.id);
+                    return None;
+                };
+                route.waypoint = next;
+                route.recheck = clock + 32;
+            }
+            route.waypoint
+        };
+        self.village_shelter.insert(mob.id, route);
+        Some(goal)
     }
 }
 
 #[cfg(test)]
-mod profile {
+mod tests {
     use super::*;
     use crate::world::mob::{MobPlayer, SPECIES, tag};
     use anyhow::Result;
     use fastnbt::Value;
     use std::time::Instant;
+
+    #[test]
+    fn idle_villager_can_open_exit_again_at_dawn() -> Result<()> {
+        use crate::world::mob::brain::Action;
+        let dir = tempfile::tempdir()?;
+        let mut w = World::open(dir.path())?;
+        let at = |y, z| BlockPos { x: 6, y, z };
+        w.fixture_blocks(&[(at(4, 6), 64, 1), (at(5, 6), 64, 8), (at(7, 5), 1, 0)])?;
+        let species = SPECIES.iter().find(|s| s.0 == 120).unwrap();
+        let m = Mob::from_tag(&tag(center(at(4, 5)), 1, species)).unwrap();
+        // Fix the same outward wander phase on either side of dawn.
+        let clock = (32 - i64::from(m.id)) * 100;
+        let before = w.decide(&m, &[], &[], 23459, clock, 1);
+        assert!(before.action.is_none());
+        assert_eq!(before.pos, m.pos);
+        let after = w.decide(&m, &[], &[], 23460, clock + 1, 1);
+        assert!(matches!(after.action, Some(Action::Pass(_))));
+        Ok(())
+    }
 
     #[test]
     #[ignore = "manual release timing including native door commits"]

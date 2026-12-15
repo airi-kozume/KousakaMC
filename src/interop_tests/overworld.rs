@@ -72,8 +72,17 @@ async fn hike_to_village_open_door_return_and_restart() -> Result<()> {
             assert_eq!(p.at(66, 72, 34).id, 64);
             assert_eq!(p.at(66, 73, 34).meta, 8);
             assert_eq!(p.at(76, 71, 38).id, 13);
-            assert_eq!(p.at(72, 71, 42).id, 9); // water inside the well
-            assert_eq!(p.at(63, 72, 45).id, 9); // irrigation
+            assert_eq!(p.at(72, 61, 42).id, 4);
+            for y in 62..=72 {
+                assert_eq!(p.at(72, y, 42).id, 9);
+                assert_eq!(p.at(73, y, 42).id, 4);
+            }
+            for x in [58, 64] {
+                assert_eq!(p.at(x, 72, 45).id, 9);
+            }
+            for x in [55, 61, 67] {
+                assert_eq!(p.at(x, 72, 45).id, 17);
+            }
             assert_eq!(p.at(67, 72, 43).id, 17);
             assert_eq!(p.at(73, 73, 41).id, 4);
             assert_eq!(p.at(72, 73, 42).id, 0);
@@ -2128,7 +2137,7 @@ async fn three_cottage_residents_respond_to_survival_players_and_resume_after_re
                     let Value::Compound(level) = &root["Level"] else {
                         unreachable!()
                     };
-                    assert_eq!(level["KousakaResidents"], Value::Byte(3));
+                    assert_eq!(level["KousakaResidents"], Value::Byte(5));
                     let Value::List(entities) = &level["Entities"] else {
                         unreachable!()
                     };

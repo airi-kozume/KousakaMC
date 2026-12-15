@@ -63,6 +63,8 @@ impl World {
                                     key,
                                     true,
                                     super::Features {
+                                        // The retrofit only compares the two early footprints.
+                                        residents: 3,
                                         winter: 0,
                                         ..super::Features::CURRENT
                                     },

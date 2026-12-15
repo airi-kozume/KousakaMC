@@ -389,7 +389,7 @@ pub struct World {
     roses: HashMap<i32, mob::Rose>,
     guard_routes: HashMap<i32, (BlockPos, i64)>,
     sieges: mob::Sieges,
-    village_shelter: HashMap<i32, (BlockPos, u8, i64)>,
+    village_shelter: HashMap<i32, mob::Shelter>,
     snowman_approach: HashMap<i32, (i32, i64)>,
     drop_launches: HashMap<i32, HashMap<i32, ground::Launch>>,
     mob_births: HashMap<i32, HashMap<i32, mob::Mob>>,

@@ -25,7 +25,12 @@ PLOTS = [
 
 def sites(sample):
     plots = PLOTS
-    if sample == "disabled":
+    if sample == "carts":
+        return {
+            (x, z): (21, n, 1, "carts")
+            for x in (1092, 1212) for z, n in ((1105, 16), (1199, 15))
+        }
+    elif sample == "disabled":
         plots = [(24, 12, 1, "oak"), (21, 10, 1, "oak"), (24, 20, 1, "oak")] * 3
     elif sample == "threshold":
         plots = [(21, 15, 1, "oak"), (21, 16, 1, "oak"), (20, 20, 1, "oak")] * 3
@@ -83,6 +88,10 @@ def stage_plots(world, centers, open_yard, lit_survey=False, patrol=(), balcony=
             place(x + u, 7, z + v * (reach + distance), 1)
             if design == "symmetric":
                 place(x + u, 7, z + v * (reach - distance), 1)
+        if design == "carts":
+            from reference_village_transport import seated_population
+            seated_population(x, z, mobs, place, n)
+            continue
         for i in range(n):
             px, pz = x - 2 + i % 5, z - 2 + i // 5
             mobs[px // 16, pz // 16].append(creature(px + .5, pz + .5, b"Villager", 20))
@@ -112,6 +121,14 @@ def observe(a, b, seconds, sample):
         counts = Counter(site(p) for k, p in peer.births.values() if k == 120)
         assert counts == {c: s[1] for c, s in centers.items()}, counts
     print("Shared starting populations", counts, flush=True)
+    if sample == "carts":
+        for peer in (a, b):
+            mounted = Counter(
+                site(peer.births[i][1]) for i, (k, _, fields) in peer.mobs.items()
+                if k == 120 and fields[0][0] & 4
+            )
+            print("Riders", mounted, flush=True)
+            assert mounted == counts
     start = time.monotonic()
     seen = set()
     census = Counter()

@@ -47,3 +47,31 @@ The server uses transient associations. It moves passengers with their
 cart and retains their other AI decisions. Exact in-flight offsets for
 already connected viewers, mounted pathfinding, unusual species, damage
 recoil and genuine client rendering have not been established.
+
+## Villagers in passenger carts
+
+Run `cargo test --locked trains::village` for two protocol observers.
+The original 1.2.5 black-box comparisons use disposable flat worlds.
+
+```sh
+python3 tests/reference_gameplay.py <jar> --shelter carts
+python3 tests/reference_gameplay.py <jar> --guardian-watch 180 --guardian-sample carts
+```
+
+* At night, three villagers on foot entered their lanes' shelters. Three
+  seated villagers kept flag 4 and packed Y=134. Their packed Z offsets
+  from the chunk edge were 240, 393 and 393. Neither observer saw door
+  effect 1003 in the seated lanes, including the cart stopped immediately
+  outside the entrance. A boat striking a seventh villager dropped three
+  planks and two sticks. Rust starts in daylight and switches to night
+  after boarding. Before the fix, Rust opened the near door (metadata 5).
+* Two observers on the original server saw all 62 residents mounted across
+  four separate plots with 21 wooden doors each. One run produced a wild
+  iron golem in each 16-resident plot after about 32 and 147 seconds and
+  none in either 15-resident plot. This supports counting seated villagers.
+  A finite run cannot establish the exact threshold or spawn rate. A prior
+  trial with closer plots had a birth between plots, so the final layout
+  separates their centers by at least 94 blocks.
+* Rust replays a fixed guardian opportunity with 15 and 16 riders and
+  checks that only the latter yields a wild golem. General mounted AI,
+  mid-passage boarding and client rendering remain unverified.

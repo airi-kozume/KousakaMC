@@ -147,7 +147,9 @@ impl World {
         {
             return path.waypoint;
         }
-        let waypoint = self.level_detour(pet, owner);
+        let waypoint = self
+            .level_waypoint(pet, owner)
+            .filter(|point| *point != owner);
         self.pet_paths.insert(
             pet.id,
             PetPath {
@@ -159,31 +161,33 @@ impl World {
         waypoint
     }
 
-    fn level_detour(&self, pet: &Mob, owner: [f64; 3]) -> Option<[f64; 3]> {
+    /// Return the target if directly reachable, a safe intermediate
+    /// waypoint around an obstacle, or None when no level route is found.
+    pub(super) fn level_waypoint(&self, walker: &Mob, destination: [f64; 3]) -> Option<[f64; 3]> {
         use std::{
             cmp::Reverse,
             collections::{BinaryHeap, HashMap},
         };
-        let [x, y, z] = pet.pos;
-        // Sweep the pet's footprint, including the inside of each turn.
+        let [x, y, z] = walker.pos;
+        // Sweep the walker's footprint, including the inside of each turn.
         // Actual motion still goes through ground_step on every tick.
         let clear = |[tx, _, tz]: [f64; 3]| {
             let n = ((tx - x).hypot(tz - z) * 5.).ceil() as i32;
             (1..=n).all(|i| {
                 let f = f64::from(i) / f64::from(n);
-                self.can_stand(pet, x + (tx - x) * f, y, z + (tz - z) * f)
+                self.can_stand(walker, x + (tx - x) * f, y, z + (tz - z) * f)
             })
         };
-        if clear(owner) {
-            return None;
+        if clear(destination) {
+            return Some(destination);
         }
         let cell = |[x, _, z]: [f64; 3]| (x.floor() as i32, z.floor() as i32);
         let center = |(x, z): (i32, i32)| [f64::from(x) + 0.5, y, f64::from(z) + 0.5];
-        let start = cell(pet.pos);
-        let goal = cell(owner);
+        let start = cell(walker.pos);
+        let goal = cell(destination);
         let mut open = BinaryHeap::from([Reverse((0, 0, start))]);
         let mut paths = HashMap::from([(start, (0, start))]);
-        // Bound the cost of an inaccessible owner in a populated area.
+        // Bound the cost of an inaccessible destination in a populated area.
         for _ in 0..128 {
             let Reverse((_, _, mut at)) = open.pop()?;
             if at == goal {
@@ -202,7 +206,7 @@ impl World {
                     continue;
                 }
                 let [nx, _, nz] = center(next);
-                if !self.can_stand(pet, nx, y, nz) {
+                if !self.can_stand(walker, nx, y, nz) {
                     continue;
                 }
                 let h = (next.0 - goal.0).abs() + (next.1 - goal.1).abs();

@@ -1000,3 +1000,4 @@ async fn two_cart_approaches_meet_on_mirrored_bends_and_after_an_approach_save()
 
 mod animals;
 mod loose;
+mod village;

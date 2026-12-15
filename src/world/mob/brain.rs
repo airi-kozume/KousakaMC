@@ -576,7 +576,9 @@ impl World {
                 && !self.village_passages.contains_key(&m.id)
                 && let Some(door) = self.passage_ahead(m, [sign * dx, sign * dz], clock)
             {
-                result.action = Some(Action::Pass(door));
+                if has_target || !self.leaving_shelter(door, day) {
+                    result.action = Some(Action::Pass(door));
+                }
                 return result;
             }
             for _ in 0..ticks.min(10) {

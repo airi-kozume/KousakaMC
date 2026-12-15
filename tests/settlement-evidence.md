@@ -196,12 +196,24 @@ The `night` and `rain` samples also showed all seven entering. The
 the dry biome. Exploratory `clear` and `open` (unroofed) controls showed
 occasional crossings from wandering. The `iron` control stayed outside.
 
+An independent dusk run saw three early crossings by tick 12339,
+all seven inside by 12679 and all still inside at 13039. For a
+daytime comparison run `--shelter desert-mixed` and `--shelter rain-mixed`.
+Each tracks five roofed wooden lanes, a roofless wooden lane (11) and
+a roofed iron lane (13) during 55 seconds of continuous global rain.
+Both observers must see an entry (relative Z below 6) before an exit
+(relative Z above 7) counts. In the original desert and plains runs,
+both observers saw the roofless resident enter and the resident of
+roofed lane 7 return outside by tick 6319. Six villagers re-emerged
+in the desert and five on the plains. The iron door held in both.
+These crossings leave the reason for choosing a particular door open.
+
 Rust uses estimated hours 12540 through 23459 and the global Overworld
 rain flag. Searches for one-sided shelter use the same wooden door
 assessment as the village census. The search spans up to 16 blocks at
 the villager's level across loaded columns. Searches are staggered
-and successful choices last at most 200 ticks. Villagers approach a
-visible entrance and use the existing crossing and closing behavior.
+and successful choices last at most 240 ticks. Villagers approach an
+entrance and use the existing crossing and closing behavior.
 Wandering, obstructions, long journeys over uneven terrain and precise
 dawn timing remain approximate.
 
@@ -209,8 +221,13 @@ dawn timing remain approximate.
 change and two watching a rain command in a desert. All observe five
 villagers entering, paired sounds and the doors closing, with iron
 and roofless controls. A returning observer checks the villagers'
-positions and closed doors after restart. Visual timing in a genuine
-client remains unverified.
+positions and closed doors after restart, then watches for another
+1.5 seconds to catch a newly scheduled exit. The roofless control
+checks the Rust shelter decision in these fixed lanes. In two original
+desert rain trials with this mixed layout, the roofless resident also
+crossed. One sheltered resident later left while it was still raining.
+Rust's idle exit restriction is stricter in this situation. Visual
+timing in a genuine client remains unverified.
 
 Three optimized Linux runs of `cargo test --release -- --ignored
 --nocapture profile_dusk` with 64 villagers, 32 entrances and eight
@@ -219,6 +236,37 @@ mob updates per run, median time was 0.35–0.42 ms, p95 was 2.22–2.58
 ms, p99 was 3.91–4.85 ms and the slowest step was 6.57 ms. This times
 `step_mobs` alone on a shared host. The separate optimized TCP test
 observed all five entrances close at 5.15 seconds on eight connections.
+
+## Returning through obstructed courtyards
+
+`python3 tests/reference_gameplay.py "$JAR" --village-return` starts
+nine separate courtyards at time 15000. In a 75-second original server
+sample both observers recorded the same seven villagers indoors.
+Those included the resident already under the roof, two unobstructed
+starts, walls five and eleven blocks wide, two staggered barriers and
+a low wall. The low-wall resident reached Y=5. The iron door and
+completely blocked courtyard kept their residents outside.
+
+No observer recorded a resident back in the courtyard after entering
+during the night. After the operator set the time to 6000, the low-wall
+resident returned outside about 24 seconds later. The other six stayed
+inside for the remaining daylight observation (55 seconds total).
+Observers can join after movement begins. These samples establish
+reachable rooms and continued occupancy, without identifying the
+precise route, departure probability or dawn threshold.
+
+Rust tries up to three nearby doors using the same level path search
+as following pets. Each search expands at most 128 nodes. A waypoint
+is reconsidered on arrival or after 32 ticks. Idle residents avoid
+opening a sheltered doorway outward at night and in rain. A threat
+can still take priority. The search does not plan jumps over low walls.
+
+`two_neighbors_watch_courtyard_detours_at_night` checks two TCP
+clients' movement packets at the gaps in both walls and the staggered
+barriers. Each sees three crossings into another chunk, the doors
+closing and continued occupancy after route expiry. The fourth
+courtyard has no gap. `idle_villager_can_open_exit_again_at_dawn`
+compares an identical outward wander just before and at tick 23460.
 
 ## Injury to a villager
 
@@ -415,6 +463,64 @@ crop age, the door halves, time and the shared population by profession.
 This exercises one layout. It does not establish population frequency,
 natural home-seeking success or the quality of other sites. The time
 change is an operator action on the disposable test server.
+
+## Wells and irrigated fields
+
+In the original default world on seed 3, the well at X 163, Z 195
+had a cobblestone floor at Y 53. Two peers checked the four inner
+columns at X 164–165 and Z 196–197. Each contained water (IDs 8 and 9)
+from Y 54 through 64 with air above. A raised
+stone lip, two fence levels and a cobblestone roof followed. The Rust
+generator uses still water throughout and retains its own village layout.
+
+The original flat seed 12529 supplied the farm measurements.
+`--resident-census` checks two plots starting at (-314,4,262) and
+(-259,4,320). Both peers saw a 7 by 9 single field and a 13 by 9
+double field with a shared log divider. Each irrigation channel runs
+seven blocks between two pairs of farmland rows. Both peers counted
+15, 16, 16, 10, 13 and 14 wheat blocks at ages 2 through 7 respectively.
+These are observations after joining. The counts can change as the
+world ticks. Rust draws ages independently in that range and starts
+the soil at moisture 0. The larger survey found 388 farmland blocks at
+moisture 0 and 32 at moisture 7.
+
+`KousakaResidents` revision 4 enables these plots and deeper wells on
+new terrain. A village touching an older cell keeps its earlier well
+and field even across the boundary. The seed 86 test starts with
+either half of the farm saved under revision 3, then verifies the old
+irrigation layout and unchanged edited column after reopening. The
+seed 12613 multiplayer hike checks the double field and well. The
+seed 12 walk above checks the single field and well in both servers.
+
+## Gravel approaches on slopes
+
+Run `python3 tests/reference_gameplay.py "$JAR" --village-roads` to sample
+the south lane on default seed 12. Both peers observed an unbroken
+three-block-wide gravel strip at X 227 through 229. From Z 340 through
+349 the gravel stood at Y 67. From Z 350 through 362 it stood at Y 66.
+The 69 blocks rested on sand or dirt. Some outer blocks had cobblestone
+stairs above them near buildings. The road crossed Z 352 without a gap.
+
+`KousakaResidents` revision 5 extends the Rust crossroads from 21 to
+28 blocks in each direction. Each approach samples the height at the
+outer end and limits the change to one block per row. The three gravel
+blocks in a row share one height. Shoulders blend into the surrounding
+terrain through distance 31. This is an approximation. The house plots
+remain level, and a steep hillside can still rise or fall abruptly beyond
+the gravel. The two generators place villages at different coordinates.
+
+`two_neighbors_climb` uses Rust seed 12. The pair follow opposite
+edges of a lane through X 128, reach the higher end at X 129 and
+return after restarting. Both verify the surface, support and headroom.
+`revision_four_beside` saves an edited revision 4 chunk on either side
+of the same boundary. The adjoining terrain keeps its earlier grade
+and short roads through a second load while revision 4 fields remain
+enabled. The edited column stays byte-identical.
+
+The seed 12613 regression covers all four approaches in a mirrored
+village. Starting at Y 71, the west lane climbs to 78 and the east
+lane falls to 64. Both remaining lanes end at 69. Every tested row
+has three supported gravel blocks and two clear blocks above.
 
 ## Association with an occupied village
 
