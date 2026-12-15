@@ -47,3 +47,30 @@ across login. Counting only the five after reconnect would predict a
 two-point hit. The early landing is consistent with temporary login
 protection. The trials do not measure its exact duration or cover server
 restart, fluid contact, climbing or dimension changes during a fall.
+
+## Fall distance across a clean server restart
+
+```sh
+python3 tests/reference_fall_restart.py /path/to/server.jar
+```
+
+In a separate disposable flat world a Creative builder places a stone column
+up to Y=9 and disconnects. Two Survival players start at Y=16.25 and descend
+to Y=10. QA remains airborne. Watcher lands on the column for 3 damage.
+The harness issues a clean console stop with both players connected. It
+checks each compressed player record, starts a new process on the same
+world and verifies both login heights. After the login protection interval
+Watcher steps off the column. Both players descend from 10 through 5 in
+air and report ground contact at 4. The server stops cleanly again.
+
+| Player | First saved FallDistance | Landing damage after restart | Final saved FallDistance |
+| --- | ---: | ---: | ---: |
+| QA | 6.25 | 9 | 0.0 |
+| Watcher | 0.0 | 2 | 0.0 |
+
+All four `FallDistance` fields in `players/*.dat` used NBT type 5
+(`TAG_Float`, four bytes, big-endian). QA went from 20 to 11 HP.
+Watcher regenerated one point in the first run, going from 17 to 18 HP
+before dropping to 16. The replay checks individual health decreases so
+regeneration does not obscure the landing damage. The results support
+retaining fractional airborne distance and clearing it on stone contact.
