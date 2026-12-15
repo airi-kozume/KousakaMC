@@ -177,6 +177,54 @@ async fn a_shaded_sapling_keeps_its_roof_while_a_daylit_one_matures_and_grows() 
     .await?
 }
 
+#[tokio::test]
+async fn grass_spreading_mid_dig_corrects_the_miner_and_keeps_the_birch() -> Result<()> {
+    timeout(Duration::from_secs(20), async {
+        let dir = tempfile::tempdir()?;
+        let soil = p(10, 4, 9);
+        let birch = p(10, 5, 9);
+        {
+            let mut w = World::open_mode(dir.path(), Some(Mode::Survival))?;
+            w.fixture_blocks(&[(p(11, 3, 8), 4, 0), (soil, 3, 0), (birch, 6, 2)])?;
+            // Keep ambient grass ticks from changing the target before mining starts.
+            w.save_time(18000)?;
+            supplies(&w, "gardener", [12.5, 4., 10.5], &[])?;
+        }
+        let game = Running::with_operators(dir.path(), &["Neighbor"]).await?;
+        let mut a = Peer::join(game.addr, "Gardener").await?;
+        let mut b = Peer::join(game.addr, "Neighbor").await?;
+        assert_eq!(a.at(10, 4, 9).id, 3);
+        a.dig(10, 4, 9).await?;
+        a.fence().await?;
+        b.chat("/time set 6000").await?;
+        b.fence().await?;
+        game.state.upgrade().unwrap().replay_plant_ticks(13)?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([10, 4, 9], 2, 0).await?;
+        }
+        tokio::time::sleep(Duration::from_millis(830)).await;
+        a.dig_status(10, 4, 9, 2).await?;
+        // The original grass update was consumed above. Only the miner needs a correction.
+        a.expect_change([10, 4, 9], 2, 0).await?;
+        for peer in [&mut a, &mut b] {
+            peer.fence().await?;
+            assert!(!peer.queued_change([10, 4, 9], 2));
+            assert_eq!(peer.at(10, 4, 9).id, 2);
+            let tree = peer.at(10, 5, 9);
+            assert_eq!((tree.id, tree.meta & 3), (6, 2));
+            assert!(!peer.saw_drop(6));
+        }
+        game.stop().await?;
+        let mut w = World::open(dir.path())?;
+        w.load(soil.column())?;
+        assert_eq!(w.block(soil), (2, 0));
+        let (id, stage) = w.block(birch);
+        assert_eq!((id, stage & 3), (6, 2));
+        Ok(())
+    })
+    .await?
+}
+
 fn trunk_vines(peer: &Peer) -> Vec<(i32, u8, i32, u8)> {
     let mut vines = vec![];
     for t in [0, 1] {
