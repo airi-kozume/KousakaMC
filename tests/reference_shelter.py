@@ -12,7 +12,8 @@ from reference_weather import stage_level
 
 
 def stage(world, sample):
-    rain = sample in ("rain", "desert")
+    mixed = sample.endswith("-mixed")
+    rain = mixed or sample in ("rain", "desert")
     day = 6000 if rain or sample == "clear" else 12000 if sample == "dusk" else 18000
     stage_level(world, "rain" if rain else "clear", day)
     blocks = bytearray(4096)
@@ -38,9 +39,9 @@ def stage(world, sample):
                         place(u, y, z, 1)
                 if z in (0, 14):
                     place(x, y, z, 1)
-            if z <= 5 and sample != "open":
+            if z <= 5 and sample != "open" and not (mixed and x == 11):
                 place(x, 6, z, 1)
-        door = 71 if sample == "iron" else 64
+        door = 71 if sample == "iron" or (mixed and x == 13) else 64
         place(x, 4, 6, door, 1)
         place(x, 5, 6, door, 8)
         px, pz = 1152.5 + x, 1163.5
@@ -59,7 +60,7 @@ def stage(world, sample):
         world,
         [(72, 72, blocks, meta, heights)],
         {(72, 72): people},
-        biomes=bytes([2 if sample == "desert" else 1]) * 256,
+        biomes=bytes([2 if sample.startswith("desert") else 1]) * 256,
     )
 
 
@@ -83,11 +84,22 @@ def observe(a, b, sample):
     def line(peer):
         return [round(peer.mobs[i][1][2] / 32 - 1152, 1) for i in ids]
 
+    mixed = sample.endswith("-mixed")
+    if mixed:
+        ids.sort(key=lambda i: a.births[i][1][0])
+        lanes = {i: a.births[i][1][0] - 1152 for i in ids}
+        assert list(lanes.values()) == list(range(1, 14, 2))
+        exited = set()
+    duration = 55 if mixed else 46 if sample == "dusk" else 23
     occupied = set()
     with ThreadPoolExecutor(max_workers=2) as pool:
-        while time.monotonic() - start < (46 if sample == "dusk" else 23):
-            list(pool.map(lambda p: p.pump(2), (a, b)))
+        while time.monotonic() - start < duration:
+            list(pool.map(lambda p: p.pump(1 if mixed else 2), (a, b)))
             u, v = line(a), line(b)
+            if mixed:
+                assert a.reasons[-1] == b.reasons[-1] == (1, 0)
+                exited.update(lanes[i] for i, x, y in zip(ids, u, v)
+                              if i in occupied and min(x, y) > 7)
             occupied.update(i for i, x, y in zip(ids, u, v) if x < 6 and y < 6)
             print("Day tick", a.time, u, v, "effects", len(a.effects), len(b.effects), flush=True)
             if sample == "carts":
@@ -102,6 +114,10 @@ def observe(a, b, sample):
     if sample == "carts":
         assert occupied and occupied.isdisjoint(riders)
     print("Both saw these villagers enter", sorted(occupied), flush=True)
+    if mixed:
+        entered = {lanes[i] for i in occupied}
+        print("Entered lanes", sorted(entered), "later exited", sorted(exited))
+        assert 13 not in entered and len(entered - {11}) >= 4
     if sample == "iron":
         assert not occupied
     if sample in ("dusk", "night", "rain", "desert"):

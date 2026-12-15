@@ -196,6 +196,18 @@ The `night` and `rain` samples also showed all seven entering. The
 the dry biome. Exploratory `clear` and `open` (unroofed) controls showed
 occasional crossings from wandering. The `iron` control stayed outside.
 
+An independent dusk run saw three early crossings by tick 12339,
+all seven inside by 12679 and all still inside at 13039. For a
+daytime comparison run `--shelter desert-mixed` and `--shelter rain-mixed`.
+Each tracks five roofed wooden lanes, a roofless wooden lane (11) and
+a roofed iron lane (13) during 55 seconds of continuous global rain.
+Both observers must see an entry (relative Z below 6) before an exit
+(relative Z above 7) counts. In the original desert and plains runs,
+both observers saw the roofless resident enter and the resident of
+roofed lane 7 return outside by tick 6319. Six villagers re-emerged
+in the desert and five on the plains. The iron door held in both.
+These crossings leave the reason for choosing a particular door open.
+
 Rust uses estimated hours 12540 through 23459 and the global Overworld
 rain flag. Searches for one-sided shelter use the same wooden door
 assessment as the village census. The search spans up to 16 blocks at
