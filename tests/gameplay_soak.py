@@ -21,6 +21,8 @@ SCENARIOS = (
 
 
 VILLAGES = (
+    "interop_tests::overworld::access::two_residents_make_room_behind_the_cottage_door",
+    "interop_tests::overworld::access::two_residents_make_room_in_the_extended_south_lane",
     "interop_tests::overworld::settlement::long_lane_neighbors_walk_past_a_second_field_and_two_more_homes",
     "interop_tests::overworld::access::night_on_mirrored_cottage_roads",
     "interop_tests::overworld::access::night_at_the_chapel_and_library",
