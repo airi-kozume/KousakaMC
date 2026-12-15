@@ -94,6 +94,9 @@ async fn giant(kind: u8) -> Result<()> {
         b.expect_change([x, 4, 15], kind, 0).await?;
         b.use_face(x, 4, 15, 1).await?;
     }
+    // Helper applies the bone meal. A checkpoint from Farmer after the stem
+    // arrives can overtake the remaining columns of Helper's edit.
+    b.fence().await?;
     let mut height = 0;
     for peer in [&mut a, &mut b] {
         peer.expect_change([15, 4, 15], kind + 60, 10).await?;
@@ -103,6 +106,13 @@ async fn giant(kind: u8) -> Result<()> {
         assert_eq!(peer.at(11, 3, 15).id, 110);
         assert_eq!(peer.at(15, 3, 15).id, 3);
         let top = cap(peer, kind);
+        // In addition to the stem, require a block change in each adjacent
+        // column. The peer queues changes by position regardless of wire order.
+        for (x, z, red_meta) in [(16, 15, 6), (15, 16, 8), (16, 16, 9)] {
+            let meta = if kind == 39 { 5 } else { red_meta };
+            peer.expect_change([x, top.into(), z], kind + 60, meta)
+                .await?;
+        }
         if height != 0 {
             assert_eq!(top, height);
         }
