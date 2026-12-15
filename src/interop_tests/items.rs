@@ -281,3 +281,39 @@ async fn a_pig_can_walk_clear_when_a_plate_releases_the_door_across_its_flank() 
     })
     .await?
 }
+
+#[tokio::test]
+async fn delayed_observer_sees_sheared_fern_before_collection() -> Result<()> {
+    timeout(Duration::from_secs(12), async {
+        let dir = tempfile::tempdir()?;
+        {
+            let mut world =
+                crate::world::World::open_mode(dir.path(), Some(crate::config::Mode::Survival))?;
+            world.fixture_blocks(&[(environment::p(8, 4, 8), 31, 2)])?;
+            environment::supplies(&world, "forager", [8.5, 4., 8.5], &[(359, 1, 0)])?;
+            environment::supplies(&world, "logger", [11.5, 4., 8.5], &[])?;
+        }
+        let game = Running::start(dir.path()).await?;
+        let mut a = Peer::join(game.addr, "Forager").await?;
+        let mut b = Peer::join(game.addr, "Logger").await?;
+        environment::held(&mut a, 0, 359, 0).await?;
+        game.state.upgrade().unwrap().pause_ground_updates(b.entity);
+        b.fence().await?;
+        a.dig(8, 4, 8).await?;
+        for peer in [&mut a, &mut b] {
+            peer.expect_change([8, 4, 8], 0, 0).await?;
+        }
+        let fern = (31, 1, 2);
+        let spawn = a.spawned_item(fern).await?;
+        a.collected(spawn.0, a.entity).await?;
+        b.collected(spawn.0, a.entity).await?;
+        assert!(b.saw_drop(31), "observer collected an unknown entity");
+        assert_eq!(b.spawned_item(fern).await?, spawn);
+        game.state.upgrade().unwrap().pause_ground_updates(0);
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        b.fence().await?;
+        assert!(!b.saw_drop(31));
+        game.stop().await
+    })
+    .await?
+}

@@ -20,3 +20,16 @@ block and inventory updates.
 The observers read concurrently during each pickup. This establishes
 the order seen on two ordinary connections. It does not reproduce a
 paused Rust observer or determine the cause of any historical timeout.
+
+## Delayed observer regression
+
+Run `cargo test --locked delayed_observer_sees_sheared_fern`. A test-only
+control suspends ground polling for the logger while both TCP connections
+continue to receive events. Before the fix, the logger received collection
+for an unknown entity. The server now sends the pending spawn to that
+observer before broadcasting collection. The two clients compare item IDs
+and initial positions. Resuming polls must produce no duplicate fern.
+
+The Windows jungle harvesting timeout stopped at the same fern step.
+Twelve isolated retries passed even before the fix, and the original
+failure lacked the packet trace needed for a definite attribution.

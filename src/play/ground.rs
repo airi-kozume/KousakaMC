@@ -57,6 +57,16 @@ impl GroundView {
         view: &View,
         inventory: &mut PlayerState,
     ) -> Result<Option<(Vec<u8>, bool)>> {
+        // Reproduce a subscriber missing a polling interval while the
+        // collector continues receiving normal ground updates.
+        #[cfg(test)]
+        if game
+            .paused_ground_viewer
+            .load(std::sync::atomic::Ordering::Relaxed)
+            == actor
+        {
+            return Ok(None);
+        }
         // A dead player still sees the launch of the dropped inventory.
         // Neither items, loose XP nor arrows can be reclaimed until respawn.
         let alive = inventory.life.health > 0;
@@ -107,13 +117,24 @@ impl GroundView {
                         packet.extend(inv.life.xp.packet());
                     }
                     w.revision += 1;
+                    // Send a pending spawn only to observers who have not
+                    // polled yet, ahead of the shared collection animation.
+                    let column = Some((item.column(), w.revision));
+                    for (viewer, spawn) in w.pending_pickup_spawns(item.id) {
+                        let _ = events.send(Event {
+                            exclude: None,
+                            only: Some(viewer),
+                            column,
+                            data: spawn.into(),
+                        });
+                    }
                     let mut collect = vec![0x16];
                     collect.extend(item.id.to_be_bytes());
                     collect.extend(actor.to_be_bytes());
                     let _ = events.send(Event {
                         exclude: Some(actor),
                         only: None,
-                        column: Some((item.column(), w.revision)),
+                        column,
                         data: collect.clone().into(),
                     });
                     packet.extend(collect);

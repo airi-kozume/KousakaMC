@@ -164,6 +164,8 @@ pub struct Game {
     world: Arc<Mutex<World>>,
     avatars: Mutex<HashMap<i32, Avatar>>,
     events: broadcast::Sender<Event>,
+    #[cfg(test)]
+    pub(crate) paused_ground_viewer: std::sync::atomic::AtomicI32,
     origin: [i32; 3],
     distance: i32,
     pub spawn_animals: bool,
@@ -215,6 +217,8 @@ impl Game {
                 )
                 .into(),
             ticks: 0.into(),
+            #[cfg(test)]
+            paused_ground_viewer: 0.into(),
             access: parent.map_or_else(
                 || Arc::new(Mutex::new(crate::access::Access::new(cfg))),
                 |g| g.access.clone(),

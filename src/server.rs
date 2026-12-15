@@ -61,6 +61,13 @@ impl<P> Server<P> {
     }
 
     #[cfg(test)]
+    pub(crate) fn pause_ground_updates(&self, actor: i32) {
+        self.game
+            .paused_ground_viewer
+            .store(actor, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    #[cfg(test)]
     pub(crate) fn replay_lava(&self, cells: &[crate::world::BlockPos]) -> Result<()> {
         self.game.replay_lava(cells)
     }

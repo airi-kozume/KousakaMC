@@ -290,6 +290,21 @@ impl World {
     ) -> std::collections::HashMap<i32, Launch> {
         self.drop_launches.remove(&viewer).unwrap_or_default()
     }
+    // An item can be collected before another viewer's first ground poll.
+    // Drain only pending launches for this ID while pickup holds the world lock.
+    pub(crate) fn pending_pickup_spawns(
+        &mut self,
+        id: i32,
+    ) -> impl Iterator<Item = (i32, Vec<u8>)> + '_ {
+        self.drop_launches
+            .iter_mut()
+            .filter_map(move |(&viewer, pending)| {
+                pending
+                    .remove(&id)
+                    .map(|launch| (viewer, launch.item.spawn()))
+            })
+    }
+
     pub fn drop_item(
         &mut self,
         pose: &Pose,
